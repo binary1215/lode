@@ -659,8 +659,10 @@ example only a command shim `claude.cmd`), Lode tries the executable named by
 CLI's) with the same checks, as on an install bundled with the desktop app that
 puts no `claude` on PATH. That name must be an absolute path to `claude.exe`
 (`claude` elsewhere), and it goes through the same discovery restricted to its own
-folder. If neither source gives such an executable, preparation is refused naming
-why for both. The plan records which source found the executable
+folder. Only the first PATH candidate is looked at: a folder with a shim listed
+before a folder with a real `claude.exe` makes Lode pass PATH over for the named
+executable, or refuse when none is named. If neither source gives such an
+executable, preparation is refused naming why for both. The plan records which source found the executable
 (`executableSource`: `path` or `claude-code-execpath`) and, when PATH was passed
 over, why (`pathPassedOver`); no tool input can set either source. A command shim
 or a link is never spawned.
@@ -692,7 +694,9 @@ variable does not work, because no such variable is passed; this list is stricte
 than the attached adapter's provider environment. A login of the desktop app or of
 the calling session does not carry over. On the checked PC the standalone CLI had
 no login of its own while the desktop app's sessions worked, and one start with
-the recipe ended in the provider's "Not logged in" refusal: as the CLI reported
+the recipe ended in the provider's "Not logged in" refusal. That start was a
+direct start of the provider with the recipe, outside Lode's job; the job outcome
+in the tests is replayed from its records. As the CLI reported
 it, with no tokens, no cost, no API time and no credential found (`apiKeySource`
 `none`). Whether a connection was opened is not shown; no socket evidence was
 kept. Such a run ends as a failed receipt, its lease and slot are released, and
@@ -777,7 +781,8 @@ each start the provider reported two turns (`num_turns` 2), and its records hold
 one model response: one assistant message id, no cache read that a second request
 would show, one model, no retry. "One model call per start" is read from those
 records and is not shown by network evidence. The two starts cost USD 0.037448
-together, as the provider reported it. Not shown live: two workers in parallel, a
+together, as the provider reported it. The native supervisor of that run was a
+local build of main's Go source, not a release artifact. Not shown live: two workers in parallel, a
 rate limit, a timeout, a cancel, discovery on PATH, the Host-known step of the
 runtime rule, macOS and Linux.
 

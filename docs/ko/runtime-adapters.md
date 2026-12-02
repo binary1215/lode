@@ -574,7 +574,9 @@ Claude Code는 소스가 공개되지 않았고 자주 갱신되므로, 이 계�
 환경(MCP 서버 또는 CLI)의 `CLAUDE_CODE_EXECPATH`가 가리키는 실행 파일을 같은 검사로
 시도합니다. 데스크톱 앱에 포함되어 설치되어 PATH에 `claude`가 없는 경우가 그렇습니다.
 그 이름은 `claude.exe`(다른 운영체제에서는 `claude`)의 절대 경로여야 하고, 자기 폴더로
-범위를 좁힌 같은 탐색을 거칩니다. 두 출처 모두 그런 실행 파일을 주지 못하면 준비는 두
+범위를 좁힌 같은 탐색을 거칩니다. PATH에서는 첫 후보만 봅니다. shim이 있는 폴더가 실제
+`claude.exe`가 있는 폴더보다 앞에 있으면 Lode는 PATH를 건너뛰고 지정된 실행 파일을 쓰거나,
+지정된 것이 없으면 거부합니다. 두 출처 모두 그런 실행 파일을 주지 못하면 준비는 두
 출처 각각의 이유를 밝혀 거부합니다. 계획은 어느 출처가 실행 파일을 찾았는지
 (`executableSource`: `path` 또는 `claude-code-execpath`), PATH를 건너뛰었다면 그
 이유(`pathPassedOver`)를 기록합니다. 어떤 도구 입력도 두 출처를 정할 수 없습니다. 명령
@@ -605,7 +607,8 @@ claude --print --output-format stream-json --verbose --no-session-persistence
 어댑터의 provider 환경보다 엄격합니다. 데스크톱 앱이나 호출한 세션의 로그인은 넘어오지
 않습니다. 확인한 PC에서는 데스크톱 앱의 세션이 동작하는 동안에도 독립 CLI에는 자기
 로그인이 없었고, 구성대로 한 번 시작한 실행은 provider의 "Not logged in" 거부로
-끝났습니다. CLI가 보고한 대로 토큰·비용·API 시간이 모두 0이었고 credential도 찾지
+끝났습니다. 그 시작은 Lode의 job 밖에서 구성대로 provider를 직접 시작한 것이며, 테스트의
+job 결과는 그 기록을 재현한 것입니다. CLI가 보고한 대로 토큰·비용·API 시간이 모두 0이었고 credential도 찾지
 못했습니다(`apiKeySource` `none`). 연결이 열렸는지는 확인되지 않았습니다. socket
 증거를 남기지 않았습니다. 이런 실행은 실패 receipt로 끝나고, lease와 자리는 풀리며,
 job 상태와 worker 통합은 할 일을 알려 줍니다. 자기 터미널에서 독립 Claude Code CLI로
@@ -676,7 +679,8 @@ CLI에서 `runtime: "claude"`로, 하나는 stdio MCP에서 runtime을 지정하
 응답이 하나 있습니다. assistant message id 하나, 두 번째 요청이라면 보였을 cache 읽기
 없음, 모델 하나, 재시도 없음입니다. "시작마다 모델 호출 한 번"은 이 기록에서 읽은
 것이며 네트워크 증거로 확인한 것이 아닙니다. 두 시작의 비용은 provider가 보고한 대로
-합계 USD 0.037448입니다. 실제 실행으로 확인하지 않은 것은 두 worker의 병렬 실행, 요청
+합계 USD 0.037448입니다. 그 실행의 native supervisor는 release 산출물이 아니라 main의 Go
+소스를 로컬에서 빌드한 것이었습니다. 실제 실행으로 확인하지 않은 것은 두 worker의 병렬 실행, 요청
 한도, 시간 초과, 취소, PATH에서의 탐색, runtime 규칙 중 Host를 아는 단계, macOS와
 Linux입니다.
 
