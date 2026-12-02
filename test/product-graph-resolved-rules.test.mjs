@@ -8,7 +8,7 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { buildProductGraph } from "../scripts/lib/world/product-graph.mjs";
-import { RESOLVED_RULES } from "../scripts/lib/world/product-graph-extraction.mjs";
+import { extractProductGraphCode, RESOLVED_RULES } from "../scripts/lib/world/product-graph-extraction.mjs";
 
 const RULES = { schemaVersion: 1, kind: "LodeProductGraphEntryRules", rules: [] };
 
@@ -34,7 +34,7 @@ function build(t, files) {
   const byRule = Object.fromEntries(calls.resolvedByRule.filter((item) => item.count).map((item) => [item.rule, item.count]));
   const edges = graph.edges.filter((edge) => edge.type === "call").map((edge) => `${edge.from} -> ${edge.to}`);
   const reasonOf = (callee) => calls.byReason.filter((reason) => reason.callees.some((item) => item.callee === callee)).map((reason) => reason.reason);
-  return { result, graph, check, calls, byRule, edges, reasonOf };
+  return { result, graph, check, calls, byRule, edges, reasonOf, sourceRoot: path.join(base, "source") };
 }
 
 const lines = (...items) => `${items.join("\n")}\n`;
@@ -176,8 +176,14 @@ test("E1: the list has the 21 rules in a fixed order, and every rule has a case"
 
 for (const [rule, { files, expected }] of Object.entries(CASES))
   test(`E1: a call resolved by ${rule} is counted under it, and the counts add up to the resolved calls`, (t) => {
-    const { calls, byRule } = build(t, files);
+    const { calls, byRule, sourceRoot } = build(t, files);
     assert.deepEqual(byRule, expected);
+    // The extraction itself counts under the 21 keys only: never an untagged call.
+    const raw = extractProductGraphCode({ sourceRoot }).resolvedByRule;
+    assert.deepEqual(
+      raw.map((item) => item.rule),
+      RESOLVED_RULES.map((item) => item.key),
+    );
     assert.deepEqual(
       calls.resolvedByRule.map((item) => item.rule),
       RESOLVED_RULES.map((item) => item.key),
@@ -355,6 +361,15 @@ test("shape 1: a Python import inside a function is seen only there and in the f
       "    x = helper()",
       "    return x",
     ),
+    "app/branch.py": lines(
+      "def d(fast):",
+      "    if fast:",
+      "        from app.one import helper",
+      "    else:",
+      "        from app.two import helper",
+      "    x = helper()",
+      "    return x",
+    ),
   });
   // Was: local.py#second -> one.py#helper.
   assert(edges.includes("app/local.py#first -> app/one.py#helper"));
@@ -367,11 +382,15 @@ test("shape 1: a Python import inside a function is seen only there and in the f
   // Module level and again inside a function: inside, the inner one; elsewhere, the outer one.
   assert(edges.includes("app/both.py#a -> app/two.py#helper"));
   assert(edges.includes("app/both.py#b -> app/one.py#helper"));
-  // Two imports at module level (a fallback): which one a call sees is not
-  // decided by the facts, so none is chosen.
-  assert(!edges.some((edge) => edge.startsWith("app/fallback.py#c ->")));
-  // second's call and the fallback's call each end under an existing reason.
-  assert.deepEqual(reasonOf("helper").sort(), ["ambiguous", "declared-elsewhere"]);
+  // Several imports of one name in one scope (a fallback at module level, an
+  // if/else in one function): as on main, the one the scan lists last. A
+  // stated limit, not a decision about which one runs.
+  assert(edges.includes("app/fallback.py#c -> app/two.py#helper"));
+  assert(!edges.includes("app/fallback.py#c -> app/one.py#helper"));
+  assert(edges.includes("app/branch.py#d -> app/two.py#helper"));
+  assert(!edges.includes("app/branch.py#d -> app/one.py#helper"));
+  // second's call ends under an existing reason; no call is counted ambiguous.
+  assert.deepEqual(reasonOf("helper"), ["declared-elsewhere"]);
 });
 
 test("shape 1 in JavaScript: a require inside a function is seen only there", (t) => {

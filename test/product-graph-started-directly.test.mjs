@@ -454,3 +454,14 @@ test("builds made before these lists still read: the lists are simply absent", (
   assert.equal(unreached.status, "answered");
   assert.doesNotMatch(unreached.text, /그중 실행 표시|읽지 않는 언어/);
 });
+
+test("a top-level for await block is not a function body; a subshell's cd stops the reading too", (t) => {
+  const source = tree(t, {
+    "loop.mjs": "function start() {\n  return 1;\n}\nfor await (const item of []) {\n  if (import.meta.main) start(item);\n}\n",
+    "package.json": '{ "name": "k", "scripts": { "paren": "(cd svc && node run.mjs && echo done)" } }\n',
+    "run.mjs": "export function rootRun() {\n  return 1;\n}\n",
+    "svc/run.mjs": "export function svcRun() {\n  return 1;\n}\n",
+  });
+  const { check } = build(t, source, []);
+  assert.deepEqual(signsOf(check.lists.startedDirectly), { "loop.mjs": ["모듈 실행 비교 loop.mjs:5"] });
+});

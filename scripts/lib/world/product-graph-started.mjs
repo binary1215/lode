@@ -69,7 +69,7 @@ export const STARTED_DIRECTLY_SIGNS = Object.freeze([
     자리: "매니페스트",
     파일: "package.json",
     항목: "scripts",
-    설명: "package.json scripts 값을 공백과 &&, ||, ;, |로 나눈 낱말 하나가, 그 매니페스트 폴더 기준으로 읽은 코드 파일의 경로다 (따옴표 한 쌍으로 감싼 낱말은 따옴표를 떼고 본다. 폴더를 바꾸는 cd·pushd 낱말 뒤의 낱말은 읽지 않는다). 명령이 그 파일을 적었다는 것만 읽는다",
+    설명: "package.json scripts 값을 공백과 &&, ||, ;, |로 나눈 낱말 하나가, 그 매니페스트 폴더 기준으로 읽은 코드 파일의 경로다 (따옴표 한 쌍으로 감싼 낱말은 따옴표를 떼고 본다. 폴더를 바꾸는 cd·pushd 낱말 뒤의 낱말은 읽지 않는다. 서브셸의 괄호는 낱말에서 떼고 본다). 명령이 그 파일을 적었다는 것만 읽는다",
   }),
 ]);
 
@@ -153,7 +153,8 @@ const lineOfIndex = (text, index) => {
 // or anonymous function, a method, or an arrow function (block or expression
 // body). Read from brackets only; a block of if, for, while, switch, catch,
 // with, try, else, a class body or an object literal is not a function.
-const NOT_FUNCTION_HEADS = new Set(["if", "for", "while", "switch", "catch", "with"]);
+// "await" heads the loop of "for await (…) {".
+const NOT_FUNCTION_HEADS = new Set(["if", "for", "while", "switch", "catch", "with", "await"]);
 function insideFunction(view, index) {
   const openers = [];
   for (let at = 0; at < index; at += 1) {
@@ -361,7 +362,9 @@ export function readStartedDirectlySigns({ code, manifests, readText, maskOf, st
         if (typeof value !== "string") continue;
         const line = keyLines.get(name) ?? 1;
         for (const raw of value.split(/&&|\|\||;|\||\s+/)) {
-          const token = /^(["'])(.*)\1$/.exec(raw)?.[2] ?? raw;
+          // A subshell's parentheses are not part of the word: "(cd x" is cd.
+          const bare = raw.replace(/^\(+/, "").replace(/\)+$/, "");
+          const token = /^(["'])(.*)\1$/.exec(bare)?.[2] ?? bare;
           // After a word that changes the folder, the words are not read:
           // a path there is not relative to the manifest's folder.
           if (token === "cd" || token === "pushd") break;

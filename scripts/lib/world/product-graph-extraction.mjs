@@ -716,7 +716,7 @@ function buildCodeLayer(sourceRoot, files, excludes, projectGlobals = null) {
   // visible at its line, or null for none); by default the file's.
   const throughModules = (relative, segments, binding = bindingsOf.get(relative)?.get(segments[0])) => {
     if (analyses.get(relative)?.language !== "python" || segments.length < 2) return null;
-    if (!binding || binding.ambiguous) return null;
+    if (!binding) return null;
     const find = (specifier) => resolveModule(relative, specifier, "python", fileSet);
     let specifier;
     if (binding.namespace) {
@@ -1420,21 +1420,20 @@ function importStatementScopes(analysis) {
 // The imports a call at a line sees: for each name, the bindings whose
 // statements stand in the innermost scope holding the line (module level when
 // none does). A binding whose statement was not found reads as module level,
-// as before. Two different bindings there, each found at its own statement:
-// { ambiguous } (never one chosen). When one of them was not found at a
-// statement (a binding the scan read from text Lode cannot place), the file's
-// binding stands, as before.
+// as before. Several imports of one name in that same scope (a fallback in
+// try/except, if/else): the one the shared scan lists last, as before. That
+// is a stated limit: which of them a call really sees is not decided.
 function visibleBindings(analysis) {
   if (!analysis.bindingScopes) {
     const sites = importStatementScopes(analysis);
     const byLocal = new Map();
+    // In the scan's order, so the last entry of a scope is the file-wide
+    // binding (the last one listed) whenever every import stands there.
     for (const binding of analysis.semanticFacts.bindings) {
       if (!byLocal.has(binding.local)) byLocal.set(binding.local, []);
-      const scopes = sites.get(`${binding.local}\0${binding.specifier}`);
-      for (const scope of scopes || [null]) byLocal.get(binding.local).push({ binding, scope, located: Boolean(scopes) });
+      for (const scope of sites.get(`${binding.local}\0${binding.specifier}`) || [null]) byLocal.get(binding.local).push({ binding, scope });
     }
     analysis.bindingScopes = byLocal;
-    analysis.fileBindings = new Map(analysis.semanticFacts.bindings.map((binding) => [binding.local, binding]));
   }
   const byLocal = analysis.bindingScopes;
   return (line) => ({
@@ -1448,10 +1447,7 @@ function visibleBindings(analysis) {
       const seen = entries.filter((entry) =>
         best ? entry.scope === best || (entry.scope && entry.scope.line === best.line && entry.scope.endLine === best.endLine) : entry.scope === null,
       );
-      const distinct = new Map(seen.map((entry) => [`${entry.binding.specifier}\0${entry.binding.imported}\0${entry.binding.namespace}`, entry.binding]));
-      if (!distinct.size) return undefined;
-      if (distinct.size === 1) return [...distinct.values()][0];
-      return seen.every((entry) => entry.located) ? { ambiguous: true } : analysis.fileBindings.get(name);
+      return seen.at(-1)?.binding;
     },
   });
 }
@@ -1609,8 +1605,6 @@ function resolveCall(relative, analysis, call, bindings, context) {
     const top = as(pick(relative, callee), "file-declaration") || as(valueAt(relative, callee), "file-value");
     if (top) return top;
     const binding = bindings.get(callee);
-    // Several imports of this name could be the one this call sees.
-    if (binding?.ambiguous) return { reason: "ambiguous" };
     if (binding && !binding.namespace) {
       const outcome = imported(binding, callee);
       if (!outcome.place) return outcome;
@@ -1652,9 +1646,7 @@ function resolveCall(relative, analysis, call, bindings, context) {
   const classNamed = (name) => {
     // Python: "mod.Store" through a binding that names a module (2.2).
     if (name.includes(".")) {
-      const head = bindings.get(name.split(".")[0]);
-      if (head?.ambiguous) return null;
-      const walk = throughModules(relative, name.split("."), head ?? null);
+      const walk = throughModules(relative, name.split("."), bindings.get(name.split(".")[0]) ?? null);
       if (!walk?.module || walk.rest.length !== 1) return null;
       const place = follow(walk.module, walk.rest[0]);
       return place && unique(place.module, place.name)?.kind === "class" ? place : null;
@@ -1663,7 +1655,7 @@ function resolveCall(relative, analysis, call, bindings, context) {
     const here = nested(name) || pick(relative, name);
     if (here?.target?.kind === "class") return { module: relative, name: here.target.qualifiedName };
     const binding = bindings.get(name);
-    if (binding && !binding.ambiguous && !binding.namespace) {
+    if (binding && !binding.namespace) {
       const outcome = imported(binding, name);
       if (outcome.place && unique(outcome.place.module, outcome.place.name)?.kind === "class") return outcome.place;
     }
@@ -1681,9 +1673,8 @@ function resolveCall(relative, analysis, call, bindings, context) {
   if (language === "python" && call.member) return unknownMember(member);
   const chain = call.chain || [head, member];
   // The import of the head this call sees (a function-local import is seen
-  // only inside its function); several possible ones are not chosen between.
+  // only inside its function).
   const headBinding = bindings.get(chain[0]);
-  if (headBinding?.ambiguous) return { reason: "ambiguous" };
   if (language === "python" && chain.length > 2) {
     // A longer name either walks modules from its head or stays unresolved:
     // it never falls back to the binding of its second-to-last segment.
@@ -1696,7 +1687,6 @@ function resolveCall(relative, analysis, call, bindings, context) {
     if (walk) return inModule(walk);
   }
   const binding = bindings.get(head);
-  if (binding?.ambiguous) return { reason: "ambiguous" };
   if (binding?.namespace) {
     // A namespace import: the member is a name of that module (through re-exports).
     if (isExternalSpecifier(relative, binding.specifier, language, fileSet)) return { reason: "external-import" };
