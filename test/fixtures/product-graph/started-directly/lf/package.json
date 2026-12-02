@@ -1,0 +1,18 @@
+{
+  "name": "kit",
+  "bin": { "kit": "bin/kit.mjs" },
+  "scripts": {
+    "report": "node tools/report.mjs --out=dist/a.js",
+    "again": "node ./tools/report.mjs",
+    "sync": "python3 tools/sync.py && echo done",
+    "quoted": "node \"tools/legacy.cjs\"",
+    "solo": "node tools/only-manifest.mjs",
+    "glob": "node tools/*.mjs",
+    "var": "node $ROOT/tools/url-first.mjs",
+    "flag": "node --import=tools/plain.cjs x",
+    "test": "node tests/check.test.mjs",
+    "self": "node bin/kit.mjs",
+    "shell": "sh near/launch.sh",
+    "outside": "node ../elsewhere/run.mjs"
+  }
+}

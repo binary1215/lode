@@ -595,6 +595,28 @@ export function verifyProductGraphRules(document) {
       verifyUiBindingPattern(rule, where, { allowKind: true });
       continue;
     }
+    // 실행 표시 (G2 part B): files that carry a started-directly sign become
+    // 기능 of this kind, one per file, the file as 처리 코드, id <종류>:<path>.
+    if (rule["실행 표시"] !== undefined) {
+      if (rule["실행 표시"] !== true) invalid(`${where}.실행 표시는 true만 쓸 수 있다`);
+      if (!["cli", "tool"].includes(rule["종류"])) invalid(`${where}: 실행 표시 규칙의 종류는 cli 또는 tool이다`);
+      for (const key of ["파일", "패턴", "처리 코드", "분기"])
+        if (rule[key] !== undefined) invalid(`${where}: 실행 표시 규칙은 ${key}을 쓰지 않는다 (파일마다 기능 하나, 파일 전체가 처리 코드다)`);
+      if (rule["입구"] !== undefined) invalid(`${where}: 실행 표시 규칙은 입구를 쓰지 않는다 (입구는 패턴 규칙이나 종류만 적은 규칙에 쓴다)`);
+      for (const key of Object.keys(rule)) if (!["종류", "처리", "판단", "설명", "실행 표시", "폴더"].includes(key)) invalid(`${where}에 모르는 항목 ${key}`);
+      if (rule["판단"] !== undefined && rule["판단"] !== true) invalid(`${where}.판단은 true만 쓸 수 있다`);
+      if (rule["처리"] !== undefined && !HANDLINGS.includes(rule["처리"])) invalid(`${where}.처리는 ${HANDLINGS.join(", ")} 중 하나여야 한다`);
+      if (rule["설명"] !== undefined && (typeof rule["설명"] !== "string" || rule["설명"].length > 500)) invalid(`${where}.설명은 500자 이하 글자다`);
+      const folders = rule["폴더"];
+      if (folders !== undefined) {
+        if (!Array.isArray(folders) || !folders.length || folders.length > ENTRY_CODE_MAX)
+          invalid(`${where}.폴더는 1~${ENTRY_CODE_MAX}개의 배열이다 (소스 루트 전체면 폴더를 적지 않는다)`);
+        for (const folder of folders)
+          if (typeof folder !== "string" || !safeRelative(folder.replace(/\/$/, "")))
+            invalid(`${where}.폴더는 소스 루트 안의 상대 경로다 (., .., 절대 경로는 쓰지 않는다): ${JSON.stringify(folder)}`);
+      }
+      continue;
+    }
     for (const key of Object.keys(rule))
       if (!["종류", "처리", "판단", "설명", "파일", "패턴", "처리 코드", "입구", "분기"].includes(key)) invalid(`${where}에 모르는 항목 ${key}`);
     // 분기 (2.9): only on a pattern rule whose 처리 코드 is the enclosing code.

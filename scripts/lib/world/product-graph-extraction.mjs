@@ -12,6 +12,7 @@ import { bracketPairs, dynamicImports, findRow, lineStarts, rowNames, statementC
 import { effectiveGlobals } from "./product-graph-builtins.mjs";
 import { bindingAt, definedMemberNames, javascriptFacts, pythonFacts } from "./product-graph-scopes.mjs";
 import { failCode as fail } from "../core/errors.mjs";
+import { readStartedDirectlySigns, startedDirectlyList } from "./product-graph-started.mjs";
 
 const compare = (left, right) => (left < right ? -1 : left > right ? 1 : 0);
 // Size (4.1, 4.2), all judgement: the files a build would read, a safety stop
@@ -40,6 +41,8 @@ const CODE_LANGUAGES = Object.freeze({
   ".mts": "typescript",
   ".py": "python",
 });
+// The extensions read as code: what the G3 list of other languages must not hold.
+export const PRODUCT_GRAPH_CODE_EXTENSIONS = Object.freeze(Object.keys(CODE_LANGUAGES));
 // Hidden directories that can hold entry configuration; other dot-directories
 // (.git, caches, Lode's own store) are not product code.
 const KEPT_HIDDEN_DIRECTORIES = new Set([".claude", ".codex", ".claude-plugin", ".codex-plugin"]);
@@ -1634,7 +1637,22 @@ export function effectiveEntryRules(projectRules) {
   const rules = BUILT_IN_ENTRY_RULES.map((rule) => ({ ...rule, 출처: "기본" }));
   const patterns = [];
   const ui = new Map(BUILT_IN_UI_PATTERNS.map((entry) => [entry.이름, { ...entry, 출처: "기본" }]));
+  // Files that carry a started-directly sign, one 기능 per file (G2 part B).
+  // Without 처리 the kind's handling applies, decided when the 기능 is made.
+  const started = [];
   for (const rule of projectRules?.rules || []) {
+    if (rule["실행 표시"] === true) {
+      started.push({
+        종류: rule["종류"],
+        ...(rule["처리"] ? { 처리: rule["처리"] } : {}),
+        판단: true,
+        설명: rule["설명"] || "",
+        "실행 표시": true,
+        ...(rule["폴더"] ? { 폴더: rule["폴더"].map((item) => item.replace(/\/$/, "")) } : {}),
+        출처: "프로젝트",
+      });
+      continue;
+    }
     if (rule["종류"] === "프론트" && (rule["모양"] !== undefined || rule["메서드"] !== undefined)) {
       const { 종류, ...entry } = rule;
       ui.set(rule["이름"], { 판단: true, ...entry, 출처: "프로젝트" });
@@ -1663,7 +1681,7 @@ export function effectiveEntryRules(projectRules) {
     base.출처 = "기본 + 프로젝트";
   }
   const markers = [...BUILT_IN_UI_MARKERS, ...(projectRules?.["화면 코드 표시"] || []).map((entry) => ({ ...entry, 출처: "프로젝트" }))];
-  return { rules, patterns, uiPatterns: [...ui.values()], uiMarkers: markers, uiFiles: [...(projectRules?.["화면 파일"] || [])] };
+  return { rules, patterns, started, uiPatterns: [...ui.values()], uiMarkers: markers, uiFiles: [...(projectRules?.["화면 파일"] || [])] };
 }
 
 // One mechanism for every UI binding pattern: reads each table entry against
@@ -1889,7 +1907,7 @@ function extractWithReadLog({ sourceRoot, projectRules }) {
   const excludes = (projectRules?.source?.["제외"] || []).map((item) => item.replace(/\/$/, ""));
   const included = (projectRules?.source?.["포함"] || []).map((item) => item.replace(/\/$/, ""));
   const skipped = new Map();
-  const { rules, patterns, uiPatterns, uiMarkers, uiFiles } = effectiveEntryRules(projectRules);
+  const { rules, patterns, started, uiPatterns, uiMarkers, uiFiles } = effectiveEntryRules(projectRules);
   const selection = selectSource(walkSource(root, excludes, skipped), {
     named: [...patterns.flatMap((rule) => rule.파일 || []), ...uiFiles, ...rules.flatMap((rule) => (rule.입구 || []).map((id) => id.split("#")[0]))],
     uiExtensions: new Set([...uiPatterns, ...uiMarkers].flatMap((entry) => entry["확장자"] || []).map((item) => item.toLowerCase())),
@@ -2064,6 +2082,9 @@ function extractWithReadLog({ sourceRoot, projectRules }) {
 
   // tool / cli by project pattern rules.
   const rowsOf = new Map();
+  // The files each 기능 id's pattern matches came from (table rows apart):
+  // an id matched in more than one file is listed (G2 part C).
+  const patternFilesOf = new Map();
   const branchMatches = [];
   const partlyResolved = [];
   for (const rule of patterns) {
@@ -2089,6 +2110,8 @@ function extractWithReadLog({ sourceRoot, projectRules }) {
           if (row.partial) partlyResolved.push({ id, position, reason: `일부만 풀림: ${row.partial}` });
           continue;
         }
+        if (!patternFilesOf.has(id)) patternFilesOf.set(id, []);
+        patternFilesOf.get(id).push(position);
         const handler = rule["처리 코드"] === "파일" ? fileNode(relative) : enclosingCode(code, relative, line) || fileNode(relative);
         // 분기 (2.9): the 기능 of this rule that share one function differ by a branch.
         if (rule.분기 && rule["처리 코드"] === "줄을 감싼 코드" && handler !== relative)
@@ -2111,6 +2134,43 @@ function extractWithReadLog({ sourceRoot, projectRules }) {
       code.references.set(key, { type: "callback", from: callback.from, to: callback.to, source: { path: callback.file, line: callback.line }, count: 0 });
     code.references.get(key).count += 1;
     (code.references.get(key).allLines ??= new Set()).add(callback.line);
+  }
+  // 실행 표시 (G2): the signs that a read code file or a manifest declares the
+  // file to be started directly, read once from text. Part B rules take the
+  // files with a sign after every other rule has run, so "already some 기능's
+  // 처리 코드" does not depend on where a rule stands in the table.
+  const startedSigns = readStartedDirectlySigns({
+    code,
+    manifests: entryFiles,
+    readText: (relative) => readText(root, relative),
+    maskOf: maskOfAnalysis,
+    strictView: (analysis) => viewOfAnalysis(analysis, "strict"),
+    topLevel: (relative, line) => enclosingCode(code, relative, line) === relative,
+  });
+  const takenByStarted = new Set();
+  const handledNow = new Set([...functions.values()].flatMap((entry) => entry.handlers));
+  for (const rule of started) {
+    const inFolders = (file) => !rule.폴더 || rule.폴더.some((folder) => file.startsWith(`${folder}/`));
+    const candidates = [...startedSigns.keys()].filter(inFolders).sort(compare);
+    if (!candidates.length) {
+      ruleIssues.push({ 종류: rule.종류, path: rule.폴더 ? rule.폴더.join(", ") : "(소스 루트 전체)", reason: "실행 표시가 있는 파일이 없음" });
+      continue;
+    }
+    for (const file of candidates) {
+      // A file some 기능 already has as 처리 코드 (another rule, or an
+      // earlier 실행 표시 rule) gets no second 기능.
+      if (handledNow.has(file)) continue;
+      const id = `${rule.종류}:${file}`;
+      if (functions.has(id)) {
+        ruleIssues.push({ 종류: rule.종류, path: file, reason: `같은 ID의 기능 ${id}이 다른 규칙에서 이미 나와 합치지 않음` });
+        continue;
+      }
+      const signs = startedSigns.get(file);
+      const own = signs.find((item) => item.path === file) || signs[0];
+      addFunction({ id, kind: rule.종류, position: { path: own.path, line: own.line }, handler: fileNode(file), rule });
+      handledNow.add(file);
+      takenByStarted.add(file);
+    }
   }
   // framework-invoked: a file run by its path, and a bare import.
   const runByPath = pathReferences(code);
@@ -2230,8 +2290,19 @@ function extractWithReadLog({ sourceRoot, projectRules }) {
     }))
     .sort((a, b) => compare(a.id, b.id));
   assertUniqueIds([...codeNodes, ...functionNodes]);
+  const reach = reachClosure(code, functionNodes);
+  const declarations = new Set();
+  for (const analysis of code.analyses.values()) for (const symbol of analysis.symbols) declarations.add(symbol.id);
   return {
-    rules: { 기본과프로젝트: rules, 패턴: patterns, "UI 연결 패턴": uiPatterns, "화면 코드 표시": uiMarkers, "화면 파일": uiFiles },
+    rules: {
+      기본과프로젝트: rules,
+      패턴: patterns,
+      "UI 연결 패턴": uiPatterns,
+      "화면 코드 표시": uiMarkers,
+      "화면 파일": uiFiles,
+      // Only a table that has such a rule shows it (G2 part B).
+      ...(started.length ? { "실행 표시": started } : {}),
+    },
     codeNodes,
     functionNodes,
     references: [...code.references.values()].sort((a, b) => compare(a.from, b.from) || compare(a.to, b.to) || compare(a.type, b.type)),
@@ -2241,6 +2312,12 @@ function extractWithReadLog({ sourceRoot, projectRules }) {
     multiRowFunctions: [...rowsOf.entries()]
       .filter(([, rows]) => rows.size > 1)
       .map(([id, rows]) => ({ id, positions: [...rows.values()].sort((a, b) => compare(a.path, b.path) || a.line - b.line) }))
+      .sort((a, b) => compare(a.id, b.id)),
+    // 기능 whose pattern matches (table rows apart, from any rule) came from
+    // more than one file: one id, every match's 처리 코드 (G2 part C).
+    multiFileFunctions: [...patternFilesOf.entries()]
+      .filter(([, positions]) => new Set(positions.map((item) => item.path)).size > 1)
+      .map(([id, positions]) => ({ id, positions: positions.sort((a, b) => compare(a.path, b.path) || a.line - b.line) }))
       .sort((a, b) => compare(a.id, b.id)),
     tableRowRules: patterns.filter((rule) => rule["처리 코드"] === "항목").length,
     partlyResolvedRows: partlyResolved.sort((a, b) => compare(a.id, b.id) || compare(a.position.path, b.position.path) || a.position.line - b.position.line),
@@ -2262,7 +2339,18 @@ function extractWithReadLog({ sourceRoot, projectRules }) {
     outOfScope: outOfScope.sort((a, b) => compare(a.id, b.id)),
     ruleIssues,
     notLookedAt: notLookedAt(files, code, skipped),
-    unreachedCode: unreachedCode(code, functionNodes, extraCodeNodes),
+    unreachedCode: unreachedCode(code, functionNodes, extraCodeNodes, reach),
+    // Files with a 실행 표시 that no 기능 reaches (G2 part A): a report, kept
+    // out of graph.json and every hash.
+    startedDirectly: startedDirectlyList({
+      signs: startedSigns,
+      reached: reach.visited,
+      edges: reach.edges,
+      constructors: reach.constructors,
+      declarations,
+      taken: takenByStarted,
+      takenRules: started.length,
+    }),
     scannedFiles: files.length,
     // Size (4.3a, 4.4): files to read, the data-like folders left out, those
     // source.포함 kept, and the limits.
@@ -3146,7 +3234,29 @@ function notLookedAt(files, code, skipped) {
 // that file is reached only through a resolved reference. Reaching a class
 // reaches its constructor (__init__ / constructor). "Not reached" means no
 // resolved path was found, not that the code is dead.
-function unreachedCode(code, functionNodes, extraCodeNodes) {
+function unreachedCode(code, functionNodes, extraCodeNodes, reach = reachClosure(code, functionNodes)) {
+  const { visited } = reach;
+  const files = [];
+  for (const [relative, analysis] of code.analyses) {
+    const unreached = analysis.symbols.filter((symbol) => !visited.has(symbol.id)).map((symbol) => symbol.id);
+    const anyReached = visited.has(relative) || analysis.symbols.some((symbol) => visited.has(symbol.id));
+    if (!unreached.length && anyReached) continue;
+    files.push({ path: relative, nothingReached: !anyReached, declarations: unreached });
+  }
+  files.sort((a, b) => b.declarations.length - a.declarations.length || compare(a.path, b.path));
+  return {
+    declarations: files.reduce((sum, file) => sum + file.declarations.length, 0),
+    filesNothingReached: files.filter((file) => file.nothingReached).length,
+    filesPartlyReached: files.filter((file) => !file.nothingReached).length,
+    files,
+    startedFrom: functionNodes.reduce((sum, entry) => sum + entry.handlers.length + entry.entries.length, 0),
+    extraCodeNodes: extraCodeNodes.size,
+  };
+}
+
+// The reach closure itself, with the edges it follows: closed under them, so
+// a walk that does not enter it finds exactly what it does not reach (G2).
+function reachClosure(code, functionNodes) {
   const edges = new Map();
   // A boundary (경계) is not followed, nor any reference across it.
   const crossing = new Set(
@@ -3175,22 +3285,7 @@ function unreachedCode(code, functionNodes, extraCodeNodes) {
     visited.add(id);
     queue.push(...(edges.get(id) || []), ...(constructors.get(id) || []));
   }
-  const files = [];
-  for (const [relative, analysis] of code.analyses) {
-    const unreached = analysis.symbols.filter((symbol) => !visited.has(symbol.id)).map((symbol) => symbol.id);
-    const anyReached = visited.has(relative) || analysis.symbols.some((symbol) => visited.has(symbol.id));
-    if (!unreached.length && anyReached) continue;
-    files.push({ path: relative, nothingReached: !anyReached, declarations: unreached });
-  }
-  files.sort((a, b) => b.declarations.length - a.declarations.length || compare(a.path, b.path));
-  return {
-    declarations: files.reduce((sum, file) => sum + file.declarations.length, 0),
-    filesNothingReached: files.filter((file) => file.nothingReached).length,
-    filesPartlyReached: files.filter((file) => !file.nothingReached).length,
-    files,
-    startedFrom: functionNodes.reduce((sum, entry) => sum + entry.handlers.length + entry.entries.length, 0),
-    extraCodeNodes: extraCodeNodes.size,
-  };
+  return { visited, edges, constructors };
 }
 
 // Two nodes never share an ID: a clash is a defect in ID construction, so the

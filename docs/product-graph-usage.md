@@ -54,7 +54,9 @@ If the document changed after the digest was taken, the approval is refused. Edi
 - **처음 쓸 때 — 빠진 입력** appears only when a document the checks need is missing or not yet approved: each line names the input, the checks and lists it unlocks, and the next step. The checks below it still end in 검사 못 함 with the same reason.
 - **이 그래프가 답하지 못하는 것** comes first. Read it before the findings: it says how much of the code was resolved, what is not extracted, what the UI scan cannot see, that nothing was run, and which documents this run used.
 - **어느 기능에서도 닿지 않는 코드** lists declarations no 기능 reaches through resolved references, most-affected files first. With few resolved calls, many entries are expected; an entry is a question for a reader (a missing 기능, or dead code), not a verdict.
-- **하나로 정하지 못한 호출** gives one count per reason and what would settle it; the limits block puts the calls in three numbers: all, those that cannot be product code or go to modules outside the product, and of the rest how many resolved. **코드로 읽지 않은 파일** counts what was not looked at, so a gap in coverage is visible.
+- **실행 표시가 있는데 어느 기능에서도 닿지 않는 파일** lists code files that say they are a program of their own but that no 기능 reaches; see Files started directly below. The list above it gains one line with how much of the unreached code sits behind them.
+- **하나로 정하지 못한 호출** gives one count per reason and what would settle it; the limits block puts the calls in three numbers: all, those that cannot be product code or go to modules outside the product, and of the rest how many resolved. **코드로 읽지 않은 파일** counts what was not looked at, so a gap in coverage is visible. Its line on code in languages Lode does not read counts files by a fixed list of extensions (Go, Rust, Java, C and C++, C#, Ruby, PHP, shell scripts and others), so an extension missing from that list is not counted: zero does not mean there is none. Files in data folders that were left out are not counted there either.
+- **여러 파일의 패턴 일치에서 나온 기능** lists a 기능 whose pattern rules matched the same name in more than one file. The matches become one 기능 that uses every match's 처리 코드; if the pattern caught different things under one name, narrow it.
 - **사라진 기능의 뜻** lists 뜻 lines whose 기능 is gone, usually after a rename: move the line to the new ID by hand. A build never edits `기능 뜻.md`.
 - **경로로 실행으로 읽은 곳** lists every place read as running or loading a file by its path (framework-invoked). It is read from text: read the sites and correct a wrong one with a rule. Paths that fit several files are counted, not linked.
 - **규칙이 가리키는 코드가 없음** and **규칙이 낡음 — …** are rule issues: an 입구, 대상 or 선언 that is not a 코드 node, a 파일 that is not scanned code, 글 on no code line, or a 빼는 연결 that removes nothing. They are listed and never stop a build.
@@ -217,6 +219,30 @@ write the rule in `호출 방식 표.json`:
 ```
 
 `cli:save` then has `saveFile` as its 처리 코드 and `cli:export` has `runExport`. Make the pattern match the row's own key, not a mention of a command elsewhere; a 기능 found in more than one row is listed so you can tighten it.
+
+## Files started directly
+
+Reach starts only from 기능, so a script that a person starts by hand, and everything behind it, shows up as code no 기능 reaches. The build lists such files under **실행 표시가 있는데 어느 기능에서도 닿지 않는 파일**, when the file or a manifest says the file is a program of its own (a 실행 표시). Lode only reads these signs; it runs nothing. The signs for the languages read today:
+
+| Sign | What counts |
+|---|---|
+| 파이썬 실행 조건 | `if __name__ == "__main__":` at the start of a line, not indented, in code (either quote, with or without spaces around `==`, a call on the same line and a trailing comment are fine). Not: `"__main__" == __name__`, `!=`, parentheses around the test, a guard inside a function or another block, or the text in a string, docstring or comment |
+| 모듈 실행 비교 | In JavaScript or TypeScript, outside any function: `require.main === module` (or `==`), `import.meta.main`, or one `===`/`==` comparison on one line between `process.argv[1]` and the module's own location (`import.meta.url`, `import.meta.filename`, `__filename`), also through conversions such as `fileURLToPath(...)`. Not: `!==`, `!import.meta.main`, `module === require.main`, the same inside a function, in a string, a template or a comment, or a comparison spread over several lines |
+| 패키지 실행 모듈 | A Python `__main__.py` |
+| 인터프리터 줄 | The first line of a read code file starts with `#!` (Lode reads text with one leading byte-order mark removed) |
+| 매니페스트 명령 | In a `package.json` the build reads (nested ones included, test folders and left-out folders not), a `scripts` command split on spaces and `&&`, `\|\|`, `;`, `\|`, where one word, with one pair of quotes removed, is the path of a read code file, counted from that manifest's folder. Not: a word that only contains a path (`--out=dist/a.js`, a glob, `$ROOT/x.js`), a test file, a file Lode does not read, or a path outside the source root |
+
+A file name or folder by convention (`main.py`, `cli.js`, `bin/`) is not a sign, and nothing in a file Lode does not read (a shell launcher, a test) is one.
+
+Each entry gives the file, its signs with their positions (for a manifest command the manifest, its line and the script name), and how many of the declarations no 기능 reaches today a start at that file would reach: the same start a 기능 whose 처리 코드 is the whole file has (the file and the calls at its top level). The heading gives the total if every listed file were a start, counted once where they overlap, and how many files with a sign some 기능 already reaches (a 기능's 처리 코드, or a file reached code runs by its path); those are not listed.
+
+The list is a report, not a finding. A listed file may be a command of the product, a developer's tool, or unused; which one is your judgement. To make such files 기능, add a rule to `호출 방식 표.json`, choosing the kind (`cli` or `tool`) and, if you want, the folders:
+
+```json
+{ "종류": "cli", "판단": true, "실행 표시": true, "폴더": ["tools"] }
+```
+
+Every file with a sign in those folders (the whole source root without `폴더`) becomes one 기능, `cli:<path>`, with the whole file as its 처리 코드; reach then grows by the number the list gave for it, and the file leaves the list. A file some 기능 already has as its 처리 코드 gets no second 기능, whatever the order of the rules. When the id is already used by another rule, nothing is merged: it is listed as a rule issue. A rule whose folders hold no file with a sign is a rule issue too. A folder matches at a folder boundary (`tools` does not take `tools2/`); `.`, an absolute path, `..` and an empty list are refused, and so are `파일`, `패턴`, `처리 코드`, `분기` and `입구` on this rule. Without such a rule nothing becomes a 기능 and the graph is the same as without the list.
 
 ## A global name the table does not know
 

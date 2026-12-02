@@ -76,6 +76,7 @@ import {
 } from "./product-graph-compare.mjs";
 import { productGraphWalk as walk } from "../../graph-explorer/product-graph-walk.js";
 import { machineEdges, runLabel, runStates } from "./product-graph-runs.mjs";
+import { otherLanguageCode } from "./product-graph-started.mjs";
 
 export const PRODUCT_GRAPH_VERSION = 3;
 const compare = (left, right) => (left < right ? -1 : left > right ? 1 : 0);
@@ -934,10 +935,16 @@ function compute({ extraction, loaded, includeEstimates }) {
         unresolved: extraction.referenceSummary.unresolvedCalls,
         byReason: extraction.referenceSummary.unresolvedByReason,
       },
-      notLookedAt: extraction.notLookedAt,
+      // The check's copy carries code in languages Lode does not read (G3);
+      // graph.json's own notLookedAt stays as it was.
+      notLookedAt: { ...extraction.notLookedAt, otherLanguageCode: otherLanguageCode(extraction.notLookedAt.byExtension) },
       sourceSize: extraction.sourceSize,
       unresolvedHandlers: extraction.unresolvedHandlers,
       multiRowFunctions: extraction.multiRowFunctions,
+      // G2: files with a 실행 표시 no 기능 reaches, and 기능 whose pattern
+      // matches came from more than one file. Check output only, no hash.
+      startedDirectly: extraction.startedDirectly,
+      multiFileFunctions: extraction.multiFileFunctions,
       partlyResolvedRows: extraction.partlyResolvedRows,
       notTakenBindings: extraction.notTakenBindings,
       uiWithoutRule: extraction.uiWithoutRule,
