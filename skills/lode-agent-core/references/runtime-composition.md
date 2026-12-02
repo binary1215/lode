@@ -224,26 +224,35 @@ worker count, duration and ordinary Host failure do not force it.
    with no automatic switch or retry); select `host-global` only within the
    approved input scope, and only for Codex: Claude preparation refuses it.
    A Claude worker is one tool-less one-shot run in its copied workspace that
-   answers once with the structured proposal. Lode finds Claude Code on `PATH`
-   first, using a candidate that is safe to spawn directly; otherwise the
-   executable named by `CLAUDE_CODE_EXECPATH` in its own environment, with the
-   same checks. No tool input can set either, and a refusal names both sources.
-   Lode accepts that build by its observed help surface and refuses a change of
-   the executable between preparation and start; prepare the member again then.
-   Plugins built into Claude Code itself still load in the run; everything the
-   user or the project configures does not. The run has a fixed environment:
-   only the login the standalone Claude Code CLI keeps in its own profile works.
-   A login of the desktop app or of the calling session does not carry over, and
-   authentication through environment variables is not supported. Claude Code
-   keeps its own records in that profile; Lode and its tests neither copy nor
-   edit it. A worker that finds no login ends failed, and its status says what
-   to do: ask the user to log in once in their own terminal, then prepare the
-   task as a new member (a new task key) and start that one; the failed member
-   is not started again. A process that lingers after a complete result ends as
-   timed out, and its proposal is not kept. Detached start is Windows only, as
-   for Codex. One live run on Windows (2026-12-02, two starts, through the CLI
-   and stdio MCP) completed; everything else is covered by model-free fixtures,
-   and macOS and Linux were not run live. Claim no more than that.
+   answers once with the structured proposal:
+   - **Executable.** Lode finds Claude Code on `PATH` first, using a candidate
+     that is safe to spawn directly; otherwise the executable named by
+     `CLAUDE_CODE_EXECPATH` in its own environment, with the same checks. No
+     tool input can set either, and a refusal names both sources. Lode accepts
+     that build by its observed help surface and refuses a change of the
+     executable between preparation and start; prepare the member again then.
+   - **What loads.** Plugins built into Claude Code itself still load in the
+     run. On the checked Claude Code version, the user's and the project's
+     hooks, MCP servers, skills, commands, agents and instruction files did not.
+     A run whose first record shows a tool, MCP server, skill, command or plugin
+     outside the recipe is refused.
+   - **Login.** The run has a fixed environment: only the login the standalone
+     Claude Code CLI keeps in its own profile works. A login of the desktop app
+     or of the calling session does not carry over, and authentication through
+     environment variables is not supported. Claude Code keeps its own records
+     in that profile; Lode and its tests neither copy nor edit it.
+   - **No login.** A worker that finds no login ends failed. When Claude Code
+     reports the missing login in the words Lode knows, its status says what to
+     do: ask the user to log in once in their own terminal, then prepare the
+     task as a new member (a new task key) and start that one. The failed
+     member is not started again. A refusal worded differently still fails the
+     run, only without that hint.
+   - **Ending.** A process that lingers after a complete result ends as timed
+     out, and its proposal is not kept. Detached start is Windows only, as for
+     Codex.
+   - **Coverage.** One live run on Windows (2026-12-02, two starts, through the
+     CLI and stdio MCP) completed; everything else is covered by model-free
+     fixtures, and macOS and Linux were not run live. Claim no more than that.
 4. **Context mode.** Preparation defaults to fresh (one turn). For Codex only,
    `context_mode: "native-prefix"` seeds a new durable controlled conversation
    from the selected context and forks a child (two turns); it does not inherit
