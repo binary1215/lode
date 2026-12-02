@@ -165,8 +165,13 @@ async function fixture(t, { help = CLAUDE_HELP } = {}) {
   const storage = inspectProject(root).storage;
   const layout = formatForVerifiedOwner(storage);
   fs.writeFileSync(path.join(root, "selected.txt"), "selected original\n");
-  fs.writeFileSync(path.join(bin, "claude.exe"), "Synthetic schema marker; never executed");
-  fs.writeFileSync(path.join(bin, "codex.exe"), "Synthetic schema marker; never executed");
+  // Discovery finds claude.exe on Windows and an executable file named claude
+  // elsewhere; the probes are answered by schemaSpawn, so neither is ever run.
+  for (const runtime of ["claude", "codex"]) {
+    const marker = path.join(bin, process.platform === "win32" ? `${runtime}.exe` : runtime);
+    fs.writeFileSync(marker, "Synthetic schema marker; never executed");
+    fs.chmodSync(marker, 0o755);
+  }
   const environment = { ...process.env, PATH: bin };
   delete environment.Path;
   delete environment.path;
