@@ -208,20 +208,48 @@ worker count, duration and ordinary Host failure do not force it.
    ExecutionAuthorization and `lode_bounded_worker` (`dispatch`); `worker-execute`
    receives the authorized sessionRequest. `worker-apply` and waves are Run-only;
    a wave groups independent authorizations, not a shared permission.
-3. **Managed Codex patch proposal.** Lode derives the task, exact model, selected
-   context, source paths and proposal targets, calls `lode_bounded_worker`
-   (`prepare`), then (`start`) with the returned task key. Preparation makes no
-   model turn and does not prove account or model readiness. The user supplies
-   no modules, JSON, IDs or routine approval. `selected-only` never silently
-   inherits global instructions (preparation reports
-   `unavailable_for_selected_scope` instead, with no automatic switch or retry);
-   select `host-global` only within the approved input scope.
-4. **Context mode.** Preparation defaults to fresh (one turn). `context_mode:
-   "native-prefix"` seeds a new durable controlled conversation from the selected
-   context and forks a child (two turns); it does not inherit this
-   conversation. Use it only within the existing call, input and persistence
-   scope, inspect `executionPlan`, and claim no stronger native guarantees or
-   cache savings.
+3. **Managed patch proposal (Codex or Claude).** Lode derives the task, exact
+   model, selected context, source paths and proposal targets, calls
+   `lode_bounded_worker` (`prepare`), then (`start`) with the returned task key.
+   The worker runtime is the one named; otherwise the calling Host's runtime
+   when Lode knows it (the Host as it names itself, which chooses only that
+   default); otherwise the runtime the model id belongs to, as on the CLI. The
+   model must belong to the runtime: `gpt-...` for Codex, an exact `claude-...`
+   id for Claude (no alias). A runtime and a model of different runtimes are
+   refused naming both; when nothing settles the runtime, preparation is refused
+   naming the choices. Preparation makes no model turn and does not prove
+   account or model readiness. The user supplies no modules, JSON, IDs or
+   routine approval. `selected-only` never silently inherits global
+   instructions (preparation reports `unavailable_for_selected_scope` instead,
+   with no automatic switch or retry); select `host-global` only within the
+   approved input scope, and only for Codex: Claude preparation refuses it.
+   A Claude worker is one tool-less one-shot run in its copied workspace that
+   answers once with the structured proposal. Lode finds Claude Code on `PATH`
+   first, using a candidate that is safe to spawn directly; otherwise the
+   executable named by `CLAUDE_CODE_EXECPATH` in its own environment, with the
+   same checks. No tool input can set either, and a refusal names both sources.
+   Lode accepts that build by its observed help surface and refuses a change of
+   the executable between preparation and start; prepare the member again then.
+   Plugins built into Claude Code itself still load in the run; everything the
+   user or the project configures does not. The run has a fixed environment:
+   only the login the standalone Claude Code CLI keeps in its own profile works.
+   A login of the desktop app or of the calling session does not carry over, and
+   authentication through environment variables is not supported. Claude Code
+   keeps its own records in that profile; Lode and its tests neither copy nor
+   edit it. A worker that finds no login ends failed, and its status says what
+   to do: ask the user to log in once in their own terminal, then prepare the
+   task as a new member (a new task key) and start that one; the failed member
+   is not started again. A process that lingers after a complete result ends as
+   timed out, and its proposal is not kept. Detached start is Windows only, as
+   for Codex. One live run on Windows (2026-12-02, two starts, through the CLI
+   and stdio MCP) completed; everything else is covered by model-free fixtures,
+   and macOS and Linux were not run live. Claim no more than that.
+4. **Context mode.** Preparation defaults to fresh (one turn). For Codex only,
+   `context_mode: "native-prefix"` seeds a new durable controlled conversation
+   from the selected context and forks a child (two turns); it does not inherit
+   this conversation. Claude preparation refuses it. Use it only within the
+   existing call, input and persistence scope, inspect `executionPlan`, and claim
+   no stronger native guarantees or cache savings.
 
 **On failure:** a missing managed backend affects that operation only. Unknown
 effects, receipt and basis checks, user-edit protection and owned cleanup still
