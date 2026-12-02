@@ -12,6 +12,7 @@ import { bracketPairs, dynamicImports, findRow, lineStarts, rowNames, statementC
 import { effectiveGlobals } from "./product-graph-builtins.mjs";
 import { bindingAt, definedMemberNames, javascriptFacts, pythonFacts } from "./product-graph-scopes.mjs";
 import { failCode as fail } from "../core/errors.mjs";
+import { readStartedDirectlySigns, startedDirectlyList } from "./product-graph-started.mjs";
 
 const compare = (left, right) => (left < right ? -1 : left > right ? 1 : 0);
 // Size (4.1, 4.2), all judgement: the files a build would read, a safety stop
@@ -40,6 +41,8 @@ const CODE_LANGUAGES = Object.freeze({
   ".mts": "typescript",
   ".py": "python",
 });
+// The extensions read as code: what the G3 list of other languages must not hold.
+export const PRODUCT_GRAPH_CODE_EXTENSIONS = Object.freeze(Object.keys(CODE_LANGUAGES));
 // Hidden directories that can hold entry configuration; other dot-directories
 // (.git, caches, Lode's own store) are not product code.
 const KEPT_HIDDEN_DIRECTORIES = new Set([".claude", ".codex", ".claude-plugin", ".codex-plugin"]);
@@ -443,6 +446,35 @@ export const UNRESOLVED_REASONS = Object.freeze([
   }),
 ]);
 
+// The rule that resolved a call (G1, part E): one entry per place in
+// resolveCall and resolveDynamicImport that yields a target, set where the
+// call is resolved. Every resolved call counts under exactly one rule; a
+// dynamic import naming several members is one call with several edges.
+export const RESOLVED_RULES = Object.freeze(
+  [
+    ["dynamic-import", "경로를 글자로 적은 동적 import의 이름"],
+    ["own-class-member", "자기 클래스의 멤버 (this.x, self.x)"],
+    ["enclosing-scope", "감싼 함수 안에 선언된 이름"],
+    ["cls-call", "classmethod 안의 cls(…)"],
+    ["file-declaration", "같은 파일 맨 위 수준의 선언"],
+    ["file-value", "같은 파일의, 불리는 값 바인딩"],
+    ["imported-declaration", "들여온 이름의 선언 (다시 내보내기를 따라감)"],
+    ["imported-value", "들여온 이름의 값 바인딩"],
+    ["attribute-member", "속성에 담긴 클래스의 메서드 (self.attr.m, this.attr.m)"],
+    ["local-instance-member", "같은 함수에서 한 번 만든 인스턴스의 메서드"],
+    ["module-walk-declaration", "Python 모듈 이름을 따라간 선언 (mod.f, pkg.mod.f)"],
+    ["module-walk-value", "Python 모듈 이름을 따라간 값 바인딩"],
+    ["module-walk-class-member", "Python 모듈 이름을 따라간 클래스의 멤버 (mod.C.m)"],
+    ["module-walk-object-member", "Python 모듈 이름을 따라간 객체의 멤버"],
+    ["namespace-declaration", "네임스페이스 import의 선언 (ns.f)"],
+    ["namespace-value", "네임스페이스 import의 값 바인딩"],
+    ["imported-class-member", "들여온 클래스의 정적 멤버 (C.m)"],
+    ["imported-object-member", "들여온 객체 리터럴의 멤버 (obj.m)"],
+    ["file-class-member", "같은 파일 클래스의 정적 멤버"],
+    ["file-object-member", "같은 파일 객체 리터럴의 멤버"],
+    ["module-instance-member", "모듈 수준에서 한 번 만든 인스턴스의 메서드"],
+  ].map(([key, label]) => Object.freeze({ key, label })),
+);
 const PRODUCT_REASONS = new Set(UNRESOLVED_REASONS.filter((reason) => reason.group === "product").map((reason) => reason.key));
 const MAX_LOST_SHOWN = 5;
 
@@ -680,9 +712,10 @@ function buildCodeLayer(sourceRoot, files, excludes, projectGlobals = null) {
   // time while each step is a read file. null when the head names no module;
   // { reason } when the walk starts outside the read files; else the module
   // reached and the segments left (missing: a step was not a read file).
-  const throughModules = (relative, segments) => {
+  // binding: the import of the head the caller sees (a call passes the one
+  // visible at its line, or null for none); by default the file's.
+  const throughModules = (relative, segments, binding = bindingsOf.get(relative)?.get(segments[0])) => {
     if (analyses.get(relative)?.language !== "python" || segments.length < 2) return null;
-    const binding = bindingsOf.get(relative)?.get(segments[0]);
     if (!binding) return null;
     const find = (specifier) => resolveModule(relative, specifier, "python", fileSet);
     let specifier;
@@ -1012,6 +1045,9 @@ function buildCodeLayer(sourceRoot, files, excludes, projectGlobals = null) {
   };
   let resolvedCount = 0,
     allCount = 0;
+  // Resolved calls by the rule that resolved them (part E); check output only.
+  const resolvedByRule = new Map(RESOLVED_RULES.map((rule) => [rule.key, 0]));
+  const resolvedUnder = (rule) => resolvedByRule.set(rule, (resolvedByRule.get(rule) ?? 0) + 1);
   const addReference = (from, to, kind, file, line) => {
     const key = `${from}\0${to}\0${kind}`;
     if (!references.has(key)) references.set(key, { type: kind, from, to, source: { path: file, line }, count: 0 });
@@ -1024,7 +1060,9 @@ function buildCodeLayer(sourceRoot, files, excludes, projectGlobals = null) {
   const calledValues = new Set();
   for (const pass of ["values", "references"]) {
     for (const [relative, analysis] of analyses) {
-      const bindings = bindingsOf.get(relative);
+      // The imports a call sees, by its line (part E: a function-local
+      // import is local to that function and the functions inside it).
+      const bindingsAt = visibleBindings(analysis);
       const callers = analysis.symbols.filter((symbol) => symbol.kind === "function" || symbol.kind === "binding");
       if (pass === "references") for (const value of valuesOf.get(relative).values()) if (calledValues.has(value.id)) callers.push(value);
       // Once per file: the line view and dynamic imports, kept for both passes.
@@ -1126,6 +1164,7 @@ function buildCodeLayer(sourceRoot, files, excludes, projectGlobals = null) {
             const outcome = resolveDynamicImport(relative, item, context);
             if (outcome.targets) {
               resolvedCount += 1;
+              resolvedUnder("dynamic-import");
               for (const target of outcome.targets) addReference(caller?.id || relative, target.id, "call", relative, call.line);
             } else {
               const bucket = unresolvedByReason.get(outcome.reason);
@@ -1145,7 +1184,7 @@ function buildCodeLayer(sourceRoot, files, excludes, projectGlobals = null) {
             ...(analysis.language === "python" && /^[A-Za-z_]\w*\.[A-Za-z_]\w*$/.test(call.callee) ? chainOf(call.line, call.callee) : {}),
             ...(analysis.language !== "python" && /^#?[A-Za-z_$][\w$]*\.[A-Za-z_$][\w$]*$/.test(call.callee) ? thisChainOf(call.line, call.callee) : {}),
           },
-          bindings,
+          bindingsAt(call.line),
           context,
         );
         if (pass === "values") {
@@ -1154,6 +1193,7 @@ function buildCodeLayer(sourceRoot, files, excludes, projectGlobals = null) {
         }
         if (outcome.target) {
           resolvedCount += 1;
+          resolvedUnder(outcome.rule ?? "(규칙 없음)");
           if (outcome.target.kind === VALUE_KIND) calledValues.add(outcome.target.id);
           addReference(caller?.id || relative, outcome.target.id, "call", relative, call.line);
         } else {
@@ -1278,6 +1318,8 @@ function buildCodeLayer(sourceRoot, files, excludes, projectGlobals = null) {
     resolveMember,
     resolveDynamic: (relative, item) => resolveDynamicImport(relative, item, context),
     references,
+    // Not in referenceSummary (graph.json): the per-rule counts live in check.json.
+    resolvedByRule: [...resolvedByRule].map(([rule, count]) => ({ rule, count })),
     referenceSummary: {
       allCalls: allCount,
       resolvedCalls: resolvedCount,
@@ -1297,6 +1339,117 @@ function buildCodeLayer(sourceRoot, files, excludes, projectGlobals = null) {
     },
     excludes,
   };
+}
+
+// Where each import statement (Python) and each require binding (JavaScript)
+// of a file stands: "local\0specifier" -> the scopes holding such a statement,
+// each the innermost function or class whose lines hold it, null at module
+// level (an import under a module-level if or try is module level). Read from
+// the code with comments and strings blanked; nothing is read when the file's
+// code mask is not trusted.
+function importStatementScopes(analysis) {
+  const sites = new Map();
+  const mask = maskOfAnalysis(analysis);
+  if (!mask.trusted) return sites;
+  const text = analysis.text;
+  const starts = analysis.prepared?.starts ?? lineStarts(text);
+  const scopeAt = (line) => {
+    let best = null;
+    for (const symbol of analysis.symbols) {
+      if (symbol.kind !== "function" && symbol.kind !== "class") continue;
+      const end = symbol.endLine ?? symbol.line;
+      if (symbol.line <= line && line <= end && (!best || end - symbol.line < (best.endLine ?? best.line) - best.line)) best = symbol;
+    }
+    return best ? { line: best.line, endLine: best.endLine ?? best.line } : null;
+  };
+  const add = (local, specifier, index) => {
+    if (!local || !specifier) return;
+    const key = `${local}\0${specifier}`;
+    if (!sites.has(key)) sites.set(key, []);
+    sites.get(key).push(scopeAt(lineOfStarts(starts, index)));
+  };
+  if (analysis.language === "python") {
+    const view = viewOfAnalysis(analysis, "code");
+    for (const match of view.matchAll(/^[ \t]*(?:from[ \t]+([.\w]+)[ \t]+import\b|import\b)/gm)) {
+      let at = match.index + match[0].length;
+      let body = "";
+      while (at < view.length && (view[at] === " " || view[at] === "\t")) at += 1;
+      if (view[at] === "(") {
+        const close = view.indexOf(")", at);
+        body = view.slice(at + 1, close < 0 ? view.length : close);
+      } else {
+        // To the end of the line, joining lines continued with a backslash.
+        for (let end = view.indexOf("\n", at); ; end = view.indexOf("\n", at)) {
+          const line = view.slice(at, end < 0 ? view.length : end).replace(/\r$/, "");
+          if (!line.endsWith("\\") || end < 0) {
+            body += line;
+            break;
+          }
+          body += `${line.slice(0, -1)} `;
+          at = end + 1;
+        }
+      }
+      body = body.split(";")[0];
+      for (const item of body.split(",")) {
+        const parts = item.trim().split(/\s+as\s+/);
+        const name = parts[0]?.trim();
+        if (!name || name === "*") continue;
+        if (match[1]) add((parts[1] || name).trim(), match[1], match.index);
+        else add((parts[1] || name.split(".")[0]).trim(), name, match.index);
+      }
+    }
+    return sites;
+  }
+  const required = /\b(?:const|let|var)\s+(\{[^}]*\}|[A-Za-z_$][\w$]*)\s*=\s*require\s*\(\s*(["'])([^"'\n]+)\2\s*\)/g;
+  for (const match of text.matchAll(required)) {
+    if (mask[match.index] !== 1) continue;
+    const target = match[1];
+    const names = target.startsWith("{")
+      ? target
+          .slice(1, -1)
+          .split(",")
+          .map((item) => item.trim())
+          .filter((item) => item && !item.startsWith("..."))
+          .map((item) => (item.includes(":") ? item.split(":")[1] : item).split("=")[0].trim())
+      : [target];
+    for (const name of names) add(name, match[3], match.index);
+  }
+  return sites;
+}
+
+// The imports a call at a line sees: for each name, the bindings whose
+// statements stand in the innermost scope holding the line (module level when
+// none does). A binding whose statement was not found reads as module level,
+// as before. Several imports of one name in that same scope (a fallback in
+// try/except, if/else): the one the shared scan lists last, as before. That
+// is a stated limit: which of them a call really sees is not decided.
+function visibleBindings(analysis) {
+  if (!analysis.bindingScopes) {
+    const sites = importStatementScopes(analysis);
+    const byLocal = new Map();
+    // In the scan's order, so the last entry of a scope is the file-wide
+    // binding (the last one listed) whenever every import stands there.
+    for (const binding of analysis.semanticFacts.bindings) {
+      if (!byLocal.has(binding.local)) byLocal.set(binding.local, []);
+      for (const scope of sites.get(`${binding.local}\0${binding.specifier}`) || [null]) byLocal.get(binding.local).push({ binding, scope });
+    }
+    analysis.bindingScopes = byLocal;
+  }
+  const byLocal = analysis.bindingScopes;
+  return (line) => ({
+    get(name) {
+      const entries = byLocal.get(name);
+      if (!entries) return undefined;
+      let best = null;
+      for (const entry of entries)
+        if (entry.scope && entry.scope.line <= line && line <= entry.scope.endLine)
+          if (!best || entry.scope.endLine - entry.scope.line < best.endLine - best.line) best = entry.scope;
+      const seen = entries.filter((entry) =>
+        best ? entry.scope === best || (entry.scope && entry.scope.line === best.line && entry.scope.endLine === best.endLine) : entry.scope === null,
+      );
+      return seen.at(-1)?.binding;
+    },
+  });
 }
 
 // A dynamic import with a literal relative path and a member named in the
@@ -1358,12 +1511,48 @@ function resolveCall(relative, analysis, call, bindings, context) {
     if (classExtends(analyses.get(module), className) || analyses.get(module)?.abstractMembers?.get(className)?.has(member)) return { reason: "inherited" };
     return unknownMember(member);
   };
-  // The scope chain of the caller, innermost first, for a plain name.
+  // The rule that resolved the call (part E), set where a target is returned.
+  const as = (outcome, rule) => (outcome?.target ? { ...outcome, rule } : outcome);
+  // The scope chain of the caller, innermost first, for a plain name. Only a
+  // function's own declarations are names inside it: the members of a class
+  // or an object literal are not bare names in its methods (JavaScript never;
+  // Python only for code written directly in the class body). Those levels
+  // are skipped, not stopped at: a method of a class declared inside a
+  // function still sees that function's declarations.
   const scope = call.callerQualifiedName ? call.callerQualifiedName.split(".") : [];
+  analysis.kindByName ??= analysis.symbols.reduce(
+    (kinds, symbol) => (kinds.has(symbol.qualifiedName) ? kinds : kinds.set(symbol.qualifiedName, symbol.kind)),
+    new Map(),
+  );
+  const lastLine = (symbol) => symbol.endLine ?? symbol.line;
   const nested = (name) => {
     for (let length = scope.length; length >= 1; length -= 1) {
-      const outcome = pick(relative, [...scope.slice(0, length), name].join("."));
-      if (outcome) return outcome;
+      const prefix = scope.slice(0, length).join(".");
+      const outcome = pick(relative, `${prefix}.${name}`);
+      if (!outcome) continue;
+      // A function scope: a function declaration, or a function bound to a
+      // name (kind binding: const f = () => {…}). An object literal's name has
+      // no declaration of its own; a class has kind class.
+      const kind = analysis.kindByName.get(prefix);
+      if (kind === "function" || kind === "binding" || (language === "python" && kind === "class" && length === scope.length)) return outcome;
+      // At a class or object literal level the scan also names what a method
+      // declares inside itself (const visit = () => {…} in run() is A.visit):
+      // such a name is seen only from inside that same member, so it counts
+      // when one member's lines hold both the call and the declaration. A
+      // member of its own is never a bare name inside another member.
+      const local = found(relative, `${prefix}.${name}`).some((target) =>
+        analysis.symbols.some(
+          (member) =>
+            member !== target &&
+            member.scopePath === prefix &&
+            (member.kind === "function" || member.kind === "binding") &&
+            member.line <= call.line &&
+            call.line <= lastLine(member) &&
+            member.line <= target.line &&
+            lastLine(target) <= lastLine(member),
+        ),
+      );
+      if (local) return outcome;
     }
     return null;
   };
@@ -1384,15 +1573,16 @@ function resolveCall(relative, analysis, call, bindings, context) {
     const [name, member, ...more] = walk.rest;
     const place = !more.length && follow(walk.module, name);
     if (!place) return { reason: walk.missing ? "module-not-read" : "rest" };
-    if (member === undefined) return pick(place.module, place.name) || valueAt(place.module, place.name) || { reason: "rest" };
-    if (unique(place.module, place.name)?.kind === "class") return classMember(place.module, place.name, member, true);
-    return pick(place.module, `${place.name}.${member}`) || unknownMember(member);
+    if (member === undefined)
+      return as(pick(place.module, place.name), "module-walk-declaration") || as(valueAt(place.module, place.name), "module-walk-value") || { reason: "rest" };
+    if (unique(place.module, place.name)?.kind === "class") return as(classMember(place.module, place.name, member, true), "module-walk-class-member");
+    return as(pick(place.module, `${place.name}.${member}`), "module-walk-object-member") || unknownMember(member);
   };
   const self = language === "python" ? "self." : "this.";
   if (callee.startsWith(self)) {
     const member = callee.slice(self.length);
     const owner = enclosingClass(analysis, call.callerQualifiedName);
-    if (owner) return classMember(relative, owner, member, false);
+    if (owner) return as(classMember(relative, owner, member, false), "own-class-member");
     return unknownMember(member);
   }
   if (!callee.includes(".")) {
@@ -1400,25 +1590,28 @@ function resolveCall(relative, analysis, call, bindings, context) {
     // A method called on an expression the scan dropped ("a().map(").
     if (call.receiver === "method") return unknownMember(callee);
     const inner = nested(callee);
-    if (inner) return inner;
+    if (inner) return as(inner, "enclosing-scope");
     // Python "cls(...)" in a classmethod constructs the enclosing class.
     if (language === "python" && callee === "cls") {
       const owner = enclosingClass(analysis, call.callerQualifiedName);
       const method = analysis.symbols.find((symbol) => symbol.qualifiedName === call.callerQualifiedName && symbol.kind === "function");
       if (owner && /\(\s*cls\b/.test(method?.signature || "")) {
         const outcome = pick(relative, owner);
-        if (outcome) return outcome;
+        if (outcome) return as(outcome, "cls-call");
       }
     }
     // A parameter or local of an enclosing function holds the function (바).
     if (call.index !== undefined && bindingAt(analysis.facts, call.index, callee)) return { reason: "local-function" };
-    const top = pick(relative, callee) || valueAt(relative, callee);
+    const top = as(pick(relative, callee), "file-declaration") || as(valueAt(relative, callee), "file-value");
     if (top) return top;
     const binding = bindings.get(callee);
     if (binding && !binding.namespace) {
       const outcome = imported(binding, callee);
       if (!outcome.place) return outcome;
-      return pick(outcome.place.module, outcome.place.name) || valueAt(outcome.place.module, outcome.place.name) || { reason: "rest" };
+      return (
+        as(pick(outcome.place.module, outcome.place.name), "imported-declaration") ||
+        as(valueAt(outcome.place.module, outcome.place.name), "imported-value") || { reason: "rest" }
+      );
     }
     if (binding?.namespace) return { reason: isExternalSpecifier(relative, binding.specifier, language, fileSet) ? "external-import" : "rest" };
     if (table.functions.has(callee) && !analysis.boundNames.has(callee)) return { reason: "builtin-global" };
@@ -1435,7 +1628,7 @@ function resolveCall(relative, analysis, call, bindings, context) {
     const owner = enclosingClass(analysis, call.callerQualifiedName);
     if (owner || language === "python") {
       const held = owner ? attributeOf(relative, owner, call.chain[1]) : { unknown: true };
-      if (held.class) return classMember(held.class.module, held.class.name, member, false);
+      if (held.class) return as(classMember(held.class.module, held.class.name, member, false), "attribute-member");
       // A name the product defines nowhere cannot be product code, whatever the class extends (R2-4).
       const defined = memberNames.has(member.replace(/^#/, "")) || memberNames.has(member);
       if (held.none && defined && classExtends(analysis, owner)) return { reason: "inherited" };
@@ -1453,7 +1646,7 @@ function resolveCall(relative, analysis, call, bindings, context) {
   const classNamed = (name) => {
     // Python: "mod.Store" through a binding that names a module (2.2).
     if (name.includes(".")) {
-      const walk = throughModules(relative, name.split("."));
+      const walk = throughModules(relative, name.split("."), bindings.get(name.split(".")[0]) ?? null);
       if (!walk?.module || walk.rest.length !== 1) return null;
       const place = follow(walk.module, walk.rest[0]);
       return place && unique(place.module, place.name)?.kind === "class" ? place : null;
@@ -1471,7 +1664,7 @@ function resolveCall(relative, analysis, call, bindings, context) {
   if (local) {
     const className = created(local.entries);
     const owner = className && classNamed(className);
-    return owner ? classMember(owner.module, owner.name, member, false) : unknownMember(member);
+    return owner ? as(classMember(owner.module, owner.name, member, false), "local-instance-member") : unknownMember(member);
   }
   // Python: a dotted name whose head names a module walks modules (2.1–2.3);
   // a head held by a parameter or local is not the import.
@@ -1479,15 +1672,18 @@ function resolveCall(relative, analysis, call, bindings, context) {
   // receiver of unknown type, never the import named a (M5).
   if (language === "python" && call.member) return unknownMember(member);
   const chain = call.chain || [head, member];
+  // The import of the head this call sees (a function-local import is seen
+  // only inside its function).
+  const headBinding = bindings.get(chain[0]);
   if (language === "python" && chain.length > 2) {
     // A longer name either walks modules from its head or stays unresolved:
     // it never falls back to the binding of its second-to-last segment.
     const shadowed = call.index !== undefined && bindingAt(analysis.facts, call.index, chain[0]);
-    const walk = shadowed ? null : throughModules(relative, chain);
+    const walk = shadowed ? null : throughModules(relative, chain, headBinding ?? null);
     return walk ? inModule(walk) : unknownMember(member);
   }
-  if (language === "python" && !bindings.get(chain[0])?.namespace) {
-    const walk = throughModules(relative, chain);
+  if (language === "python" && !headBinding?.namespace) {
+    const walk = throughModules(relative, chain, headBinding ?? null);
     if (walk) return inModule(walk);
   }
   const binding = bindings.get(head);
@@ -1497,7 +1693,7 @@ function resolveCall(relative, analysis, call, bindings, context) {
     const module = resolveModule(relative, binding.specifier, language, fileSet);
     const place = module && follow(module, member);
     return (
-      (place && (pick(place.module, place.name) || valueAt(place.module, place.name))) || {
+      (place && (as(pick(place.module, place.name), "namespace-declaration") || as(valueAt(place.module, place.name), "namespace-value"))) || {
         reason: !module && language === "python" ? "module-not-read" : "rest",
       }
     );
@@ -1506,19 +1702,19 @@ function resolveCall(relative, analysis, call, bindings, context) {
     const outcome = imported(binding, head);
     if (!outcome.place) return outcome;
     const { module, name } = outcome.place;
-    if (unique(module, name)?.kind === "class") return classMember(module, name, member, true);
-    return pick(module, `${name}.${member}`) || unknownMember(member);
+    if (unique(module, name)?.kind === "class") return as(classMember(module, name, member, true), "imported-class-member");
+    return as(pick(module, `${name}.${member}`), "imported-object-member") || unknownMember(member);
   }
   // Module level of this file: a class, an object literal binding, or a const
   // created once by new C(...).
   const headClass = pick(relative, head);
-  if (headClass?.target?.kind === "class") return classMember(relative, head, member, true);
+  if (headClass?.target?.kind === "class") return as(classMember(relative, head, member, true), "file-class-member");
   const literal = pick(relative, `${head}.${member}`);
-  if (literal) return literal;
+  if (literal) return as(literal, "file-object-member");
   const moduleCreated = created(analysis.facts.moduleScope.locals.get(head));
   if (moduleCreated) {
     const owner = classNamed(moduleCreated);
-    if (owner) return classMember(owner.module, owner.name, member, false);
+    if (owner) return as(classMember(owner.module, owner.name, member, false), "module-instance-member");
   }
   if (table.namespaces.has(head) && !analysis.boundNames.has(head)) return { reason: "builtin-namespace" };
   return unknownMember(member);
@@ -1634,7 +1830,22 @@ export function effectiveEntryRules(projectRules) {
   const rules = BUILT_IN_ENTRY_RULES.map((rule) => ({ ...rule, 출처: "기본" }));
   const patterns = [];
   const ui = new Map(BUILT_IN_UI_PATTERNS.map((entry) => [entry.이름, { ...entry, 출처: "기본" }]));
+  // Files that carry a started-directly sign, one 기능 per file (G2 part B).
+  // Without 처리 the kind's handling applies, decided when the 기능 is made.
+  const started = [];
   for (const rule of projectRules?.rules || []) {
+    if (rule["실행 표시"] === true) {
+      started.push({
+        종류: rule["종류"],
+        ...(rule["처리"] ? { 처리: rule["처리"] } : {}),
+        판단: true,
+        설명: rule["설명"] || "",
+        "실행 표시": true,
+        ...(rule["폴더"] ? { 폴더: rule["폴더"].map((item) => item.replace(/\/$/, "")) } : {}),
+        출처: "프로젝트",
+      });
+      continue;
+    }
     if (rule["종류"] === "프론트" && (rule["모양"] !== undefined || rule["메서드"] !== undefined)) {
       const { 종류, ...entry } = rule;
       ui.set(rule["이름"], { 판단: true, ...entry, 출처: "프로젝트" });
@@ -1663,7 +1874,7 @@ export function effectiveEntryRules(projectRules) {
     base.출처 = "기본 + 프로젝트";
   }
   const markers = [...BUILT_IN_UI_MARKERS, ...(projectRules?.["화면 코드 표시"] || []).map((entry) => ({ ...entry, 출처: "프로젝트" }))];
-  return { rules, patterns, uiPatterns: [...ui.values()], uiMarkers: markers, uiFiles: [...(projectRules?.["화면 파일"] || [])] };
+  return { rules, patterns, started, uiPatterns: [...ui.values()], uiMarkers: markers, uiFiles: [...(projectRules?.["화면 파일"] || [])] };
 }
 
 // One mechanism for every UI binding pattern: reads each table entry against
@@ -1889,7 +2100,7 @@ function extractWithReadLog({ sourceRoot, projectRules }) {
   const excludes = (projectRules?.source?.["제외"] || []).map((item) => item.replace(/\/$/, ""));
   const included = (projectRules?.source?.["포함"] || []).map((item) => item.replace(/\/$/, ""));
   const skipped = new Map();
-  const { rules, patterns, uiPatterns, uiMarkers, uiFiles } = effectiveEntryRules(projectRules);
+  const { rules, patterns, started, uiPatterns, uiMarkers, uiFiles } = effectiveEntryRules(projectRules);
   const selection = selectSource(walkSource(root, excludes, skipped), {
     named: [...patterns.flatMap((rule) => rule.파일 || []), ...uiFiles, ...rules.flatMap((rule) => (rule.입구 || []).map((id) => id.split("#")[0]))],
     uiExtensions: new Set([...uiPatterns, ...uiMarkers].flatMap((entry) => entry["확장자"] || []).map((item) => item.toLowerCase())),
@@ -2064,6 +2275,9 @@ function extractWithReadLog({ sourceRoot, projectRules }) {
 
   // tool / cli by project pattern rules.
   const rowsOf = new Map();
+  // The files each 기능 id's pattern matches came from (table rows apart):
+  // an id matched in more than one file is listed (G2 part C).
+  const patternFilesOf = new Map();
   const branchMatches = [];
   const partlyResolved = [];
   for (const rule of patterns) {
@@ -2089,6 +2303,8 @@ function extractWithReadLog({ sourceRoot, projectRules }) {
           if (row.partial) partlyResolved.push({ id, position, reason: `일부만 풀림: ${row.partial}` });
           continue;
         }
+        if (!patternFilesOf.has(id)) patternFilesOf.set(id, []);
+        patternFilesOf.get(id).push(position);
         const handler = rule["처리 코드"] === "파일" ? fileNode(relative) : enclosingCode(code, relative, line) || fileNode(relative);
         // 분기 (2.9): the 기능 of this rule that share one function differ by a branch.
         if (rule.분기 && rule["처리 코드"] === "줄을 감싼 코드" && handler !== relative)
@@ -2111,6 +2327,43 @@ function extractWithReadLog({ sourceRoot, projectRules }) {
       code.references.set(key, { type: "callback", from: callback.from, to: callback.to, source: { path: callback.file, line: callback.line }, count: 0 });
     code.references.get(key).count += 1;
     (code.references.get(key).allLines ??= new Set()).add(callback.line);
+  }
+  // 실행 표시 (G2): the signs that a read code file or a manifest declares the
+  // file to be started directly, read once from text. Part B rules take the
+  // files with a sign after every other rule has run, so "already some 기능's
+  // 처리 코드" does not depend on where a rule stands in the table.
+  const startedSigns = readStartedDirectlySigns({
+    code,
+    manifests: entryFiles,
+    readText: (relative) => readText(root, relative),
+    maskOf: maskOfAnalysis,
+    strictView: (analysis) => viewOfAnalysis(analysis, "strict"),
+    topLevel: (relative, line) => enclosingCode(code, relative, line) === relative,
+  });
+  const takenByStarted = new Set();
+  const handledNow = new Set([...functions.values()].flatMap((entry) => entry.handlers));
+  for (const rule of started) {
+    const inFolders = (file) => !rule.폴더 || rule.폴더.some((folder) => file.startsWith(`${folder}/`));
+    const candidates = [...startedSigns.keys()].filter(inFolders).sort(compare);
+    if (!candidates.length) {
+      ruleIssues.push({ 종류: rule.종류, path: rule.폴더 ? rule.폴더.join(", ") : "(소스 루트 전체)", reason: "실행 표시가 있는 파일이 없음" });
+      continue;
+    }
+    for (const file of candidates) {
+      // A file some 기능 already has as 처리 코드 (another rule, or an
+      // earlier 실행 표시 rule) gets no second 기능.
+      if (handledNow.has(file)) continue;
+      const id = `${rule.종류}:${file}`;
+      if (functions.has(id)) {
+        ruleIssues.push({ 종류: rule.종류, path: file, reason: `같은 ID의 기능 ${id}이 다른 규칙에서 이미 나와 합치지 않음` });
+        continue;
+      }
+      const signs = startedSigns.get(file);
+      const own = signs.find((item) => item.path === file) || signs[0];
+      addFunction({ id, kind: rule.종류, position: { path: own.path, line: own.line }, handler: fileNode(file), rule });
+      handledNow.add(file);
+      takenByStarted.add(file);
+    }
   }
   // framework-invoked: a file run by its path, and a bare import.
   const runByPath = pathReferences(code);
@@ -2230,17 +2483,35 @@ function extractWithReadLog({ sourceRoot, projectRules }) {
     }))
     .sort((a, b) => compare(a.id, b.id));
   assertUniqueIds([...codeNodes, ...functionNodes]);
+  const reach = reachClosure(code, functionNodes);
+  const declarations = new Set();
+  for (const analysis of code.analyses.values()) for (const symbol of analysis.symbols) declarations.add(symbol.id);
   return {
-    rules: { 기본과프로젝트: rules, 패턴: patterns, "UI 연결 패턴": uiPatterns, "화면 코드 표시": uiMarkers, "화면 파일": uiFiles },
+    rules: {
+      기본과프로젝트: rules,
+      패턴: patterns,
+      "UI 연결 패턴": uiPatterns,
+      "화면 코드 표시": uiMarkers,
+      "화면 파일": uiFiles,
+      // Only a table that has such a rule shows it (G2 part B).
+      ...(started.length ? { "실행 표시": started } : {}),
+    },
     codeNodes,
     functionNodes,
     references: [...code.references.values()].sort((a, b) => compare(a.from, b.from) || compare(a.to, b.to) || compare(a.type, b.type)),
     referenceSummary: code.referenceSummary,
+    resolvedByRule: code.resolvedByRule,
     // 기능 found in more than one table row: kept with every row's handlers
     // and listed, so a pattern that also matches a mention shows up.
     multiRowFunctions: [...rowsOf.entries()]
       .filter(([, rows]) => rows.size > 1)
       .map(([id, rows]) => ({ id, positions: [...rows.values()].sort((a, b) => compare(a.path, b.path) || a.line - b.line) }))
+      .sort((a, b) => compare(a.id, b.id)),
+    // 기능 whose pattern matches (table rows apart, from any rule) came from
+    // more than one file: one id, every match's 처리 코드 (G2 part C).
+    multiFileFunctions: [...patternFilesOf.entries()]
+      .filter(([, positions]) => new Set(positions.map((item) => item.path)).size > 1)
+      .map(([id, positions]) => ({ id, positions: positions.sort((a, b) => compare(a.path, b.path) || a.line - b.line) }))
       .sort((a, b) => compare(a.id, b.id)),
     tableRowRules: patterns.filter((rule) => rule["처리 코드"] === "항목").length,
     partlyResolvedRows: partlyResolved.sort((a, b) => compare(a.id, b.id) || compare(a.position.path, b.position.path) || a.position.line - b.position.line),
@@ -2262,7 +2533,18 @@ function extractWithReadLog({ sourceRoot, projectRules }) {
     outOfScope: outOfScope.sort((a, b) => compare(a.id, b.id)),
     ruleIssues,
     notLookedAt: notLookedAt(files, code, skipped),
-    unreachedCode: unreachedCode(code, functionNodes, extraCodeNodes),
+    unreachedCode: unreachedCode(code, functionNodes, extraCodeNodes, reach),
+    // Files with a 실행 표시 that no 기능 reaches (G2 part A): a report, kept
+    // out of graph.json and every hash.
+    startedDirectly: startedDirectlyList({
+      signs: startedSigns,
+      reached: reach.visited,
+      edges: reach.edges,
+      constructors: reach.constructors,
+      declarations,
+      taken: takenByStarted,
+      takenRules: started.length,
+    }),
     scannedFiles: files.length,
     // Size (4.3a, 4.4): files to read, the data-like folders left out, those
     // source.포함 kept, and the limits.
@@ -3146,7 +3428,29 @@ function notLookedAt(files, code, skipped) {
 // that file is reached only through a resolved reference. Reaching a class
 // reaches its constructor (__init__ / constructor). "Not reached" means no
 // resolved path was found, not that the code is dead.
-function unreachedCode(code, functionNodes, extraCodeNodes) {
+function unreachedCode(code, functionNodes, extraCodeNodes, reach = reachClosure(code, functionNodes)) {
+  const { visited } = reach;
+  const files = [];
+  for (const [relative, analysis] of code.analyses) {
+    const unreached = analysis.symbols.filter((symbol) => !visited.has(symbol.id)).map((symbol) => symbol.id);
+    const anyReached = visited.has(relative) || analysis.symbols.some((symbol) => visited.has(symbol.id));
+    if (!unreached.length && anyReached) continue;
+    files.push({ path: relative, nothingReached: !anyReached, declarations: unreached });
+  }
+  files.sort((a, b) => b.declarations.length - a.declarations.length || compare(a.path, b.path));
+  return {
+    declarations: files.reduce((sum, file) => sum + file.declarations.length, 0),
+    filesNothingReached: files.filter((file) => file.nothingReached).length,
+    filesPartlyReached: files.filter((file) => !file.nothingReached).length,
+    files,
+    startedFrom: functionNodes.reduce((sum, entry) => sum + entry.handlers.length + entry.entries.length, 0),
+    extraCodeNodes: extraCodeNodes.size,
+  };
+}
+
+// The reach closure itself, with the edges it follows: closed under them, so
+// a walk that does not enter it finds exactly what it does not reach (G2).
+function reachClosure(code, functionNodes) {
   const edges = new Map();
   // A boundary (경계) is not followed, nor any reference across it.
   const crossing = new Set(
@@ -3175,22 +3479,7 @@ function unreachedCode(code, functionNodes, extraCodeNodes) {
     visited.add(id);
     queue.push(...(edges.get(id) || []), ...(constructors.get(id) || []));
   }
-  const files = [];
-  for (const [relative, analysis] of code.analyses) {
-    const unreached = analysis.symbols.filter((symbol) => !visited.has(symbol.id)).map((symbol) => symbol.id);
-    const anyReached = visited.has(relative) || analysis.symbols.some((symbol) => visited.has(symbol.id));
-    if (!unreached.length && anyReached) continue;
-    files.push({ path: relative, nothingReached: !anyReached, declarations: unreached });
-  }
-  files.sort((a, b) => b.declarations.length - a.declarations.length || compare(a.path, b.path));
-  return {
-    declarations: files.reduce((sum, file) => sum + file.declarations.length, 0),
-    filesNothingReached: files.filter((file) => file.nothingReached).length,
-    filesPartlyReached: files.filter((file) => !file.nothingReached).length,
-    files,
-    startedFrom: functionNodes.reduce((sum, entry) => sum + entry.handlers.length + entry.entries.length, 0),
-    extraCodeNodes: extraCodeNodes.size,
-  };
+  return { visited, edges, constructors };
 }
 
 // Two nodes never share an ID: a clash is a defect in ID construction, so the
