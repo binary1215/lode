@@ -155,6 +155,7 @@
     "product-graph-runs.mjs": "world",
     "product-graph-sample.mjs": "world",
     "product-graph-scopes.mjs": "world",
+    "product-graph-started.mjs": "world",
     "product-graph-store.mjs": "storage",
     "product-graph-table-rows.mjs": "world",
     "product-graph-ui-patterns.mjs": "world",

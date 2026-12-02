@@ -11,6 +11,59 @@ are made only for separately designated releases; missing intermediate tags are
 not backfilled. Marketplace publication does not prove local installation or
 Host/MCP reload.
 
+## 0.3.0-beta.140 — publication tracked separately
+
+- Changed: product graph version 4 reads names in scope. A bare name called
+  inside a method is no longer taken as a member of its own class or object
+  literal (`run()` in a method is the imported `run`, not the class's own), and
+  a Python `import` or a `require` written inside a function is seen only in
+  that function and the functions inside it. Wrong call edges go, some calls get
+  their right target, and some become unresolved under the existing reasons.
+  What you see after updating: every `graph.json` carries version 4. Against a
+  baseline taken by an earlier version a build says "읽는 방식 바뀜", on every
+  build until the baseline is taken again with `product-graph-baseline`. Reach
+  that differs only in files whose text is unchanged is counted as the
+  reading's ("읽는 방식이 달라져 닿는 범위가 달라진 기능"), not under 닿는 코드가
+  바뀜 or 다시 볼 것, and unchanged source is not compared against that
+  baseline. Confirmation records show "다른 방식으로 읽은 때 확인함" until they
+  are confirmed again. The baseline stays until you take it again; records and
+  documents are not rewritten.
+- Added: the build and check output, `gaps --list startedDirectly` and the
+  viewer list code files that carry a 실행 표시 (a sign that the file is started
+  directly) and that no 기능 reaches. Each entry gives the file, its signs with
+  their positions, and how many of today's unreached declarations a start at
+  that file would reach; the heading gives the total, counted once where files
+  overlap. The list is a report: it does not claim that a listed file is a 기능,
+  nor that it is unused. Five signs for JavaScript, TypeScript and Python: the
+  Python `__main__` guard, a top-level "this module is the program" comparison
+  in JavaScript or TypeScript, a Python `__main__.py`, a first line that starts
+  with `#!`, and a `package.json` script that names the file. A manifest
+  command counts when it names the file, whatever the command does; words after
+  `cd` or `pushd` are not read. A file or folder name by convention (`main.py`,
+  `bin/`) is not a sign. Lode still runs nothing of the product.
+- Added: an opt-in entry rule, `{ "종류": "cli", "판단": true, "실행 표시": true }`
+  with an optional `폴더` list (kind `cli` or `tool`). Every file with a sign in
+  those folders becomes one 기능, `<종류>:<path>`, with the whole file as its 처리
+  코드. A file that is already a 기능's 처리 코드 gets no second 기능; an id that
+  another rule already uses is listed as a rule issue and nothing is merged.
+  Without the rule nothing becomes a 기능.
+- Added: a list of 기능 whose pattern rules matched the same name in more than
+  one file. Before, such matches became one 기능 without any notice.
+- Added: resolved calls are counted per resolving rule (21 rules, each listed
+  even at zero) next to the reasons for unresolved calls. Every resolved call
+  counts under exactly one rule. No field is added to a call edge.
+- Changed: "코드로 읽지 않은 파일" names code in languages Lode does not read
+  apart from documents, images and data. It counts by a fixed list of
+  extensions, so zero does not mean there is none.
+- Compatibility: the new lists and counts live in `check.json` only. Apart from
+  the version, `graph.json` is unchanged for a project without the two call
+  shapes above and without the new rule. An older Lode reads a version 4 build,
+  ignores the new lists, and refuses a rules file that has `실행 표시`.
+- Limits, as before and now stated in the documents: several imports of one
+  name in the same scope (a fallback in `try`/`except`) resolve to the last
+  one; a Python import written in a class body is still seen by that class's
+  methods. Not verified for this version: the viewer in a real browser.
+
 ## 0.3.0-beta.139 — publication tracked separately
 
 - Fixed: releasing a worker's execution lease no longer fails when another

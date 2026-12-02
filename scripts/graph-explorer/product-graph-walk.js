@@ -1434,12 +1434,22 @@ export const productGraphWalk = (() => {
       );
     const unreached = lists.unreachedCode;
     const calls = lists.unresolvedReferences;
+    // Builds made before these lists have neither (G2, G3): nothing is printed for them.
+    const started = lists.startedDirectly;
+    const otherCode = lists.notLookedAt?.otherLanguageCode;
+    const otherCount = (otherCode || []).reduce((sum, item) => sum + item.count, 0);
     add(
       "unreachedCode",
       unreached.declarations,
       [
         `어느 기능에서도 닿지 않는 코드: 선언 ${unreached.declarations}개 — 풀린 호출 ${calls.resolved} / 전체 ${calls.all}로 따라간 결과다. '닿지 않음'은 풀린 경로를 찾지 못했다는 뜻이고, 죽은 코드라는 뜻이 아니다.`,
         "  처리 코드가 파일 전체인 기능(스크립트, command 파일, 등록 파일 등)은 그 파일과 파일 맨 위의 호출까지 닿은 것으로 본다. 그 파일 안의 선언은 풀린 호출로만 닿는다. 클래스에 닿으면 생성자에 닿은 것으로 본다.",
+        ...(started?.files.length
+          ? [`  그중 실행 표시가 있는 파일 ${started.files.length}개에서 닿는 선언: ${started.total}개 (gaps --list startedDirectly).`]
+          : []),
+        ...(otherCount
+          ? [`  Lode가 읽지 않는 언어의 코드 파일 ${otherCount}개(정해 둔 확장자 목록으로 센 수)는 이 닿음 계산에 들지 않는다.`]
+          : []),
         `  아무것도 닿지 않는 파일 ${unreached.filesNothingReached}개, 일부만 닿는 파일 ${unreached.filesPartlyReached}개. 많은 파일부터:`,
       ],
       unreached.files.map((file) => ({
@@ -1450,6 +1460,29 @@ export const productGraphWalk = (() => {
         declarations: file.declarations,
       })),
     );
+    if (started) {
+      const signText = (item) => `${item.sign} ${where(item)}${item.script !== undefined ? ` "${item.script}"` : ""}`;
+      add(
+        "startedDirectly",
+        started.files.length,
+        [
+          started.signedFiles
+            ? `실행 표시가 있는데 어느 기능에서도 닿지 않는 파일: ${started.files.length}개 — 모두 시작으로 삼으면 지금 닿지 않는 선언 중 ${started.total}개에 닿는다(겹치는 선언은 한 번만 센다).`
+            : "실행 표시가 있는데 어느 기능에서도 닿지 않는 파일: 0개 — 실행 표시가 있는 파일이 없다.",
+          `  실행 표시: 파일 자신이 따로 실행되는 프로그램이라고 적은 곳(파이썬 실행 조건, 모듈 실행 비교, 패키지 실행 모듈, 인터프리터 줄), 또는 매니페스트의 명령이 그 파일의 경로를 적은 곳(매니페스트 명령)이다. Lode는 글자를 읽었을 뿐 아무것도 실행하지 않았다.`,
+          ...(started.signedFiles
+            ? [
+                "  이 목록은 그 파일이 기능이라는 뜻도, 쓰이지 않는 코드라는 뜻도 아니다. 기능으로 삼을지는 사람이 정해 호출 방식 표에 규칙으로 적는다. 예: { \"종류\": \"cli\", \"판단\": true, \"실행 표시\": true, \"폴더\": [\"tools\"] } — 종류(cli 또는 tool)와 폴더는 직접 고른다.",
+                `  실행 표시가 있지만 이미 기능에서 닿는 파일 ${started.reachedWithSign}개${started.takenByRule !== undefined ? `, 규칙이 기능으로 삼은 파일 ${started.takenByRule}개` : ""}.${started.files.length ? " 닿는 선언이 많은 파일부터:" : ""}`,
+              ]
+            : []),
+        ],
+        started.files.map((file) => ({
+          text: `${file.path} — 선언 ${file.declarations}개 · ${file.signs.map(signText).join(", ")}`,
+          nodeId: file.path,
+        })),
+      );
+    }
     add(
       "unresolvedReferences",
       calls.unresolved,
@@ -1457,6 +1490,17 @@ export const productGraphWalk = (() => {
       calls.byReason.map((reason) => ({ text: `${reason.label}: ${reason.count}개 — 정하려면: ${reason.settle}` })),
       { bounded: false },
     );
+    // Builds made before part E have no per-rule counts: nothing is printed.
+    if (calls.resolvedByRule)
+      add(
+        "resolvedReferences",
+        calls.resolved,
+        [
+          `하나로 풀린 호출: ${calls.resolved}개 (전체 ${calls.all}개 중). 푼 규칙별 — 호출 하나는 규칙 하나에 센다. 이름을 여럿 적은 동적 import는 호출 하나에 연결이 여럿이라, 합은 연결 수가 아니라 풀린 호출 수다:`,
+        ],
+        calls.resolvedByRule.map((rule) => ({ text: `${rule.label}: ${rule.count}개` })),
+        { bounded: false },
+      );
     const looked = lists.notLookedAt;
     const size = lists.sourceSize;
     if (size?.leftOut.length || size?.included?.length)
@@ -1468,6 +1512,11 @@ export const productGraphWalk = (() => {
       );
     add("notLookedAt", looked.files, [
       `코드로 읽지 않은 파일(보지 않음): ${looked.files}개${looked.byExtension.length ? ` (${looked.byExtension.map((item) => `${item.extension} ${item.count}`).join(", ")})` : ""}. 테스트로 분류해 코드 층에 넣지 않은 코드 파일 ${looked.testCodeFiles}개, 읽지 못한 코드 파일 ${looked.unreadableCodeFiles}개.`,
+      ...(otherCode
+        ? [
+            `  그중 Lode가 읽지 않는 언어의 코드 파일: ${otherCount}개${otherCode.length ? ` (${otherCode.map((item) => `${item.extension} ${item.count}`).join(", ")})` : ""}. 정해 둔 확장자 목록으로 센 수라, 목록에 없는 확장자의 코드는 세지 않는다.`,
+          ]
+        : []),
       ...(looked.skipped.length ? [`  건너뛴 것: ${looked.skipped.map((item) => `${item.reason} ${item.count}`).join(", ")}`] : []),
     ]);
     add(
@@ -1490,6 +1539,16 @@ export const productGraphWalk = (() => {
       lists.multiRowFunctions.map((item) => ({ text: `${item.id} — ${item.positions.map(where).join(", ")}`, nodeId: item.id })),
       { show: lists.multiRowFunctions.length > 0 },
     );
+    if (lists.multiFileFunctions)
+      add(
+        "multiFileFunctions",
+        lists.multiFileFunctions.length,
+        [
+          `여러 파일의 패턴 일치에서 나온 기능: ${lists.multiFileFunctions.length}개 (한 ID로 합쳐져 모든 일치의 처리 코드를 함께 쓴다. 다른 것을 같은 이름으로 잡았다면 규칙을 고친다)`,
+        ],
+        lists.multiFileFunctions.map((item) => ({ text: `${item.id} — ${item.positions.map(where).join(", ")}`, nodeId: item.id })),
+        { show: lists.multiFileFunctions.length > 0 },
+      );
     add(
       "unresolvedHandlers",
       lists.unresolvedHandlers.length,

@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "kind": "LodeProductGraphEntryRules",
+  "rules": [
+    {
+      "종류": "cli",
+      "파일": [
+        "tools/table.mjs"
+      ],
+      "패턴": "// command: (\\w+)"
+    }
+  ]
+}

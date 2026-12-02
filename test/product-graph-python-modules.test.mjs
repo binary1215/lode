@@ -432,7 +432,7 @@ test("against a version-2 baseline, newly resolved edges show as the reader's, n
   // The baseline as version 2 wrote it: the call through the module was unresolved.
   const file = path.join(out, "baseline.json");
   const baseline = JSON.parse(fs.readFileSync(file, "utf8"));
-  assert.equal(baseline.reader.graphVersion, 3);
+  assert.equal(baseline.reader.graphVersion, 4);
   baseline.reader.graphVersion = 2;
   const id = (part) => (typeof part === "number" ? baseline.nodes[part][0] : part);
   const before = baseline.edges.length;
@@ -457,7 +457,7 @@ test("against a version-2 baseline, newly resolved edges show as the reader's, n
 
 test("a confirmation record made under graph version 2 reads as made under another reader", async () => {
   const { confirmationStatus } = await import("../scripts/lib/world/product-graph-confirmations.mjs");
-  const now = { generator: "lode-product-graph", graphVersion: 3, sourceAnalysis: "0.3.4" };
+  const now = { generator: "lode-product-graph", graphVersion: 4, sourceAnalysis: "0.3.4" };
   const DOC = "화면/main.md";
   const graph = {
     nodes: [
