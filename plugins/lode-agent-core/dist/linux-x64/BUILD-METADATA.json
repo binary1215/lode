@@ -1,0 +1,7 @@
+{
+  "version": "0.3.0-beta.140",
+  "commit": "e9c2b226cf5f1a9a82233067dabdf7b1c8049568",
+  "goos": "linux",
+  "goarch": "amd64",
+  "cgoEnabled": false
+}
