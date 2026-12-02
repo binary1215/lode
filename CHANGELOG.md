@@ -26,7 +26,8 @@ Host/MCP reload.
   reading's ("읽는 방식이 달라져 닿는 범위가 달라진 기능"), not under 닿는 코드가
   바뀜 or 다시 볼 것, and unchanged source is not compared against that
   baseline. Confirmation records show "다른 방식으로 읽은 때 확인함" until they
-  are confirmed again. Nothing stored is rewritten.
+  are confirmed again. The baseline stays until you take it again; records and
+  documents are not rewritten.
 - Added: the build and check output, `gaps --list startedDirectly` and the
   viewer list code files that carry a 실행 표시 (a sign that the file is started
   directly) and that no 기능 reaches. Each entry gives the file, its signs with
@@ -45,7 +46,7 @@ Host/MCP reload.
   those folders becomes one 기능, `<종류>:<path>`, with the whole file as its 처리
   코드. A file that is already a 기능's 처리 코드 gets no second 기능; an id that
   another rule already uses is listed as a rule issue and nothing is merged.
-  Without the rule nothing becomes a 기능 and the graph is the same as before.
+  Without the rule nothing becomes a 기능.
 - Added: a list of 기능 whose pattern rules matched the same name in more than
   one file. Before, such matches became one 기능 without any notice.
 - Added: resolved calls are counted per resolving rule (21 rules, each listed
