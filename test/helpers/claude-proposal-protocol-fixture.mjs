@@ -55,9 +55,55 @@ process.stdin.on("end", async () => {
   const tools = scenario === "extra-tool" ? ["Bash", "StructuredOutput"] : ["StructuredOutput"];
   const plugins = [{ name: "cc-plugin-agents-md", path: "builtin", source: "cc-plugin-agents-md@builtin" }];
   if (scenario === "user-plugin") plugins.push({ name: "userplug", path: process.cwd(), source: "userplug@usermarket", version: "1.0.0" });
-  write({ type: "system", subtype: "init", cwd: process.cwd(), tools, mcp_servers: [], model: value("--model"), skills: [], slash_commands: [], plugins });
+  const notLoggedIn = scenario === "not-logged-in" || scenario === "login-text-changed";
+  if (notLoggedIn)
+    // Observed on the real start (see below): tools, mcp_servers, these three
+    // built-in plugins (path builtin, source @builtin), apiKeySource "none" and
+    // permissionMode "dontAsk". The skills and slash_commands values were not kept
+    // from the real start; [] as in the mocked runs of the same build. cwd and
+    // the model are this fixture's own synthetic values.
+    plugins.push(
+      { name: "cc-plugin-privacy", path: "builtin", source: "cc-plugin-privacy@builtin" },
+      { name: "cc-plugin-plugin-authoring", path: "builtin", source: "cc-plugin-plugin-authoring@builtin" },
+    );
+  write({
+    type: "system",
+    subtype: "init",
+    cwd: process.cwd(),
+    tools,
+    mcp_servers: [],
+    model: value("--model"),
+    skills: [],
+    slash_commands: [],
+    plugins,
+    ...(notLoggedIn ? { apiKeySource: "none", permissionMode: "dontAsk" } : {}),
+  });
   if (scenario === "hang") {
     setInterval(() => {}, 1000);
+    return;
+  }
+  // Observed on 2026-12-02 with the installed Claude Code 2.1.330 started once
+  // with this recipe on a profile whose standalone CLI was not logged in: after
+  // the init record, one assistant text record and one error result with this
+  // text, usage 0 in / 0 out, cost 0, API time 0, one turn, no structured
+  // output, empty stderr, exit code 1. Session ids, uuids and timing fields of
+  // the real records were not kept and are left out here.
+  // login-text-changed is the same run with a provider text that no longer
+  // matches the login pattern (a later Claude Code may word it differently).
+  if (notLoggedIn) {
+    const text = scenario === "not-logged-in" ? "Not logged in · Please run /login" : "Sign-in required · Please run /login";
+    write({ type: "assistant", message: { role: "assistant", content: [{ type: "text", text }] } });
+    write({
+      type: "result",
+      subtype: "success",
+      is_error: true,
+      result: text,
+      duration_api_ms: 0,
+      num_turns: 1,
+      total_cost_usd: 0,
+      usage: { input_tokens: 0, output_tokens: 0 },
+    });
+    process.exitCode = 1;
     return;
   }
   const started = Date.now();

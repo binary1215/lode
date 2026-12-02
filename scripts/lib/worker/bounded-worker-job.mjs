@@ -34,7 +34,7 @@ import { verifyWorkerPatchCandidate } from "./worker-patch-basis.mjs";
 import { verifyCodexWorkerPolicyPlan, inspectCodexWorkerPolicyCapability, withCodexWorkerPolicyCapability } from "../runtime/runtime-codex-worker-policy.mjs";
 import { verifyCodexFreshProposalPolicyPlan } from "../runtime/runtime-codex-proposal-policy.mjs";
 import { verifyCodexNativePrefixPolicyPlan } from "../runtime/runtime-codex-prefix-policy.mjs";
-import { verifyClaudeFreshProposalPolicyPlan } from "../runtime/runtime-claude-proposal-policy.mjs";
+import { verifyClaudeFreshProposalPolicyPlan, claudeWorkerFailureGuidance } from "../runtime/runtime-claude-proposal-policy.mjs";
 import { buildWorkerPatchProposalCandidate, isWorkerPatchProposalMode } from "./worker-patch-proposal.mjs";
 
 const pluginRoot = path.resolve(import.meta.dirname, "../../..");
@@ -724,9 +724,18 @@ export function readBoundedWorkerJob({ root = ".", authorizationId } = {}, { onP
     const candidate = verifyWorkerPatchCandidate(frozenPatch.candidate, originalFormat(authorization));
     workspacePatch = { candidateId: candidate.candidateId, candidateHash: candidate.candidateHash, frozenDigest: ownerResult.workspacePatchDigest };
   }
+  // A failed Claude worker names its provider diagnostics, and says what to do
+  // when the cause is a missing login (the Codex projection is unchanged).
+  const claudeFailure =
+    record.receipt.status !== "completed" && claudeProposalPolicy(binding.policy)
+      ? { providerDiagnosticCodes: record.receipt.providerBoundary.diagnosticCodes || [] }
+      : null;
+  const guidance = claudeFailure ? claudeWorkerFailureGuidance(claudeFailure.providerDiagnosticCodes) : null;
   return {
     ...projection,
     status: record.receipt.status === "completed" ? "completed" : "failed",
+    ...(claudeFailure || {}),
+    ...(guidance ? { guidance } : {}),
     ...(workspacePatch ? { workspacePatch } : {}),
     result: {
       receiptId: record.receipt.receiptId,
@@ -758,7 +767,8 @@ export function cancelBoundedWorkerJob({ root = ".", authorizationId } = {}, ins
 export function readBoundedWorkerPatch({ root = ".", authorizationId } = {}, inspection = {}) {
   const { projectRoot, authorization } = identity(root, authorizationId);
   const state = readBoundedWorkerJob({ root: projectRoot, authorizationId }, inspection);
-  if (state.status !== "completed" || !state.workspacePatch) fail("No complete terminal-bound workspace patch is available.", "WORKER_PATCH_NOT_AVAILABLE");
+  if (state.status !== "completed" || !state.workspacePatch)
+    fail(`No complete terminal-bound workspace patch is available.${state.guidance ? ` ${state.guidance}` : ""}`, "WORKER_PATCH_NOT_AVAILABLE");
   const directory = jobDirectory(resolveRuntimeOperationalStateRoot({ projectRoot, storage: originalFormat(authorization), create: false }), authorization);
   const frozen = read(path.join(directory, "workspace-patch.json"), authorization.limits.maxInputBytes * 4 + 1024 * 1024);
   if (hash(encode(frozen)) !== state.workspacePatch.frozenDigest) fail("Worker patch changed during its read.");

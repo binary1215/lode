@@ -35,6 +35,7 @@ import {
   verifyClaudeFreshProposalPolicyPlan,
   assertClaudeFreshProposalPolicy,
   claudeRecipeSurfaceMissing,
+  discoverClaudeExecutable,
   isClaudeModelId,
 } from "../runtime/runtime-claude-proposal-policy.mjs";
 import { resolveVerifiedProcessSupervisor } from "../runtime/runtime-process-supervisor.mjs";
@@ -89,18 +90,19 @@ function sameBoundedTask(previous, next) {
 const CODEX_MODEL = /^gpt-[A-Za-z0-9._-]+$/;
 const MANAGED_RUNTIMES = ["claude", "codex"];
 const modelRuntime = (model) => (CODEX_MODEL.test(model) ? "codex" : isClaudeModelId(model) ? "claude" : null);
-// The runtime when the caller names none, when the calling Host is unknown (the
-// CLI, an unrecognized MCP client). Pending a user decision (Q5): the model
-// family, or a refusal naming both runtimes. Until then the existing default.
-const UNKNOWN_HOST_RUNTIME = "codex";
-// One pure rule: a named runtime wins; otherwise the calling Host's runtime as
-// the Host names itself; otherwise the table entry above. The model check then
-// refuses a model of the other runtime by name.
+const RUNTIME_NAMES = { claude: "Claude", codex: "Codex" };
+// One pure rule (the user's decision of 2026-12-02): a named runtime wins;
+// otherwise the calling Host's runtime when Lode knows it (on MCP the Host as it
+// names itself); otherwise the runtime the model id belongs to; otherwise
+// nothing settles it and preparation is refused naming the choices. Returns the
+// runtime and where it came from, so a model of the other runtime can be refused
+// naming both.
 export function resolveWorkerRuntime({ named = undefined, hostRuntime = null, model = undefined } = {}) {
-  void model;
-  if (named !== undefined) return named;
-  if (MANAGED_RUNTIMES.includes(hostRuntime)) return hostRuntime;
-  return UNKNOWN_HOST_RUNTIME;
+  if (named !== undefined) return { runtime: named, source: "named" };
+  if (MANAGED_RUNTIMES.includes(hostRuntime)) return { runtime: hostRuntime, source: "host" };
+  const family = modelRuntime(model);
+  if (family) return { runtime: family, source: "model" };
+  return { runtime: null, source: null };
 }
 function normalize(input, { hostRuntime = null } = {}) {
   const fields = new Set([
@@ -119,7 +121,12 @@ function normalize(input, { hostRuntime = null } = {}) {
   ]);
   if (!input || typeof input !== "object" || Array.isArray(input) || Object.keys(input).some((key) => !fields.has(key)))
     fail("Worker preparation accepts task/member/context/source/proposal fields, not Host code, paths, environment or policy assertions.");
-  const runtime = resolveWorkerRuntime({ named: input.runtime, hostRuntime, model: input.model });
+  const { runtime, source: runtimeSource } = resolveWorkerRuntime({ named: input.runtime, hostRuntime, model: input.model });
+  if (runtime === null)
+    fail(
+      'No worker runtime was named, the calling Host\'s runtime is not known and the model id belongs to neither runtime; name runtime "claude" with an exact claude-... model or runtime "codex" with an exact gpt-... model.',
+      "LOCAL_WORKER_RUNTIME_UNRESOLVED",
+    );
   const modelGuidance =
     runtime === "claude" ? "Lode must supply the task and exact Claude model (claude-...)." : "Lode must supply the task and exact Codex model.";
   if (typeof input.task !== "string" || !input.task.trim() || typeof input.model !== "string") fail(modelGuidance);
@@ -131,7 +138,9 @@ function normalize(input, { hostRuntime = null } = {}) {
   if (family !== runtime) {
     if (family)
       fail(
-        `Model ${input.model} is a ${family === "codex" ? "Codex" : "Claude"} model, but the worker runtime is ${runtime}; name a matching runtime and model.`,
+        runtimeSource === "host"
+          ? `Model ${input.model} is a ${RUNTIME_NAMES[family]} model, but the calling Host is ${RUNTIME_NAMES[runtime]} (runtime ${runtime}); name the runtime explicitly with a matching model.`
+          : `Model ${input.model} is a ${RUNTIME_NAMES[family]} model, but the worker runtime is ${runtime}; name a matching runtime and model.`,
         "LOCAL_WORKER_RUNTIME_MODEL_MISMATCH",
       );
     fail(modelGuidance);
@@ -343,8 +352,12 @@ async function prepareLocalBoundedWorkerInternal(
   if (!record) {
     const fixture = protocolFixtureBackend === null ? null : fixtureBackends.get(protocolFixtureBackend);
     if (protocolFixtureBackend !== null && !fixture) fail("Unrecognized synthetic Host capability.");
-    const environment = fixture?.environment || process.env;
     const claude = request.runtime === "claude";
+    const hostEnvironment = fixture?.environment || process.env;
+    // Claude Code is found on PATH, else through CLAUDE_CODE_EXECPATH in this
+    // process's own environment; the probes then discover the same executable.
+    const claudeDiscovery = claude && !fixture ? discoverClaudeExecutable({ environment: hostEnvironment }) : null;
+    const environment = claudeDiscovery?.discoveryEnvironment || hostEnvironment;
     // The Claude recipe turns every instruction source off; including the user's
     // own instruction file needs a recipe this backend does not have yet.
     if (claude && request.instructionScope !== "selected-only")
@@ -355,9 +368,14 @@ async function prepareLocalBoundedWorkerInternal(
     if (claude && fixture && !fixture.claudeHome) fail("This synthetic Host has no Claude provider profile.");
     const target = fixture
       ? { executablePath: fs.realpathSync(process.execPath) }
-      : resolveReadOnlyRuntimeExecutableTarget({ runtime: request.runtime, environment });
+      : claudeDiscovery || resolveReadOnlyRuntimeExecutableTarget({ runtime: request.runtime, environment });
     if (!target.executablePath)
-      fail(`${claude ? "Claude Code" : "Codex"} executable was not discovered by the local Host.`, "LOCAL_WORKER_BACKEND_UNAVAILABLE");
+      fail(
+        claude
+          ? "Claude Code executable was not discovered by the local Host (PATH, then CLAUDE_CODE_EXECPATH)."
+          : "Codex executable was not discovered by the local Host.",
+        "LOCAL_WORKER_BACKEND_UNAVAILABLE",
+      );
     // A command shim (claude.cmd) or a link is not spawned directly.
     if (claude && !fixture && (!target.observation.directSpawnSafe || target.observation.symbolicLink))
       fail("The discovered Claude Code launcher is not safe for direct spawn.", "LOCAL_WORKER_BACKEND_UNAVAILABLE");
@@ -365,9 +383,10 @@ async function prepareLocalBoundedWorkerInternal(
     const initialPolicy = claude
       ? buildClaudeFreshProposalPolicyPlan({
           executablePath: target.executablePath,
-          environment: fixture ? { HOME: fixture.claudeHome, USERPROFILE: fixture.claudeHome } : environment,
+          environment: fixture ? { HOME: fixture.claudeHome, USERPROFILE: fixture.claudeHome } : hostEnvironment,
           wireModel: request.model,
           evidenceMode: fixture ? "protocol-fixture" : "actual-provider",
+          ...(claudeDiscovery ? { executableSource: claudeDiscovery.source } : {}),
         })
       : buildCodexFreshProposalPolicyPlan({
           executablePath: target.executablePath,

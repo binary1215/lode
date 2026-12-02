@@ -555,9 +555,12 @@ Codex backend, Codex 전용 native-prefix 모드, 연결형 Claude 일회성 어
 `runtime: "claude"`와 정확한 `claude-...` 모델 id를 받습니다. Claude runtime에
 Codex 모델을 주거나 그 반대이면 둘을 이름으로 밝혀 거부합니다
 (`LOCAL_WORKER_RUNTIME_MODEL_MISMATCH`). runtime을 지정하지 않으면 Lode가 아는
-경우 호출한 Host의 runtime을 씁니다. MCP에서는 Host가 initialize 때 스스로 밝힌
-이름입니다. 이 주장은 기본 runtime만 정하며 실행 파일·실행기·환경·정책은 정하지
-못합니다. CLI에는 호출한 Host가 없습니다.
+경우 호출한 Host의 runtime을 씁니다(MCP에서는 Host가 initialize 때 스스로 밝힌
+이름). 그렇지 않으면 모델 id가 속한 runtime을 쓰므로, 호출한 Host가 없는 CLI는
+모델을 따릅니다. Host와 모델의 runtime이 다르면 둘을 이름으로 밝혀 거부합니다
+(`LOCAL_WORKER_RUNTIME_MODEL_MISMATCH`). 둘 다 정하지 못하면 선택지를 밝혀 준비를
+거부합니다(`LOCAL_WORKER_RUNTIME_UNRESOLVED`). Host의 주장은 기본 runtime만 정하며
+실행 파일·실행기·환경·정책은 정하지 못합니다.
 
 Claude Code는 소스가 공개되지 않았고 자주 갱신되므로, 이 계획은 감사한 digest가
 아니라 관측한 기능으로 신뢰합니다. 준비 단계는 설치된 실행 파일의 도움말에 구성의
@@ -565,7 +568,13 @@ Claude Code는 소스가 공개되지 않았고 자주 갱신되므로, 이 계�
 내용 digest를 결속합니다. 시작 전에 빌드가 바뀌면(예: 갱신 후) `executable-changed`
 사유로 거부하고, member를 다시 준비해야 합니다. 공유 관측 신호는 구성의 일부만
 다루므로, 이 검사는 protocol 관측이 읽은 것과 같은 도움말 bytes(digest로 결속)를
-읽습니다. 탐색은 기존의 읽기 전용 PATH 탐색이며, 명령 shim(`claude.cmd`)이나
+읽습니다. 탐색은 먼저 기존의 읽기 전용 PATH 탐색입니다. PATH에 후보가 전혀 없을
+때만, Lode 자기 프로세스 환경(MCP 서버 또는 CLI)의 `CLAUDE_CODE_EXECPATH`가 가리키는
+실행 파일을 씁니다. 데스크톱 앱에 포함되어 설치되어 PATH에 `claude`가 없는 경우가
+그렇습니다. 그 이름은 `claude.exe`(다른 운영체제에서는 `claude`)의 절대 경로여야
+하고, 자기 폴더로 범위를 좁힌 같은 탐색을 거칩니다. 계획은 어느 출처가 실행 파일을
+찾았는지 기록합니다(`executableSource`: `path` 또는 `claude-code-execpath`). 어떤
+도구 입력도 두 출처를 정할 수 없습니다. 두 경우 모두 명령 shim(`claude.cmd`)이나
 링크는 직접 실행하지 않습니다.
 
 worker마다 `claude --print` 프로세스 하나가 worker의 복사된 작업 폴더에서
@@ -590,8 +599,17 @@ claude --print --output-format stream-json --verbose --no-session-persistence
 저장하지 않습니다. worker는 그 폴더만 받으므로 Claude Code가 자기 profile에 보관하는
 로그인만 쓸 수 있습니다. 환경 변수(API key, Bedrock·Vertex 설정)로 인증하거나 proxy
 변수가 필요한 구성은 그런 변수를 넘기지 않으므로 동작하지 않습니다. 이 목록은 연결형
-어댑터의 provider 환경보다 엄격합니다. 데스크톱 앱만 설치된 환경에서 분리 실행 worker가
-로그인을 찾는지는 확인되지 않았습니다. Job owner는 그 profile 폴더만 동결된 값 그대로 받고, Claude
+어댑터의 provider 환경보다 엄격합니다. 데스크톱 앱이나 호출한 세션의 로그인은 넘어오지
+않습니다. 확인한 PC에서는 데스크톱 앱의 세션이 동작하는 동안에도 독립 CLI에는 자기
+로그인이 없었고, 구성대로 한 번 시작한 실행은 provider의 "Not logged in" 거부로
+끝났습니다. CLI가 보고한 대로 토큰·비용·API 시간이 모두 0이었고 credential도 찾지
+못했습니다(`apiKeySource` `none`). 연결이 열렸는지는 확인되지 않았습니다. socket
+증거를 남기지 않았습니다. 이런 실행은 `claude.authentication`이 붙은 실패 receipt로
+끝나고, lease와 자리는 풀리며, job 상태와 worker 통합은 할 일을 알려 줍니다. 자기
+터미널에서 독립 Claude Code CLI로 한 번 로그인한 뒤 worker를 다시 준비하고 시작하면
+됩니다. 판정은 provider 자신의 문구로 합니다. 이후의 Claude Code가 다른 문구를 쓰면
+실행은 여전히 실패하지만(`claude.provider-error`, `claude.missing-structured-result`)
+로그인 안내만 빠집니다. Job owner는 그 profile 폴더만 동결된 값 그대로 받고, Claude
 계획에는 Claude 실행기만(Codex 계획에는 Codex 실행기만) 받습니다.
 
 실행기는 실행 중에 구성이 적용됐는지 확인합니다. provider의 init 기록에는 구조화
@@ -630,12 +648,15 @@ SDK 자체의 정체 문장을 빼고 교체됐고, 세션 기록은 쓰이지 �
 home에서 동시에 처음 시작한 두 실행은 `~/.claude.json`의 key를 잃지 않았고 백업을 하나만
 남겼습니다. 매일 쓰는 profile에서 실행이 혼자 또는 다른 실행과 함께 무엇을 하는지는
 확인되지 않았습니다. 계획은 이를 없다고 하지 않고 `knownUnexcluded`로 밝힙니다.
+이 쓰기는 받아들인 것입니다. provider는 자기 profile에 자기 기록을 보관합니다.
+Lode와 그 테스트는 그 profile을 복사하거나 수정하지 않으며, 테스트와 위 확인은 합성
+home을 썼습니다.
 
 이것은 **모델 없는 fixture로 검증한 backend 후보**입니다. 준비, CLI와 stdio MCP를
 통한 시작, 같은 순간에 실행 중임을 측정한 Claude worker 두 개, Codex와 Claude
 worker를 섞은 wave와 두 제안의 통합, 취소, 시간 초과, 제안 기준 밖의 결과, 구성
-이탈, 준비와 시작 사이의 실행 파일 변경, 정책 종류에 맞지 않는 실행기, runtime과
-모델 불일치를 다룹니다. 실제 모델 호출 검증은 주장하지 않습니다. 분리 실행은 Codex와
+이탈, 준비와 시작 사이의 실행 파일 변경, 정책 종류에 맞지 않는 실행기, PATH와
+`CLAUDE_CODE_EXECPATH`를 통한 실행 파일 탐색, runtime 규칙과 그 거부, 한 번 관측한 시작을 재현한 로그인 없음을 다룹니다. 실제 모델 호출 검증은 주장하지 않습니다. 분리 실행은 Codex와
 같이 Windows에서만 합니다.
 
 ## 일반 위임과 선택적 연결
