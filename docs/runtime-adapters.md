@@ -625,6 +625,167 @@ known staging link with verified identical bytes and inode; unknown links are
 preserved and rejected. This is operational recovery, not a user approval gate
 or a source of P2 direction.
 
+## Claude fresh patch-proposal backend
+
+`ClaudeFreshProposalPolicyPlan` `0.1.0` is a second backend for the same
+`fresh-selected-patch-proposal` mode, authorization `0.7.0` and structured result
+`0.2.0`. It changes neither the Codex backend nor the native-prefix mode (Codex
+only), the attached Claude one-shot adapter or write-bound execution.
+`worker-prepare` / `lode_bounded_worker` (`prepare`) takes `runtime: "claude"`
+with an exact `claude-...` model id. A Codex model with the Claude runtime, or the
+reverse, is refused by name (`LOCAL_WORKER_RUNTIME_MODEL_MISMATCH`). When no
+runtime is named, the calling Host's runtime is used when Lode knows it (on MCP
+the Host as it names itself at initialize); otherwise the runtime the model id
+belongs to, so the CLI, which has no calling Host, follows the model. A Host and
+a model of different runtimes are refused naming both
+(`LOCAL_WORKER_RUNTIME_MODEL_MISMATCH`); when neither settles it, preparation is
+refused naming the choices (`LOCAL_WORKER_RUNTIME_UNRESOLVED`). The Host's claim
+chooses only the default runtime; it cannot choose the executable, runner,
+environment or policy.
+
+Claude Code is closed source and updates often, so the plan is trusted by
+observed capability, not by an audited digest. Preparation requires the
+installed executable's help surface to show every option of the recipe (the
+`one-shot-invocation-surface` capability), and binds the executable's path, size
+and content digest. A different build before start, for example after an update,
+is refused with reason `executable-changed`; the member is then prepared again.
+The check reads the same help bytes as the protocol observation (bound by their
+digest), because the shared observation signals cover only part of the recipe.
+Discovery is the existing read-only PATH discovery first, and a PATH candidate
+that is safe to spawn directly (a native executable, not a link) is used. When
+PATH has no candidate, or only one that is not safe to spawn directly (for
+example only a command shim `claude.cmd`), Lode tries the executable named by
+`CLAUDE_CODE_EXECPATH` in its own process environment (the MCP server's, or the
+CLI's) with the same checks, as on an install bundled with the desktop app that
+puts no `claude` on PATH. That name must be an absolute path to `claude.exe`
+(`claude` elsewhere), and it goes through the same discovery restricted to its own
+folder. Only the first PATH candidate is looked at: a folder with a shim listed
+before a folder with a real `claude.exe` makes Lode pass PATH over for the named
+executable, or refuse when none is named. If neither source gives such an
+executable, preparation is refused naming why for both. The plan records which source found the executable
+(`executableSource`: `path` or `claude-code-execpath`) and, when PATH was passed
+over, why (`pathPassedOver`); no tool input can set either source. A command shim
+or a link is never spawned.
+
+One `claude --print` process runs per worker, in the worker's copied workspace,
+owned by the native supervisor:
+
+```text
+claude --print --output-format stream-json --verbose --no-session-persistence
+  --json-schema <proposal schema> --permission-mode dontAsk --tools ""
+  --disable-slash-commands --setting-sources "" --strict-mcp-config
+  --mcp-config {"mcpServers":{}} --system-prompt <fixed proposal instructions>
+  --model <exact id>
+```
+
+It never uses `--dangerously-skip-permissions`. The selected files
+travel in the input. The worker has no tool except the structured output tool the
+CLI adds for `--json-schema`, and answers once. Its environment is the system
+folders, the frozen provider profile folders (`HOME`, `USERPROFILE`, `APPDATA`,
+`LOCALAPPDATA`, and `CLAUDE_CONFIG_DIR` when set) and fixed values (`CI`,
+`NO_COLOR`, `TERM`, `DISABLE_AUTOUPDATER`, `DISABLE_TELEMETRY`,
+`CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`, `CLAUDE_CODE_MAX_RETRIES=4`); no
+`PATH`, loader variable, API key or proxy variable is forwarded. Authentication
+stays the provider's own: Lode reads, copies and stores no credential and nothing
+inside the profile. Because the worker gets only those folders, only a login that
+Claude Code keeps in its own profile can work. A setup that authenticates through
+an environment variable (an API key, Bedrock or Vertex settings) or needs a proxy
+variable does not work, because no such variable is passed; this list is stricter
+than the attached adapter's provider environment. A login of the desktop app or of
+the calling session does not carry over. On the checked PC the standalone CLI had
+no login of its own while the desktop app's sessions worked, and one start with
+the recipe ended in the provider's "Not logged in" refusal. That start was a
+direct start of the provider with the recipe, outside Lode's job; the job outcome
+in the tests is replayed from its records. As the CLI reported
+it, with no tokens, no cost, no API time and no credential found (`apiKeySource`
+`none`). Whether a connection was opened is not shown; no socket evidence was
+kept. Such a run ends as a failed receipt, its lease and slot are released, and
+the job status and worker integration say what to do: log in once in your own
+terminal with the standalone Claude Code CLI; the failed member is not started
+again, so prepare the task as a new member (with a new task key) and start that
+one. This text is decided by `claude.not-logged-in`, which the Claude proposal
+reader sets only when the provider's error result says "Not logged in" in its own
+words. Other authentication failures (an expired token, a refused key, a 401 or
+403) keep the wider `claude.authentication` diagnostic and get no text that names
+a cause that was not observed. If a later Claude Code words the refusal
+differently, the run still fails (`claude.provider-error`,
+`claude.missing-structured-result`), only without the login hint. The job owner accepts only those profile folders with their
+frozen values, and only the Claude runner for a Claude plan (the Codex runner
+only for a Codex plan).
+
+The runner checks at run time that the recipe is in effect. The provider's init
+record must list only the structured output tool and no MCP server, skill or
+command, and every plugin it lists must be built into the binary (path `builtin`,
+source ending in `@builtin`; the built-in names are not pinned). An installed
+plugin did not load under the recipe on the checked build, and the check refuses
+the run if one ever does. Any other tool request stops the run (`claude.recipe-not-in-effect`,
+`claude.effect-tool-rejected`). Only a schema-valid `structured_output` inside the
+proposal basis becomes a result; anything else is `claude.proposal-result-rejected`
+and not success. The provider retries a refusal (HTTP 429) itself, at most four
+times (about 8 s of backoff, inside the 60 s default timeout); a run that was
+retried and then answered stays a success, and a lasting refusal ends as a failed
+receipt with `claude.rate-limit`, not as a lost job.
+
+Shutdown follows the rule of the existing one-shot process type, not the Codex
+App Server transport's stop a third of the grace after end of input. The process
+is expected to exit by itself after its result, and it is stopped only on timeout,
+cancellation or an output limit. A process that lingers after a complete result
+therefore holds its lease and its slot until the job's timeout, ends as timed out,
+and its proposal is not kept, as with the attached adapter today.
+
+Instruction scope is `selected-only`. The recipe turns all memory loading off,
+so the user's own CLAUDE.md does not enter the input. `host-global` is refused
+for Claude in this version (`LOCAL_WORKER_BACKEND_UNAVAILABLE`), never silently
+widened.
+
+What was shown on the installed Claude Code 2.1.330, without a model call (a
+synthetic home, a local stand-in for the Messages API and a proxy that refused
+every other host), each against a control run where the same sources were live:
+user and project hooks did not run; user and project MCP servers did not start;
+skills, commands and agents were not reachable; user and project CLAUDE.md,
+CLAUDE.local.md, rules and AGENTS.md were not loaded; the system prompt was
+replaced except for the SDK's own identity line; no session transcript was
+written; auto-update was skipped; one stand-in run made one Messages request.
+What could not be excluded: three plugins built into the binary load with native
+hook modules, and the provider writes to its own home. The first start on a home
+wrote its bookkeeping there (new keys in `~/.claude.json`, one backup of that file,
+a plugin store file and an empty sessions folder); a later run on the same home
+rewrote the plugin store file but left `~/.claude.json` and its backup as they
+were. Two first starts at the same moment on a fresh home lost no key of
+`~/.claude.json` and left one backup. What a run does on a profile in daily use,
+alone or beside another, is not shown. The
+plan names both (`knownUnexcluded`) instead of claiming them away. These writes
+are accepted: the provider keeps its own records in its own profile. Lode and its
+tests neither copy nor edit that profile. The tests and the model-free checks use
+a synthetic home; the one observed not-logged-in start and the live run used the
+real profile, where the provider keeps its own records. That Lode itself writes
+nothing into the home is shown by a model-free run of the whole Lode path
+(preparation, start, the detached job and its supervisor, patch read, integration)
+under a synthetic home, which stayed empty.
+
+This is a **backend candidate with model-free fixture coverage**: preparation,
+start through the CLI and stdio MCP, two Claude workers measured running at the
+same moment, a wave that mixes a Codex and a Claude worker and integrates both
+proposals, cancellation, timeout, a result outside the proposal basis, recipe
+drift, an executable change between preparation and start, a wrong runner for a
+policy kind, executable discovery through PATH and `CLAUDE_CODE_EXECPATH`, and the
+runtime rule with its refusals, and a missing login replayed from the one observed
+start. Detached start is Windows-only, as for Codex.
+
+One live run, on Windows with Claude Code 2.1.330 and `claude-haiku-4-5` on
+2026-12-02, made two starts, both with the executable found through
+`CLAUDE_CODE_EXECPATH`: one prepared through the CLI with `runtime: "claude"`, one
+through stdio MCP with no runtime named (the model id decided). Both completed
+with a readable patch, and the first was applied through worker integration. For
+each start the provider reported two turns (`num_turns` 2), and its records hold
+one model response: one assistant message id, no cache read that a second request
+would show, one model, no retry. "One model call per start" is read from those
+records and is not shown by network evidence. The two starts cost USD 0.037448
+together, as the provider reported it. The native supervisor of that run was a
+local build of main's Go source, not a release artifact. Not shown live: two workers in parallel, a
+rate limit, a timeout, a cancel, discovery on PATH, the Host-known step of the
+runtime rule, macOS and Linux.
+
 ## Ordinary delegation and optional attachment
 
 Use current Host tasks/messages/progress for ordinary bounded delegation.

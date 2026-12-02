@@ -173,7 +173,8 @@
        "supervisorSelection": null,
        "protocolFixtureBackend": null,
        "signal": "$undefined",
-       "onProcess": "$undefined"
+       "onProcess": "$undefined",
+       "hostRuntime": null
       }
      ]
     }
@@ -231,7 +232,8 @@
        "supervisorSelection": null,
        "protocolFixtureBackend": null,
        "signal": "$undefined",
-       "onProcess": "$undefined"
+       "onProcess": "$undefined",
+       "hostRuntime": null
       }
      ]
     }
@@ -281,7 +283,8 @@
        "supervisorSelection": null,
        "protocolFixtureBackend": null,
        "signal": "$undefined",
-       "onProcess": "$undefined"
+       "onProcess": "$undefined",
+       "hostRuntime": null
       }
      ]
     }
