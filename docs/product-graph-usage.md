@@ -179,6 +179,15 @@ Graph version 3 resolves Python calls through a module imported by name (`from p
 
 After reviewing the list, run `product-graph-baseline` as above.
 
+### After updating to graph version 4
+
+Graph version 4 reads names in scope: a bare name inside a method is no longer taken as a member of its own class or object literal (`run()` in a method is the imported `run`, not the class's), and a Python import or a `require` written inside one function no longer resolves calls in other functions. Some calls lose a wrong target, some get the right one. Against a baseline read by version 3:
+
+- Reach that differs only in files whose text is the baseline's is counted under "읽는 방식이 달라져 닿는 범위가 달라진 기능", never as 닿는 코드가 바뀜 or 다시 볼 것.
+- Confirmation records show "다른 방식으로 읽은 때 확인함" until they are confirmed again; nothing is rewritten.
+
+After reviewing the list, run `product-graph-baseline` as above.
+
 ## Confirmation records
 
 "다시 볼 것" is relative to the baseline: moving the baseline clears it although nobody looked, and a 뜻 line written after a change that predates the baseline is never flagged. Confirmation records say what was actually checked, apart from the baseline. Each record, `.lode/context/product-graph/확인/product-graph-check-<id>.json`, names the 뜻 lines (by 기능 ID and the hash of the line's text) or document rows (화면요소→기능, 기능→화면요소, 화면→코드, with the document's text digest) that were checked, and for every node they point to its content hash (and, for a 기능, the hash of all code it reaches) at that moment, with the way the code was read. It is written once and never rewritten or removed by Lode; it travels with export, import and folder copies like approval records, and GC keeps it. Like approval records too, export, import, folder-copy adoption and snapshot GC stop when a record in `확인/` does not verify, and transfer stops when there are more than 2000 records, although a build only lists such records as issues and goes on.

@@ -333,6 +333,10 @@ The 입구, framework-invoked, value-use, 데이터·외부 연결·DB and 분�
 
 Python calls through a module imported by name, the optional `unresolvedCalls` node field and the reading range change how code is read (`PRODUCT_GRAPH_VERSION` 2 → 3). The first build after the update compares with a baseline read the old way: reach that differs only in files whose text is the baseline's is counted as the reader's, never as 닿는 코드가 바뀜 or 다시 볼 것, and confirmation records show "다른 방식으로 읽은 때 확인함" until they are confirmed again. A folder now left out as data-like that the baseline read, or a data-like folder read now through `source.포함` of which the baseline read no file, is named on its own line, "읽는 범위가 달라짐: …", with the nodes that leave or come only because of it and the 기능 whose reach moves only there; none of them is 신규, 사라짐 or 닿는 코드가 바뀜. See [Using the product graph](product-graph-usage.md).
 
+## Reader version 4
+
+Names in scope change how calls are read (`PRODUCT_GRAPH_VERSION` 3 → 4): a bare name inside a method is never a member of its class or object literal, and a Python import or a `require` written inside a function is seen only in that function and the functions inside it. Some calls lose a wrong target or get the right one. The first build after the update compares with a baseline read by version 3: reach that differs only in files whose text is the baseline's is counted as the reader's, never as 닿는 코드가 바뀜 or 다시 볼 것, and confirmation records show "다른 방식으로 읽은 때 확인함" until they are confirmed again. See [Using the product graph](product-graph-usage.md).
+
 ## Lode additions approved by the user on 2026-11-15
 
 These are additions to the original, approved by the user, and are not in the original page.

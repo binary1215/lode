@@ -79,7 +79,10 @@ import { productGraphWalk as walk } from "../../graph-explorer/product-graph-wal
 import { machineEdges, runLabel, runStates } from "./product-graph-runs.mjs";
 import { otherLanguageCode } from "./product-graph-started.mjs";
 
-export const PRODUCT_GRAPH_VERSION = 3;
+// 4: names in scope (part E): a bare name in a method is never a member of its
+// class or object literal, and a function-local import or require is seen only
+// in that function.
+export const PRODUCT_GRAPH_VERSION = 4;
 const compare = (left, right) => (left < right ? -1 : left > right ? 1 : 0);
 const json = (value) => `${JSON.stringify(value, null, 2)}\n`;
 const nfc = (name) => name.normalize("NFC");

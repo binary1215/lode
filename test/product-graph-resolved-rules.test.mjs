@@ -417,3 +417,46 @@ test("shape 1 in JavaScript: a require inside a function is seen only there", (t
   // Was: req.cjs#second -> tools.cjs#run.
   assert(!edges.some((edge) => edge.startsWith("req.cjs#second ->")));
 });
+
+test("graph version 4: against a version-3 baseline the changed reach is the reader's, never 닿는 코드가 바뀜 or 다시 볼 것", (t) => {
+  const files = {
+    "package.json": '{ "name": "k", "bin": { "k": "cli.mjs" } }\n',
+    "tools.mjs": lines("export function run() {", "  return 1;", "}"),
+    "job.mjs": lines(
+      'import { run } from "./tools.mjs";',
+      "export class Job {",
+      "  run() {",
+      "    return 3;",
+      "  }",
+      "  go() {",
+      "    return run();",
+      "  }",
+      "}",
+    ),
+    "cli.mjs": lines('import { Job } from "./job.mjs";', "const job = new Job();", "job.go();"),
+  };
+  const first = build(t, files);
+  const out = path.join(path.dirname(first.sourceRoot), "out");
+  // The baseline as version 3 wrote it: Job.go -> Job.run, not the import.
+  const file = path.join(out, "baseline.json");
+  const baseline = JSON.parse(fs.readFileSync(file, "utf8"));
+  assert.equal(baseline.reader.graphVersion, 4);
+  baseline.reader.graphVersion = 3;
+  const id = (part) => (typeof part === "number" ? baseline.nodes[part][0] : part);
+  const edge = baseline.edges.find((item) => item[0] === "call" && id(item[1]) === "job.mjs#Job.go" && id(item[2]) === "tools.mjs#run");
+  assert(edge);
+  edge[2] = "job.mjs#Job.run";
+  for (const node of baseline.nodes) if (node[1] === "기능") node[6] = "0".repeat(64);
+  fs.writeFileSync(file, JSON.stringify(baseline));
+  const base = path.dirname(out);
+  const second = buildProductGraph({
+    sourceRoot: path.join(base, "source"),
+    documentsDirectory: path.join(base, "documents"),
+    rulesFile: path.join(base, "rules.json"),
+    outputDirectory: out,
+  });
+  assert.equal(second.changes.moved.reader, true);
+  assert.equal(second.changes.counts.reachChanged, 0);
+  assert.equal(second.changes.counts.reviewAgain, 0);
+  assert.deepEqual(second.changes.readerChanged.reach, ["cli:k"]);
+});
