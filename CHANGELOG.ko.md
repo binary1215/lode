@@ -14,8 +14,8 @@ GitHub Release는 별도로 지정한 릴리스에만 만들며 과거 중간 �
 - 추가: 관리형 패치 제안 작업자의 Claude Code 백엔드. `lode_bounded_worker`의 준비와
   시작(CLI `worker-prepare`, `worker-start`)이 런타임 `claude`와 정확한 `claude-...`
   모델을 받습니다. 작업자는 복사된 작업 공간에서 도구 없이 한 번 실행되고, 지시
-  범위는 선택한 파일만이며 새 컨텍스트로만 시작합니다(`native-prefix`는 계속 Codex
-  전용). 설치된 Claude Code는 도움말에 보이는 옵션으로 받아들이고, 그 신원을 준비
+  범위는 `selected-only`이며(전역 지시 파일은 들어가지 않음) 새 컨텍스트로만
+  시작합니다(`native-prefix`는 계속 Codex 전용). 설치된 Claude Code는 도움말에 보이는 옵션으로 받아들이고, 그 신원을 준비
   단계에 묶어 시작 전에 바뀌면 거부합니다. 실패한 Claude 작업의 상태에는 제공자의
   진단 코드가 나옵니다.
 - 변경: 호출자가 런타임을 지정하지 않았을 때. 전에는 `codex`였습니다. 이제는 Lode가
