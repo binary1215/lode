@@ -21,8 +21,8 @@ export const STARTED_DIRECTLY_SIGNS = Object.freeze([
     자리: "줄 머리 코드",
     글자: "__main__",
     // Column 0, code; "__main__" inside a string; == only, __name__ first.
-    모양: String.raw`^if[ \t]*__name__[ \t]*==[ \t]*(?<literal>["'])__main__\k<literal>[ \t]*:`,
-    설명: '맨 위 수준(들여쓰기 없음)의 if __name__ == "__main__": (따옴표는 둘 다, == 둘레 공백은 있어도 없어도, 같은 줄의 호출과 뒤 주석 포함)',
+    모양: String.raw`^if[ \t]+__name__[ \t]*==[ \t]*(?<literal>["'])__main__\k<literal>[ \t]*:`,
+    설명: '맨 위 수준(들여쓰기 없음)의 if __name__ == "__main__": (따옴표는 둘 다, == 둘레 공백은 있어도 없어도, 같은 줄의 호출과 뒤 주석 포함. 조건에 and 같은 것을 더한 것은 아니다)',
   }),
   Object.freeze({
     이름: "모듈 실행 비교",
@@ -30,7 +30,7 @@ export const STARTED_DIRECTLY_SIGNS = Object.freeze([
     자리: "맨 위 코드",
     글자: "require.main",
     모양: String.raw`(?<![\w$.])require\.main[ \t]*===?[ \t]*module(?![\w$])`,
-    설명: "맨 위 코드(함수 밖)의 require.main === module 또는 require.main == module",
+    설명: "맨 위 코드(어떤 함수 몸체 밖. 이름 없는 함수와 화살표 함수 안도 아니다)의 require.main === module 또는 require.main == module",
   }),
   Object.freeze({
     이름: "모듈 실행 비교",
@@ -38,7 +38,7 @@ export const STARTED_DIRECTLY_SIGNS = Object.freeze([
     자리: "맨 위 코드",
     글자: "import.meta.main",
     모양: String.raw`(?<![\w$.!])(?<!![ \t]+)import\.meta\.main(?![\w$])`,
-    설명: "맨 위 코드(함수 밖)의 import.meta.main (앞에 !가 붙은 것은 아니다)",
+    설명: "맨 위 코드(어떤 함수 몸체 밖)의 import.meta.main (앞에 !가 붙은 것은 아니다)",
   }),
   Object.freeze({
     이름: "모듈 실행 비교",
@@ -47,7 +47,7 @@ export const STARTED_DIRECTLY_SIGNS = Object.freeze([
     글자: "process.argv[1]",
     한쪽: String.raw`(?<![\w$.])process\.argv\[1\]`,
     다른쪽: String.raw`(?<![\w$.])import\.meta\.(?:url|filename)(?![\w$])|(?<![\w$.])__filename(?![\w$])`,
-    설명: "맨 위 코드(함수 밖) 한 줄의 === 또는 == 비교 하나에서 한쪽이 process.argv[1]을, 다른 쪽이 모듈 자신의 자리(import.meta.url, import.meta.filename, __filename)를 적은 것 (둘레의 변환 호출 포함)",
+    설명: "맨 위 코드(어떤 함수 몸체 밖) 한 줄의 === 또는 == 비교 하나에서 한쪽이 process.argv[1]을, 다른 쪽이 모듈 자신의 자리(import.meta.url, import.meta.filename, __filename)를 적은 것 (둘레의 변환 호출 포함)",
   }),
   Object.freeze({
     이름: "패키지 실행 모듈",
@@ -69,7 +69,7 @@ export const STARTED_DIRECTLY_SIGNS = Object.freeze([
     자리: "매니페스트",
     파일: "package.json",
     항목: "scripts",
-    설명: "package.json scripts 값을 공백과 &&, ||, ;, |로 나눈 낱말 하나가, 그 매니페스트 폴더 기준으로 읽은 코드 파일의 경로다 (따옴표 한 쌍으로 감싼 낱말은 따옴표를 떼고 본다)",
+    설명: "package.json scripts 값을 공백과 &&, ||, ;, |로 나눈 낱말 하나가, 그 매니페스트 폴더 기준으로 읽은 코드 파일의 경로다 (따옴표 한 쌍으로 감싼 낱말은 따옴표를 떼고 본다. 폴더를 바꾸는 cd·pushd 낱말 뒤의 낱말은 읽지 않는다). 명령이 그 파일을 적었다는 것만 읽는다",
   }),
 ]);
 
@@ -78,11 +78,62 @@ export const STARTED_DIRECTLY_SIGNS = Object.freeze([
 // are not code. Vue, Svelte and HTML files are read for UI wiring and are not here.
 export const OTHER_LANGUAGE_CODE_EXTENSIONS = Object.freeze(
   [
-    ".go", ".rs", ".java", ".kt", ".kts", ".scala", ".groovy", ".gradle", ".swift", ".m", ".mm",
-    ".c", ".h", ".cc", ".cpp", ".cxx", ".hpp", ".hh", ".hxx", ".cs", ".fs", ".vb",
-    ".rb", ".php", ".pl", ".pm", ".lua", ".r", ".dart", ".ex", ".exs", ".erl", ".hs", ".clj", ".jl",
-    ".zig", ".nim", ".ml", ".mli", ".elm", ".sol", ".asm", ".s", ".f90", ".pas", ".vbs", ".tcl", ".awk",
-    ".sh", ".bash", ".zsh", ".fish", ".ps1", ".psm1", ".bat", ".cmd",
+    ".go",
+    ".rs",
+    ".java",
+    ".kt",
+    ".kts",
+    ".scala",
+    ".groovy",
+    ".gradle",
+    ".swift",
+    ".m",
+    ".mm",
+    ".c",
+    ".h",
+    ".cc",
+    ".cpp",
+    ".cxx",
+    ".hpp",
+    ".hh",
+    ".hxx",
+    ".cs",
+    ".fs",
+    ".vb",
+    ".rb",
+    ".php",
+    ".pl",
+    ".pm",
+    ".lua",
+    ".r",
+    ".dart",
+    ".ex",
+    ".exs",
+    ".erl",
+    ".hs",
+    ".clj",
+    ".jl",
+    ".zig",
+    ".nim",
+    ".ml",
+    ".mli",
+    ".elm",
+    ".sol",
+    ".asm",
+    ".s",
+    ".f90",
+    ".pas",
+    ".vbs",
+    ".tcl",
+    ".awk",
+    ".sh",
+    ".bash",
+    ".zsh",
+    ".fish",
+    ".ps1",
+    ".psm1",
+    ".bat",
+    ".cmd",
   ].sort(compare),
 );
 
@@ -96,6 +147,97 @@ const lineOfIndex = (text, index) => {
   for (let at = text.indexOf("\n"); at >= 0 && at < index; at = text.indexOf("\n", at + 1)) line += 1;
   return line;
 };
+
+// Whether an index of a JavaScript file (the code view: comments and string
+// contents blanked) lies in a function body of any kind: a declared, named
+// or anonymous function, a method, or an arrow function (block or expression
+// body). Read from brackets only; a block of if, for, while, switch, catch,
+// with, try, else, a class body or an object literal is not a function.
+const NOT_FUNCTION_HEADS = new Set(["if", "for", "while", "switch", "catch", "with"]);
+function insideFunction(view, index) {
+  const openers = [];
+  for (let at = 0; at < index; at += 1) {
+    const char = view[at];
+    if (char === "{" || char === "(" || char === "[") openers.push(at);
+    else if ((char === "}" || char === ")" || char === "]") && openers.length) openers.pop();
+  }
+  // A brace that opens a function body: after "=>", or after the ")" of a
+  // parameter list whose head is not a statement keyword.
+  const functionBrace = (open) => {
+    const before = view.slice(0, open).trimEnd();
+    if (before.endsWith("=>")) return true;
+    if (!before.endsWith(")")) return false;
+    let depth = 0,
+      at = before.length - 1;
+    for (; at >= 0; at -= 1) {
+      if (before[at] === ")") depth += 1;
+      else if (before[at] === "(" && (depth -= 1) === 0) break;
+    }
+    const head = /([A-Za-z_$][\w$]*)\s*$/.exec(before.slice(0, Math.max(at, 0)))?.[1];
+    return !NOT_FUNCTION_HEADS.has(head);
+  };
+  // An arrow at this level before the index, after the last separator: the
+  // index is in that arrow's expression body.
+  const arrowBefore = (from, to, separators) => {
+    let depth = 0,
+      arrow = false;
+    for (let at = from; at < to; at += 1) {
+      const char = view[at];
+      if ("([{".includes(char)) depth += 1;
+      else if (")]}".includes(char)) depth -= 1;
+      else if (depth === 0 && separators.includes(char)) arrow = false;
+      else if (depth === 0 && char === "=" && view[at + 1] === ">") arrow = true;
+    }
+    return arrow;
+  };
+  const levels = [-1, ...openers];
+  for (let level = 0; level < levels.length; level += 1) {
+    const open = levels[level];
+    const end = level + 1 < levels.length ? levels[level + 1] : index;
+    const statementLevel = open < 0 || view[open] === "{";
+    if (arrowBefore(open + 1, end, statementLevel ? ";\n," : ",")) return true;
+    if (open >= 0 && view[open] === "{" && functionBrace(open)) return true;
+  }
+  return false;
+}
+
+// The line of each key of the manifest's scripts object, found by reading
+// the JSON text itself (a value equal to a key, or "scripts" written earlier
+// in the file, does not move it).
+function scriptKeyLines(text, member) {
+  const lines = new Map();
+  const stack = [];
+  let line = 1;
+  for (let at = 0; at < text.length; at += 1) {
+    const char = text[at];
+    if (char === "\n") line += 1;
+    else if (char === "{" || char === "[") stack.push({ object: char === "{", key: null, expectKey: char === "{" });
+    else if (char === "}" || char === "]") stack.pop();
+    else if (char === ",") {
+      const top = stack.at(-1);
+      if (top?.object) top.expectKey = true;
+    } else if (char === ":") {
+      const top = stack.at(-1);
+      if (top) top.expectKey = false;
+    } else if (char === '"') {
+      let end = at + 1;
+      while (end < text.length && text[end] !== '"') end += text[end] === "\\" ? 2 : 1;
+      const top = stack.at(-1);
+      if (top?.object && top.expectKey) {
+        let name;
+        try {
+          name = JSON.parse(text.slice(at, end + 1));
+        } catch {
+          name = null;
+        }
+        top.key = name;
+        if (stack.length === 2 && stack[0].key === member && name !== null && !lines.has(name)) lines.set(name, line);
+      }
+      at = end;
+    }
+  }
+  return lines;
+}
 
 // One operand of a comparison on one line: from the operator outwards to the
 // nearest boundary at the same bracket depth.
@@ -125,7 +267,7 @@ function operand(line, from, step) {
 function comparisons(line) {
   const found = [];
   const expression = /={2,3}/g;
-  for (let match; (match = expression.exec(line)); ) {
+  for (let match; (match = expression.exec(line));) {
     const before = line[match.index - 1] || "";
     if (before === "!" || before === "=" || before === "<" || before === ">" || line[match.index + match[0].length] === "=") continue;
     found.push({ start: match.index, end: match.index + match[0].length });
@@ -156,7 +298,8 @@ export function readStartedDirectlySigns({ code, manifests, readText, maskOf, st
       // A cheap first look: the shape's own letters must be in the text.
       if (sign.글자 && !text.includes(sign.글자)) continue;
       if (sign.자리 === "첫 줄") {
-        if (new RegExp(sign.모양).test(text.slice(0, text.indexOf("\n") < 0 ? text.length : text.indexOf("\n")))) add(relative, { sign: sign.이름, path: relative, line: 1 });
+        if (new RegExp(sign.모양).test(text.slice(0, text.indexOf("\n") < 0 ? text.length : text.indexOf("\n"))))
+          add(relative, { sign: sign.이름, path: relative, line: 1 });
       } else if (sign.자리 === "파일 이름") {
         if (path.posix.basename(relative) === sign.파일) add(relative, { sign: sign.이름, path: relative, line: 1 });
       } else if (sign.자리 === "줄 머리 코드") {
@@ -176,19 +319,22 @@ export function readStartedDirectlySigns({ code, manifests, readText, maskOf, st
         if (sign.자리 === "맨 위 코드") {
           for (const match of view.matchAll(new RegExp(sign.모양, "g"))) {
             const line = lineOfIndex(view, match.index);
-            if (topLevel(relative, line)) add(relative, { sign: sign.이름, path: relative, line });
+            if (topLevel(relative, line) && !insideFunction(view, match.index)) add(relative, { sign: sign.이름, path: relative, line });
           }
           continue;
         }
         const one = new RegExp(sign.한쪽),
           other = new RegExp(sign.다른쪽);
         if (!one.test(view)) continue;
+        let start = 0;
         view.split("\n").forEach((line, index) => {
+          const lineStart = start;
+          start += line.length + 1;
           if (!one.test(line) || !other.test(line) || !topLevel(relative, index + 1)) return;
           for (const operator of comparisons(line)) {
             const left = operand(line, operator.start - 1, -1),
               right = operand(line, operator.end, 1);
-            if ((one.test(left) && other.test(right)) || (other.test(left) && one.test(right))) {
+            if (((one.test(left) && other.test(right)) || (other.test(left) && one.test(right))) && !insideFunction(view, lineStart + operator.start)) {
               add(relative, { sign: sign.이름, path: relative, line: index + 1 });
               break;
             }
@@ -210,13 +356,15 @@ export function readStartedDirectlySigns({ code, manifests, readText, maskOf, st
       const scripts = document?.[sign.항목];
       if (!scripts || typeof scripts !== "object" || Array.isArray(scripts)) continue;
       const base = path.posix.dirname(manifest);
-      const block = text.indexOf(`"${sign.항목}"`);
+      const keyLines = scriptKeyLines(text, sign.항목);
       for (const [name, value] of Object.entries(scripts)) {
         if (typeof value !== "string") continue;
-        const at = text.indexOf(JSON.stringify(name), block < 0 ? 0 : block);
-        const line = at < 0 ? 1 : lineOfIndex(text, at);
+        const line = keyLines.get(name) ?? 1;
         for (const raw of value.split(/&&|\|\||;|\||\s+/)) {
           const token = /^(["'])(.*)\1$/.exec(raw)?.[2] ?? raw;
+          // After a word that changes the folder, the words are not read:
+          // a path there is not relative to the manifest's folder.
+          if (token === "cd" || token === "pushd") break;
           if (!token || /[=*?$`{}<>\\]/.test(token)) continue;
           const resolved = path.posix.normalize(path.posix.join(base === "." ? "" : base, token)).replace(/^\.\//, "");
           if (resolved.startsWith("../") || !code.analyses.has(resolved)) continue;
@@ -225,7 +373,8 @@ export function readStartedDirectlySigns({ code, manifests, readText, maskOf, st
       }
     }
   }
-  for (const list of found.values()) list.sort((a, b) => compare(a.path, b.path) || a.line - b.line || compare(a.sign, b.sign) || compare(a.script || "", b.script || ""));
+  for (const list of found.values())
+    list.sort((a, b) => compare(a.path, b.path) || a.line - b.line || compare(a.sign, b.sign) || compare(a.script || "", b.script || ""));
   return found;
 }
 

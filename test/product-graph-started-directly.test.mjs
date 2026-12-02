@@ -51,7 +51,10 @@ function tree(t, files) {
   return root;
 }
 
-const signsOf = (list) => Object.fromEntries(list.files.map((file) => [file.path, file.signs.map((s) => `${s.sign} ${s.path}:${s.line}${s.script !== undefined ? ` "${s.script}"` : ""}`)]));
+const signsOf = (list) =>
+  Object.fromEntries(
+    list.files.map((file) => [file.path, file.signs.map((s) => `${s.sign} ${s.path}:${s.line}${s.script !== undefined ? ` "${s.script}"` : ""}`)]),
+  );
 const countsOf = (list) => Object.fromEntries(list.files.map((file) => [file.path, file.declarations]));
 
 // Every sign of A1 found with its position, by hand from the fixture text.
@@ -77,6 +80,8 @@ const EXPECTED_SIGNS = {
   "tools/single.py": ["파이썬 실행 조건 tools/single.py:5"],
   "tools/url-first.mjs": ["모듈 실행 비교 tools/url-first.mjs:5"],
   "near/bom.mjs": ["인터프리터 줄 near/bom.mjs:1"],
+  // The key's own line (18), not the earlier value "begin" on line 17.
+  "tools/begin.mjs": ['매니페스트 명령 package.json:18 "begin"'],
 };
 
 // Declarations not reached today that a walk from each file reaches, by hand:
@@ -101,12 +106,14 @@ const EXPECTED_COUNTS = {
   "tools/single.py": 1,
   "tools/url-first.mjs": 1,
   "near/bom.mjs": 0,
+  "tools/begin.mjs": 1,
 };
-// Union: 3 + 2 + 1 (modern's shared is report's) + 7 × 1 + 2 + 2 + 2 + 2 + 1 = 22;
-// all unreached declarations today: 28 (the six not reached by any are
-// lib/extra#lonely and near/: wrapper, check, main, cli, bomb).
-const EXPECTED_TOTAL = 22;
-const EXPECTED_UNREACHED = 28;
+// Union: 3 + 2 + 1 (modern's shared is report's) + 7 × 1 + 2 + 2 + 2 + 2 + 1 + 1 (begin) = 23;
+// all unreached declarations today: 32 (the nine not reached by any are
+// lib/extra#lonely, near/: wrapper, check, main, cli, bomb, cbMain, and
+// run.mjs#rootRun and svc/run.mjs#svcRun behind the "cd" script).
+const EXPECTED_TOTAL = 23;
+const EXPECTED_UNREACHED = 32;
 
 for (const copy of ["lf", "crlf"]) {
   test(`acceptance 1–3 (${copy}): every sign is found where it is, near shapes are not, and the counts are the hand counts`, (t) => {
@@ -120,9 +127,22 @@ for (const copy of ["lf", "crlf"]) {
     // named by convention (main.py, cli.js), #! after the first line, a shell
     // launcher (not read), a test file, manifest tokens that only contain a
     // path (--out=, a glob, $VAR/, --import=) or name a file outside the reading.
-    for (const file of ["near/notes.py", "near/notes.mjs", "near/main.py", "near/cli.js", "near/late.py", "near/launch.sh", "tests/check.test.mjs"])
+    // near/callback.cjs: comparisons inside anonymous and arrow callbacks.
+    // run.mjs and svc/run.mjs: named only after "cd svc" in a script.
+    for (const file of [
+      "near/notes.py",
+      "near/notes.mjs",
+      "near/main.py",
+      "near/cli.js",
+      "near/late.py",
+      "near/launch.sh",
+      "near/callback.cjs",
+      "run.mjs",
+      "svc/run.mjs",
+      "tests/check.test.mjs",
+    ])
       assert(!(file in EXPECTED_SIGNS));
-    assert.equal(list.signedFiles, 18, "16 listed and 2 already reached");
+    assert.equal(list.signedFiles, 19, "17 listed and 2 already reached");
     // Acceptance 2: bin/kit.mjs is cli:kit's 처리 코드 (interpreter line and
     // the "self" script); tools/spawned.mjs is run by its path from kit.
     assert.equal(list.reachedWithSign, 2);
@@ -139,9 +159,12 @@ for (const copy of ["lf", "crlf"]) {
       "most declarations first, then path",
     );
     // The sign table travels with the list (check output only).
-    assert.deepEqual(list.signs.map((sign) => sign.이름), STARTED_DIRECTLY_SIGNS.map((sign) => sign.이름));
-    assert.match(result.text, /실행 표시가 있는데 어느 기능에서도 닿지 않는 파일: 16개 — 모두 시작으로 삼으면 지금 닿지 않는 선언 중 22개에 닿는다/);
-    assert.match(result.text, /그중 실행 표시가 있는 파일 16개에서 닿는 선언: 22개/);
+    assert.deepEqual(
+      list.signs.map((sign) => sign.이름),
+      STARTED_DIRECTLY_SIGNS.map((sign) => sign.이름),
+    );
+    assert.match(result.text, /실행 표시가 있는데 어느 기능에서도 닿지 않는 파일: 17개 — 모두 시작으로 삼으면 지금 닿지 않는 선언 중 23개에 닿는다/);
+    assert.match(result.text, /그중 실행 표시가 있는 파일 17개에서 닿는 선언: 23개/);
   });
 }
 
@@ -166,7 +189,7 @@ test("acceptance 5: the build text, the gaps query and the viewer show the same 
   const built = buildProductGraph({ root: f.root });
   const check = json(path.join(family, "build", "check.json"));
   const entry = walk.gapLists(check, []).find((item) => item.key === "startedDirectly");
-  assert(entry.items.length >= 16);
+  assert(entry.items.length >= 17);
   const answer = queryProductGraph({ root: f.root, question: "gaps", list: "startedDirectly", limit: 200 });
   assert.equal(answer.status, "answered");
   const snap = await buildGraphExplorerSnapshot({ root: f.root, view: "gaps" });
@@ -199,6 +222,7 @@ test("acceptance 6: a 실행 표시 rule makes one 기능 per taken file; reach 
   const after = build(t, path.join(FIXTURE, "lf"), [rule, ...BASE_RULES]);
   const handlers = (graph, id) => graph.edges.filter((edge) => edge.from === id && edge.type === "기능→코드").map((edge) => edge.to);
   const taken = [
+    "tools/begin.mjs",
     "tools/filename.mjs",
     "tools/legacy.cjs",
     "tools/modern.mjs",
@@ -215,8 +239,8 @@ test("acceptance 6: a 실행 표시 rule makes one 기능 per taken file; reach 
   assert.deepEqual(functions, ["cli:kit", "cli:tab", ...taken.map((file) => `cli:${file}`)].sort());
   for (const file of taken) assert.deepEqual(handlers(after.graph, `cli:${file}`), [file]);
   assert.deepEqual(handlers(after.graph, "cli:tab"), ["tools/table.mjs#handle"]);
-  // Reach grows by the union over the taken files: 3 + 2 + 1 + 1 + 1 + 1 + 2 + 1 + 1 + 2 = 15.
-  assert.equal(before.check.lists.unreachedCode.declarations - after.check.lists.unreachedCode.declarations, 15);
+  // Reach grows by the union over the taken files: 1 + 3 + 2 + 1 + 1 + 1 + 1 + 2 + 1 + 1 + 2 = 16.
+  assert.equal(before.check.lists.unreachedCode.declarations - after.check.lists.unreachedCode.declarations, 16);
   // Per file: what each new 기능 reaches among today's unreached declarations
   // is the number the list gave for that file.
   const unreachedBefore = new Set(before.check.lists.unreachedCode.files.flatMap((file) => file.declarations));
@@ -226,13 +250,20 @@ test("acceptance 6: a 실행 표시 rule makes one 기능 per taken file; reach 
     assert.equal(reached.length, EXPECTED_COUNTS[file], file);
   }
   const list = after.check.lists.startedDirectly;
-  assert.deepEqual(list.files.map((file) => file.path).sort(), ["near/bom.mjs", "pkg/__main__.py", "shapes/async_guard.py", "shapes/catch.mjs", "shapes/named.py", "shapes/try_guard.py"]);
-  assert.equal(list.total, EXPECTED_TOTAL - 15);
-  assert.equal(list.takenByRule, 11, "every file with a sign in tools/, the one run by path included");
+  assert.deepEqual(list.files.map((file) => file.path).sort(), [
+    "near/bom.mjs",
+    "pkg/__main__.py",
+    "shapes/async_guard.py",
+    "shapes/catch.mjs",
+    "shapes/named.py",
+    "shapes/try_guard.py",
+  ]);
+  assert.equal(list.total, EXPECTED_TOTAL - 16);
+  assert.equal(list.takenByRule, 12, "every file with a sign in tools/, the one run by path included");
   assert.equal(list.reachedWithSign, 1);
   assert.deepEqual(after.check.lists.ruleIssues, []);
   assert.deepEqual(after.graph.rules["실행 표시"], [{ 종류: "cli", 판단: true, 설명: "tools 아래", "실행 표시": true, 폴더: ["tools"], 출처: "프로젝트" }]);
-  assert.match(after.result.text, /규칙이 기능으로 삼은 파일 11개/);
+  assert.match(after.result.text, /규칙이 기능으로 삼은 파일 12개/);
 });
 
 test("3a / 3b: taking a file does not depend on rule order; a second rule, a clashing id and folders without a sign", (t) => {
@@ -261,10 +292,13 @@ test("3a / 3b: taking a file does not depend on rule order; a second rule, a cla
     assert.deepEqual(handlers("cli:c.mjs"), ["c.mjs"]);
     assert.deepEqual(handlers("tool:b.mjs"), ["b.mjs"]);
     // Issues come in rule order; compared here as a set.
-    assert.deepEqual([...check.lists.ruleIssues].sort((a, b) => (a.path < b.path ? -1 : 1)), [
-      { 종류: "cli", path: "b.mjs", reason: "같은 ID의 기능 cli:b.mjs이 다른 규칙에서 이미 나와 합치지 않음" },
-      { 종류: "cli", path: "lib", reason: "실행 표시가 있는 파일이 없음" },
-    ]);
+    assert.deepEqual(
+      [...check.lists.ruleIssues].sort((a, b) => (a.path < b.path ? -1 : 1)),
+      [
+        { 종류: "cli", path: "b.mjs", reason: "같은 ID의 기능 cli:b.mjs이 다른 규칙에서 이미 나와 합치지 않음" },
+        { 종류: "cli", path: "lib", reason: "실행 표시가 있는 파일이 없음" },
+      ],
+    );
     assert.deepEqual(check.lists.startedDirectly.files, []);
   };
   expectFirst(build(t, source, [started, pattern, second, empty]));
@@ -273,7 +307,10 @@ test("3a / 3b: taking a file does not depend on rule order; a second rule, a cla
   expectFirst(build(t, source, [started, empty, second, pattern]));
   // Between two 실행 표시 rules the first one takes a file.
   const swapped = build(t, source, [pattern, second, started, empty]);
-  assert.deepEqual(swapped.graph.nodes.filter((node) => node.type === "기능").map((node) => node.id), ["cli:b.mjs", "tool:b.mjs", "tool:c.mjs"]);
+  assert.deepEqual(
+    swapped.graph.nodes.filter((node) => node.type === "기능").map((node) => node.id),
+    ["cli:b.mjs", "tool:b.mjs", "tool:c.mjs"],
+  );
 });
 
 test("3c: 폴더 matches at a folder boundary; the rule form refuses what it does not take", (t) => {
@@ -282,7 +319,10 @@ test("3c: 폴더 matches at a folder boundary; the rule form refuses what it doe
     "tools2/b.mjs": "#!/usr/bin/env node\nexport function b() {}\n",
   });
   const { graph } = build(t, source, [{ 종류: "cli", "실행 표시": true, 폴더: ["tools"] }]);
-  assert.deepEqual(graph.nodes.filter((node) => node.type === "기능").map((node) => node.id), ["cli:tools/a.mjs"]);
+  assert.deepEqual(
+    graph.nodes.filter((node) => node.type === "기능").map((node) => node.id),
+    ["cli:tools/a.mjs"],
+  );
   const refused = (rule) => {
     try {
       verifyProductGraphRules({ ...RULES_HEAD, rules: [rule] });
@@ -294,8 +334,10 @@ test("3c: 폴더 matches at a folder boundary; the rule form refuses what it doe
   };
   const base = { 종류: "cli", "실행 표시": true };
   assert.match(refused({ ...base, 폴더: [] }), /폴더는 1~64개의 배열이다/);
-  for (const folder of [".", "", "../x", "/abs", "C:/x", "a/../b", "a//b"]) assert.match(refused({ ...base, 폴더: [folder] }), /폴더는 소스 루트 안의 상대 경로다/);
-  for (const key of ["파일", "패턴", "처리 코드", "분기"]) assert.match(refused({ ...base, [key]: key === "분기" ? true : key === "파일" ? ["a.mjs"] : "x" }), new RegExp(`실행 표시 규칙은 ${key}을 쓰지 않는다`));
+  for (const folder of [".", "", "../x", "/abs", "C:/x", "a/../b", "a//b"])
+    assert.match(refused({ ...base, 폴더: [folder] }), /폴더는 소스 루트 안의 상대 경로다/);
+  for (const key of ["파일", "패턴", "처리 코드", "분기"])
+    assert.match(refused({ ...base, [key]: key === "분기" ? true : key === "파일" ? ["a.mjs"] : "x" }), new RegExp(`실행 표시 규칙은 ${key}을 쓰지 않는다`));
   assert.match(refused({ ...base, 입구: ["a.mjs"] }), /실행 표시 규칙은 입구를 쓰지 않는다/);
   assert.match(refused({ ...base, "실행 표시": false }), /실행 표시는 true만/);
   assert.match(refused({ 종류: "hook", "실행 표시": true }), /종류는 cli 또는 tool/);
@@ -330,7 +372,11 @@ test("acceptance 7: a 기능 whose pattern matches come from more than one file 
       ],
     },
   ]);
-  assert.deepEqual(check.lists.multiRowFunctions.map((item) => item.id), ["tool:row"], "table rows keep their own list");
+  assert.deepEqual(
+    check.lists.multiRowFunctions.map((item) => item.id),
+    ["tool:row"],
+    "table rows keep their own list",
+  );
   assert.match(result.text, /여러 파일의 패턴 일치에서 나온 기능: 1개/);
   assert.match(result.text, /cli:go — x\.mjs:1, y\.mjs:1/);
   // One file: not listed, and the list is not printed.
@@ -340,12 +386,14 @@ test("acceptance 7: a 기능 whose pattern matches come from more than one file 
 });
 
 test("G3: code in languages Lode does not read is counted by a fixed list, apart from what Lode reads, ignoring case", (t) => {
-  const read = new Set([
-    ...PRODUCT_GRAPH_CODE_EXTENSIONS,
-    ".sql",
-    ...effectiveEntryRules(null).uiPatterns.flatMap((entry) => entry["확장자"] || []),
-    ...effectiveEntryRules(null).uiMarkers.flatMap((entry) => entry["확장자"] || []),
-  ].map((item) => item.toLowerCase()));
+  const read = new Set(
+    [
+      ...PRODUCT_GRAPH_CODE_EXTENSIONS,
+      ".sql",
+      ...effectiveEntryRules(null).uiPatterns.flatMap((entry) => entry["확장자"] || []),
+      ...effectiveEntryRules(null).uiMarkers.flatMap((entry) => entry["확장자"] || []),
+    ].map((item) => item.toLowerCase()),
+  );
   for (const extension of OTHER_LANGUAGE_CODE_EXTENSIONS) {
     assert(!read.has(extension), `${extension} is read by Lode`);
     assert.equal(extension, extension.toLowerCase());
@@ -367,7 +415,10 @@ test("G3: code in languages Lode does not read is counted by a fixed list, apart
   ]);
   assert.equal(check.lists.notLookedAt.testCodeFiles, 0, "a test file in a language Lode does not read is counted here, not as test code");
   assert.equal(graph.notLookedAt.otherLanguageCode, undefined, "graph.json keeps its own notLookedAt");
-  assert.match(result.text, /그중 Lode가 읽지 않는 언어의 코드 파일: 4개 \(\.go 2, \.ps1 1, \.sh 1\)\. 정해 둔 확장자 목록으로 센 수라, 목록에 없는 확장자의 코드는 세지 않는다\./);
+  assert.match(
+    result.text,
+    /그중 Lode가 읽지 않는 언어의 코드 파일: 4개 \(\.go 2, \.ps1 1, \.sh 1\)\. 정해 둔 확장자 목록으로 센 수라, 목록에 없는 확장자의 코드는 세지 않는다\./,
+  );
   assert.match(result.text, /Lode가 읽지 않는 언어의 코드 파일 4개\(정해 둔 확장자 목록으로 센 수\)는 이 닿음 계산에 들지 않는다/);
   // At zero the field is an empty list and the line still says how it counts.
   const none = build(t, tree(t, { "main.mjs": "export function m() {}\n" }), []);

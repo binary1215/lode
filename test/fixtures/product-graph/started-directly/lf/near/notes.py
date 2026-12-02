@@ -23,3 +23,8 @@ if (__name__ == "__main__"):
 if True:
     if __name__ == "__main__":
         pass
+
+if __name__ == "__main__" and len(TEXT) > 1:
+    pass
+
+if__name__ == "__main__": pass

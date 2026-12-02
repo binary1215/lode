@@ -57,6 +57,7 @@ import {
   productGraphCodeFiles,
   renamedCodeCandidates,
   renamedCodeNote,
+  RESOLVED_RULES,
 } from "./product-graph-extraction.mjs";
 import {
   PRODUCT_GRAPH_BASELINE_FILE,
@@ -934,6 +935,13 @@ function compute({ extraction, loaded, includeEstimates }) {
         resolved: extraction.referenceSummary.resolvedCalls,
         unresolved: extraction.referenceSummary.unresolvedCalls,
         byReason: extraction.referenceSummary.unresolvedByReason,
+        // Resolved calls by the rule that resolved them (part E): every rule,
+        // zeros included; check output only, not graph.json.
+        resolvedByRule: RESOLVED_RULES.map((rule) => ({
+          rule: rule.key,
+          label: rule.label,
+          count: extraction.resolvedByRule.find((item) => item.rule === rule.key)?.count ?? 0,
+        })),
       },
       // The check's copy carries code in languages Lode does not read (G3);
       // graph.json's own notLookedAt stays as it was.

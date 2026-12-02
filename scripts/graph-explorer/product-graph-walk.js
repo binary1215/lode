@@ -1469,7 +1469,7 @@ export const productGraphWalk = (() => {
           started.signedFiles
             ? `실행 표시가 있는데 어느 기능에서도 닿지 않는 파일: ${started.files.length}개 — 모두 시작으로 삼으면 지금 닿지 않는 선언 중 ${started.total}개에 닿는다(겹치는 선언은 한 번만 센다).`
             : "실행 표시가 있는데 어느 기능에서도 닿지 않는 파일: 0개 — 실행 표시가 있는 파일이 없다.",
-          `  실행 표시: 파일이나 매니페스트에 그 파일을 따로 실행하는 프로그램이라고 적혀 있는 곳이다(${[...new Set((started.signs || []).map((sign) => sign.이름))].join(", ")}). Lode는 글자를 읽었을 뿐 아무것도 실행하지 않았다.`,
+          `  실행 표시: 파일 자신이 따로 실행되는 프로그램이라고 적은 곳(파이썬 실행 조건, 모듈 실행 비교, 패키지 실행 모듈, 인터프리터 줄), 또는 매니페스트의 명령이 그 파일의 경로를 적은 곳(매니페스트 명령)이다. Lode는 글자를 읽었을 뿐 아무것도 실행하지 않았다.`,
           ...(started.signedFiles
             ? [
                 "  이 목록은 그 파일이 기능이라는 뜻도, 쓰이지 않는 코드라는 뜻도 아니다. 기능으로 삼을지는 사람이 정해 호출 방식 표에 규칙으로 적는다. 예: { \"종류\": \"cli\", \"판단\": true, \"실행 표시\": true, \"폴더\": [\"tools\"] } — 종류(cli 또는 tool)와 폴더는 직접 고른다.",
@@ -1490,6 +1490,17 @@ export const productGraphWalk = (() => {
       calls.byReason.map((reason) => ({ text: `${reason.label}: ${reason.count}개 — 정하려면: ${reason.settle}` })),
       { bounded: false },
     );
+    // Builds made before part E have no per-rule counts: nothing is printed.
+    if (calls.resolvedByRule)
+      add(
+        "resolvedReferences",
+        calls.resolved,
+        [
+          `하나로 풀린 호출: ${calls.resolved}개 (전체 ${calls.all}개 중). 푼 규칙별 — 호출 하나는 규칙 하나에 센다. 이름을 여럿 적은 동적 import는 호출 하나에 연결이 여럿이라, 합은 연결 수가 아니라 풀린 호출 수다:`,
+        ],
+        calls.resolvedByRule.map((rule) => ({ text: `${rule.label}: ${rule.count}개` })),
+        { bounded: false },
+      );
     const looked = lists.notLookedAt;
     const size = lists.sourceSize;
     if (size?.leftOut.length || size?.included?.length)

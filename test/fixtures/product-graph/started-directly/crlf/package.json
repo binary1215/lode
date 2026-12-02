@@ -13,6 +13,9 @@
     "test": "node tests/check.test.mjs",
     "self": "node bin/kit.mjs",
     "shell": "sh near/launch.sh",
-    "outside": "node ../elsewhere/run.mjs"
+    "outside": "node ../elsewhere/run.mjs",
+    "pre": "begin",
+    "begin": "node tools/begin.mjs",
+    "cd": "cd svc && node run.mjs"
   }
 }
