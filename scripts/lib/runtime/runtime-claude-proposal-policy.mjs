@@ -87,21 +87,42 @@ function environmentValue(environment, name, platform) {
   const key = Object.keys(environment || {}).find((item) => item.toUpperCase() === name);
   return key === undefined ? undefined : environment[key];
 }
-// PATH first; only when PATH has no candidate at all, the executable named by
-// CLAUDE_CODE_EXECPATH. That name must be absolute and name claude(.exe) itself;
-// it is looked up with the same read-only discovery restricted to its own
-// folder, so the same direct-spawn observation (launcher kind, link) applies and
-// the caller refuses what is not safe. discoveryEnvironment is what the version
-// and help probes must discover with, so they read the same executable; their
-// children never receive PATH. Tool input cannot reach either source.
+// PATH first. A PATH candidate that passes the direct-spawn checks (a native
+// executable, not a link) is used. Otherwise (no candidate, or only one that is
+// not safe to spawn directly, such as a claude.cmd shim) the executable named by
+// CLAUDE_CODE_EXECPATH in this process's own environment is tried with the same
+// checks: the name must be absolute and name claude(.exe) itself, and it is
+// looked up by the same read-only discovery restricted to its own folder.
+// discoveryEnvironment is what the version and help probes must discover with,
+// so they read the same executable; their children never receive PATH. Tool
+// input reaches neither source. The result says which source was used, why PATH
+// was passed over (pathPassedOver), and, when neither source is usable, why
+// each one was not (unusable: { path, host }).
+export const CLAUDE_PATH_PASSED_OVER_REASONS = Object.freeze(["command-shim", "extensionless-candidate", "link"]);
+const unsafeReason = (observation) =>
+  observation.symbolicLink ? "link" : observation.directSpawnSafe ? null : observation.launcherKind === "native-executable" ? "link" : observation.launcherKind;
 export function discoverClaudeExecutable({ environment = process.env, platform = process.platform, fileSystem = fs } = {}) {
   const fromPath = resolveReadOnlyRuntimeExecutableTarget({ runtime: "claude", platform, environment, fileSystem });
-  if (fromPath.executablePath) return { ...fromPath, source: "path", discoveryEnvironment: environment };
-  const none = { ...fromPath, source: null, discoveryEnvironment: environment };
+  const pathReason = fromPath.executablePath ? unsafeReason(fromPath.observation) : "none";
+  if (fromPath.executablePath && !pathReason) return { ...fromPath, source: "path", pathPassedOver: null, discoveryEnvironment: environment };
+  const host = namedClaudeExecutable({ environment, platform, fileSystem });
+  if (host.found && !host.reason)
+    return {
+      ...host.found,
+      source: "claude-code-execpath",
+      pathPassedOver: fromPath.executablePath ? pathReason : null,
+      discoveryEnvironment: host.discoveryEnvironment,
+    };
+  const unusable = { path: pathReason, host: host.reason };
+  if (fromPath.executablePath) return { ...fromPath, source: "path", pathPassedOver: null, discoveryEnvironment: environment, unusable };
+  return { ...fromPath, source: null, pathPassedOver: null, discoveryEnvironment: environment, unusable };
+}
+function namedClaudeExecutable({ environment, platform, fileSystem }) {
   const named = environmentValue(environment, "CLAUDE_CODE_EXECPATH", platform);
   const pathApi = platform === "win32" ? path.win32 : path.posix;
-  if (typeof named !== "string" || !named || !pathApi.isAbsolute(named)) return none;
-  if (!(platform === "win32" ? /^claude\.exe$/i : /^claude$/).test(pathApi.basename(named))) return none;
+  if (named === undefined || named === "") return { reason: "not-set" };
+  if (typeof named !== "string" || !pathApi.isAbsolute(named)) return { reason: "not-absolute" };
+  if (!(platform === "win32" ? /^claude\.exe$/i : /^claude$/).test(pathApi.basename(named))) return { reason: "not-claude-name" };
   const discoveryEnvironment = Object.fromEntries(Object.entries(environment || {}).filter(([key]) => key.toUpperCase() !== "PATH"));
   discoveryEnvironment.PATH = pathApi.dirname(pathApi.resolve(named));
   const found = resolveReadOnlyRuntimeExecutableTarget({ runtime: "claude", platform, environment: discoveryEnvironment, fileSystem });
@@ -109,21 +130,28 @@ export function discoverClaudeExecutable({ environment = process.env, platform =
   try {
     canonical = fileSystem.realpathSync(named);
   } catch {
-    return none;
+    return { reason: "not-found" };
   }
-  if (!found.executablePath || found.executablePath !== canonical) return none;
-  return { ...found, source: "claude-code-execpath", discoveryEnvironment };
+  // Windows file names are not case-sensitive: the named file may be spelled in
+  // another case than the lookup's claude.exe.
+  const sameFile = platform === "win32" ? (a, b) => a.toLowerCase() === b.toLowerCase() : (a, b) => a === b;
+  if (!found.executablePath || !sameFile(found.executablePath, canonical)) return { reason: "not-found" };
+  return { found, discoveryEnvironment, reason: unsafeReason(found.observation) };
 }
 
-// What a user sees when a Claude worker failed for want of a login. The provider
-// reported it in its own words ("Not logged in"); claude.authentication is the
-// diagnostic that decides this text, whatever other diagnostics the run carries
-// and in whatever order they were seen. A provider text that no longer matches
-// leaves the run failed with its other diagnostics and without this hint.
+// What a user sees when a Claude worker failed for want of a login. It is
+// decided by claude.not-logged-in alone: the Claude proposal reader sets it only
+// when the provider's error result says "Not logged in" in its own words (as
+// observed), whatever other diagnostics the run carries and in whatever order
+// they were seen. Other authentication failures (an expired token, a refused
+// key, a 401 or 403) get no text that states a cause that was not observed. A
+// provider text that no longer matches leaves the run failed with its other
+// diagnostics and without this hint. A failed member is a finished, recorded
+// attempt and is not started again; the remedy is a new member.
 export const CLAUDE_WORKER_LOGIN_GUIDANCE =
-  "The Claude worker found no login: the standalone Claude Code CLI has no login of its own in this user profile. A login of the desktop app or of the calling session does not carry over, because the worker gets only the profile folders. Log in once in your own terminal with the standalone Claude Code CLI, then prepare and start the worker again.";
+  "The Claude worker found no login: the standalone Claude Code CLI has no login of its own in this user profile. A login of the desktop app or of the calling session does not carry over, because the worker gets only the profile folders. Log in once in your own terminal with the standalone Claude Code CLI. This failed member is not started again: prepare the task as a new member (with a new task key) and start that one.";
 export function claudeWorkerFailureGuidance(diagnosticCodes) {
-  return Array.isArray(diagnosticCodes) && diagnosticCodes.includes("claude.authentication") ? CLAUDE_WORKER_LOGIN_GUIDANCE : null;
+  return Array.isArray(diagnosticCodes) && diagnosticCodes.includes("claude.not-logged-in") ? CLAUDE_WORKER_LOGIN_GUIDANCE : null;
 }
 
 export const isClaudeModelId = (value) => typeof value === "string" && MODEL_PATTERN.test(value);
@@ -214,7 +242,7 @@ function fixedArguments(wireModel) {
   ];
 }
 
-function plan({ evidenceMode, executablePath, executableSource, identity, providerProfile, wireModel }) {
+function plan({ evidenceMode, executablePath, executableSource, pathPassedOver = null, identity, providerProfile, wireModel }) {
   return {
     kind: "ClaudeFreshProposalPolicyPlan",
     protocolVersion: "0.1.0",
@@ -224,6 +252,7 @@ function plan({ evidenceMode, executablePath, executableSource, identity, provid
     workspaceMode: "read-only",
     executablePath,
     executableSource,
+    pathPassedOver,
     executableIdentity: { pathDigest: hash(executablePath), contentDigest: identity.contentDigest, byteLength: identity.byteLength },
     trust: "observed-capability",
     providerProfile,
@@ -250,6 +279,7 @@ export function buildClaudeFreshProposalPolicyPlan({
   wireModel,
   evidenceMode = "actual-provider",
   executableSource = evidenceMode === "protocol-fixture" ? "protocol-fixture" : "path",
+  pathPassedOver = null,
   instructionScope = "selected-only",
 } = {}) {
   if (!["actual-provider", "protocol-fixture"].includes(evidenceMode) || !isClaudeModelId(wireModel)) fail("Invalid Claude proposal provider/model identity.");
@@ -261,12 +291,27 @@ export function buildClaudeFreshProposalPolicyPlan({
   const resolved = path.resolve(executablePath);
   if (evidenceMode === "actual-provider" && !/^claude(?:\.exe)?$/i.test(path.basename(resolved))) fail("Provider executable is not a Claude Code executable.");
   if (evidenceMode === "protocol-fixture" && resolved !== fs.realpathSync(process.execPath)) fail("A protocol fixture runs only the current Node executable.");
-  if (!sourceMatches(evidenceMode, executableSource)) fail("Invalid Claude executable source.");
+  if (!sourceMatches(evidenceMode, executableSource) || !passedOverMatches(executableSource, pathPassedOver)) fail("Invalid Claude executable source.");
   const identity = fileIdentity(resolved, 1024 * 1024 * 1024);
   if (regularText(instructionFile, 16 * 1024) !== instructionsText) fail("Fixed proposal instructions changed.");
-  return freeze(plan({ evidenceMode, executablePath: resolved, executableSource, identity, providerProfile: claudeProviderProfile(environment), wireModel }));
+  return freeze(
+    plan({
+      evidenceMode,
+      executablePath: resolved,
+      executableSource,
+      pathPassedOver,
+      identity,
+      providerProfile: claudeProviderProfile(environment),
+      wireModel,
+    }),
+  );
 }
 
+// PATH can be passed over only for the Host-named executable, and only for a
+// recorded reason.
+function passedOverMatches(executableSource, pathPassedOver) {
+  return pathPassedOver === null || (executableSource === "claude-code-execpath" && CLAUDE_PATH_PASSED_OVER_REASONS.includes(pathPassedOver));
+}
 function sourceMatches(evidenceMode, executableSource) {
   return evidenceMode === "protocol-fixture" ? executableSource === "protocol-fixture" : CLAUDE_EXECUTABLE_SOURCES.includes(executableSource);
 }
@@ -285,6 +330,7 @@ export function verifyClaudeFreshProposalPolicyPlan(policy) {
     policy.executablePath !== path.resolve(policy.executablePath) ||
     (policy.evidenceMode === "actual-provider" && !/^claude(?:\.exe)?$/i.test(path.basename(policy.executablePath))) ||
     !sourceMatches(policy.evidenceMode, policy.executableSource) ||
+    !passedOverMatches(policy.executableSource, policy.pathPassedOver) ||
     !digestText(policy.executableIdentity?.contentDigest) ||
     !Number.isSafeInteger(policy.executableIdentity?.byteLength) ||
     policy.executableIdentity.byteLength < 0 ||
@@ -304,6 +350,7 @@ export function verifyClaudeFreshProposalPolicyPlan(policy) {
     evidenceMode: policy.evidenceMode,
     executablePath: policy.executablePath,
     executableSource: policy.executableSource,
+    pathPassedOver: policy.pathPassedOver,
     identity: policy.executableIdentity,
     providerProfile: { ...policy.providerProfile },
     wireModel: policy.wireModel,
@@ -324,6 +371,7 @@ export function assertClaudeFreshProposalRecipeCurrent(policy) {
       wireModel: fixed.wireModel,
       evidenceMode: fixed.evidenceMode,
       executableSource: fixed.executableSource,
+      pathPassedOver: fixed.pathPassedOver,
     });
   } catch (error) {
     if (error.code === "ENOENT") fail("The prepared Claude executable or profile folder is gone; prepare the worker again.", "executable-changed");

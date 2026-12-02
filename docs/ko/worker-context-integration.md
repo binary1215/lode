@@ -50,7 +50,8 @@ Claude에서는 `selected-only` 지시 범위와 fresh 맥락만 쓸 수 있습�
 취소·조정·patch 읽기·통합·wave는 같고, 한 wave에 Codex와 Claude member를 섞을 수
 있습니다. 이 backend가 무엇을 제외하고 무엇을 제외하지 못하는지는
 [runtime 계약](runtime-adapters.md#claude-새-patch-제안-backend)에 있습니다. 모델 없는
-fixture로만 검증했으며 실제 모델 호출 검증은 주장하지 않습니다.
+fixture로 검증했고 Windows에서 두 번 시작한 실제 실행이 한 번 있습니다. 그 실행이 보여 주는
+것과 보여 주지 않는 것은 runtime 계약에 있습니다.
 
 자동 통합 상태는 관측 불가한 읽기 의존성과 쓰기 대상을 구분하고, Lode가 수행할
 범위 한정 복구 행동을 안내합니다. 관측 가능성을 복구하거나 정당한 근거 재선택으로

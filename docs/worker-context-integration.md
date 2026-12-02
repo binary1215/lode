@@ -52,7 +52,8 @@ Claude. Status, wait, cancel, reconcile, patch read, integration and waves are t
 same, and a wave may mix Codex and Claude members. What this backend excludes and
 what it cannot exclude is in its
 [runtime contract](runtime-adapters.md#claude-fresh-patch-proposal-backend). It
-has model-free fixture coverage only; live model-call verification is not claimed.
+has model-free fixture coverage and one live run of two starts on Windows; what that
+run shows and does not show is in the runtime contract.
 
 Automatic integration status identifies unobservable read dependencies separately
 from write targets and gives Lode a scoped recovery action. Lode restores

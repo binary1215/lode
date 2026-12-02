@@ -121,6 +121,8 @@ function normalize(input, { hostRuntime = null } = {}) {
   ]);
   if (!input || typeof input !== "object" || Array.isArray(input) || Object.keys(input).some((key) => !fields.has(key)))
     fail("Worker preparation accepts task/member/context/source/proposal fields, not Host code, paths, environment or policy assertions.");
+  if (input.runtime !== undefined && typeof input.runtime !== "string")
+    fail('A worker runtime is a runtime name ("claude" or "codex"); omit it to let Lode choose.');
   const { runtime, source: runtimeSource } = resolveWorkerRuntime({ named: input.runtime, hostRuntime, model: input.model });
   if (runtime === null)
     fail(
@@ -369,16 +371,15 @@ async function prepareLocalBoundedWorkerInternal(
     const target = fixture
       ? { executablePath: fs.realpathSync(process.execPath) }
       : claudeDiscovery || resolveReadOnlyRuntimeExecutableTarget({ runtime: request.runtime, environment });
-    if (!target.executablePath)
+    // Neither source gave an executable that is safe to spawn directly (a command
+    // shim such as claude.cmd, or a link, is not): the refusal names both.
+    if (claudeDiscovery?.unusable)
       fail(
-        claude
-          ? "Claude Code executable was not discovered by the local Host (PATH, then CLAUDE_CODE_EXECPATH)."
-          : "Codex executable was not discovered by the local Host.",
+        `No Claude Code executable that is safe for direct spawn was discovered by the local Host (PATH: ${claudeDiscovery.unusable.path}; CLAUDE_CODE_EXECPATH: ${claudeDiscovery.unusable.host}).`,
         "LOCAL_WORKER_BACKEND_UNAVAILABLE",
       );
-    // A command shim (claude.cmd) or a link is not spawned directly.
-    if (claude && !fixture && (!target.observation.directSpawnSafe || target.observation.symbolicLink))
-      fail("The discovered Claude Code launcher is not safe for direct spawn.", "LOCAL_WORKER_BACKEND_UNAVAILABLE");
+    if (!target.executablePath)
+      fail(`${claude ? "Claude Code" : "Codex"} executable was not discovered by the local Host.`, "LOCAL_WORKER_BACKEND_UNAVAILABLE");
     const codexHome = claude ? null : fixture?.codexHome || fs.realpathSync(process.env.CODEX_HOME || path.join(os.homedir(), ".codex"));
     const initialPolicy = claude
       ? buildClaudeFreshProposalPolicyPlan({
@@ -386,7 +387,7 @@ async function prepareLocalBoundedWorkerInternal(
           environment: fixture ? { HOME: fixture.claudeHome, USERPROFILE: fixture.claudeHome } : hostEnvironment,
           wireModel: request.model,
           evidenceMode: fixture ? "protocol-fixture" : "actual-provider",
-          ...(claudeDiscovery ? { executableSource: claudeDiscovery.source } : {}),
+          ...(claudeDiscovery ? { executableSource: claudeDiscovery.source, pathPassedOver: claudeDiscovery.pathPassedOver } : {}),
         })
       : buildCodexFreshProposalPolicyPlan({
           executablePath: target.executablePath,

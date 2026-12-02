@@ -568,14 +568,17 @@ Claude Code는 소스가 공개되지 않았고 자주 갱신되므로, 이 계�
 내용 digest를 결속합니다. 시작 전에 빌드가 바뀌면(예: 갱신 후) `executable-changed`
 사유로 거부하고, member를 다시 준비해야 합니다. 공유 관측 신호는 구성의 일부만
 다루므로, 이 검사는 protocol 관측이 읽은 것과 같은 도움말 bytes(digest로 결속)를
-읽습니다. 탐색은 먼저 기존의 읽기 전용 PATH 탐색입니다. PATH에 후보가 전혀 없을
-때만, Lode 자기 프로세스 환경(MCP 서버 또는 CLI)의 `CLAUDE_CODE_EXECPATH`가 가리키는
-실행 파일을 씁니다. 데스크톱 앱에 포함되어 설치되어 PATH에 `claude`가 없는 경우가
-그렇습니다. 그 이름은 `claude.exe`(다른 운영체제에서는 `claude`)의 절대 경로여야
-하고, 자기 폴더로 범위를 좁힌 같은 탐색을 거칩니다. 계획은 어느 출처가 실행 파일을
-찾았는지 기록합니다(`executableSource`: `path` 또는 `claude-code-execpath`). 어떤
-도구 입력도 두 출처를 정할 수 없습니다. 두 경우 모두 명령 shim(`claude.cmd`)이나
-링크는 직접 실행하지 않습니다.
+읽습니다. 탐색은 먼저 기존의 읽기 전용 PATH 탐색이며, 직접 실행해도 안전한 PATH
+후보(링크가 아닌 native 실행 파일)는 그대로 씁니다. PATH에 후보가 없거나 직접 실행하기에
+안전하지 않은 후보만 있으면(예: 명령 shim `claude.cmd`만 있는 경우), Lode 자기 프로세스
+환경(MCP 서버 또는 CLI)의 `CLAUDE_CODE_EXECPATH`가 가리키는 실행 파일을 같은 검사로
+시도합니다. 데스크톱 앱에 포함되어 설치되어 PATH에 `claude`가 없는 경우가 그렇습니다.
+그 이름은 `claude.exe`(다른 운영체제에서는 `claude`)의 절대 경로여야 하고, 자기 폴더로
+범위를 좁힌 같은 탐색을 거칩니다. 두 출처 모두 그런 실행 파일을 주지 못하면 준비는 두
+출처 각각의 이유를 밝혀 거부합니다. 계획은 어느 출처가 실행 파일을 찾았는지
+(`executableSource`: `path` 또는 `claude-code-execpath`), PATH를 건너뛰었다면 그
+이유(`pathPassedOver`)를 기록합니다. 어떤 도구 입력도 두 출처를 정할 수 없습니다. 명령
+shim이나 링크는 절대 직접 실행하지 않습니다.
 
 worker마다 `claude --print` 프로세스 하나가 worker의 복사된 작업 폴더에서
 native supervisor 소유로 실행됩니다.
@@ -604,12 +607,15 @@ claude --print --output-format stream-json --verbose --no-session-persistence
 로그인이 없었고, 구성대로 한 번 시작한 실행은 provider의 "Not logged in" 거부로
 끝났습니다. CLI가 보고한 대로 토큰·비용·API 시간이 모두 0이었고 credential도 찾지
 못했습니다(`apiKeySource` `none`). 연결이 열렸는지는 확인되지 않았습니다. socket
-증거를 남기지 않았습니다. 이런 실행은 `claude.authentication`이 붙은 실패 receipt로
-끝나고, lease와 자리는 풀리며, job 상태와 worker 통합은 할 일을 알려 줍니다. 자기
-터미널에서 독립 Claude Code CLI로 한 번 로그인한 뒤 worker를 다시 준비하고 시작하면
-됩니다. 판정은 provider 자신의 문구로 합니다. 이후의 Claude Code가 다른 문구를 쓰면
-실행은 여전히 실패하지만(`claude.provider-error`, `claude.missing-structured-result`)
-로그인 안내만 빠집니다. Job owner는 그 profile 폴더만 동결된 값 그대로 받고, Claude
+증거를 남기지 않았습니다. 이런 실행은 실패 receipt로 끝나고, lease와 자리는 풀리며,
+job 상태와 worker 통합은 할 일을 알려 줍니다. 자기 터미널에서 독립 Claude Code CLI로
+한 번 로그인하십시오. 실패한 member는 다시 시작되지 않으므로, 작업을 새 member(새 task
+key)로 준비하고 그것을 시작하면 됩니다. 이 안내는 `claude.not-logged-in`이 정하며,
+Claude 제안 reader는 provider의 오류 결과가 자기 문구로 "Not logged in"이라고 할 때만
+이 진단을 붙입니다. 다른 인증 실패(만료된 token, 거부된 key, 401이나 403)는 더 넓은
+`claude.authentication` 진단만 남고, 관측하지 않은 원인을 말하는 안내는 붙지 않습니다.
+이후의 Claude Code가 거부 문구를 다르게 쓰면 실행은 여전히 실패하지만
+(`claude.provider-error`, `claude.missing-structured-result`) 로그인 안내만 빠집니다. Job owner는 그 profile 폴더만 동결된 값 그대로 받고, Claude
 계획에는 Claude 실행기만(Codex 계획에는 Codex 실행기만) 받습니다.
 
 실행기는 실행 중에 구성이 적용됐는지 확인합니다. provider의 init 기록에는 구조화
@@ -649,15 +655,30 @@ home에서 동시에 처음 시작한 두 실행은 `~/.claude.json`의 key를 �
 남겼습니다. 매일 쓰는 profile에서 실행이 혼자 또는 다른 실행과 함께 무엇을 하는지는
 확인되지 않았습니다. 계획은 이를 없다고 하지 않고 `knownUnexcluded`로 밝힙니다.
 이 쓰기는 받아들인 것입니다. provider는 자기 profile에 자기 기록을 보관합니다.
-Lode와 그 테스트는 그 profile을 복사하거나 수정하지 않으며, 테스트와 위 확인은 합성
-home을 썼습니다.
+Lode와 그 테스트는 그 profile을 복사하거나 수정하지 않습니다. 테스트와 모델 없는 확인은
+합성 home을 쓰고, 한 번 관측한 로그인 없음 시작과 live 실행은 실제 profile을 썼으며
+provider는 거기에 자기 기록을 보관합니다. Lode 자신이 home에 아무것도 쓰지 않는다는
+것은, 합성 home 아래에서 Lode 경로 전체(준비, 시작, 분리 실행 job과 그 supervisor,
+patch 읽기, 통합)를 모델 없이 실행했을 때 그 home이 비어 있었던 것으로 확인했습니다.
 
 이것은 **모델 없는 fixture로 검증한 backend 후보**입니다. 준비, CLI와 stdio MCP를
 통한 시작, 같은 순간에 실행 중임을 측정한 Claude worker 두 개, Codex와 Claude
 worker를 섞은 wave와 두 제안의 통합, 취소, 시간 초과, 제안 기준 밖의 결과, 구성
 이탈, 준비와 시작 사이의 실행 파일 변경, 정책 종류에 맞지 않는 실행기, PATH와
-`CLAUDE_CODE_EXECPATH`를 통한 실행 파일 탐색, runtime 규칙과 그 거부, 한 번 관측한 시작을 재현한 로그인 없음을 다룹니다. 실제 모델 호출 검증은 주장하지 않습니다. 분리 실행은 Codex와
-같이 Windows에서만 합니다.
+`CLAUDE_CODE_EXECPATH`를 통한 실행 파일 탐색, runtime 규칙과 그 거부, 한 번 관측한 시작을 재현한 로그인 없음을 다룹니다. 분리 실행은 Codex와 같이
+Windows에서만 합니다.
+
+실제 실행은 한 번, 2026-12-02에 Windows에서 Claude Code 2.1.330과 `claude-haiku-4-5`로
+두 번 시작했으며, 두 번 모두 `CLAUDE_CODE_EXECPATH`로 실행 파일을 찾았습니다. 하나는
+CLI에서 `runtime: "claude"`로, 하나는 stdio MCP에서 runtime을 지정하지 않고(모델 id가
+정함) 준비했습니다. 둘 다 읽을 수 있는 patch로 완료됐고, 첫 번째는 worker 통합으로
+적용했습니다. 시작마다 provider는 두 turn(`num_turns` 2)을 보고했고, 그 기록에는 모델
+응답이 하나 있습니다. assistant message id 하나, 두 번째 요청이라면 보였을 cache 읽기
+없음, 모델 하나, 재시도 없음입니다. "시작마다 모델 호출 한 번"은 이 기록에서 읽은
+것이며 네트워크 증거로 확인한 것이 아닙니다. 두 시작의 비용은 provider가 보고한 대로
+합계 USD 0.037448입니다. 실제 실행으로 확인하지 않은 것은 두 worker의 병렬 실행, 요청
+한도, 시간 초과, 취소, PATH에서의 탐색, runtime 규칙 중 Host를 아는 단계, macOS와
+Linux입니다.
 
 ## 일반 위임과 선택적 연결
 

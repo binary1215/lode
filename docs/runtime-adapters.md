@@ -651,15 +651,19 @@ and content digest. A different build before start, for example after an update,
 is refused with reason `executable-changed`; the member is then prepared again.
 The check reads the same help bytes as the protocol observation (bound by their
 digest), because the shared observation signals cover only part of the recipe.
-Discovery is the existing read-only PATH discovery first. Only when PATH has no
-candidate at all, Lode uses the executable named by `CLAUDE_CODE_EXECPATH` in its
-own process environment (the MCP server's, or the CLI's), as on an install bundled
-with the desktop app that puts no `claude` on PATH. That name must be an absolute
-path to `claude.exe` (`claude` elsewhere), and it goes through the same discovery
-restricted to its own folder. The plan records which source found the executable
-(`executableSource`: `path` or `claude-code-execpath`); no tool input can set
-either source. In both cases a command shim (`claude.cmd`) or a link is not
-spawned.
+Discovery is the existing read-only PATH discovery first, and a PATH candidate
+that is safe to spawn directly (a native executable, not a link) is used. When
+PATH has no candidate, or only one that is not safe to spawn directly (for
+example only a command shim `claude.cmd`), Lode tries the executable named by
+`CLAUDE_CODE_EXECPATH` in its own process environment (the MCP server's, or the
+CLI's) with the same checks, as on an install bundled with the desktop app that
+puts no `claude` on PATH. That name must be an absolute path to `claude.exe`
+(`claude` elsewhere), and it goes through the same discovery restricted to its own
+folder. If neither source gives such an executable, preparation is refused naming
+why for both. The plan records which source found the executable
+(`executableSource`: `path` or `claude-code-execpath`) and, when PATH was passed
+over, why (`pathPassedOver`); no tool input can set either source. A command shim
+or a link is never spawned.
 
 One `claude --print` process runs per worker, in the worker's copied workspace,
 owned by the native supervisor:
@@ -691,11 +695,16 @@ no login of its own while the desktop app's sessions worked, and one start with
 the recipe ended in the provider's "Not logged in" refusal: as the CLI reported
 it, with no tokens, no cost, no API time and no credential found (`apiKeySource`
 `none`). Whether a connection was opened is not shown; no socket evidence was
-kept. Such a run ends as a failed receipt with `claude.authentication`, its lease
-and slot are released, and the job status and worker integration say what to do:
-log in once in your own terminal with the standalone Claude Code CLI, then prepare
-and start the worker again. The match is on the provider's own text. If a later
-Claude Code words it differently, the run still fails (`claude.provider-error`,
+kept. Such a run ends as a failed receipt, its lease and slot are released, and
+the job status and worker integration say what to do: log in once in your own
+terminal with the standalone Claude Code CLI; the failed member is not started
+again, so prepare the task as a new member (with a new task key) and start that
+one. This text is decided by `claude.not-logged-in`, which the Claude proposal
+reader sets only when the provider's error result says "Not logged in" in its own
+words. Other authentication failures (an expired token, a refused key, a 401 or
+403) keep the wider `claude.authentication` diagnostic and get no text that names
+a cause that was not observed. If a later Claude Code words the refusal
+differently, the run still fails (`claude.provider-error`,
 `claude.missing-structured-result`), only without the login hint. The job owner accepts only those profile folders with their
 frozen values, and only the Claude runner for a Claude plan (the Codex runner
 only for a Codex plan).
@@ -743,8 +752,12 @@ were. Two first starts at the same moment on a fresh home lost no key of
 alone or beside another, is not shown. The
 plan names both (`knownUnexcluded`) instead of claiming them away. These writes
 are accepted: the provider keeps its own records in its own profile. Lode and its
-tests neither copy nor edit that profile; the tests and the checks above used a
-synthetic home.
+tests neither copy nor edit that profile. The tests and the model-free checks use
+a synthetic home; the one observed not-logged-in start and the live run used the
+real profile, where the provider keeps its own records. That Lode itself writes
+nothing into the home is shown by a model-free run of the whole Lode path
+(preparation, start, the detached job and its supervisor, patch read, integration)
+under a synthetic home, which stayed empty.
 
 This is a **backend candidate with model-free fixture coverage**: preparation,
 start through the CLI and stdio MCP, two Claude workers measured running at the
@@ -753,8 +766,20 @@ proposals, cancellation, timeout, a result outside the proposal basis, recipe
 drift, an executable change between preparation and start, a wrong runner for a
 policy kind, executable discovery through PATH and `CLAUDE_CODE_EXECPATH`, and the
 runtime rule with its refusals, and a missing login replayed from the one observed
-start. Live model-call verification is not
-claimed. Detached start is Windows-only, as for Codex.
+start. Detached start is Windows-only, as for Codex.
+
+One live run, on Windows with Claude Code 2.1.330 and `claude-haiku-4-5` on
+2026-12-02, made two starts, both with the executable found through
+`CLAUDE_CODE_EXECPATH`: one prepared through the CLI with `runtime: "claude"`, one
+through stdio MCP with no runtime named (the model id decided). Both completed
+with a readable patch, and the first was applied through worker integration. For
+each start the provider reported two turns (`num_turns` 2), and its records hold
+one model response: one assistant message id, no cache read that a second request
+would show, one model, no retry. "One model call per start" is read from those
+records and is not shown by network evidence. The two starts cost USD 0.037448
+together, as the provider reported it. Not shown live: two workers in parallel, a
+rate limit, a timeout, a cancel, discovery on PATH, the Host-known step of the
+runtime rule, macOS and Linux.
 
 ## Ordinary delegation and optional attachment
 

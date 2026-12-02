@@ -114,6 +114,12 @@ export function createClaudeProposalStreamReader({ authorization, forbidden }) {
     // A provider refusal retried by the CLI shows only as retry events.
     if (record?.type === "system" && record.subtype === "api_retry" && (record.error_status === 429 || record.error === "rate_limit"))
       found.add("claude.rate-limit");
+    // A missing login only when the provider's error result says so in its own
+    // words (as observed with Claude Code 2.1.330). The shared authentication rule
+    // is wider (any 401/403 or "api key"/"oauth" in the record) and decides no
+    // user guidance here.
+    if (record?.type === "result" && record.is_error === true && typeof record.result === "string" && /^not logged in\b/iu.test(record.result.trim()))
+      found.add("claude.not-logged-in");
     if (!record) {
       for (const code of codes) found.add(code);
       // A run that ended without a structured result names that, whatever its exit code.

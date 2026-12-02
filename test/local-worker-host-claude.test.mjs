@@ -349,6 +349,12 @@ test("Claude Code is found on PATH first, then through CLAUDE_CODE_EXECPATH, wit
   assert.deepEqual(second.discoveryEnvironment, { HOME: container, CLAUDE_CODE_EXECPATH: execPath, PATH: named });
   assert.equal(environment.PATH, empty);
   if (process.platform === "win32") {
+    // Windows file names are not case-sensitive.
+    for (const spelled of [path.join(named, "Claude.exe"), execPath.toUpperCase()]) {
+      const found = discoverClaudeExecutable({ environment: { PATH: empty, CLAUDE_CODE_EXECPATH: spelled } });
+      assert.equal(found.source, "claude-code-execpath", spelled);
+      assert.equal(found.executablePath.toLowerCase(), execPath.toLowerCase());
+    }
     const lower = discoverClaudeExecutable({ environment: { Path: empty, claude_code_execpath: execPath } });
     assert.equal(lower.source, "claude-code-execpath");
     assert.deepEqual(Object.keys(lower.discoveryEnvironment).sort(), ["PATH", "claude_code_execpath"]);
@@ -367,8 +373,7 @@ test("Claude Code is found on PATH first, then through CLAUDE_CODE_EXECPATH, wit
     assert.equal(result.source, null, String(value));
     assert.equal(result.executablePath, null, String(value));
   }
-  // A link is found, observed as a link, and so refused by the preparation's
-  // direct-spawn check like a link on PATH.
+  // A link is not safe for direct spawn: with nothing on PATH, neither source is usable.
   const linked = path.join(folder("linked"), name);
   try {
     fs.symlinkSync(execPath, linked, "file");
@@ -377,9 +382,124 @@ test("Claude Code is found on PATH first, then through CLAUDE_CODE_EXECPATH, wit
     return;
   }
   const link = discoverClaudeExecutable({ environment: { PATH: empty, CLAUDE_CODE_EXECPATH: linked } });
-  assert.equal(link.source, "claude-code-execpath");
-  assert.equal(link.observation.symbolicLink, true);
-  assert.equal(link.observation.directSpawnSafe, false);
+  assert.equal(link.source, null);
+  assert.equal(link.executablePath, null);
+  assert.deepEqual(link.unusable, { path: "none", host: "link" });
+});
+
+// The user's decision of 2026-12-02: a PATH candidate that is not safe for direct
+// spawn no longer ends discovery; the Host-named executable is tried next.
+test("a PATH candidate that is not safe for direct spawn is passed over for CLAUDE_CODE_EXECPATH, and the refusal names both", (t) => {
+  const container = fs.realpathSync(fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), "head-claude-passover-")));
+  t.after(() => fs.rmSync(container, { recursive: true, force: true }));
+  const name = process.platform === "win32" ? "claude.exe" : "claude";
+  const folder = (child) => {
+    const directory = path.join(container, child);
+    fs.mkdirSync(directory);
+    return directory;
+  };
+  const usable = folder("usable"),
+    host = folder("host"),
+    shim = folder("shim");
+  for (const directory of [usable, host]) {
+    fs.writeFileSync(path.join(directory, name), `synthetic Claude Code in ${path.basename(directory)}`);
+    fs.chmodSync(path.join(directory, name), 0o755);
+  }
+  const hostPath = path.join(host, name);
+  // An unsafe PATH candidate: a command shim on Windows, a link elsewhere.
+  let shimReason;
+  if (process.platform === "win32") {
+    fs.writeFileSync(path.join(shim, "claude.cmd"), "@echo off");
+    shimReason = "command-shim";
+  } else {
+    fs.symlinkSync(path.join(usable, name), path.join(shim, name));
+    shimReason = "link";
+  }
+  // 1. Shim only on PATH plus a usable Host path: the Host path, PATH passed over and why.
+  const passed = discoverClaudeExecutable({ environment: { PATH: shim, CLAUDE_CODE_EXECPATH: hostPath } });
+  assert.equal(passed.source, "claude-code-execpath");
+  assert.equal(passed.executablePath, hostPath);
+  assert.equal(passed.pathPassedOver, shimReason);
+  assert.equal(passed.observation.directSpawnSafe, true);
+  assert.equal(passed.discoveryEnvironment.PATH, host);
+  assert.equal(passed.unusable, undefined);
+  // 2. Shim only and no Host path: unusable, naming both.
+  const shimOnly = discoverClaudeExecutable({ environment: { PATH: shim } });
+  assert.deepEqual(shimOnly.unusable, { path: shimReason, host: "not-set" });
+  // 3. A usable PATH candidate plus a Host path: PATH wins.
+  const pathWins = discoverClaudeExecutable({ environment: { PATH: `${usable}${path.delimiter}${shim}`, CLAUDE_CODE_EXECPATH: hostPath } });
+  assert.equal(pathWins.source, "path");
+  assert.equal(pathWins.executablePath, path.join(usable, name));
+  assert.equal(pathWins.pathPassedOver, null);
+  // 4. Both unusable: the shim on PATH and a Host path that is not usable.
+  for (const [named, reason] of [
+    [path.join(host, "missing", name), "not-found"],
+    [path.join(shim, process.platform === "win32" ? "claude.cmd" : "claude-other"), "not-claude-name"],
+    ["claude.exe", "not-absolute"],
+  ]) {
+    const both = discoverClaudeExecutable({ environment: { PATH: shim, CLAUDE_CODE_EXECPATH: named } });
+    assert.deepEqual(both.unusable, { path: shimReason, host: reason }, named);
+    assert.equal(both.pathPassedOver, null);
+  }
+  // The plan records the source and the reason; the reason exists only with the Host source.
+  const s = policyScratch(t);
+  const plan = buildClaudeFreshProposalPolicyPlan({
+    executablePath: s.executable,
+    environment: s.environment,
+    wireModel: "claude-fixture-model",
+    executableSource: "claude-code-execpath",
+    pathPassedOver: "command-shim",
+  });
+  assert.equal(plan.pathPassedOver, "command-shim");
+  assert.deepEqual(verifyClaudeFreshProposalPolicyPlan(JSON.parse(JSON.stringify(plan))), plan);
+  assert.deepEqual(assertClaudeFreshProposalRecipeCurrent(plan), plan);
+  assert.equal(
+    buildClaudeFreshProposalPolicyPlan({ executablePath: s.executable, environment: s.environment, wireModel: "claude-fixture-model" }).pathPassedOver,
+    null,
+  );
+  for (const edited of [
+    { ...plan, pathPassedOver: "native-executable" },
+    { ...plan, executableSource: "path" },
+    { ...plan, pathPassedOver: undefined },
+  ])
+    assert.throws(() => verifyClaudeFreshProposalPolicyPlan(edited), { code: "CLAUDE_FRESH_PROPOSAL_POLICY_CONFLICT" });
+  assert.throws(
+    () =>
+      buildClaudeFreshProposalPolicyPlan({
+        executablePath: s.executable,
+        environment: s.environment,
+        wireModel: "claude-fixture-model",
+        executableSource: "path",
+        pathPassedOver: "command-shim",
+      }),
+    { code: "CLAUDE_FRESH_PROPOSAL_POLICY_CONFLICT" },
+  );
+});
+
+// Preparation in its actual-provider mode reads the server's own environment; a
+// child process with a shim-only PATH and no Host path shows the refusal text.
+test("Claude preparation refuses when neither PATH nor CLAUDE_CODE_EXECPATH gives a directly spawnable executable", { skip: prepareSkip }, async (t) => {
+  const f = await fixture(t);
+  const shim = path.join(f.root, "..", "shim-only");
+  fs.mkdirSync(shim);
+  fs.writeFileSync(path.join(shim, process.platform === "win32" ? "claude.cmd" : "claude"), "@echo off");
+  if (process.platform !== "win32") fs.symlinkSync(process.execPath, path.join(shim, "claude-link"));
+  const script = [
+    `const host = await import(${JSON.stringify(pathToFileURL(path.join(f.installed, "scripts/lib/worker/local-worker-host.mjs")).href)});`,
+    `try { await host.prepareLocalBoundedWorker(${JSON.stringify(f.input)}, { root: ${JSON.stringify(f.root)} }); console.log(JSON.stringify({ prepared: true })); }`,
+    `catch (error) { console.log(JSON.stringify({ code: error.code, message: error.message })); }`,
+  ].join("\n");
+  const environment = { ...process.env, PATH: shim };
+  delete environment.Path;
+  delete environment.CLAUDE_CODE_EXECPATH;
+  const child = spawn(process.execPath, ["--input-type=module", "-e", script], { cwd: f.root, env: environment, windowsHide: true });
+  const out = [];
+  child.stdout.on("data", (data) => out.push(data));
+  await new Promise((resolve) => child.once("close", resolve));
+  const result = JSON.parse(Buffer.concat(out).toString().trim().split("\n").at(-1));
+  assert.equal(result.code, "LOCAL_WORKER_BACKEND_UNAVAILABLE", JSON.stringify(result));
+  if (process.platform === "win32") assert.match(result.message, /PATH: command-shim; CLAUDE_CODE_EXECPATH: not-set/u);
+  else assert.match(result.message, /CLAUDE_CODE_EXECPATH: not-set/u);
 });
 
 test("the Claude proposal policy records which source found the executable", (t) => {
@@ -521,6 +641,13 @@ test("Claude preparation refuses a mismatched runtime and model, a missing recip
     return true;
   });
   await assert.rejects(f.host.prepareLocalBoundedWorker({ ...f.input, runtime: "opencode" }, options), { code: "LOCAL_WORKER_BACKEND_UNAVAILABLE" });
+  // A runtime that is not a name is invalid input, not an unknown model.
+  for (const runtimeValue of [null, 7, true])
+    await assert.rejects(f.host.prepareLocalBoundedWorker({ ...f.input, runtime: runtimeValue }, options), (error) => {
+      assert.equal(error.code, "LOCAL_WORKER_PREPARATION_CONFLICT");
+      assert.match(error.message, /runtime name/u);
+      return true;
+    });
   await assert.rejects(f.host.prepareLocalBoundedWorker({ ...f.input, instructionScope: "host-global" }, options), {
     code: "LOCAL_WORKER_BACKEND_UNAVAILABLE",
   });
@@ -792,14 +919,16 @@ test("a Claude worker whose standalone CLI is not logged in fails with a recorde
     "claude.authentication",
     "claude.missing-structured-result",
     "claude.nonzero-exit",
+    "claude.not-logged-in",
     "claude.provider-error",
   ]);
   assert.equal(receipt.exitCode, 1);
-  // claude.authentication decides the text; it names cause and remedy and no key or variable.
+  // claude.not-logged-in decides the text; it names cause and remedy and no key or variable.
   assert.equal(state.guidance, CLAUDE_WORKER_LOGIN_GUIDANCE);
   assert.match(state.guidance, /standalone Claude Code CLI has no login of its own/u);
   assert.match(state.guidance, /desktop app or of the calling session does not carry over/u);
   assert.match(state.guidance, /Log in once in your own terminal/u);
+  assert.match(state.guidance, /not started again: prepare the task as a new member \(with a new task key\)/u);
   assert.doesNotMatch(state.guidance, /API key|ANTHROPIC|environment variable|Bedrock|Vertex/iu);
   // The same text on every surface that shows the failure.
   const viaMcp = await f.mcp("lode_bounded_worker_job_status", { authorization_id: member.authorizationId });
@@ -817,15 +946,27 @@ test("a Claude worker whose standalone CLI is not logged in fails with a recorde
     },
   );
   assert.equal(fs.readFileSync(path.join(f.root, "selected.txt"), "utf8"), "selected original\n");
-  // The lease and the slot are free again: the next member starts and completes.
+  // The user logs in (the fixture answers normally from now on).
   f.settings({ scenario: "normal" });
-  const next = await f.host.prepareLocalBoundedWorker(
-    { ...f.input, taskKey: "claude-after-login-failure" },
-    { root: f.root, protocolFixtureBackend: f.backend },
-  );
+  // Why the text names a new member: the same member is a finished, recorded
+  // attempt. Preparing the same input again reuses it, and starting it again
+  // reads its historical failure; it is not run again.
+  const again = await f.host.prepareLocalBoundedWorker({ ...f.input, taskKey: member.taskKey }, { root: f.root, protocolFixtureBackend: f.backend });
+  assert.equal(again.authorizationId, member.authorizationId);
+  await f.host.startLocalBoundedWorker({ root: f.root, taskKey: member.taskKey });
+  const historical = await f.settle(member);
+  assert.equal(historical.status, "failed");
+  assert.equal(historical.guidance, CLAUDE_WORKER_LOGIN_GUIDANCE);
+  // Following the text: the task prepared as a new member (a new task key) and
+  // started runs, which also shows the lease and the slot are free again.
+  const next = await f.host.prepareLocalBoundedWorker({ ...f.input, taskKey: "claude-after-login" }, { root: f.root, protocolFixtureBackend: f.backend });
+  assert.notEqual(next.authorizationId, member.authorizationId);
   f.prepared.push(next);
   await f.host.startLocalBoundedWorker({ root: f.root, taskKey: next.taskKey });
-  assert.equal((await f.settle(next)).status, "completed");
+  const completed = await f.settle(next);
+  assert.equal(completed.status, "completed");
+  assert.equal(completed.guidance, undefined);
+  assert.ok(f.jobs.readBoundedWorkerPatch({ root: f.root, authorizationId: next.authorizationId }).candidate);
 });
 
 // Claude Code may word the refusal differently after an update. The run still
@@ -839,7 +980,7 @@ test("a not-logged-in run whose provider text no longer matches still fails, wit
   assert.deepEqual(state.providerDiagnosticCodes, receipt.providerBoundary.diagnosticCodes);
 });
 
-test("the login text is decided by claude.authentication, whatever the order the diagnostics were seen in", () => {
+test("the login text is decided by the provider's own not-logged-in words, whatever the order the diagnostics were seen in", () => {
   const authorization = { scope: { kind: "session" } };
   const result = { type: "result", subtype: "success", is_error: true, result: "Not logged in · Please run /login" };
   const end = { stderr: "", exitCode: 1, structuredResultObserved: false, eventTypes: ["system", "assistant", "result"] };
@@ -847,7 +988,7 @@ test("the login text is decided by claude.authentication, whatever the order the
     const reader = createClaudeProposalStreamReader({ authorization, forbidden: [] });
     return [...new Set(steps.flatMap((step) => reader.classify(step)))].sort();
   };
-  const expected = ["claude.authentication", "claude.missing-structured-result", "claude.nonzero-exit", "claude.provider-error"];
+  const expected = ["claude.authentication", "claude.missing-structured-result", "claude.nonzero-exit", "claude.not-logged-in", "claude.provider-error"];
   // The result record classified before the exit code is known, and the reverse.
   for (const steps of [
     [{ record: result }, end],
@@ -858,12 +999,68 @@ test("the login text is decided by claude.authentication, whatever the order the
     assert.equal(claudeWorkerFailureGuidance(codes), CLAUDE_WORKER_LOGIN_GUIDANCE);
     assert.equal(claudeWorkerFailureGuidance([...codes].reverse()), CLAUDE_WORKER_LOGIN_GUIDANCE);
   }
-  // The same words on stderr alone are enough.
-  assert.ok(union([{ ...end, stderr: "Not logged in" }]).includes("claude.authentication"));
-  // Without claude.authentication there is no login text, whatever else failed.
-  for (const codes of [["claude.provider-error", "claude.nonzero-exit"], ["claude.rate-limit"], [], undefined])
+  // Other authentication failures, or numbers that happen to be 401 or 403, keep
+  // the shared authentication diagnostic but state no cause that was not observed.
+  for (const record of [
+    { ...result, result: "API Error: Rate limit reached", duration_ms: 401 },
+    { ...result, result: "API Error: Rate limit reached", duration_api_ms: 403 },
+    { ...result, result: "API Error: 403 This model is not available for your organization" },
+    { ...result, result: "OAuth token has expired. Please run /login" },
+    { ...result, result: "Invalid API key · Fix external API key" },
+    { ...result, result: "The authentication module could not be parsed" },
+  ]) {
+    const codes = union([{ record }, end]);
+    assert.ok(codes.includes("claude.authentication"), `${record.result}: ${codes.join()}`);
+    assert.equal(codes.includes("claude.not-logged-in"), false, record.result);
+    assert.equal(claudeWorkerFailureGuidance(codes), null, record.result);
+  }
+  // Only the provider's error result decides it: not stderr, not a successful
+  // result, not an assistant text.
+  assert.equal(union([{ ...end, stderr: "Not logged in" }]).includes("claude.not-logged-in"), false);
+  assert.equal(union([{ record: { ...result, is_error: false } }]).includes("claude.not-logged-in"), false);
+  assert.equal(
+    union([{ record: { type: "assistant", message: { content: [{ type: "text", text: "Not logged in · Please run /login" }] } } }]).includes(
+      "claude.not-logged-in",
+    ),
+    false,
+  );
+  for (const codes of [["claude.authentication", "claude.provider-error"], ["claude.rate-limit"], [], undefined])
     assert.equal(claudeWorkerFailureGuidance(codes), null);
-  assert.deepEqual(union([{ record: { ...result, result: "Sign-in required · Please run /login" } }, end]), expected.slice(1));
+  assert.deepEqual(union([{ record: { ...result, result: "Sign-in required · Please run /login" } }, end]), [
+    "claude.missing-structured-result",
+    "claude.nonzero-exit",
+    "claude.provider-error",
+  ]);
+});
+
+// The recorded executable source is part of the retained plan: an edited one is
+// refused at start, before a lease is consumed or a provider runs.
+test("a retained Claude plan whose executable source was edited is refused at start without consuming its lease", { skip }, async (t) => {
+  const f = await fixture(t);
+  const member = await f.host.prepareLocalBoundedWorker({ ...f.input, taskKey: "edited-source" }, { root: f.root, protocolFixtureBackend: f.backend });
+  f.prepared.push(member);
+  const directory = path.join(f.operational, "worker-preparations", f.projectId);
+  const files = fs
+    .readdirSync(directory)
+    .filter((name) => name.endsWith(".json"))
+    .map((name) => path.join(directory, name))
+    .filter((file) => JSON.parse(fs.readFileSync(file, "utf8")).request?.taskKey === member.taskKey);
+  assert.ok(files.length >= 1);
+  for (const file of files) {
+    const text = fs.readFileSync(file, "utf8");
+    assert.ok(text.includes('"executableSource":"protocol-fixture"'), path.basename(file));
+    fs.writeFileSync(file, text.replace('"executableSource":"protocol-fixture"', '"executableSource":"path"'));
+  }
+  await assert.rejects(f.host.startLocalBoundedWorker({ root: f.root, taskKey: member.taskKey }), (error) => {
+    // The retained preparation record no longer matches its exact task, member
+    // and lineage, so it is refused before its plan is even used.
+    assert.equal(error.code, "LOCAL_WORKER_PREPARATION_CONFLICT");
+    return true;
+  });
+  // Refused before the worker was dispatched: no dispatch, no job, no consumed lease.
+  assert.throws(() => f.jobs.readBoundedWorkerJob({ root: f.root, authorizationId: member.authorizationId }), /dispatch not found/u);
+  const lease = inspectRuntimeExecutionLease({ projectRoot: f.root, projectId: f.projectId, authorizationId: member.authorizationId, storage: f.storage });
+  assert.equal(lease.singleUseConsumed, false, JSON.stringify(lease));
 });
 
 test("a Claude worker whose provider retried a refusal and then answered stays a success", { skip }, async (t) => {
