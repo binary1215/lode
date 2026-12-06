@@ -55,6 +55,13 @@ Host/MCP reload.
   folder stays and the next release tries again), and creating these folders
   waits up to 2 seconds before a Windows permission error is reported. The Codex
   backend's folder code goes through the same helper; its tests are unchanged.
+- Changed on macOS: while a worker's operational folders are being created, an
+  `EINVAL` from `mkdir` is retried the way `ENOENT` is on every system, within
+  the same 2 seconds, and reported when they end. CI showed macOS answering
+  `EINVAL` where Linux answers `ENOENT` when another worker of the same Project
+  removes the shared parent folder at that moment. Removing folders is
+  unchanged, and so are Linux and Windows. What this costs: a real `EINVAL`
+  from `mkdir` on macOS is reported up to 2 seconds later.
 - Verification: fixtures in CI, and one live run on 2026-12-02 on Windows with
   Claude Code 2.1.330 and `claude-haiku-4-5`: two starts one after the other,
   one through the CLI and one through stdio MCP; both completed with a receipt
