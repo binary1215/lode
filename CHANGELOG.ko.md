@@ -47,10 +47,10 @@ GitHub Release는 별도로 지정한 릴리스에만 만들며 과거 중간 �
   같은 도우미를 쓰며 그 테스트는 바뀌지 않았습니다.
 - macOS에서 변경: 작업자의 운영 폴더를 만드는 동안 `mkdir`가 `EINVAL`로 답하면, 모든
   운영체제의 `ENOENT`처럼 같은 2초 안에서 다시 시도하고 그 시간이 끝나면 보고합니다.
-  같은 Project의 다른 작업자가 그 순간 공용 상위 폴더를 지울 때 Linux는 `ENOENT`,
-  macOS는 `EINVAL`로 답하는 것이 CI에서 보였습니다. 폴더를 지우는 쪽과 Linux,
-  Windows는 그대로입니다. 비용: macOS에서 `mkdir`의 실제 `EINVAL`은 최대 2초 늦게
-  보고됩니다.
+  같은 Project의 두 작업자가 같은 순간에 폴더를 만들고 지우는 테스트에서, CI의
+  macOS가 그 `mkdir`에 `EINVAL`로 답했습니다. Linux와 Windows에서는 같은 테스트가
+  기존 규칙으로 통과합니다. 폴더를 지우는 쪽과 Linux, Windows는 그대로입니다. 비용:
+  macOS에서 `mkdir`의 실제 `EINVAL`은 최대 2초 늦게 보고됩니다.
 - 검증: CI의 고정 자료와, 2026-12-02에 Windows에서 Claude Code 2.1.330과
   `claude-haiku-4-5`로 한 실제 실행 한 번입니다. 차례로 두 번 시작했고(CLI 한 번,
   stdio MCP 한 번), 둘 다 영수증과 읽을 수 있는 패치로 끝났으며 패치 하나를
