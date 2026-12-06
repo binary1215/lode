@@ -121,10 +121,10 @@ test("the worker's own folder stays strict: an unexpected file fails cleanup and
   assert.equal(fs.existsSync(s.own), true);
 });
 
-// PENDING the user's decision: macOS answered EINVAL to a mkdir that met a
+// The user's decision of 2026-12-06: macOS answered EINVAL to a mkdir that met a
 // sibling's removal (CI run 46906217815). Creation retries it as ENOENT, on
 // macOS only and for mkdir only; everything else is unchanged.
-test("pending: creation on macOS retries an EINVAL from mkdir within the bound, and nowhere else", async (t) => {
+test("creation on macOS retries an EINVAL from mkdir within the bound, and nowhere else", async (t) => {
   const unsafe = () => {
     throw Object.assign(new Error("unsafe"), { code: "UNSAFE" });
   };

@@ -33,7 +33,7 @@ export const OPERATIONAL_FOLDER_RETRY_TOTAL_MS = 2000;
 // only when a shared parent of the failing level was removed under the worker:
 // a level before the failing one, or the failing level's own parent, is missing
 // at that moment.
-// PENDING the user's decision (not part of the reviewed rule): on macOS a mkdir
+// The user's decision of 2026-12-06 adds one case to that rule: on macOS a mkdir
 // that meets another worker's removal of a shared parent was seen in CI to
 // answer EINVAL instead of ENOENT. Creation only, macOS only, mkdir only: it is
 // retried as ENOENT is, within the same bound, and thrown when the bound ends.
