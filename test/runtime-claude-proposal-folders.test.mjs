@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { claudeProposalOperationalDirectory } from "../scripts/lib/runtime/runtime-claude-proposal.mjs";
+import { createOperationalFolders, OPERATIONAL_FOLDER_RETRY_TOTAL_MS } from "../scripts/lib/runtime/runtime-operational-folders.mjs";
 
 // Every Claude worker of a Project creates and removes the two shared parents
 // runtime-claude-proposals and runtime-claude-proposals/<projectId>. Another
@@ -118,4 +119,62 @@ test("the worker's own folder stays strict: an unexpected file fails cleanup and
   fs.writeFileSync(path.join(s.own, "unexpected.txt"), "x");
   assert.throws(() => folders.cleanup(), { code: "CLAUDE_FRESH_PROPOSAL_UNEXPECTED_OPERATIONAL_FILE" });
   assert.equal(fs.existsSync(s.own), true);
+});
+
+// The user's decision of 2026-12-06: macOS answered EINVAL to a mkdir that met a
+// sibling's removal (CI run 46906217815). Creation retries it as ENOENT, on
+// macOS only and for mkdir only; everything else is unchanged.
+test("creation on macOS retries an EINVAL from mkdir within the bound, and nowhere else", async (t) => {
+  const unsafe = () => {
+    throw Object.assign(new Error("unsafe"), { code: "UNSAFE" });
+  };
+  const einval = (syscall, file) => Object.assign(new Error(`Synthetic EINVAL, ${syscall}`), { code: "EINVAL", syscall, path: file });
+  const run = (s, platform, method, failAt, { times = 1, before = () => {} } = {}) => {
+    let calls = 0,
+      thrown = 0;
+    const restore = patch(method, function (original, file, ...args) {
+      if (file === failAt) {
+        calls++;
+        if (thrown < times) {
+          thrown++;
+          before();
+          throw einval(method === "mkdirSync" ? "mkdir" : "lstat", file);
+        }
+      }
+      return original.call(this, file, ...args);
+    });
+    try {
+      createOperationalFolders([s.parent, s.project, s.own], { unsafe, platform });
+    } finally {
+      restore();
+    }
+    return calls;
+  };
+  await t.test("a sibling removed the project folder: the worker's own mkdir answers EINVAL once", (t) => {
+    const s = scratch(t);
+    run(s, "darwin", "mkdirSync", s.own, { before: () => fs.rmdirSync(s.project) });
+    assert.equal(fs.lstatSync(s.own).isDirectory(), true);
+  });
+  await t.test("the shared project folder exists, its mkdir answers EINVAL once", (t) => {
+    const s = scratch(t);
+    run(s, "darwin", "mkdirSync", s.project, { before: () => fs.mkdirSync(s.project, { recursive: true }) });
+    assert.equal(fs.lstatSync(s.own).isDirectory(), true);
+  });
+  for (const platform of ["linux", "win32"])
+    await t.test(`on ${platform} the same EINVAL is thrown at once`, (t) => {
+      const s = scratch(t);
+      assert.throws(() => run(s, platform, "mkdirSync", s.own), { code: "EINVAL" });
+      assert.equal(fs.existsSync(s.own), false);
+    });
+  await t.test("on macOS an EINVAL that is not from mkdir is thrown at once", (t) => {
+    const s = scratch(t);
+    assert.throws(() => run(s, "darwin", "lstatSync", s.project), { code: "EINVAL" });
+  });
+  await t.test("on macOS an EINVAL that stays is thrown when the bound ends", (t) => {
+    const s = scratch(t);
+    const started = Date.now();
+    assert.throws(() => run(s, "darwin", "mkdirSync", s.own, { times: Infinity }), { code: "EINVAL" });
+    assert.ok(Date.now() - started >= OPERATIONAL_FOLDER_RETRY_TOTAL_MS);
+    assert.equal(fs.existsSync(s.own), false);
+  });
 });

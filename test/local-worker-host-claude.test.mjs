@@ -369,7 +369,8 @@ test("Claude Code is found on PATH first, then through CLAUDE_CODE_EXECPATH, wit
   for (const value of [
     path.join(named, process.platform === "win32" ? "claude.cmd" : "claude-other"),
     path.join(named, "node.exe"),
-    path.relative(process.cwd(), execPath),
+    // Always relative: path.relative across drives (CI's checkout on D:, temp on C:) is absolute.
+    path.join("named", name),
     path.join(empty, name),
     "",
     undefined,

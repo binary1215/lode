@@ -33,7 +33,14 @@ export const OPERATIONAL_FOLDER_RETRY_TOTAL_MS = 2000;
 // only when a shared parent of the failing level was removed under the worker:
 // a level before the failing one, or the failing level's own parent, is missing
 // at that moment.
-export function createOperationalFolders(chain, { unsafe }) {
+// The user's decision of 2026-12-06 adds one case to that rule: on macOS a mkdir
+// that meets another worker's removal of a shared parent was seen in CI to
+// answer EINVAL instead of ENOENT. Creation only, macOS only, mkdir only: it is
+// retried as ENOENT is, within the same bound, and thrown when the bound ends.
+// `platform` exists for the tests of this case on other systems.
+const macMkdirLostRace = (error, platform) => platform === "darwin" && error?.code === "EINVAL" && error?.syscall === "mkdir";
+
+export function createOperationalFolders(chain, { unsafe, platform = process.platform }) {
   const started = Date.now();
   for (;;) {
     let failing = -1;
@@ -60,7 +67,9 @@ export function createOperationalFolders(chain, { unsafe }) {
       const removed = chain.slice(0, Math.max(failing, 0)).some((folder) => !fs.existsSync(folder));
       const retry =
         failing >= 0 &&
-        (error?.code === "ENOENT" || (windowsInUse(error) && (removed || !fs.existsSync(path.dirname(chain[failing])) || !fs.existsSync(chain[failing]))));
+        (error?.code === "ENOENT" ||
+          macMkdirLostRace(error, platform) ||
+          (windowsInUse(error) && (removed || !fs.existsSync(path.dirname(chain[failing])) || !fs.existsSync(chain[failing]))));
       if (retry && Date.now() - started < OPERATIONAL_FOLDER_RETRY_TOTAL_MS) {
         Atomics.wait(pause, 0, 0, OPERATIONAL_FOLDER_RETRY_STEP_MS);
         continue;
