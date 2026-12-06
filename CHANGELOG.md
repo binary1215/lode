@@ -11,6 +11,72 @@ are made only for separately designated releases; missing intermediate tags are
 not backfilled. Marketplace publication does not prove local installation or
 Host/MCP reload.
 
+## 0.3.0-beta.141 — publication tracked separately
+
+- Added: a Claude Code backend for managed patch-proposal workers.
+  `lode_bounded_worker` prepare and start (CLI `worker-prepare`, `worker-start`)
+  take runtime `claude` with an exact `claude-...` model. The worker is one
+  tool-less one-shot run in the copied workspace, with the selected-only
+  instruction scope and a fresh context (`native-prefix` stays Codex only). The
+  installed Claude Code is accepted by the options its help shows; its identity
+  is bound at preparation and a change before start is refused. A failed Claude
+  job's status lists the provider's diagnostic codes.
+- Changed: the runtime when the caller names none. Before, it was `codex`. Now
+  it is the calling Host's runtime when Lode knows it, otherwise the runtime the
+  model id belongs to. A Host and a model of different runtimes are refused,
+  naming both; when nothing settles it, preparation is refused
+  (`LOCAL_WORKER_RUNTIME_UNRESOLVED`).
+- Claude Code is found on `PATH` first, when the first candidate there is safe
+  to spawn directly; otherwise through `CLAUDE_CODE_EXECPATH` in Lode's own
+  environment, with the same checks. Only the first `PATH` candidate is looked
+  at. The plan records which source was used and why `PATH` was passed over, a
+  refusal names both sources, and no tool input can set either.
+- Login: only the login that the standalone Claude Code CLI keeps in its own
+  profile works. A login of the desktop app or of the calling session does not
+  carry over, and authentication or proxy environment variables are not passed
+  on. A worker that finds no login ends failed, with a recorded receipt and a
+  released lease; its status and the patch refusal say to log in and to prepare
+  a new member with a new task key, since the failed member is not started
+  again. That text appears when the provider says "Not logged in" (diagnostic
+  `claude.not-logged-in`); a refusal worded differently still fails, without it.
+- The provider keeps its own records in its profile. Lode and its tests neither
+  copy nor edit that profile.
+- Changed on Windows, correcting the rule stated under 0.3.0-beta.139 ("`EPERM`
+  and `EBUSY` only when the folder is gone afterwards"): for the shared
+  operational parent folders only (the per-Project folder and the root of
+  `runtime-claude-proposals`, `runtime-fresh-proposals` and
+  `runtime-execution-leases`, lease release included), and only past the
+  folder-safety check, `EPERM` or `EBUSY` from listing or removing means that
+  another worker is using the folder; it is left as it is, whether or not it
+  exists afterwards. Before, a worker could lose its finished result when a
+  sibling had re-created or was using the folder at that moment. A worker's own
+  folders keep the strict rule. What this costs: a real permission failure when
+  removing an empty shared parent is no longer reported on Windows (the empty
+  folder stays and the next release tries again), and creating these folders
+  waits up to 2 seconds before a Windows permission error is reported. The Codex
+  backend's folder code goes through the same helper; its tests are unchanged.
+- Changed on macOS: while a worker's operational folders are being created, an
+  `EINVAL` from `mkdir` is retried the way `ENOENT` is on every system, within
+  the same 2 seconds, and reported when they end. In CI, macOS answered `EINVAL`
+  to that `mkdir` in the test where two workers of one Project create and remove
+  their folders at the same moment; on Linux and Windows the same test passes
+  with the existing rule. Removing folders is unchanged, and so are Linux and
+  Windows. What this costs: a real `EINVAL` from `mkdir` on macOS is reported up
+  to 2 seconds later.
+- Verification: fixtures in CI, and one live run on 2026-12-02 on Windows with
+  Claude Code 2.1.330 and `claude-haiku-4-5`: two starts one after the other,
+  one through the CLI and one through stdio MCP; both completed with a receipt
+  and a readable patch, and one patch was applied. The provider reported two
+  turns per start and its records show one model response per start; this is
+  read from the provider's records, not from network evidence. The supervisor
+  was a local build. Not shown against the real provider: two workers at the
+  same moment, rate limit, timeout, cancel, discovery on `PATH`, the Host-known
+  step of the runtime rule, macOS and Linux.
+- Limits: a Claude process that lingers after a complete result holds its lease
+  until the job's timeout, and its proposal is not kept; detached start is
+  Windows only, as for Codex; three plugins built into Claude Code load in the
+  run.
+
 ## 0.3.0-beta.140 — publication tracked separately
 
 - Changed: product graph version 4 reads names in scope. A bare name called
