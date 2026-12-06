@@ -178,3 +178,64 @@ test("creation on macOS retries an EINVAL from mkdir within the bound, and nowhe
     assert.equal(fs.existsSync(s.own), false);
   });
 });
+
+// PENDING the user's decision: on Windows a mkdir of a shared level answered
+// EPERM while the level existed at the next look (main's push run 47627839924).
+// Creation retries EPERM/EBUSY from mkdir of a shared level on Windows only;
+// the worker's own level, other calls, other codes and other systems are unchanged.
+test("pending: creation on Windows retries EPERM or EBUSY from mkdir of a shared level within the bound, and nothing else", async (t) => {
+  const unsafe = () => {
+    throw Object.assign(new Error("unsafe"), { code: "UNSAFE" });
+  };
+  const failure = (code, syscall, file) => Object.assign(new Error(`Synthetic ${code}, ${syscall}`), { code, syscall, path: file });
+  const run = (s, platform, method, failAt, code, { times = 1, before = () => {} } = {}) => {
+    let thrown = 0;
+    const restore = patch(method, function (original, file, ...args) {
+      if (file === failAt && thrown < times) {
+        thrown++;
+        before();
+        throw failure(code, method === "mkdirSync" ? "mkdir" : "lstat", file);
+      }
+      return original.call(this, file, ...args);
+    });
+    try {
+      createOperationalFolders([s.parent, s.project, s.own], { unsafe, platform });
+    } finally {
+      restore();
+    }
+  };
+  for (const code of ["EPERM", "EBUSY"])
+    for (const level of ["parent", "project"])
+      await t.test(`the shared ${level} folder exists at the next look, its mkdir answers ${code} once`, (t) => {
+        const s = scratch(t);
+        run(s, "win32", "mkdirSync", s[level], code, { before: () => fs.mkdirSync(s[level], { recursive: true }) });
+        assert.equal(fs.lstatSync(s.own).isDirectory(), true);
+      });
+  await t.test("the worker's own level that exists is still thrown at once", (t) => {
+    const s = scratch(t);
+    assert.throws(() => run(s, "win32", "mkdirSync", s.own, "EPERM", { before: () => fs.mkdirSync(s.own, { recursive: true }) }), { code: "EPERM" });
+  });
+  await t.test("an EPERM from lstat of an existing shared level is thrown at once", (t) => {
+    const s = scratch(t);
+    fs.mkdirSync(s.project, { recursive: true });
+    assert.throws(() => run(s, "win32", "lstatSync", s.project, "EPERM"), { code: "EPERM" });
+  });
+  await t.test("another code from mkdir of an existing shared level is thrown at once", (t) => {
+    const s = scratch(t);
+    assert.throws(() => run(s, "win32", "mkdirSync", s.project, "EACCES", { before: () => fs.mkdirSync(s.project, { recursive: true }) }), { code: "EACCES" });
+  });
+  for (const platform of ["linux", "darwin"])
+    await t.test(`on ${platform} the same EPERM is thrown at once`, (t) => {
+      const s = scratch(t);
+      assert.throws(() => run(s, platform, "mkdirSync", s.project, "EPERM", { before: () => fs.mkdirSync(s.project, { recursive: true }) }), { code: "EPERM" });
+      assert.equal(fs.existsSync(s.own), false);
+    });
+  await t.test("an EPERM that stays is thrown when the bound ends", (t) => {
+    const s = scratch(t);
+    fs.mkdirSync(s.project, { recursive: true });
+    const started = Date.now();
+    assert.throws(() => run(s, "win32", "mkdirSync", s.project, "EPERM", { times: Infinity }), { code: "EPERM" });
+    assert.ok(Date.now() - started >= OPERATIONAL_FOLDER_RETRY_TOTAL_MS);
+    assert.equal(fs.existsSync(s.own), false);
+  });
+});
