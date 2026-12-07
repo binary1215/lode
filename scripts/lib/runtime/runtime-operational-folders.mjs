@@ -39,6 +39,16 @@ export const OPERATIONAL_FOLDER_RETRY_TOTAL_MS = 2000;
 // retried as ENOENT is, within the same bound, and thrown when the bound ends.
 // `platform` exists for the tests of this case on other systems.
 const macMkdirLostRace = (error, platform) => platform === "darwin" && error?.code === "EINVAL" && error?.syscall === "mkdir";
+// The user's decision of 2026-12-07 adds a second case: on Windows a mkdir of a
+// shared level answered EPERM in CI while the level existed at the next look
+// (main's push run 47627839924). Creation only, Windows only, mkdir only, shared
+// levels only (every level but the worker's own): EPERM or EBUSY is retried
+// within the same bound whether or not the level exists, and thrown when the
+// bound ends. Each level is still checked before the next is created. Not known:
+// why mkdir answered EPERM for a level that was there, and whether this retry
+// closes what the runner met; EBUSY from mkdir was never observed.
+const windowsMkdirSharedLevel = (error, platform, failing, chain) =>
+  platform === "win32" && (error?.code === "EPERM" || error?.code === "EBUSY") && error?.syscall === "mkdir" && failing < chain.length - 1;
 
 export function createOperationalFolders(chain, { unsafe, platform = process.platform }) {
   const started = Date.now();
@@ -69,6 +79,7 @@ export function createOperationalFolders(chain, { unsafe, platform = process.pla
         failing >= 0 &&
         (error?.code === "ENOENT" ||
           macMkdirLostRace(error, platform) ||
+          windowsMkdirSharedLevel(error, platform, failing, chain) ||
           (windowsInUse(error) && (removed || !fs.existsSync(path.dirname(chain[failing])) || !fs.existsSync(chain[failing]))));
       if (retry && Date.now() - started < OPERATIONAL_FOLDER_RETRY_TOTAL_MS) {
         Atomics.wait(pause, 0, 0, OPERATIONAL_FOLDER_RETRY_STEP_MS);
