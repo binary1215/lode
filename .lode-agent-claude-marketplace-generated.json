@@ -1,0 +1,13 @@
+{
+  "protocolVersion": "0.1.0",
+  "kind": "LodeAgentClaudeMarketplaceSnapshot",
+  "marketplaceName": "lode-agent-plugin",
+  "pluginName": "lode-agent-core",
+  "pluginVersion": "0.3.0-beta.142",
+  "sourceDistributionReleaseId": "release-237738c1889d7897041be12e",
+  "sourceRepository": "binary1215/lode",
+  "sourceCommit": "348efa70aba957867f612c19f17c460ed6226452",
+  "projectionContentDigest": "e5517041732131ca4216367ea80a8daeaab6cc4435cd6bf2b9fe7f481b17a0c7",
+  "authorityEffect": "none",
+  "snapshotId": "claude-marketplace-21cebbe1e33ad97dcfecea06"
+}
