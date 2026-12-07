@@ -1,0 +1,7 @@
+{
+  "version": "0.3.0-beta.142",
+  "commit": "348efa70aba957867f612c19f17c460ed6226452",
+  "goos": "darwin",
+  "goarch": "arm64",
+  "cgoEnabled": false
+}
