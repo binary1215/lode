@@ -179,11 +179,11 @@ test("creation on macOS retries an EINVAL from mkdir within the bound, and nowhe
   });
 });
 
-// PENDING the user's decision: on Windows a mkdir of a shared level answered
+// The user's decision of 2026-12-07: on Windows a mkdir of a shared level answered
 // EPERM while the level existed at the next look (main's push run 47627839924).
 // Creation retries EPERM/EBUSY from mkdir of a shared level on Windows only;
 // the worker's own level, other calls, other codes and other systems are unchanged.
-test("pending: creation on Windows retries EPERM or EBUSY from mkdir of a shared level within the bound, and nothing else", async (t) => {
+test("creation on Windows retries EPERM or EBUSY from mkdir of a shared level within the bound, and nothing else", async (t) => {
   const unsafe = () => {
     throw Object.assign(new Error("unsafe"), { code: "UNSAFE" });
   };
