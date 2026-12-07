@@ -1,0 +1,11 @@
+{
+  "protocolVersion": "0.1.0",
+  "kind": "LodeAgentCodexMarketplaceSnapshot",
+  "marketplaceName": "lode-agent-plugin",
+  "pluginName": "lode-agent-core",
+  "pluginVersion": "0.3.0-beta.142",
+  "distributionReleaseId": "release-237738c1889d7897041be12e",
+  "sourceRepository": "binary1215/lode",
+  "sourceCommit": "348efa70aba957867f612c19f17c460ed6226452",
+  "snapshotId": "codex-marketplace-fefbf785c50bb15cf133e9df"
+}
