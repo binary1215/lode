@@ -11,6 +11,31 @@ are made only for separately designated releases; missing intermediate tags are
 not backfilled. Marketplace publication does not prove local installation or
 Host/MCP reload.
 
+## 0.3.0-beta.142 — publication tracked separately
+
+- Changed on Windows: while a worker's operational folders are being created,
+  an `EPERM` or `EBUSY` from `mkdir` of a shared folder (every level but the
+  worker's own) is retried within the same 2 seconds whether or not that folder
+  exists at that moment, and reported when they end. Before, it was retried only
+  while the folder or a folder above it was missing at the next look, and
+  reported at once otherwise. CI met that once on main: in the test where two
+  workers of one Project create and remove their folders at the same moment, one
+  `mkdir` of `runtime-fresh-proposals` answered `EPERM` and the folder was there
+  at the next look (one of 900 rounds of one worker), so the creation was
+  reported as failed; in the product that stops the worker before its provider
+  starts. Why `mkdir` answered `EPERM` there is not known, and it is not shown
+  that this retry closes it: the answer was seen once on the CI runner and not
+  in the runs on the development PC, and an `EBUSY` from `mkdir` was never
+  observed. Removing folders, the worker's own folder, other systems and the
+  safety check of each level before the next is created are unchanged. What this
+  costs: a real permission error from `mkdir` of a shared folder on Windows is
+  reported about 2 seconds later.
+- Corrected: 0.3.0-beta.141 said that creating these folders "waits up to 2
+  seconds before a Windows permission error is reported". In that version the
+  wait applied only while the folder or a folder above it was missing at that
+  moment. From this version the sentence holds for `mkdir` of the shared
+  folders; the worker's own folder keeps the earlier rule.
+
 ## 0.3.0-beta.141 — publication tracked separately
 
 - Added: a Claude Code backend for managed patch-proposal workers.
