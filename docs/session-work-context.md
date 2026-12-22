@@ -70,9 +70,15 @@ A file that is a link, is not UTF-8 text or is larger than 64 KiB is not used, a
 Lode says why instead of repairing it.
 
 **Do not put secrets in them.** The files are ordinary text in the Project
-folder. They go wherever the folder goes, and Git tracks them like any other file
-unless you ignore them. Anyone who can edit the folder can edit them. No password,
-credential or token belongs there.
+folder. They travel with the folder and with exports, and Git tracks them like any
+other file unless you ignore them. Anyone who can edit the folder can edit them. No
+password, credential or token belongs there.
+
+An export carries the Project's memory and the selected Session's. Importing into
+a Project that already exists never merges or replaces a memory file: what is
+there stays, and a file from the bundle that is not put in place goes to the import
+archive. Lode versions before 0.3.0-beta.145 import everything else and leave the memory out
+without saying so. See [Project portability](project-portability.md).
 
 Set the environment variable `LODE_AGENT_MEMORY` to `session` to leave the
 Project layer out, or to `none` to turn memory off. The default is `all`; an
