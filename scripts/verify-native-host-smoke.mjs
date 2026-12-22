@@ -6,7 +6,6 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { installDistribution, inspectDistribution, rollbackDistribution, uninstallDistribution } from "./lib/distribution/distribution-lifecycle.mjs";
-import { createGoWorkerManifest } from "./lib/worker/go-worker-adapter.mjs";
 import { createProcessSupervisorManifest } from "./lib/runtime/runtime-process-supervisor.mjs";
 import { createArcadeDbNativeBridgeManifest } from "./lib/world/arcadedb-native-bridge.mjs";
 import { createNativeSmokeCleanup } from "./lib/distribution/native-smoke-cleanup.mjs";
@@ -109,7 +108,7 @@ try {
   const binaryRoot = path.join(nativeRoot, "dist", targetDirectory);
   fs.mkdirSync(binaryRoot, { recursive: true });
   const suffix = process.platform === "win32" ? ".exe" : "";
-  for (const binary of ["lode-agent-worker", "lode-agent-supervisor", "lode-agent-arcadedb-bridge"]) {
+  for (const binary of ["lode-agent-supervisor", "lode-agent-arcadedb-bridge"]) {
     await run(
       "go",
       [
@@ -128,14 +127,6 @@ try {
     );
   }
   const manifestOptions = { platform: process.platform, arch: process.arch, manifestDirectory: binaryRoot };
-  writeNewJson(
-    path.join(binaryRoot, "WORKER-MANIFEST.json"),
-    createGoWorkerManifest({
-      ...manifestOptions,
-      binaryFile: path.join(binaryRoot, `lode-agent-worker${suffix}`),
-      operations: ["worker.health.v1", "worker.lifecycle.v1", "repository.scan.v1"],
-    }),
-  );
   writeNewJson(
     path.join(binaryRoot, "SUPERVISOR-MANIFEST.json"),
     createProcessSupervisorManifest({ ...manifestOptions, binaryFile: path.join(binaryRoot, `lode-agent-supervisor${suffix}`) }),
@@ -164,15 +155,8 @@ try {
   assert.equal(doctor.activeReleaseId, installed.releaseId);
   assert.equal(await launcherVersion(), version);
   assert.equal(await launcherVersion("head-agent"), version);
-  // Native health, real scan parity, interactive EOF, cancellation, and descendant cleanup are asserted
-  // by existing verifiers against the installed bytes, without any live provider account.
-  await run(process.execPath, [
-    path.join(installedRoot, "scripts", "verify-go-worker.mjs"),
-    "--plugin-root",
-    installedRoot,
-    "--repository-root",
-    path.join(sourceRoot, "benchmarks", "repository-scan-v1", "basic"),
-  ]);
+  // Interactive EOF, cancellation, and descendant cleanup are asserted by the existing
+  // verifier against the installed bytes, without any live provider account.
   const supervisor = JSON.parse(
     await run(process.execPath, [path.join(installedRoot, "scripts", "verify-process-supervisor.mjs"), "--plugin-root", installedRoot]),
   );
@@ -205,8 +189,6 @@ try {
         crossBuildOnly: false,
         installedReleaseId: installed.releaseId,
         doctorVerified: true,
-        nativeHealthVerified: true,
-        nativeScanParityVerified: true,
         supervisorCancellationAndDescendantCleanupVerified: true,
         rollbackVerified: true,
         supervisorInteractiveRoundTripAndEofVerified: true,

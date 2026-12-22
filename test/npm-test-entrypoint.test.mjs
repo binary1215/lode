@@ -84,9 +84,13 @@ test("every workflow job has a time limit and the host jobs run the Go tests bef
   }
   const goJob = jobs.get("test");
   assert.match(goJob, /run: go test -v \.\/\.\.\./, "the Linux Go job names every Go test that ran and every one that skipped");
-  assert.match(goJob, /verifies Go worker distribution identity and discloses safe JavaScript fallback/);
-  assert.match(goJob, /LODE_AGENT_GO_WORKER_FIXTURE_ROOT=/);
-  assert.match(goJob, /HEAD_AGENT_GO_WORKER_FIXTURE_ROOT=/);
+  // The native archives hold the supervisor and the ArcadeDB bridge, and no job builds another command.
+  const workflow = [...jobs.values()].join("\n");
+  assert.doesNotMatch(workflow, /WORKER-MANIFEST|cmd\/lode-agent-worker|go-worker-manifest|verify-go-worker/);
+  for (const job of ["test", "build"]) {
+    assert.match(jobs.get(job), /generate-process-supervisor-manifest\.mjs/, `${job} writes the supervisor manifest`);
+    assert.match(jobs.get(job), /generate-arcadedb-native-bridge-manifest\.mjs/, `${job} writes the bridge manifest`);
+  }
 });
 
 test("no test file declares a skip that cannot carry a reason", () => {

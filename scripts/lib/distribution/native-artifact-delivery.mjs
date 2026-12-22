@@ -2,53 +2,61 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import zlib from "node:zlib";
-import { resolveVerifiedGoWorker, validateGoWorkerManifest } from "../worker/go-worker-adapter.mjs";
+import { validateGoWorkerManifest, verifyCarriedGoWorker } from "./historical-worker-manifest.mjs";
 import { resolveVerifiedProcessSupervisor, verifyProcessSupervisorManifest } from "../runtime/runtime-process-supervisor.mjs";
 import { resolveVerifiedArcadeDbNativeBridge, verifyArcadeDbNativeBridgeManifest } from "../world/arcadedb-native-bridge.mjs";
 import { sha256Hex as sha256 } from "../core/digest.mjs";
 import { fail } from "../core/errors.mjs";
 import { escapesRootByPrefix } from "../core/path-safety.mjs";
+import { comparePublicationVersions, versionParts } from "../core/semantic-version.mjs";
 
 export const NATIVE_ARTIFACT_DELIVERY_VERSION = "0.1.0";
 const DEFAULT_RELEASE_ROOT = "https://github.com/binary1215/lode/releases/download";
 const MAX_CHECKSUM_BYTES = 1024 * 1024;
 const MAX_ARCHIVE_BYTES = 128 * 1024 * 1024;
 const MAX_EXPANDED_BYTES = 256 * 1024 * 1024;
+// Versions before this one carry a Go worker and its manifest in every target.
+const WORKER_REMOVED_IN = "0.3.0-beta.143";
 const LEGACY_TARGETS = Object.freeze({
   "darwin-arm64": Object.freeze({
     package: "head-agent-worker-darwin-arm64",
     directory: "darwin-arm64",
     goos: "darwin",
     goarch: "arm64",
-    binaries: ["head-agent-worker", "head-agent-supervisor", "head-agent-arcadedb-bridge"],
+    binaries: ["head-agent-supervisor", "head-agent-arcadedb-bridge"],
+    carriedWorker: "head-agent-worker",
   }),
   "darwin-x64": Object.freeze({
     package: "head-agent-worker-darwin-amd64",
     directory: "darwin-x64",
     goos: "darwin",
     goarch: "amd64",
-    binaries: ["head-agent-worker", "head-agent-supervisor", "head-agent-arcadedb-bridge"],
+    binaries: ["head-agent-supervisor", "head-agent-arcadedb-bridge"],
+    carriedWorker: "head-agent-worker",
   }),
   "linux-arm64": Object.freeze({
     package: "head-agent-worker-linux-arm64",
     directory: "linux-arm64",
     goos: "linux",
     goarch: "arm64",
-    binaries: ["head-agent-worker", "head-agent-supervisor", "head-agent-arcadedb-bridge"],
+    binaries: ["head-agent-supervisor", "head-agent-arcadedb-bridge"],
+    carriedWorker: "head-agent-worker",
   }),
   "linux-x64": Object.freeze({
     package: "head-agent-worker-linux-amd64",
     directory: "linux-x64",
     goos: "linux",
     goarch: "amd64",
-    binaries: ["head-agent-worker", "head-agent-supervisor", "head-agent-arcadedb-bridge"],
+    binaries: ["head-agent-supervisor", "head-agent-arcadedb-bridge"],
+    carriedWorker: "head-agent-worker",
   }),
   "win32-x64": Object.freeze({
     package: "head-agent-worker-windows-amd64",
     directory: "windows-x64",
     goos: "windows",
     goarch: "amd64",
-    binaries: ["head-agent-worker.exe", "head-agent-supervisor.exe", "head-agent-arcadedb-bridge.exe"],
+    binaries: ["head-agent-supervisor.exe", "head-agent-arcadedb-bridge.exe"],
+    carriedWorker: "head-agent-worker.exe",
   }),
 });
 const TARGETS = Object.freeze({
@@ -57,35 +65,40 @@ const TARGETS = Object.freeze({
     directory: "darwin-arm64",
     goos: "darwin",
     goarch: "arm64",
-    binaries: ["lode-agent-worker", "lode-agent-supervisor", "lode-agent-arcadedb-bridge"],
+    binaries: ["lode-agent-supervisor", "lode-agent-arcadedb-bridge"],
+    carriedWorker: "lode-agent-worker",
   }),
   "darwin-x64": Object.freeze({
     package: "lode-agent-worker-darwin-amd64",
     directory: "darwin-x64",
     goos: "darwin",
     goarch: "amd64",
-    binaries: ["lode-agent-worker", "lode-agent-supervisor", "lode-agent-arcadedb-bridge"],
+    binaries: ["lode-agent-supervisor", "lode-agent-arcadedb-bridge"],
+    carriedWorker: "lode-agent-worker",
   }),
   "linux-arm64": Object.freeze({
     package: "lode-agent-worker-linux-arm64",
     directory: "linux-arm64",
     goos: "linux",
     goarch: "arm64",
-    binaries: ["lode-agent-worker", "lode-agent-supervisor", "lode-agent-arcadedb-bridge"],
+    binaries: ["lode-agent-supervisor", "lode-agent-arcadedb-bridge"],
+    carriedWorker: "lode-agent-worker",
   }),
   "linux-x64": Object.freeze({
     package: "lode-agent-worker-linux-amd64",
     directory: "linux-x64",
     goos: "linux",
     goarch: "amd64",
-    binaries: ["lode-agent-worker", "lode-agent-supervisor", "lode-agent-arcadedb-bridge"],
+    binaries: ["lode-agent-supervisor", "lode-agent-arcadedb-bridge"],
+    carriedWorker: "lode-agent-worker",
   }),
   "win32-x64": Object.freeze({
     package: "lode-agent-worker-windows-amd64",
     directory: "windows-x64",
     goos: "windows",
     goarch: "amd64",
-    binaries: ["lode-agent-worker.exe", "lode-agent-supervisor.exe", "lode-agent-arcadedb-bridge.exe"],
+    binaries: ["lode-agent-supervisor.exe", "lode-agent-arcadedb-bridge.exe"],
+    carriedWorker: "lode-agent-worker.exe",
   }),
 });
 
@@ -112,6 +125,27 @@ function normalizedMode(mode) {
 
 function supportedTarget(platform, arch, legacy = false) {
   return (legacy ? LEGACY_TARGETS : TARGETS)[`${platform}-${arch}`] || null;
+}
+
+// The version alone selects the file set; which files are present never does.
+function carriesWorker(version) {
+  try {
+    versionParts(version);
+  } catch {
+    fail(`Native artifact version is invalid: ${version}`, "NATIVE_VERSION_INVALID");
+  }
+  return comparePublicationVersions(version, WORKER_REMOVED_IN) < 0;
+}
+
+// The exact file set of one target, without the optional GO-NOTICES.txt.
+function requiredFiles(target, version) {
+  return [
+    "ARCADEDB-BRIDGE-MANIFEST.json",
+    "BUILD-METADATA.json",
+    "SUPERVISOR-MANIFEST.json",
+    ...target.binaries,
+    ...(carriesWorker(version) ? ["WORKER-MANIFEST.json", target.carriedWorker] : []),
+  ].sort();
 }
 
 function releaseUrls(version, target, releaseRoot = DEFAULT_RELEASE_ROOT) {
@@ -217,20 +251,14 @@ function safeArchivePath(value, targetDirectory) {
   return normalized;
 }
 
-function extractTarGz(archive, destination, target) {
+function extractTarGz(archive, destination, target, version) {
   let tar;
   try {
     tar = zlib.gunzipSync(archive, { maxOutputLength: MAX_EXPANDED_BYTES });
   } catch (error) {
     fail(`Native archive decompression failed: ${error.message}`, "NATIVE_ARCHIVE_INVALID");
   }
-  const expectedFiles = new Set([
-    `${target.directory}/BUILD-METADATA.json`,
-    `${target.directory}/WORKER-MANIFEST.json`,
-    `${target.directory}/SUPERVISOR-MANIFEST.json`,
-    `${target.directory}/ARCADEDB-BRIDGE-MANIFEST.json`,
-    ...target.binaries.map((name) => `${target.directory}/${name}`),
-  ]);
+  const expectedFiles = new Set(requiredFiles(target, version).map((name) => `${target.directory}/${name}`));
   const observedFiles = new Set();
   const noticeFile = `${target.directory}/GO-NOTICES.txt`;
   let offset = 0;
@@ -264,7 +292,7 @@ function extractTarGz(archive, destination, target) {
       fs.mkdirSync(path.dirname(absolute), { recursive: true });
       fs.writeFileSync(absolute, tar.subarray(dataStart, dataEnd), {
         flag: "wx",
-        mode: target.binaries.some((nameValue) => relative.endsWith(`/${nameValue}`)) ? 0o755 : 0o644,
+        mode: [...target.binaries, target.carriedWorker].some((nameValue) => relative.endsWith(`/${nameValue}`)) ? 0o755 : 0o644,
       });
       observedFiles.add(relative);
     } else {
@@ -300,6 +328,15 @@ function verifyBuildMetadata(pluginRoot, target, version) {
     fail("Native build metadata does not match the selected plugin version and target.", "NATIVE_BUILD_METADATA_INVALID");
   }
   return metadata;
+}
+
+// Without a caller's version, the target's own build metadata states it.
+function targetBuildVersion(targetRoot) {
+  try {
+    return JSON.parse(fs.readFileSync(path.join(targetRoot, "BUILD-METADATA.json"), "utf8")).version;
+  } catch {
+    fail("Native BUILD-METADATA.json is invalid.", "NATIVE_BUILD_METADATA_INVALID");
+  }
 }
 
 function isUnavailable(error) {
@@ -357,9 +394,9 @@ export async function acquireVerifiedNativeArtifact({
     const expected = expectedChecksum(checksums, urls.assetName);
     const observed = sha256(archive);
     if (observed !== expected) fail("Native release archive failed SHA-256 verification.", "NATIVE_ARCHIVE_DIGEST_MISMATCH");
-    extractTarGz(archive, path.join(pluginRoot, "dist"), target);
+    extractTarGz(archive, path.join(pluginRoot, "dist"), target, version);
     const metadata = verifyBuildMetadata(pluginRoot, target, version);
-    const worker = resolveVerifiedGoWorker({ pluginRoot, platform, arch });
+    const worker = carriesWorker(version) ? verifyCarriedGoWorker({ pluginRoot, platform, arch }) : null;
     const supervisor = resolveVerifiedProcessSupervisor({ pluginRoot, platform, arch });
     const arcadedbBridge = resolveVerifiedArcadeDbNativeBridge({ pluginRoot, platform, arch });
     return {
@@ -370,7 +407,7 @@ export async function acquireVerifiedNativeArtifact({
       assetSha256: observed,
       target: { platform, arch, directory: target.directory },
       buildCommit: metadata.commit,
-      workerManifestId: worker.manifest.manifestId,
+      ...(worker ? { workerManifestId: worker.manifest.manifestId } : {}),
       supervisorManifestId: supervisor.manifest.manifestId,
       arcadedbBridgeManifestId: arcadedbBridge.manifest.manifestId,
       cleanup,
@@ -398,23 +435,10 @@ export function verifyNativeOverlay({ pluginRoot, platform = process.platform, a
   // binary is still verified below before this overlay is accepted.
   const requiredEntries = entries.filter((entry) => entry !== "GO-NOTICES.txt");
   const legacyTarget = supportedTarget(platform, arch, true);
-  const legacyEntries = [
-    "ARCADEDB-BRIDGE-MANIFEST.json",
-    "BUILD-METADATA.json",
-    "SUPERVISOR-MANIFEST.json",
-    "WORKER-MANIFEST.json",
-    ...legacyTarget.binaries,
-  ].sort();
-  const legacy = JSON.stringify(requiredEntries) === JSON.stringify(legacyEntries);
+  const shapeVersion = version || targetBuildVersion(targetRoot);
+  const legacy = JSON.stringify(requiredEntries) === JSON.stringify(requiredFiles(legacyTarget, shapeVersion));
   target = legacy ? legacyTarget : target;
-  const expectedEntries = [
-    "ARCADEDB-BRIDGE-MANIFEST.json",
-    "BUILD-METADATA.json",
-    "SUPERVISOR-MANIFEST.json",
-    "WORKER-MANIFEST.json",
-    ...target.binaries,
-  ].sort();
-  if (JSON.stringify(requiredEntries) !== JSON.stringify(expectedEntries)) {
+  if (JSON.stringify(requiredEntries) !== JSON.stringify(requiredFiles(target, shapeVersion))) {
     fail("Native overlay must contain the exact verified target file set.", "NATIVE_OVERLAY_INVALID");
   }
   for (const entry of entries) {
@@ -447,9 +471,9 @@ export function verifyNativeOverlay({ pluginRoot, platform = process.platform, a
     }
     return { manifest, manifestPath, binaryPath };
   };
-  const worker = currentTarget
-    ? resolveVerifiedGoWorker({ pluginRoot, platform, arch })
-    : verifyForeignBinary("WORKER-MANIFEST.json", validateGoWorkerManifest);
+  const verifyWorker = () =>
+    currentTarget ? verifyCarriedGoWorker({ pluginRoot, platform, arch }) : verifyForeignBinary("WORKER-MANIFEST.json", validateGoWorkerManifest);
+  const worker = carriesWorker(shapeVersion) ? verifyWorker() : null;
   const supervisor = currentTarget
     ? resolveVerifiedProcessSupervisor({ pluginRoot, platform, arch })
     : verifyForeignBinary("SUPERVISOR-MANIFEST.json", verifyProcessSupervisorManifest);
@@ -457,16 +481,16 @@ export function verifyNativeOverlay({ pluginRoot, platform = process.platform, a
     ? resolveVerifiedArcadeDbNativeBridge({ pluginRoot, platform, arch })
     : verifyForeignBinary("ARCADEDB-BRIDGE-MANIFEST.json", verifyArcadeDbNativeBridgeManifest);
   if (
-    worker.manifest.kind !== (legacy ? "HeadAgentWorkerManifest" : "LodeAgentWorkerManifest") ||
+    (worker && worker.manifest.kind !== (legacy ? "HeadAgentWorkerManifest" : "LodeAgentWorkerManifest")) ||
     supervisor.manifest.kind !== (legacy ? "HeadAgentProcessSupervisorManifest" : "LodeAgentProcessSupervisorManifest") ||
     arcadedbBridge.manifest.kind !== (legacy ? "HeadAgentArcadeDbBridgeManifest" : "LodeAgentArcadeDbBridgeManifest")
   ) {
     fail("Native overlay manifest families are incoherent.", "NATIVE_OVERLAY_INVALID");
   }
   return {
-    targetDirectory: path.basename(path.dirname(worker.manifestPath)),
+    targetDirectory: path.basename(path.dirname(supervisor.manifestPath)),
     buildCommit: metadata?.commit || null,
-    workerManifestId: worker.manifest.manifestId,
+    ...(worker ? { workerManifestId: worker.manifest.manifestId } : {}),
     supervisorManifestId: supervisor.manifest.manifestId,
     arcadedbBridgeManifestId: arcadedbBridge.manifest.manifestId,
   };
@@ -504,12 +528,12 @@ export function verifyNativeBundleOverlay({ pluginRoot, version, commit = null }
   const buildCommits = [...new Set(targets.map((target) => target.buildCommit))];
   if (buildCommits.length !== 1) fail("Native bundle targets do not share one source commit.", "NATIVE_BUNDLE_COMMIT_MISMATCH");
   const manifestKinds = new Set(
-    targets.map((target) => JSON.parse(fs.readFileSync(path.join(distRoot, target.targetDirectory, "WORKER-MANIFEST.json"), "utf8")).kind),
+    targets.map((target) => JSON.parse(fs.readFileSync(path.join(distRoot, target.targetDirectory, "SUPERVISOR-MANIFEST.json"), "utf8")).kind),
   );
   if (manifestKinds.size !== 1) fail("Native bundle targets do not share one manifest family.", "NATIVE_BUNDLE_INVALID");
   const identity = {
     protocolVersion: NATIVE_ARTIFACT_DELIVERY_VERSION,
-    kind: manifestKinds.has("HeadAgentWorkerManifest") ? "HeadAgentNativeBundle" : "LodeAgentNativeBundle",
+    kind: manifestKinds.has("HeadAgentProcessSupervisorManifest") ? "HeadAgentNativeBundle" : "LodeAgentNativeBundle",
     version,
     buildCommit: buildCommits[0],
     targets,
@@ -553,7 +577,7 @@ export function assembleVerifiedNativeBundle({ artifactsRoot, outputRoot, versio
       const archiveFile = path.join(artifacts, `${target.package}.tar.gz`);
       const archive = fs.readFileSync(archiveFile);
       if (archive.length > MAX_ARCHIVE_BYTES) fail("Native artifact exceeds the fixed download budget.", "NATIVE_ARTIFACT_TOO_LARGE");
-      extractTarGz(archive, path.join(output, "dist"), target);
+      extractTarGz(archive, path.join(output, "dist"), target, version);
     }
     return verifyNativeBundleOverlay({ pluginRoot: output, version, commit });
   } catch (error) {

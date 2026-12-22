@@ -538,9 +538,12 @@ five supported targets, so those installs do not need a runtime download. A
 missing target, mixed build commit, or manifest/digest mismatch blocks
 marketplace publication.
 
-Native components have separate contracts for authority-free computation, owned
-process supervision, and read-only ArcadeDB batching. Installing one never
-changes Product Canon, graph identity, review authority, or lineage.
+A platform package contains the process supervisor and the read-only ArcadeDB
+bridge, each with its manifest, plus build metadata and Go notices. The package
+file keeps its earlier name, `lode-agent-worker-<platform>.tar.gz`, but contains
+no worker executable since 0.3.0-beta.143. The two components have separate
+contracts; installing one never changes Product Canon, graph identity, review
+authority, or lineage.
 
 ### Status, upgrade, rollback, and removal
 

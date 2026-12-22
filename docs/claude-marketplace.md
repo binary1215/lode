@@ -79,8 +79,8 @@ choose a provider/model, approve Product Canon, or create a ReviewDecision.
 
 The versioned Claude cache receives all five platform packages, but the runtime
 selects only its exact current-host directory. No installation-time release
-download is required. Native components remain an authority-free compute and
-transport projection; the JavaScript Core still owns semantic validation,
+download is required. Native components supervise owned processes and carry
+read-only ArcadeDB queries without authority; the JavaScript Core still owns semantic validation,
 lineage, and every consequential gate.
 
 ## Upgrade and removal
