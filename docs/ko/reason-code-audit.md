@@ -24,7 +24,7 @@
 | 분기 | 배포 코드에서 비교하는 줄(`===`, `!==`, `case`, `includes`, `has`, `test`) | 사용됨 |
 | 키 | 배포 코드 객체의 키(`CODE: …`) | 사용됨 |
 | 목록 | 배포 코드의 배열이나 `Set` 리터럴 항목 | 사용됨(보통 분기용 집합) |
-| Go | `native/**/*.go` | 사용됨(Go 워커나 브리지가 내거나 읽음) |
+| Go | `native/**/*.go` | 사용됨(native supervisor나 ArcadeDB bridge가 내거나 읽음) |
 | 문서 | 영문 `docs/`, `README.md`, `skills/` | 문서화됨 |
 | 테스트 | `test/`, `scripts/verify-*`, codemod | 테스트됨 |
 | 발생 | 그 밖의 배포 코드 출현(`fail(…)`, `code` 필드) | 어느 쪽도 아님 |

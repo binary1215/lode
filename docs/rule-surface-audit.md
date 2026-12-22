@@ -176,7 +176,7 @@ be narrowed or removed.
 | Executing or mutating work is bound to the exact project and owned process or path | project fences, caller fences, safe-root checks, native supervisor | rejection before start, or a bounded cleanup receipt | read-only paths already omit execution-only fences |
 | Semantic identities are content-derived and can be checked for freshness | canonical hashing, snapshot pointers, adapter verification | stale or tampered identity is rejected | timing and physical adapter identity are already excluded |
 | Credentials and raw provider transcripts stay operational and non-canonical | environment filters, bounded temporary streams, transcript-free receipts | a missing credential is reported without storing the secret | none needed while providers keep their own auth stores |
-| Git, GraphDB, native acceleration and document hosts are optional and never the only authority | adapter contracts and rebuildable embedded artifacts | a disclosed fallback or an adapter-local failure | adapter checks disappear when that adapter is not selected |
+| Git, GraphDB and document hosts are optional and never the only authority | adapter contracts and rebuildable embedded artifacts | a disclosed fallback or an adapter-local failure | adapter checks disappear when that adapter is not selected |
 | A refused action is reported, not retried another way, and an action with an unknown outcome is not repeated | the entry paragraph, lease consumption receipts, at-most-once worker leases | a refusal or unknown outcome in the result | none planned |
 
 ### Rules by risk lane
@@ -202,8 +202,9 @@ preventing duplicate integration. Otherwise work stays direct.
   ReviewDecision before Product Canon bootstrap.
 - Graph and document adapters alone require rebuildability, snapshot parity,
   stale and tamper rejection, and no promotion authority.
-- Native compute alone requires manifest integrity and the same results as the
-  JavaScript reference. When it is absent, the JavaScript fallback is disclosed.
+- Repository scanning has no native part and no rule of its own; it runs in
+  JavaScript. The remaining native programs, the process supervisor and the
+  read-only ArcadeDB bridge, come under the distribution rule below.
 - Distribution alone requires owned paths, immutable release identity, verified
   native packages, recoverable pointer changes and preserved project state.
 - Codex alone requires its fixed `exec` options and portable output schema.
