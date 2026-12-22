@@ -97,6 +97,9 @@ What import does with memory depends on the target:
 | A folder without this Project | Written | Written |
 | A folder that already holds this Project | The target's stays as it is, even when it has none | Written only when that Session has no memory file there |
 
+If a folder without this Project already has a file in one of these places, that
+file stays and the bundle's goes to the archive described next.
+
 Import never merges two memory files and never replaces one. A memory file that
 is not written is kept in the import archive, in the imported Session's folder:
 `imports/<bundle-id>/memory/project.md` or `session.md`. The result names each
