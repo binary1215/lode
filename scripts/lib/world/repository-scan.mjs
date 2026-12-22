@@ -11,7 +11,6 @@ import {
   validateComputeResponse,
 } from "../runtime/compute-adapter.mjs";
 import { classifySourcePath, analyzeSourceFile, languageForSource, SOURCE_ANALYSIS_VERSION } from "./source-analysis.mjs";
-import { GoWorkerComputeAdapter } from "../worker/go-worker-adapter.mjs";
 import { familyFormatForOriginal, formatForVerifiedOwner } from "../storage/project-storage-format.mjs";
 import { buildRepositorySourceScope, pathWithinRepositorySourceScope, verifyRepositorySourceScope } from "./repository-source-scope.mjs";
 import { sha256Hex as digest } from "../core/digest.mjs";
@@ -821,14 +820,6 @@ export function createRepositoryScanReferenceAdapter() {
   });
 }
 
-export function createRepositoryScanComputeAdapter({ pluginRoot = path.resolve(import.meta.dirname, "../../.."), storage } = {}) {
-  return new GoWorkerComputeAdapter({
-    pluginRoot,
-    storage,
-    fallbackAdapter: createRepositoryScanReferenceAdapter(),
-  });
-}
-
 // Walks the source tree as scanPayload does, without reading file bytes: every
 // file the World holds must still have the stat it had when its digest was
 // verified, no other text file may exist, and the files the scan would skip
@@ -916,7 +907,7 @@ export function sourceTreeMatchesPublishedFiles({
 
 export async function executeRepositoryScan({
   storage,
-  adapter = createRepositoryScanComputeAdapter({ storage }),
+  adapter = createRepositoryScanReferenceAdapter(),
   projectRoot,
   managedRootFiles = [],
   sourceScope = buildRepositorySourceScope({ storage }),

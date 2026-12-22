@@ -16,6 +16,7 @@ import { buildSemanticGraph } from "../scripts/lib/world/semantic-graph.mjs";
 import { createRepositoryScanReferenceAdapter } from "../scripts/lib/world/repository-scan.mjs";
 import { InMemorySourceRelationEvidenceAdapter } from "../scripts/lib/world/source-relation-evidence.mjs";
 import { createSnapshotComposition, hydrateSnapshotComposition, SHARED_DOMAIN_LAYOUT } from "../scripts/lib/world/snapshot-domain-bundles.mjs";
+import { HistoricalWorldModelStoreAdapter, HistoricalGraphProjectionAdapter, recordV1AnalysisBasis } from "./helpers/historical-snapshot-writers.mjs";
 function fixture(t) {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "lode-chunk-")));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
@@ -24,8 +25,8 @@ function fixture(t) {
   return {
     root,
     storage,
-    world: new LocalJsonWorldModelStoreAdapter({ projectRoot: root, storage, snapshotLayout: "domain-bundles-v1" }),
-    graph: new LocalJsonGraphProjectionAdapter({ projectRoot: root, storage, snapshotLayout: "domain-bundles-v1" }),
+    world: new HistoricalWorldModelStoreAdapter({ projectRoot: root, storage, snapshotLayout: "domain-bundles-v1" }),
+    graph: new HistoricalGraphProjectionAdapter({ projectRoot: root, storage, snapshotLayout: "domain-bundles-v1" }),
   };
 }
 test("existing domain World Graph readers connect exact scoped CLI MCP paging", async (t) => {
@@ -253,7 +254,10 @@ test("flat composition exactly preserves unknown JSON and rejects malformed bind
 test("default v2 preserves an existing v1 analysis field and no-op identity without rewriting history", async (t) => {
   const f = fixture(t);
   fs.writeFileSync(path.join(f.root, "stable.mjs"), "export const stable=1;\n");
-  const first = await buildWorldModel({ root: f.root, storeAdapter: f.world, graphProjectionAdapter: f.graph }),
+  const first = await recordV1AnalysisBasis({
+      built: await buildWorldModel({ root: f.root, storeAdapter: f.world, graphProjectionAdapter: f.graph }),
+      world: f.world,
+    }),
     bytes = fs.readFileSync(first.file);
   assert(first.snapshot.codeAnalysisInputBasis);
   const next = await buildWorldModel({ root: f.root });
