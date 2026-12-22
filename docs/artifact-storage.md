@@ -62,9 +62,9 @@ that the recipient can access them. A reference in an official record does not
 itself copy or preserve the target file. This adds no synchronization service
 or routine approval step.
 
-The repository scanner excludes directories named `.agent-work` at root or nested depth, case-insensitively. Unrelated hidden source remains eligible. Stored source scopes are not rewritten and no files are migrated. Explicit include scopes do not override technical exclusions; product files belong in product locations.
+JS and Go repository scanners exclude directories named `.agent-work` at root or nested depth, case-insensitively. Unrelated hidden source remains eligible. Stored source scopes are not rewritten and no files are migrated. Explicit include scopes do not override technical exclusions; product files belong in product locations.
 
-Scan producer `0.5.1` distinguishes this eligibility change from `0.5.0`; the declaration schema stays readable. Existing freshness inspection compares eligible files; World indexer identity also detects the version change. Old immutable snapshots remain evidence. Refresh/reconcile with existing operations when current World evidence is needed; do not auto-promote Canon or re-onboard for a derived scan update.
+Scan producer `0.5.1` distinguishes this eligibility change from `0.5.0`; the declaration schema stays readable. Existing freshness inspection compares eligible files; World indexer identity also detects the version change. Old immutable snapshots remain evidence. Refresh/reconcile with existing operations when current World evidence is needed; do not auto-promote Canon or re-onboard for a derived scan update. Rebuild the native worker for parity; an old worker must not impersonate the new producer.
 
 This repository ignores that directory name in Git and excludes it from distribution enumeration, including nested paths. Other projects retain their own Git and packaging policies; this guide does not edit them automatically. Ignoring does not untrack committed evidence or erase history.
 
