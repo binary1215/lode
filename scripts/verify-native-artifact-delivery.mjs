@@ -6,7 +6,6 @@ import os from "node:os";
 import path from "node:path";
 import zlib from "node:zlib";
 import { fileURLToPath } from "node:url";
-import { createGoWorkerManifest } from "./lib/worker/go-worker-adapter.mjs";
 import {
   createProcessSupervisorManifest,
   PROCESS_SUPERVISOR_MANIFEST_VERSION,
@@ -32,7 +31,6 @@ const targetMap = {
     directory: "darwin-arm64",
     goos: "darwin",
     goarch: "arm64",
-    worker: "lode-agent-worker",
     supervisor: "lode-agent-supervisor",
     bridge: "lode-agent-arcadedb-bridge",
   },
@@ -43,7 +41,6 @@ const targetMap = {
     directory: "darwin-x64",
     goos: "darwin",
     goarch: "amd64",
-    worker: "lode-agent-worker",
     supervisor: "lode-agent-supervisor",
     bridge: "lode-agent-arcadedb-bridge",
   },
@@ -54,7 +51,6 @@ const targetMap = {
     directory: "linux-arm64",
     goos: "linux",
     goarch: "arm64",
-    worker: "lode-agent-worker",
     supervisor: "lode-agent-supervisor",
     bridge: "lode-agent-arcadedb-bridge",
   },
@@ -65,7 +61,6 @@ const targetMap = {
     directory: "linux-x64",
     goos: "linux",
     goarch: "amd64",
-    worker: "lode-agent-worker",
     supervisor: "lode-agent-supervisor",
     bridge: "lode-agent-arcadedb-bridge",
   },
@@ -76,7 +71,6 @@ const targetMap = {
     directory: "windows-x64",
     goos: "windows",
     goarch: "amd64",
-    worker: "lode-agent-worker.exe",
     supervisor: "lode-agent-supervisor.exe",
     bridge: "lode-agent-arcadedb-bridge.exe",
   },
@@ -120,18 +114,10 @@ function archive(entries) {
 function fixtureArchive(fixtureTarget = target, { notices = true, extraEntries = [] } = {}) {
   const directory = path.join(fixtureRoot, fixtureTarget.directory);
   fs.mkdirSync(directory, { recursive: true });
-  const workerFile = path.join(directory, fixtureTarget.worker);
   const supervisorFile = path.join(directory, fixtureTarget.supervisor);
   const bridgeFile = path.join(directory, fixtureTarget.bridge);
-  fs.writeFileSync(workerFile, "fixture worker\n", { mode: 0o755 });
   fs.writeFileSync(supervisorFile, "fixture supervisor\n", { mode: 0o755 });
   fs.writeFileSync(bridgeFile, "fixture arcadedb bridge\n", { mode: 0o755 });
-  const workerManifest = createGoWorkerManifest({
-    platform: fixtureTarget.platform,
-    arch: fixtureTarget.arch,
-    binaryFile: workerFile,
-    manifestDirectory: directory,
-  });
   const supervisorManifest = createProcessSupervisorManifest({
     platform: fixtureTarget.platform,
     arch: fixtureTarget.arch,
@@ -148,10 +134,8 @@ function fixtureArchive(fixtureTarget = target, { notices = true, extraEntries =
   const files = [
     ...(notices ? [["GO-NOTICES.txt", goNotices, 0o644]] : []),
     ["BUILD-METADATA.json", Buffer.from(`${JSON.stringify(metadata, null, 2)}\n`), 0o644],
-    ["WORKER-MANIFEST.json", Buffer.from(`${JSON.stringify(workerManifest, null, 2)}\n`), 0o644],
     ["SUPERVISOR-MANIFEST.json", Buffer.from(`${JSON.stringify(supervisorManifest, null, 2)}\n`), 0o644],
     ["ARCADEDB-BRIDGE-MANIFEST.json", Buffer.from(`${JSON.stringify(bridgeManifest, null, 2)}\n`), 0o644],
-    [fixtureTarget.worker, fs.readFileSync(workerFile), 0o755],
     [fixtureTarget.supervisor, fs.readFileSync(supervisorFile), 0o755],
     [fixtureTarget.bridge, fs.readFileSync(bridgeFile), 0o755],
     ...extraEntries,
@@ -210,7 +194,8 @@ try {
   assert.equal(legacy.status, "verified");
   assert.equal(fs.existsSync(path.join(legacy.pluginRoot, "dist", target.directory, "GO-NOTICES.txt")), false);
   legacy.cleanup();
-  for (const name of ["GO-NOTICES.txt", "unexpected.txt"]) {
+  const removedWorker = target.platform === "win32" ? "lode-agent-worker.exe" : "lode-agent-worker";
+  for (const name of ["GO-NOTICES.txt", "unexpected.txt", "WORKER-MANIFEST.json", removedWorker]) {
     const invalidArchive = fixtureArchive(target, { extraEntries: [[name, goNotices, 0o644]] });
     await assert.rejects(
       acquireVerifiedNativeArtifact({ version, mode: "required", fetchImplementation: fetchFixture(assetName, invalidArchive), temporaryParent: scratchRoot }),
@@ -229,8 +214,10 @@ try {
   assert.equal(installed.native.status, "verified");
   assert.equal(inspectDistribution({ installRoot, binDirectory }).native, "verified");
   const releaseTarget = path.join(installRoot, "releases", installed.releaseId, "dist", target.directory);
-  assert.equal(fs.existsSync(path.join(releaseTarget, target.worker)), true);
-  assert.equal(fs.existsSync(path.join(releaseTarget, target.bridge)), true);
+  assert.deepEqual(
+    fs.readdirSync(releaseTarget).sort(),
+    ["ARCADEDB-BRIDGE-MANIFEST.json", "BUILD-METADATA.json", "GO-NOTICES.txt", "SUPERVISOR-MANIFEST.json", target.bridge, target.supervisor].sort(),
+  );
   assert.deepEqual(fs.readFileSync(path.join(releaseTarget, "SUPERVISOR-MANIFEST.json")), acquiredSupervisorBytes);
   assert.deepEqual(fs.readFileSync(path.join(releaseTarget, "GO-NOTICES.txt")), goNotices);
   assert.deepEqual(fs.readFileSync(path.join(installRoot, "releases", installed.releaseId, "native", "GO-NOTICES.txt")), goNotices);
@@ -324,6 +311,7 @@ try {
         supervisorCapabilityDeclarationPreservedWithoutWriteOrRecoveryAuthority: true,
         supervisorInteractiveDeclarationPreservedWithoutProviderAuthorization: true,
         legacyArchiveWithoutNoticesReadable: true,
+        removedWorkerFilesRejected: true,
       },
       null,
       2,

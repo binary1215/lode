@@ -98,6 +98,7 @@
     "head-core.mjs": "session",
     "historical-artifact-boundary-store.mjs": "world",
     "historical-artifact-boundary.mjs": "world",
+    "historical-worker-manifest.mjs": "distribution",
     "historical-continuity.mjs": "session",
     "incremental-refresh.mjs": "world",
     "lineage-moves.mjs": "world",

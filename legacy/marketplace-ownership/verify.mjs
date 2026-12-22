@@ -2,7 +2,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { validateGoWorkerManifest } from "../../scripts/lib/worker/go-worker-adapter.mjs";
+import { validateGoWorkerManifest } from "../../scripts/lib/distribution/historical-worker-manifest.mjs";
 import { verifyArcadeDbNativeBridgeManifest } from "../../scripts/lib/world/arcadedb-native-bridge.mjs";
 
 const sha256 = (bytes) => crypto.createHash("sha256").update(bytes).digest("hex");
