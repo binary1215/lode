@@ -8,8 +8,18 @@ which runtime rules remain. Every number below comes from
 count. Add `--json` for the full report.
 
 The script only prints. It has no limits and no failing exit code for any value.
-A CI check that fails above a limit was ruled out: the numbers inform a
-decision, they do not make it. The script writes nothing into the repository.
+A CI check that fails above a style budget was ruled out: the numbers inform a
+decision, they do not make it. One size does have a limit, because a Host cuts
+the text rather than because it is long: the MCP server `instructions` may not
+exceed 3,800 UTF-16 units. The original project's record says Claude Code 2.1.352
+cuts them after 4,096; Lode has not measured this itself.
+
+- Enforcement point: `test/mcp-instructions-limit.test.mjs`.
+- Observable failure without it: the end of the guidance never reaches the model.
+- Removal condition: the Host stops cutting the text, shown by a check in the
+  real app.
+
+The script writes nothing into the repository.
 Its save and resume flows run the in-process MCP server on temporary projects
 under the system temporary directory and remove them before exit.
 
