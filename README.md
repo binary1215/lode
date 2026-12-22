@@ -80,7 +80,7 @@ P5 context. They are neither a full transcript nor proof of current approval. Ho
 
 ### Continue in a new folder or on another computer
 
-Ask Lode to move the selected project records with you. It preserves the chosen Session and current shared constraints, keeps destination settings, and leaves completed effects alone. Optional Codex native history has a separate, narrowly measured restore path; see [Project portability](docs/project-portability.md).
+Ask Lode to move the selected project records with you. It preserves the chosen Session and current shared constraints, keeps destination settings, and leaves completed effects alone. See [Project portability](docs/project-portability.md).
 
 ### Give each task bounded, reviewable context
 

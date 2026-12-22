@@ -78,7 +78,6 @@ export function usage({ all = false, surface = "ordinary" } = {}) {
     `${cliDisplay} project-export <project> --destination <bundle-folder> [--provenance project-proof-metadata|selected-only] [--sources selected-retained-sources|refs-only] [--session <logical-session>] (default: project-proof-metadata)`,
     `${cliDisplay} project-bundle-inspect <bundle-folder-or-HANDOFF.md> [--expected-bundle <bundle-id>] [--handoff-offset <bytes> --handoff-max-bytes <bytes>]`,
     `${cliDisplay} project-import <target-project> --bundle <bundle-folder> [--expected-bundle <bundle-id>]`,
-    `${cliDisplay} project-native-history <bundle-folder> --action read|capture|restore|register [--provider codex|claude|opencode] [--native-home <exact-data-home> --executable <exact-client>] [--threads <exact-native-id,...>] [--runtime-root <current-workspace>]`,
     `${cliDisplay} session-create <project> [--purpose <text>] [--new-session <session-id>]  # session-id format: session-<36 hex digits and hyphens>, e.g. session-12345678-1234-1234-1234-123456789abc; omit to generate one`,
     `${cliDisplay} session-list <project> [--session <id>] [--max-sessions <1..64>] [--after-session <cursor>] [--conversation-candidates <json-file>]  # read-only preview and optional stored mappings; preserves selection`,
     `${cliDisplay} project-direction-read <project>`,
@@ -262,14 +261,6 @@ export function usage({ all = false, surface = "ordinary" } = {}) {
     `${cliDisplay} help-all  # advanced, audit, and recovery commands`,
   ];
   return {
-    ...(all || surface === "managed-maintenance"
-      ? {
-          commandNotes: {
-            "project-native-history":
-              "capture requires --provider; read/restore/register derive it only from a verified companion link. Claude/OpenCode effects also require --runtime-root; optional Claude --companions <selected-id/relative-file,...>. OpenCode source capture requires a registered Host export capability; its default CLI bootstrap remains unavailable pending qualification. A pinned Windows x64 baseline 1.19.5 binary can restore/register through an existing qualified isolated DB and current Project mapping, with whole-batch atomic publication and no app startup or automatic migration. The isolated destination workflow never switches the default profile.",
-          },
-        }
-      : {}),
     surface: surface === "managed-maintenance" ? surface : all ? "ordinary-complete" : "light-default",
     commands:
       surface === "managed-maintenance"
@@ -411,7 +402,6 @@ async function runSpelledCommand(
     workerJobSupervisor = null,
     workerPreparationBackend = null,
     sessionContext = null,
-    nativeHistoryHost = null,
     signal,
     onProcess,
     onExportScope = null,
@@ -421,7 +411,7 @@ async function runSpelledCommand(
   const parsed = parse(entry.argv);
   refuseUnknownOptions(parsed);
   const index = argv.indexOf("--session");
-  if (["project-import", "project-bundle-inspect", "project-native-history"].includes(parsed.command) && index >= 0)
+  if (["project-import", "project-bundle-inspect"].includes(parsed.command) && index >= 0)
     throw new Error("The bundle carries its exact Session selection; omit --session for import/inspection.");
   if (parsed.command === "session-list") {
     requireOperationSurface(parsed.command, entry.surface);
@@ -471,7 +461,6 @@ async function runSpelledCommand(
         workerJobHost,
         workerJobSupervisor,
         workerPreparationBackend,
-        nativeHistoryHost,
         signal,
         onProcess,
         onExportScope,
@@ -485,7 +474,6 @@ async function runSpelledCommand(
         workerJobHost,
         workerJobSupervisor,
         workerPreparationBackend,
-        nativeHistoryHost,
         signal,
         onProcess,
         onExportScope,
@@ -504,7 +492,6 @@ async function runSpelledCommand(
     workerJobHost,
     workerJobSupervisor,
     workerPreparationBackend,
-    nativeHistoryHost,
     signal,
     onProcess,
     onExportScope,
@@ -519,7 +506,6 @@ async function runRoutedCommand(
     workerJobHost = null,
     workerJobSupervisor = null,
     workerPreparationBackend = null,
-    nativeHistoryHost = null,
     signal,
     onProcess,
     onExportScope = null,
@@ -549,7 +535,6 @@ async function runRoutedCommand(
       signal,
       onExportScope,
       projectSessionRoute,
-      nativeHistoryHost,
       workerJobHost,
       workerJobSupervisor,
       workerPreparationBackend,
