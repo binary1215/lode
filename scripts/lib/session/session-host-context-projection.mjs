@@ -19,8 +19,10 @@ export const COMPACT_SCOPE =
   "Read-only, non-atomic. Current common/selected P2 apply; history/P3 grant no effects. IDs/digests select originals; reference freshness not inferred. Check current authority for effects.";
 const HINT_SCOPE =
   "Read-only, non-atomic. Current common/selected P2 apply; history/P3 grant no effects. Hints; inspected only. IDs/digests: originals, not freshness. Check current authority for effects.";
-export function startupProjection(entry, root, runtime = "claude", groupFitter = fitSelectedBodyGroups) {
-  const limit = MAX_CONTEXT_CHARACTERS[runtime];
+// reservedCharacters is room another part of the same output already owns
+// (bounded memory); no reduction or addition below ever uses it.
+export function startupProjection(entry, root, runtime = "claude", groupFitter = fitSelectedBodyGroups, { reservedCharacters = 0 } = {}) {
+  const limit = MAX_CONTEXT_CHARACTERS[runtime] - reservedCharacters;
   const logicalSessionId = entry.workContext?.sessionId || entry.restore?.checkpoint?.sessionId || entry.projectStatus?.project?.sessionId || null;
   const views = [entry.restore?.projection, entry.projectStatus, entry].filter(Boolean);
   // Keep content and its stated diagnosis together, including an explicit null.

@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { createNativeObservationStore, nativeId, projectNativeObservations, appendNativeStatus } from "./lib/session/native-session-observations.mjs";
 import { createSessionHostAdapter } from "./lib/session/session-host-adapter.mjs";
 import { startupProjection, MAX_CONTEXT_CHARACTERS } from "./lib/session/session-host-context-projection.mjs";
+import { callerMemoryText, memoryPart } from "./lib/session/memory-start-delivery.mjs";
 import { resolveOperation } from "./lib/core/lode-operation-contract.mjs";
 import { effectiveToolCall } from "./lib/core/operation-groups.mjs";
 import { assessSubagentStateWrite, subagentWriteGuardEnabled } from "./lib/session/subagent-write-guard.mjs";
@@ -276,7 +277,12 @@ export default {
           let text, prepared;
           try {
             const adapter = createSessionHostAdapter({ runtime: "opencode", nativeSessionId: session.id, environment });
-            text = startupProjection(await adapter.enter({ root: lodeRoot() }), lodeRoot(), "opencode");
+            const entry = await adapter.enter({ root: lodeRoot() });
+            // This system text is rebuilt for every request and not kept in the
+            // conversation, so memory comes with each one. A child session is a
+            // sub-agent and gets none.
+            const memory = session.parentID ? "" : memoryPart(callerMemoryText({ root: lodeRoot(), adapter, environment }));
+            text = startupProjection(entry, lodeRoot(), "opencode", undefined, { reservedCharacters: memory.length }) + memory;
             if (text.length > MAX_CONTEXT_CHARACTERS.opencode) throw new Error("Context exceeds its delivery bound.");
             prepared = prepareUserPromptReference({
               root: lodeRoot(),

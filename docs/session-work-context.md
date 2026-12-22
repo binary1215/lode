@@ -461,6 +461,40 @@ not parse transcript bodies; the separate optional ancestry observer can read on
 an exact supplied Codex session metadata header. Large startup direction is
 explicitly marked for original expansion, not silently cut.
 
+### Bounded memory at the start of a conversation
+
+The two bounded memory files (one for the Project, one for the selected Session)
+are handed over as plain text when a conversation starts, is cleared or is
+compacted: one heading line, the Project items, then the Session items. A resumed
+or forked conversation already holds them and gets nothing again. A sub-agent gets
+none, and neither does a Project that was moved and not yet resumed.
+
+- **No memory, no output.** Without memory items the start output is exactly what
+  it was before memory existed.
+- **When no Session is selected.** A new Claude Code or Codex conversation has no
+  selected Session yet. If the Project has exactly one Session, that Session's
+  items are delivered too, and their heading names the Session. This selects
+  nothing: the conversation still has no Session afterwards. With two or more
+  Sessions, or if an earlier selection was lost, only the Project items are
+  delivered; Lode does not guess which Session you mean.
+- **Memory keeps its own room.** In Claude Code a second start command prints only
+  the memory. Codex and OpenCode receive it as the last part of the start context,
+  and the other parts are reduced to fit beside it, never the memory.
+- **OpenCode** builds its system text anew for every request, so memory comes with
+  each request there.
+- After `/clear`, the Claude Code memory command waits up to three seconds from
+  its own start for the ordinary start command to link the new conversation to the
+  same Session.
+- The delivery reads the files only. It takes no Project lock and writes nothing;
+  if anything fails, the conversation starts without memory and without an error.
+- `LODE_AGENT_MEMORY` set to `all` (the default), `session` or `none` decides which
+  layers are delivered. Any other value counts as `session`.
+
+These rules are tested with synthetic Host events. Whether a real Host passes the
+text on to its model is a separate check.
+
+### Startup context
+
 Startup includes the selected Session's current `sessionPurpose` even without a
 checkpoint, separately from historical checkpoint purpose and decisions. It also
 retains an explicitly reported current-direction availability diagnosis; an
