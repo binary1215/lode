@@ -7,6 +7,7 @@ import { canonicalJson } from "../scripts/lib/core/canonical-json.mjs";
 import { sha256Hex } from "../scripts/lib/core/digest.mjs";
 import { buildClaudeMarketplaceSnapshot, verifyClaudeMarketplaceSnapshot } from "../scripts/lib/distribution/claude-marketplace.mjs";
 import { buildCodexMarketplaceSnapshot, verifyCodexMarketplaceSnapshot } from "../scripts/lib/distribution/codex-marketplace.mjs";
+import { stageDistributionRelease } from "../scripts/lib/distribution/distribution-lifecycle.mjs";
 import { validateGoWorkerManifest, verifyCarriedGoWorker } from "../scripts/lib/distribution/historical-worker-manifest.mjs";
 import { verifyNativeBundleOverlay, verifyNativeOverlay } from "../scripts/lib/distribution/native-artifact-delivery.mjs";
 import { createProcessSupervisorManifest } from "../scripts/lib/runtime/runtime-process-supervisor.mjs";
@@ -114,9 +115,17 @@ test("marketplace snapshots verify in the shape of their own version, for Codex 
     copySource(source);
     for (const file of ["package.json", ".codex-plugin/plugin.json"]) writeJson(path.join(source, file), { ...readJson(path.join(source, file)), version });
     const native = writeBundle(path.join(root, `native-${version}`), { version, worker });
-    for (const [provider, build, verify] of [
-      ["codex", buildCodexMarketplaceSnapshot, verifyCodexMarketplaceSnapshot],
-      ["claude", buildClaudeMarketplaceSnapshot, verifyClaudeMarketplaceSnapshot],
+    // The same source with the other version's shape, under a release manifest that
+    // lists exactly those files, so that only the native check can refuse it.
+    const wrongSource = path.join(root, `wrong-source-${version}`);
+    copySource(wrongSource);
+    for (const file of ["package.json", ".codex-plugin/plugin.json"]) fs.copyFileSync(path.join(source, file), path.join(wrongSource, file));
+    writeBundle(wrongSource, { version, worker: !worker });
+    const wrongRelease = path.join(root, `wrong-release-${version}`);
+    stageDistributionRelease({ sourceRoot: wrongSource, destinationRoot: wrongRelease, includeNativeDist: true });
+    for (const [provider, build, verify, manifestFile] of [
+      ["codex", buildCodexMarketplaceSnapshot, verifyCodexMarketplaceSnapshot, "distribution-manifest.json"],
+      ["claude", buildClaudeMarketplaceSnapshot, verifyClaudeMarketplaceSnapshot, ".lode-source-distribution-manifest.json"],
     ]) {
       const snapshot = path.join(root, `${provider}-${version}`);
       build({ sourceRoot: source, outputRoot: snapshot, nativeOverlayRoot: native });
@@ -125,6 +134,14 @@ test("marketplace snapshots verify in the shape of their own version, for Codex 
       assert.equal(verified.nativeTargetCount, 5, provider);
       const dist = path.join(snapshot, "plugins", verified.pluginName, "dist");
       for (const { directory } of TARGETS) assert.equal(fs.existsSync(path.join(dist, directory, "WORKER-MANIFEST.json")), worker, `${provider} ${directory}`);
+
+      fs.rmSync(dist, { recursive: true });
+      fs.cpSync(path.join(wrongRelease, "dist"), dist, { recursive: true });
+      const manifest = path.join(path.dirname(dist), manifestFile);
+      assert.ok(fs.existsSync(manifest), manifestFile);
+      fs.copyFileSync(path.join(wrongRelease, "distribution-manifest.json"), manifest);
+      const wrongShape = (error) => error.code === "NATIVE_OVERLAY_INVALID" && /exact verified target file set/.test(error.message);
+      assert.throws(() => verify({ root: snapshot, requireNativeBundle: true }), wrongShape, `${provider} ${version} with the other shape`);
     }
   }
 });
@@ -139,6 +156,7 @@ test("the version selects the file set and the files present never do", (t) => {
     [CURRENT, false],
     ["0.3.0-beta.143+build.1", false],
     ["0.3.0-beta.1000", false],
+    ["0.3.0-beta.1430", false],
     ["0.3.0", false],
   ]) {
     const matching = writeBundle(path.join(root, `matching-${version}`), { version, worker });
