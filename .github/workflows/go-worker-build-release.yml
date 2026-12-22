@@ -250,7 +250,8 @@ jobs:
         run: node scripts/verify-native-host-smoke.mjs
 
   test:
-    name: Test Go supervisor and ArcadeDB bridge
+    # The worker is gone, but this name is one of main's required status checks: change the repository rule before the name.
+    name: Test Go worker and supervisor
     needs: prepare
     if: ${{ needs.prepare.outputs.enabled == 'true' }}
     runs-on: ubuntu-latest
