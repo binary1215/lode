@@ -34,7 +34,7 @@ import { loadObservationProjection } from "./observation-projection.mjs";
 import { OBSERVATION_PROTOCOL_VERSION } from "./observation-contract.mjs";
 import {
   buildRepositoryScanInput,
-  createRepositoryScanComputeAdapter,
+  createRepositoryScanReferenceAdapter,
   executeIncrementalRepositoryScan,
   executeRepositoryScan,
   inspectRepositoryScanFreshness,
@@ -1684,7 +1684,7 @@ async function buildWorldModelLocked({
         })
       : await executeRepositoryScan({
           storage,
-          adapter: computeAdapter || createRepositoryScanComputeAdapter({ storage }),
+          adapter: computeAdapter || createRepositoryScanReferenceAdapter(),
           projectRoot: project.projectRoot,
           managedRootFiles,
           sourceScope,
@@ -1761,7 +1761,6 @@ async function buildWorldModelLocked({
     files: scan.files.map((file) => ({ path: file.path, digest: file.digest, language: file.language })),
     adapter: sourceRelationEvidenceAdapter,
   });
-  const domainBundleCandidate = worldStoreAdapter.describe().snapshotLayout === "domain-bundles-v1";
   // Include every scanner fact and relation input consumed by semantic analysis,
   // not only mtime/size/digest. A verified previous result is request-local reuse.
   const codeAnalysisInputBasis = codeAnalysisInputBasisFor({
@@ -2066,7 +2065,7 @@ async function buildWorldModelLocked({
   };
   // Preserve an already recorded v1 field without adding layout-only data to
   // a whole/v2 history. A storage upgrade alone must not churn an unchanged ID.
-  if (domainBundleCandidate || previousWorldSnapshot?.codeAnalysisInputBasis !== undefined) payload.codeAnalysisInputBasis = codeAnalysisInputBasis;
+  if (previousWorldSnapshot?.codeAnalysisInputBasis !== undefined) payload.codeAnalysisInputBasis = codeAnalysisInputBasis;
   payload.analysisBasis = codeAnalysisBasis(semanticGraph);
   payload.domainBases = domainBasesFor(payload);
   const worldModelHash = digest(canonicalJson(payload));

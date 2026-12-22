@@ -1,13 +1,7 @@
 import { snapshotReaderRequirements } from "./snapshot-storage-compatibility.mjs";
 import { verifyLooseSnapshotAddress } from "./snapshot-backend-reclamation.mjs";
 import { withSnapshotReferences, withSnapshotReferencesAsync } from "./snapshot-reference-lifetime.mjs";
-import {
-  DOMAIN_BUNDLE_LAYOUT,
-  SHARED_DOMAIN_LAYOUT,
-  CHUNKED_CODE_LAYOUT,
-  createSnapshotComposition,
-  hydrateSnapshotEntry,
-} from "./snapshot-domain-bundles.mjs";
+import { SHARED_DOMAIN_LAYOUT, CHUNKED_CODE_LAYOUT, createSnapshotComposition, hydrateSnapshotEntry } from "./snapshot-domain-bundles.mjs";
 import { GitSnapshotStore } from "./git-snapshot-store.mjs";
 import { storedSnapshotLocation, readSnapshotFile, writeStoredSnapshot, listStoredSnapshotIds } from "./snapshot-storage-codec.mjs";
 import { formatForVerifiedOwner, familyFormatForOriginal, relativeProjectArtifact, projectOwnsRecordedRoot } from "../storage/project-storage-format.mjs";
@@ -2774,18 +2768,15 @@ export class ActivatedArcadeDbGraphProjectionAdapter {
 }
 
 export class LocalJsonGraphProjectionAdapter {
-  constructor({ projectRoot, storage = null, snapshotEncoding = "gzip", snapshotLayout, bundleEncoding = "gzip", gitOptions = {} }) {
+  constructor({ projectRoot, storage = null, snapshotEncoding = "gzip", snapshotLayout, gitOptions = {} }) {
     if (typeof projectRoot !== "string" || !projectRoot.trim()) fail("Local graph projection requires projectRoot.", "GRAPH_PROJECTION_ROOT_REQUIRED");
     this.storage = storage;
     this.projectRoot = path.resolve(projectRoot);
     // Pure lower contracts do not acquire a Project-init prerequisite.
     // Selecting the default never replaces composition's full owner checks.
-    if (snapshotLayout === undefined)
-      snapshotLayout = snapshotEncoding === "git" || !projectOwnsRecordedRoot(storage, this.projectRoot) ? "whole" : CHUNKED_CODE_LAYOUT;
-    if (!["whole", DOMAIN_BUNDLE_LAYOUT, SHARED_DOMAIN_LAYOUT, CHUNKED_CODE_LAYOUT].includes(snapshotLayout))
-      fail("Unknown snapshot layout.", "INVALID_SNAPSHOT_LAYOUT");
+    if (snapshotLayout === undefined) snapshotLayout = projectOwnsRecordedRoot(storage, this.projectRoot) ? CHUNKED_CODE_LAYOUT : "whole";
+    if (!["whole", SHARED_DOMAIN_LAYOUT, CHUNKED_CODE_LAYOUT].includes(snapshotLayout)) fail("Unknown snapshot layout.", "INVALID_SNAPSHOT_LAYOUT");
     this.snapshotLayout = snapshotLayout;
-    this.bundleEncoding = bundleEncoding;
     this.snapshotEncoding = snapshotEncoding;
     this.gitOptions = gitOptions;
     this.gitStore = () => new GitSnapshotStore({ projectRoot: this.projectRoot, storage: this.storage, ...this.gitOptions });
@@ -2794,7 +2785,7 @@ export class LocalJsonGraphProjectionAdapter {
 
   describe() {
     return {
-      ...descriptor(this.snapshotEncoding === "git" ? "local-git-snapshot-candidate" : "local-json", { remote: false, durable: true }),
+      ...descriptor("local-json", { remote: false, durable: true }),
       ...(this.snapshotLayout !== "whole" ? { snapshotLayout: this.snapshotLayout } : {}),
       preparedTraversalProtocolVersion: PREPARED_TRAVERSAL_VERSION,
       preparedTraversalMode: "local-snapshot-reference",
@@ -2809,7 +2800,7 @@ export class LocalJsonGraphProjectionAdapter {
     return storedSnapshotLocation(
       this.projectRoot,
       path.join(this.projectRoot, formatForVerifiedOwner(this.storage).directory, "graph-projection", "snapshots", `${graphSnapshotId(id)}.json`),
-      this.snapshotEncoding === "git" ? "gzip" : this.snapshotEncoding,
+      this.snapshotEncoding,
     );
   }
 
@@ -2835,20 +2826,8 @@ export class LocalJsonGraphProjectionAdapter {
   async #writeSnapshotUnderLifetime(id, document) {
     const existing = await this.readSnapshot(id);
     if (existing) return { ...existing, created: false };
-    if (
-      this.snapshotLayout === DOMAIN_BUNDLE_LAYOUT ||
-      ([SHARED_DOMAIN_LAYOUT, CHUNKED_CODE_LAYOUT].includes(this.snapshotLayout) && document.kind === "GraphSnapshot")
-    ) {
-      document = createSnapshotComposition({
-        root: this.projectRoot,
-        storage: this.storage,
-        document,
-        encoding: this.bundleEncoding,
-        layout: this.snapshotLayout,
-      }).document;
-    }
-    if (this.snapshotEncoding === "git") {
-      return hydrateSnapshotEntry({ root: this.projectRoot, storage: this.storage, entry: await this.gitStore().write(id, document) });
+    if ([SHARED_DOMAIN_LAYOUT, CHUNKED_CODE_LAYOUT].includes(this.snapshotLayout) && document.kind === "GraphSnapshot") {
+      document = createSnapshotComposition({ root: this.projectRoot, storage: this.storage, document, layout: this.snapshotLayout }).document;
     }
     const written = writeStoredSnapshot({
       root: this.projectRoot,

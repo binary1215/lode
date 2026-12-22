@@ -12,6 +12,7 @@ import { initializeOrResumeProject } from "../scripts/lib/session/project-bootst
 import { resolveProjectStorage } from "../scripts/lib/storage/project-storage-format.mjs";
 import { readWorldModelSnapshot } from "../scripts/lib/world/world-model.mjs";
 import { GitSnapshotStore, snapshotGitProcessStatus } from "../scripts/lib/world/git-snapshot-store.mjs";
+import { HistoricalGitSnapshotStore, HistoricalWorldModelStoreAdapter, HistoricalGraphProjectionAdapter } from "./helpers/historical-snapshot-writers.mjs";
 import { buildGraphExplorerSnapshot } from "../scripts/lib/world/graph-explorer.mjs";
 import { dispatch } from "../scripts/mcp-server.mjs";
 import { LocalJsonWorldModelStoreAdapter } from "../scripts/lib/world/world-model-store.mjs";
@@ -22,12 +23,7 @@ import { queryProjectGraph } from "../scripts/lib/world/project-graph.mjs";
 import { readGraphRecord } from "../scripts/lib/world/discovery-index.mjs";
 import { verifyHistoricalInventoryEntries } from "../scripts/lib/world/historical-artifact-boundary-store.mjs";
 import { decodeSnapshotBytes, readSnapshotFile } from "../scripts/lib/world/snapshot-storage-codec.mjs";
-import {
-  ensureProjectStorageIgnore,
-  ensureOwnedSnapshotStoreIgnore,
-  GENERATED_STORAGE_IGNORE_RULES,
-  RETAINED_STORAGE_IGNORE_RULES,
-} from "../scripts/lib/storage/project-storage-ignore.mjs";
+import { ensureProjectStorageIgnore, GENERATED_STORAGE_IGNORE_RULES, RETAINED_STORAGE_IGNORE_RULES } from "../scripts/lib/storage/project-storage-ignore.mjs";
 import { inspectSnapshotGarbageCollection } from "../scripts/lib/world/snapshot-gc.mjs";
 import { compileContext } from "../scripts/lib/session/context-compiler.mjs";
 import { diffGraphLineage } from "../scripts/lib/world/graph-lineage.mjs";
@@ -494,7 +490,6 @@ test("scoped ignore exceptions match Git's oracle and preserve tracking, private
   assert.equal(fs.readFileSync(tracked, "utf8"), "retained tracked bytes\n");
   const owned = path.join(f.root, f.storage.directory, "snapshot-objects.git");
   fs.mkdirSync(owned);
-  assert.equal(ensureOwnedSnapshotStoreIgnore({ root: f.root, storage: f.storage, directory: owned }).status, "created");
   assert.match(
     (await git(["check-ignore", "--no-index", "-v", f.storage.directory + "/snapshot-objects.git/objects/example"])).stdout,
     /snapshot-objects.git(?:\/\.gitignore|\/)/,
@@ -669,8 +664,8 @@ test("private Git candidate connects default World Context Graph lineage Explore
   source(f);
   const events = [];
   const gitOptions = { onProcess: (event) => events.push(event) };
-  const world = new LocalJsonWorldModelStoreAdapter({ projectRoot: f.root, storage: f.storage, snapshotEncoding: "git", gitOptions });
-  const graph = new LocalJsonGraphProjectionAdapter({ projectRoot: f.root, storage: f.storage, snapshotEncoding: "git", gitOptions });
+  const world = new HistoricalWorldModelStoreAdapter({ projectRoot: f.root, storage: f.storage, snapshotEncoding: "git", gitOptions });
+  const graph = new HistoricalGraphProjectionAdapter({ projectRoot: f.root, storage: f.storage, snapshotEncoding: "git", gitOptions });
   const built = await buildWorldModel({ root: f.root, storeAdapter: world, graphProjectionAdapter: graph });
   assert.equal(built.file, null);
   assert.equal(built.snapshotStorage.kind, "local-git-object");
@@ -725,7 +720,7 @@ test("private Git store rejects forged identity, corrupt object and cancelled wo
   source(f);
   const world = (await buildWorldModel({ root: f.root, persist: false })).snapshot;
   const events = [],
-    store = new GitSnapshotStore({ projectRoot: f.root, storage: f.storage, onProcess: (e) => events.push(e) });
+    store = new HistoricalGitSnapshotStore({ projectRoot: f.root, storage: f.storage, onProcess: (e) => events.push(e) });
   await assert.rejects(() => store.write(world.worldModelId, { ...world, projectId: "wrong-project" }), { code: "SNAPSHOT_GIT_IDENTITY_MISMATCH" });
   const [first, second] = await Promise.all([store.write(world.worldModelId, world), store.write(world.worldModelId, world)]);
   assert.equal(first.snapshotStorage.objectId, second.snapshotStorage.objectId);
@@ -833,7 +828,7 @@ test("private Git batch framing checks exact OID, type, size, binary bytes, EOF 
 test("private Git batch reads use four reaped children and preserve raw bytes, failure and cancellation boundaries", async (t) => {
   const f = fixture(t),
     events = [],
-    store = new GitSnapshotStore({ projectRoot: f.root, storage: f.storage, onProcess: (event) => events.push(event) });
+    store = new HistoricalGitSnapshotStore({ projectRoot: f.root, storage: f.storage, onProcess: (event) => events.push(event) });
   const id = wid(42),
     document = { worldModelId: id, projectId: f.storage.projectId, body: "synthetic binary protocol source ".repeat(120) };
   const written = await store.write(id, document);
@@ -873,13 +868,13 @@ test("proved relocation reads private Git historical owner without changing orig
   const f = fixture(t);
   source(f);
   const events = [];
-  const world = new LocalJsonWorldModelStoreAdapter({
+  const world = new HistoricalWorldModelStoreAdapter({
     projectRoot: f.root,
     storage: f.storage,
     snapshotEncoding: "git",
     gitOptions: { onProcess: (e) => events.push(e) },
   });
-  const graph = new LocalJsonGraphProjectionAdapter({
+  const graph = new HistoricalGraphProjectionAdapter({
     projectRoot: f.root,
     storage: f.storage,
     snapshotEncoding: "git",
@@ -897,7 +892,7 @@ test("proved relocation reads private Git historical owner without changing orig
   assert.equal(read.snapshotStorage.storeId, built.snapshotStorage.storeId);
   assert.equal(read.snapshotStorage.rawSha256, built.snapshotStorage.rawSha256);
   assert.deepEqual(tree(gitDir), originals);
-  const store = new GitSnapshotStore({ projectRoot: moved, storage: resolveProjectStorage(moved), onProcess: (e) => events.push(e) });
+  const store = new HistoricalGitSnapshotStore({ projectRoot: moved, storage: resolveProjectStorage(moved), onProcess: (e) => events.push(e) });
   assert.throws(() => store.checkOwner(), { code: "SNAPSHOT_GIT_OWNER_MISMATCH" });
   await assert.rejects(store.ensure(store.context()), { code: "SNAPSHOT_GIT_OWNER_MISMATCH" });
   await assert.rejects(store.write(built.snapshot.worldModelId, built.snapshot), { code: "SNAPSHOT_GIT_OWNER_MISMATCH" });
@@ -910,8 +905,8 @@ test("proved relocation reads private Git historical owner without changing orig
 test("unproved copied Git permits only its exact admitted ref/tree without granting root or write ownership", async (t) => {
   const f = fixture(t);
   source(f);
-  const world = new LocalJsonWorldModelStoreAdapter({ projectRoot: f.root, storage: f.storage, snapshotEncoding: "git" });
-  const graph = new LocalJsonGraphProjectionAdapter({ projectRoot: f.root, storage: f.storage, snapshotEncoding: "git" });
+  const world = new HistoricalWorldModelStoreAdapter({ projectRoot: f.root, storage: f.storage, snapshotEncoding: "git" });
+  const graph = new HistoricalGraphProjectionAdapter({ projectRoot: f.root, storage: f.storage, snapshotEncoding: "git" });
   const built = await buildWorldModel({ root: f.root, storeAdapter: world, graphProjectionAdapter: graph });
   const projectFile = path.join(f.root, ".lode/project.json"),
     project = JSON.parse(fs.readFileSync(projectFile));
@@ -932,7 +927,7 @@ test("unproved copied Git permits only its exact admitted ref/tree without grant
   const read = await readWorldModelSnapshot({ root: copied, worldModelId: built.snapshot.worldModelId });
   assert.equal(read.snapshot.worldModelHash, built.snapshot.worldModelHash);
   assert.equal(read.snapshotStorage.rawSha256, built.snapshotStorage.rawSha256);
-  const store = new GitSnapshotStore({ projectRoot: copied, storage: resolveProjectStorage(copied) });
+  const store = new HistoricalGitSnapshotStore({ projectRoot: copied, storage: resolveProjectStorage(copied) });
   assert.throws(() => store.checkOwner(), { code: "SNAPSHOT_GIT_OWNER_MISMATCH" });
   await assert.rejects(store.write(built.snapshot.worldModelId, built.snapshot), { code: "SNAPSHOT_GIT_OWNER_MISMATCH" });
   await assert.rejects(store.list("world-model"), { code: "SNAPSHOT_GIT_OWNER_MISMATCH" });

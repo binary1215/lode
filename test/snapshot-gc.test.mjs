@@ -8,6 +8,7 @@ import {
 } from "../scripts/lib/world/source-observation.mjs";
 import { SnapshotBackendReclamation } from "../scripts/lib/world/snapshot-backend-reclamation.mjs";
 import { GitSnapshotStore, snapshotGitProcessStatus } from "../scripts/lib/world/git-snapshot-store.mjs";
+import { HistoricalGitSnapshotStore, HistoricalWorldModelStoreAdapter, HistoricalGraphProjectionAdapter } from "./helpers/historical-snapshot-writers.mjs";
 import { prepareSourceContext } from "../scripts/lib/world/source-context-workflow.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -867,14 +868,14 @@ collectionTest("mixed GC reclaims actual loose and packed Git objects and shared
   const f = await fixture(t),
     events = [];
   const gitOptions = { onProcess: (event) => events.push(event) };
-  const world = new LocalJsonWorldModelStoreAdapter({
+  const world = new HistoricalWorldModelStoreAdapter({
     projectRoot: f.root,
     storage: f.storage,
     snapshotEncoding: "git",
     snapshotLayout: "domain-bundles-v1",
     gitOptions,
   });
-  const graph = new LocalJsonGraphProjectionAdapter({
+  const graph = new HistoricalGraphProjectionAdapter({
     projectRoot: f.root,
     storage: f.storage,
     snapshotEncoding: "git",
@@ -947,7 +948,7 @@ collectionTest("mixed GC reclaims actual loose and packed Git objects and shared
 async function objectFixture(t, packed = false, syntheticRoot = null) {
   const cleanup = [];
   const f = await fixture({ after: (fn) => cleanup.push(fn) }, syntheticRoot),
-    store = new GitSnapshotStore({ projectRoot: f.root, storage: f.storage });
+    store = new HistoricalGitSnapshotStore({ projectRoot: f.root, storage: f.storage });
   const entry = await store.write(f.built.snapshot.worldModelId, f.built.snapshot);
   const extra = (await store.invoke(["hash-object", "-w", "--stdin"], store.context(), { input: "synthetic loose orphan", maxBytes: 128 }))
     .toString("ascii")

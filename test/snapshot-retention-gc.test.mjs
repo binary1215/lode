@@ -13,6 +13,7 @@ import { refreshWorldModel, inspectIncrementalRefresh } from "../scripts/lib/wor
 import { applySnapshotGarbageCollection, inspectSnapshotGarbageCollection } from "../scripts/lib/world/snapshot-gc.mjs";
 import { LocalJsonWorldModelStoreAdapter } from "../scripts/lib/world/world-model-store.mjs";
 import { LocalJsonGraphProjectionAdapter } from "../scripts/lib/world/graph-projection-adapter.mjs";
+import { HistoricalWorldModelStoreAdapter, HistoricalGraphProjectionAdapter } from "./helpers/historical-snapshot-writers.mjs";
 import { createRecoveryCheckpoint, readRecoveryCheckpoint } from "../scripts/lib/session/compaction-recovery.mjs";
 import { recordSessionWorkEvidence, readSessionWorkContext } from "../scripts/lib/session/session-work-context.mjs";
 import { createWholePlanSnapshot, createExecutionContract, readLineageArtifact } from "../scripts/lib/runtime/execution-lineage.mjs";
@@ -363,8 +364,8 @@ test("H7: a restore that gives every file the same time reorders the window but 
 
 test("snapshots in the git object store under a window: they have no trustworthy time, so they stay; the dry run says it did not read them", async (t) => {
   const f = project(t, "lode-retention-git-");
-  const world = new LocalJsonWorldModelStoreAdapter({ projectRoot: f.root, storage: f.storage, snapshotEncoding: "git" });
-  const graph = new LocalJsonGraphProjectionAdapter({ projectRoot: f.root, storage: f.storage, snapshotEncoding: "git" });
+  const world = new HistoricalWorldModelStoreAdapter({ projectRoot: f.root, storage: f.storage, snapshotEncoding: "git" });
+  const graph = new HistoricalGraphProjectionAdapter({ projectRoot: f.root, storage: f.storage, snapshotEncoding: "git" });
   const gitWorlds = [];
   for (let i = 0; i < 3; i += 1) {
     fs.writeFileSync(f.source, `def add(a, b):\n    return a + b + ${100 + i}\n`);
