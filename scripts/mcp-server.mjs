@@ -776,7 +776,6 @@ async function dispatchRouted(
     workerJobHost = null,
     workerJobSupervisor = null,
     workerPreparationBackend = null,
-    nativeHistoryHost = null,
     signal,
     onProcess,
     onExportScope = null,
@@ -876,7 +875,6 @@ async function dispatchRouted(
         workerJobHost,
         workerJobSupervisor,
         workerPreparationBackend,
-        nativeHistoryHost,
         signal,
         onProcess,
         onExportScope,
@@ -941,7 +939,6 @@ export function serveMcp({
   nativeSessionBridge,
   pluginLaunch = null,
   onExportScope = null,
-  nativeHistoryHost = null,
 } = {}) {
   requireSurface(surface);
   if (nativeSessionBridge === undefined) nativeSessionBridge = createNativeSessionHostBridge({ pluginLaunch, servingModuleUrl: import.meta.url });
@@ -999,7 +996,6 @@ export function serveMcp({
         sessionContext,
         resolveSessionContext,
         nativeSessionBridge,
-        nativeHistoryHost,
         signal: controller?.signal,
         onExportScope: onExportScope ?? ((notice) => fs.writeSync(process.stderr.fd, `${JSON.stringify({ projectExportScope: notice })}\n`)),
         onProcess: (event) => process.stderr.write(`${JSON.stringify({ sourceProcess: event })}\n`),

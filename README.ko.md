@@ -80,7 +80,7 @@ Codex, Claude Code 또는 연동한 OpenCode에서 평소처럼 코딩 에이전
 
 ### 다른 폴더나 PC에서도 작업을 이어갑니다
 
-Lode에 선택한 프로젝트 기록을 옮겨 달라고 요청합니다. 선택한 Session과 현재 공통 제약을 유지하고, 대상의 설정과 완료한 효과를 보존합니다. 선택적인 Codex 네이티브 이력은 별도로 검증한 좁은 복원 범위를 사용합니다. [Project 이관](docs/ko/project-portability.md)을 참고하세요.
+Lode에 선택한 프로젝트 기록을 옮겨 달라고 요청합니다. 선택한 Session과 현재 공통 제약을 유지하고, 대상의 설정과 완료한 효과를 보존합니다. [Project 이관](docs/ko/project-portability.md)을 참고하세요.
 
 
 ### 범위가 명확하고 검토 가능한 컨텍스트를 전달합니다
