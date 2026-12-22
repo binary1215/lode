@@ -48,6 +48,20 @@ test("a name is removed as a whole, and from the version that removes it on it i
   }
 });
 
+test("both copies of the MCP surface document list every removed name in one row", () => {
+  for (const document of ["docs/mcp-surface.md", "docs/ko/mcp-surface.md"]) {
+    const text = fs.readFileSync(new URL(`../${document}`, import.meta.url), "utf8");
+    const rows = text.split(/\r?\n/).filter((line) => line.startsWith("|"));
+    for (const entry of REMOVED_NAMES) {
+      const cells = [entry.operation, entry.command].filter((name) => name !== null).map((name) => `\`${name}\``);
+      assert.ok(
+        rows.some((row) => cells.every((cell) => row.includes(cell)) && row.includes(entry.removedIn)),
+        `${document} has no row for ${cells.join(" and ")} with ${entry.removedIn}`,
+      );
+    }
+  }
+});
+
 test("a registered name is never refused as removed, and an unlisted one stays unknown", async () => {
   for (const { canonicalName, legacyName } of OPERATION_DESCRIPTORS) {
     assert.equal(removedOperationError(canonicalName), null);
