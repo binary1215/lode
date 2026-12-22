@@ -155,9 +155,7 @@
         "test/lode-storage-format.test.mjs > a distinct physical root case variant remains source on POSIX or case-sensitive Windows",
         "test/product-graph.test.mjs > S4: NFC and NFD spellings of one document name are a listed problem, never two documents"
       ],
-      "ci-step": [
-        "test/head-core.test.mjs > verifies Go worker distribution identity and discloses safe JavaScript fallback"
-      ],
+      "ci-step": [],
       "opt-in": [
         "test/head-core.test.mjs > Git CLI history excludes Host-only commits and decorations while retaining product refs",
         "test/native-codex-registration.test.mjs > opt-in exact installed SDK registers a fresh synthetic target without a model turn",
@@ -318,9 +316,7 @@
         "test/directory-name-case.test.mjs > a moved Project is still reported as relocated",
         "test/directory-name-case.test.mjs > outside an entry point Project selection keeps its previous result"
       ],
-      "ci-step": [
-        "test/head-core.test.mjs > verifies Go worker distribution identity and discloses safe JavaScript fallback"
-      ],
+      "ci-step": [],
       "opt-in": [
         "test/head-core.test.mjs > Git CLI history excludes Host-only commits and decorations while retaining product refs",
         "test/native-codex-registration.test.mjs > opt-in exact installed SDK registers a fresh synthetic target without a model turn",
@@ -342,9 +338,7 @@
       "filesystem": [
         "test/lode-storage-format.test.mjs > a distinct physical root case variant remains source on POSIX or case-sensitive Windows"
       ],
-      "ci-step": [
-        "test/head-core.test.mjs > verifies Go worker distribution identity and discloses safe JavaScript fallback"
-      ],
+      "ci-step": [],
       "opt-in": [
         "test/head-core.test.mjs > Git CLI history excludes Host-only commits and decorations while retaining product refs",
         "test/local-worker-host.test.mjs > default shipped CLI prepares fresh and native-prefix against stock Codex without a thread, account or model call",

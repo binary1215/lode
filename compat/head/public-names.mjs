@@ -32,28 +32,8 @@ export const ENVIRONMENT_NAME_PAIRS = Object.freeze(
       class: "trusted-path-domain",
     },
     {
-      canonical: "LODE_AGENT_CODEX_INSTALLED_POLICY_EXECUTABLE",
-      legacy: "HEAD_AGENT_CODEX_INSTALLED_POLICY_EXECUTABLE",
-      class: "test-harness-target-identity",
-    },
-    {
-      canonical: "LODE_AGENT_CODEX_INSTALLED_POLICY_EXEC_HELP",
-      legacy: "HEAD_AGENT_CODEX_INSTALLED_POLICY_EXEC_HELP",
-      class: "ordinary-or-test-setting",
-    },
-    {
-      canonical: "LODE_AGENT_CODEX_INSTALLED_POLICY_SCHEMA_DIRECTORY",
-      legacy: "HEAD_AGENT_CODEX_INSTALLED_POLICY_SCHEMA_DIRECTORY",
-      class: "test-harness-target-identity",
-    },
-    {
       canonical: "LODE_AGENT_FILE_EFFECT_FIXTURE_ROOT",
       legacy: "HEAD_AGENT_FILE_EFFECT_FIXTURE_ROOT",
-      class: "test-harness-target-identity",
-    },
-    {
-      canonical: "LODE_AGENT_GO_WORKER_FIXTURE_ROOT",
-      legacy: "HEAD_AGENT_GO_WORKER_FIXTURE_ROOT",
       class: "test-harness-target-identity",
     },
     {

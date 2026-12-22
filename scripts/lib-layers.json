@@ -89,7 +89,6 @@
     "git-history.mjs": "world",
     "git-snapshot-batch.mjs": "world",
     "git-snapshot-store.mjs": "world",
-    "go-worker-adapter.mjs": "worker",
     "graph-explorer-html.mjs": "world",
     "graph-explorer.mjs": "world",
     "graph-lineage.mjs": "world",
