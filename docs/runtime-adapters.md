@@ -1,9 +1,5 @@
 # Runtime adapter contracts
 
-For the separate, explicitly requested, version-scoped Codex native transfer
-flow and its current policy/continuation limits, see [Project portability](project-portability.md).
-It does not expand the bounded worker transport or general provider resume.
-
 ## Ordinary Host delegation versus managed runtime
 
 Direct Lode work is the overall default. Ordinary delegation uses tools already
@@ -468,16 +464,6 @@ needs a separately verified inherited-context/tool boundary: empty dynamic tools
 on fork restore tools from history, while explicit base instructions override
 stored base instructions but do not erase historical messages. These are
 optional native-backend limits, not new gates on normal fresh proposals.
-
-`inspectCodexInstalledPolicySnapshot` is an optional read-only developer diagnostic
-over retained executable/schema/help files and an optional dated readiness
-observation. It spawns nothing, generates no schema, performs no setup, and issues
-no capability or authorization. Its result keeps `enforcementAvailable: false`
-and distinguishes missing backend, typed-API observation gaps and environment
-observations. Tool inventories, permission profiles and instruction/config echoes
-are observations, not complete enforcement proof; a different build needs a new
-snapshot audit. This is not an ordinary-user step, required form or admission gate.
-Users do not supply Host proofs or new JSON approvals. See [worker integration](worker-context-integration.md).
 
 ## Controlled native-prefix proposal candidate
 

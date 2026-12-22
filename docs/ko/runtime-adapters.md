@@ -2,10 +2,6 @@
 
 [영어 원문](../runtime-adapters.md)
 
-별도로 요청하는 버전별 Codex 네이티브 이관과 정책·이어쓰기 검증 한계는
-[Project 이관](project-portability.md)을 참고합니다. bounded worker 전송기나 일반적인
-공급자 resume의 지원 범위를 넓히는 기능은 아닙니다.
-
 ## 일반 Host 위임과 관리형 런타임
 
 전체 기본은 Lode 직접 작업입니다. 일반 위임은 현재 Host가 이미 제공하는 도구와
@@ -406,15 +402,6 @@ turn을 반환하는 ephemeral paginated fork, 생성 후 ephemeral 이력 조�
 복원하며, 명시적 base instructions는 저장된 기본 지시보다 우선하지만 과거 메시지를
 지우지는 않습니다. 이는 선택적 native backend의 한계이며 일반 fresh proposal에
 새 게이트를 추가하지 않습니다.
-
-`inspectCodexInstalledPolicySnapshot`은 보존된 실행 파일·schema·help와 선택적인
-날짜 있는 readiness 관측을 읽는 개발자용 진단입니다. 프로세스를 실행하거나 schema를
-생성·setup하지 않으며 capability나 authorization을 발급하지 않습니다. 결과는
-`enforcementAvailable: false`를 유지하고 backend 부재, typed API 관측의 한계,
-환경 관측을 구분합니다. 도구 목록·권한 profile·지시/config echo는 관측일 뿐 완전한
-권한 강제 증거가 아니며 다른 build는 새 snapshot 감사를 필요로 합니다. 일반 사용자의
-필수 단계·양식·admission gate가 아닙니다. 사용자는 Host proof나 새 JSON 승인을
-작성하지 않습니다. [worker 통합](worker-context-integration.md)을 참고하세요.
 
 ## 통제된 native-prefix 제안 후보
 

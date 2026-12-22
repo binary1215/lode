@@ -1,4 +1,4 @@
-name: Go Worker and Supervisor Build and Release
+name: Native Supervisor and Bridge Build and Release
 
 on:
   push:
@@ -44,7 +44,6 @@ concurrency:
 env:
   NODE_VERSION: "24.18.0"
   GO_WORKER_ROOT: native/lode-agent-worker
-  GO_WORKER_COMMAND: ./cmd/lode-agent-worker
   GO_SUPERVISOR_COMMAND: ./cmd/lode-agent-supervisor
   GO_ARCADEDB_BRIDGE_COMMAND: ./cmd/lode-agent-arcadedb-bridge
 
@@ -69,15 +68,15 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
           package-manager-cache: false
 
-      - name: Detect Go worker source
+      - name: Detect native Go source
         id: detect
         shell: bash
         run: |
-          if [[ -f "${GO_WORKER_ROOT}/go.mod" && -d "${GO_WORKER_ROOT}/cmd/lode-agent-worker" && -d "${GO_WORKER_ROOT}/cmd/lode-agent-supervisor" ]]; then
+          if [[ -f "${GO_WORKER_ROOT}/go.mod" && -d "${GO_WORKER_ROOT}/cmd/lode-agent-supervisor" && -d "${GO_WORKER_ROOT}/cmd/lode-agent-arcadedb-bridge" ]]; then
             echo "enabled=true" >> "$GITHUB_OUTPUT"
           else
             echo "enabled=false" >> "$GITHUB_OUTPUT"
-            echo "Go worker source is not present yet; native build jobs are intentionally skipped."
+            echo "Native Go source is not present; native build jobs are intentionally skipped."
           fi
 
       - name: Resolve one deterministic workflow version
@@ -240,17 +239,19 @@ jobs:
 
       - name: Verify actual Windows observer contracts before the full suite
         if: runner.os == 'Windows'
-        run: node --test --test-isolation=none --test-concurrency=1 --test-name-pattern="private.*wire|Windows exact parent query|actual native writer inventory|actual local OS probe|actual owned child birth|host-c.*separate Hook processes|host-c.*actual command stdin" test/native-portability.test.mjs test/native-session-process.test.mjs test/native-session-observations.test.mjs
+        # The warm-up comes first: a fresh runner's first process query outlasts the product's limits.
+        run: node test/helpers/warm-windows-powershell.mjs && node --test --test-isolation=none --test-concurrency=1 --test-name-pattern="private.*wire|Windows exact parent query|actual local OS probe|actual owned child birth|host-c.*separate Hook processes|host-c.*actual command stdin" test/native-session-process.test.mjs test/native-session-observations.test.mjs
 
       # The full JavaScript suite, not a smoke subset. npm test builds the
       # supervisor fixture when the prepared root above is absent.
       - name: Run every JavaScript regression test
         run: npm test
 
-      - name: Build, install, doctor, native health, cleanup, rollback, and uninstall
+      - name: Build, install, doctor, native supervision, cleanup, rollback, and uninstall
         run: node scripts/verify-native-host-smoke.mjs
 
   test:
+    # The worker is gone, but this name is one of main's required status checks: change the repository rule before the name.
     name: Test Go worker and supervisor
     needs: prepare
     if: ${{ needs.prepare.outputs.enabled == 'true' }}
@@ -323,7 +324,7 @@ jobs:
       - name: Verify conversation-native onboarding through typed MCP
         run: node scripts/verify-conversational-onboarding.mjs
 
-      - name: Verify native stdio and JavaScript conformance
+      - name: Verify native supervisor and ArcadeDB bridge
         shell: bash
         working-directory: native/lode-agent-worker
         env:
@@ -331,12 +332,6 @@ jobs:
         run: |
           binary_root="${NATIVE_TEST_ROOT}/dist/linux-x64"
           mkdir -p "${binary_root}"
-          CGO_ENABLED=0 go build \
-            -trimpath \
-            -buildvcs=false \
-            -ldflags="-s -w -X main.version=${{ needs.prepare.outputs.version }} -X main.commit=${GITHUB_SHA}" \
-            -o "${binary_root}/lode-agent-worker" \
-            ./cmd/lode-agent-worker
           CGO_ENABLED=0 go build \
             -trimpath \
             -buildvcs=false \
@@ -349,15 +344,8 @@ jobs:
             -ldflags="-s -w -X main.version=${{ needs.prepare.outputs.version }} -X main.commit=${GITHUB_SHA}" \
             -o "${binary_root}/lode-agent-arcadedb-bridge" \
             ./cmd/lode-agent-arcadedb-bridge
-          chmod 0755 "${binary_root}/lode-agent-worker"
           chmod 0755 "${binary_root}/lode-agent-supervisor"
           chmod 0755 "${binary_root}/lode-agent-arcadedb-bridge"
-          node ../../scripts/generate-go-worker-manifest.mjs \
-            --platform linux \
-            --arch x64 \
-            --binary "${binary_root}/lode-agent-worker" \
-            --output "${binary_root}/WORKER-MANIFEST.json" \
-            --operations "worker.health.v1,worker.lifecycle.v1,repository.scan.v1"
           node ../../scripts/generate-process-supervisor-manifest.mjs \
             --platform linux \
             --arch x64 \
@@ -372,28 +360,11 @@ jobs:
             --native "${binary_root}/lode-agent-arcadedb-bridge" \
             --iterations 10 \
             --require-activation-threshold
-          node ../../scripts/verify-go-worker.mjs --plugin-root "${NATIVE_TEST_ROOT}"
           node ../../scripts/verify-process-supervisor.mjs --plugin-root "${NATIVE_TEST_ROOT}"
           LODE_AGENT_PROCESS_SUPERVISOR_FIXTURE_ROOT="${NATIVE_TEST_ROOT}" \
             node ../../scripts/verify-runtime-invocation-lifecycle.mjs
           LODE_AGENT_PROCESS_SUPERVISOR_FIXTURE_ROOT="${NATIVE_TEST_ROOT}" \
             node ../../scripts/verify-provider-replacement-recovery.mjs
-
-      # The full suite skips this test (class ci-step); here it runs against the
-      # worker built above, and the step fails unless it actually ran and passed.
-      - name: Verify Go worker distribution identity against the built worker
-        shell: bash
-        env:
-          NATIVE_TEST_ROOT: ${{ runner.temp }}/lode-agent-native-test
-        run: |
-          name="verifies Go worker distribution identity and discloses safe JavaScript fallback"
-          status=0
-          LODE_AGENT_GO_WORKER_FIXTURE_ROOT="${NATIVE_TEST_ROOT}" HEAD_AGENT_GO_WORKER_FIXTURE_ROOT="${NATIVE_TEST_ROOT}" \
-            node --test --test-reporter=tap --test-isolation=none --test-concurrency=1 --test-timeout=600000 \
-            --test-name-pattern="^${name}$" test/head-core.test.mjs > "${RUNNER_TEMP}/a5.tap" || status=$?
-          cat "${RUNNER_TEMP}/a5.tap"
-          if [[ "${status}" != "0" ]]; then exit "${status}"; fi
-          grep -Eq "^ok [0-9]+ - ${name}$" "${RUNNER_TEMP}/a5.tap"
 
   build:
     name: Build ${{ matrix.goos }}-${{ matrix.goarch }}
@@ -414,7 +385,6 @@ jobs:
             runtime_arch: x64
             runtime_dir: linux-x64
             package: lode-agent-worker-linux-amd64
-            executable: lode-agent-worker
             supervisor_executable: lode-agent-supervisor
             bridge_executable: lode-agent-arcadedb-bridge
           - goos: linux
@@ -423,7 +393,6 @@ jobs:
             runtime_arch: arm64
             runtime_dir: linux-arm64
             package: lode-agent-worker-linux-arm64
-            executable: lode-agent-worker
             supervisor_executable: lode-agent-supervisor
             bridge_executable: lode-agent-arcadedb-bridge
           - goos: darwin
@@ -432,7 +401,6 @@ jobs:
             runtime_arch: x64
             runtime_dir: darwin-x64
             package: lode-agent-worker-darwin-amd64
-            executable: lode-agent-worker
             supervisor_executable: lode-agent-supervisor
             bridge_executable: lode-agent-arcadedb-bridge
           - goos: darwin
@@ -441,7 +409,6 @@ jobs:
             runtime_arch: arm64
             runtime_dir: darwin-arm64
             package: lode-agent-worker-darwin-arm64
-            executable: lode-agent-worker
             supervisor_executable: lode-agent-supervisor
             bridge_executable: lode-agent-arcadedb-bridge
           - goos: windows
@@ -450,7 +417,6 @@ jobs:
             runtime_arch: x64
             runtime_dir: windows-x64
             package: lode-agent-worker-windows-amd64
-            executable: lode-agent-worker.exe
             supervisor_executable: lode-agent-supervisor.exe
             bridge_executable: lode-agent-arcadedb-bridge.exe
 
@@ -473,7 +439,7 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
           package-manager-cache: false
 
-      - name: Build and package worker and supervisor
+      - name: Build and package supervisor and ArcadeDB bridge
         shell: bash
         working-directory: native/lode-agent-worker
         env:
@@ -481,7 +447,6 @@ jobs:
           TARGET_GOOS: ${{ matrix.goos }}
           TARGET_GOARCH: ${{ matrix.goarch }}
           PACKAGE_NAME: ${{ matrix.package }}
-          EXECUTABLE_NAME: ${{ matrix.executable }}
           SUPERVISOR_EXECUTABLE_NAME: ${{ matrix.supervisor_executable }}
           ARCADEDB_BRIDGE_EXECUTABLE_NAME: ${{ matrix.bridge_executable }}
           RUNTIME_PLATFORM: ${{ matrix.runtime_platform }}
@@ -491,14 +456,6 @@ jobs:
           package_root="${RUNNER_TEMP}/${RUNTIME_DIRECTORY}"
           output_root="${GITHUB_WORKSPACE}/release-assets"
           mkdir -p "${package_root}" "${output_root}"
-
-          CGO_ENABLED=0 GOOS="${TARGET_GOOS}" GOARCH="${TARGET_GOARCH}" \
-            go build \
-              -trimpath \
-              -buildvcs=false \
-              -ldflags="-s -w -X main.version=${BUILD_VERSION} -X main.commit=${GITHUB_SHA}" \
-              -o "${package_root}/${EXECUTABLE_NAME}" \
-              "${GO_WORKER_COMMAND}"
 
           CGO_ENABLED=0 GOOS="${TARGET_GOOS}" GOARCH="${TARGET_GOARCH}" \
             go build \
@@ -517,7 +474,6 @@ jobs:
               "${GO_ARCADEDB_BRIDGE_COMMAND}"
 
           if [[ "${TARGET_GOOS}" != "windows" ]]; then
-            chmod 0755 "${package_root}/${EXECUTABLE_NAME}"
             chmod 0755 "${package_root}/${SUPERVISOR_EXECUTABLE_NAME}"
             chmod 0755 "${package_root}/${ARCADEDB_BRIDGE_EXECUTABLE_NAME}"
           fi
@@ -525,12 +481,6 @@ jobs:
           printf '{\n  "version": "%s",\n  "commit": "%s",\n  "goos": "%s",\n  "goarch": "%s",\n  "cgoEnabled": false\n}\n' \
             "${BUILD_VERSION}" "${GITHUB_SHA}" "${TARGET_GOOS}" "${TARGET_GOARCH}" \
             > "${package_root}/BUILD-METADATA.json"
-
-          node ../../scripts/generate-go-worker-manifest.mjs \
-            --platform "${RUNTIME_PLATFORM}" \
-            --arch "${RUNTIME_ARCH}" \
-            --binary "${package_root}/${EXECUTABLE_NAME}" \
-            --output "${package_root}/WORKER-MANIFEST.json"
 
           node ../../scripts/generate-process-supervisor-manifest.mjs \
             --platform "${RUNTIME_PLATFORM}" \
@@ -620,9 +570,11 @@ jobs:
 
             Source commit: `${{ github.sha }}`
 
-            The attached binaries provide the verified native compute transport, process supervisor, and
-            read-only ArcadeDB bridge. They do not replace Product Canon,
-            ReviewDecision authority, or the JavaScript control plane. The separate supervisor binary
+            Each attached archive contains the process supervisor and the read-only ArcadeDB bridge for
+            one platform, with their manifests, build metadata and Go notices. The archive names keep
+            the earlier lode-agent-worker prefix; no worker executable is included. The binaries do
+            not replace Product Canon, ReviewDecision authority, or the JavaScript control plane. The
+            separate supervisor binary
             provides OS-enforced descendant-tree ownership for bounded provider execution.
             The separate ArcadeDB bridge batches read-only query transport while JavaScript retains
             semantic, snapshot, provenance, and authority verification.

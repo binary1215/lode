@@ -24,7 +24,7 @@ The plugin directory is built from the same allowlisted file set used by the
 immutable user distribution. It excludes `.git`, `test`, `node_modules`, local
 developer `dist`, temporary trees, and caches. CI then assembles the five matrix
 artifacts into one verified `dist/` bundle. Every target must match the plugin
-version and source commit and must pass its worker, supervisor, and read-only
+version and source commit and must pass its supervisor and read-only
 ArcadeDB bridge manifest checks; a missing, extra, mixed-commit, or digest-invalid
 target stops publication. `distribution-manifest.json` hashes every source and
 native file, and the branch marker binds the marketplace name, plugin
@@ -74,11 +74,11 @@ whether a trust record is present and repeat these steps (a marketplace install 
 `--dangerously-bypass-hook-trust`.
 
 The marketplace snapshot already carries Windows x64, Linux x64/arm64, and
-macOS x64/arm64 native packages. Runtime selection uses only the current host's
+macOS x64/arm64 native packages. Each holds the process supervisor and the
+read-only ArcadeDB bridge with their manifests; since 0.3.0-beta.143 there is no
+Go worker in them. Runtime selection uses only the current host's
 integrity-verified directory and needs no install-time download. Native
-availability does not change authority: production repository scanning remains
-on the JavaScript reference path until its native candidate earns activation by
-benchmark and conformance evidence.
+availability does not change authority. Repository scanning runs in JavaScript.
 
 ## Upgrade and removal
 

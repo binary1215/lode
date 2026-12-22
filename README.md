@@ -80,7 +80,7 @@ P5 context. They are neither a full transcript nor proof of current approval. Ho
 
 ### Continue in a new folder or on another computer
 
-Ask Lode to move the selected project records with you. It preserves the chosen Session and current shared constraints, keeps destination settings, and leaves completed effects alone. Optional Codex native history has a separate, narrowly measured restore path; see [Project portability](docs/project-portability.md).
+Ask Lode to move the selected project records with you. It preserves the chosen Session and current shared constraints, keeps destination settings, and leaves completed effects alone. See [Project portability](docs/project-portability.md).
 
 ### Give each task bounded, reviewable context
 
@@ -538,9 +538,12 @@ five supported targets, so those installs do not need a runtime download. A
 missing target, mixed build commit, or manifest/digest mismatch blocks
 marketplace publication.
 
-Native components have separate contracts for authority-free computation, owned
-process supervision, and read-only ArcadeDB batching. Installing one never
-changes Product Canon, graph identity, review authority, or lineage.
+A platform package contains the process supervisor and the read-only ArcadeDB
+bridge, each with its manifest, plus build metadata and Go notices. The package
+file keeps its earlier name, `lode-agent-worker-<platform>.tar.gz`, but contains
+no worker executable since 0.3.0-beta.143. The two components have separate
+contracts; installing one never changes Product Canon, graph identity, review
+authority, or lineage.
 
 ### Status, upgrade, rollback, and removal
 
