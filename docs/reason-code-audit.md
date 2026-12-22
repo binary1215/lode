@@ -1,8 +1,9 @@
 # Reason code audit
 
 Surveyed: 2026-11-12, on 0.3.0-beta.115 (`main` b466613). All counts and
-the list of documented codes were taken again for 0.3.0-beta.143, which removes
-retired features and their codes. The script does not count this report itself.
+the list of documented codes were taken again for 0.3.0-beta.144, which adds two
+codes (beta.143 removed retired features and their codes). The script does not
+count this report itself.
 
 This audit counts, for every reason code in `REASON_CODES`
 (`scripts/lib/core/errors.mjs`), what uses the code itself rather than its
@@ -39,18 +40,18 @@ candidate to check, not a proven unused one.
 
 | Measure | Codes |
 | --- | --- |
-| Listed in `REASON_CODES` | 2,566 |
-| Consumed in shipped code or Go | 363 |
-| — compared directly | 161 |
+| Listed in `REASON_CODES` | 2,568 |
+| Consumed in shipped code or Go | 364 |
+| — compared directly | 162 |
 | — covered by a prefix branch | 20 |
 | — only keyed in a map | 26 |
 | — only listed in an array or `Set` | 166 |
 | — named in Go sources | 5 |
-| Documented in English docs or skills | 57 (10 in skills) |
-| Asserted by tests or verifiers | 847 |
-| **Quiet** | **2,179** (85%) |
-| — quiet but asserted by a test | 600 |
-| — quiet and never asserted | 1,579 |
+| Documented in English docs or skills | 58 (10 in skills) |
+| Asserted by tests or verifiers | 850 |
+| **Quiet** | **2,180** (85%) |
+| — quiet but asserted by a test | 602 |
+| — quiet and never asserted | 1,578 |
 | With a legacy `HEAD_*` spelling still carried | 121 |
 
 **Prefix branches.** Four prefixes branch on a group of codes:
@@ -60,9 +61,9 @@ candidate to check, not a proven unused one.
 
 Merging codes inside those groups changes behaviour unless the prefix is kept.
 
-**Not emitted by shipped JavaScript:** six codes appear only in verifiers:
+**Not emitted by shipped JavaScript:** seven codes appear only in verifiers:
 - `LIVE_CODEX_E2E_*` (3);
-- `LIVE_RUNTIME_E2E_OPT_IN_REQUIRED`;
+- `LIVE_RUNTIME_E2E_OPT_IN_REQUIRED` and `LIVE_RUNTIME_E2E_SETTING_CONFLICT`;
 - `PROCESS_SUPERVISOR_VERIFY_ERROR`;
 - `RUNTIME_LIFECYCLE_VERIFY_ERROR`.
 
@@ -73,7 +74,7 @@ The area is the code's first word. Areas with at least 20 codes:
 | Area | Codes | Consumed | Documented | Quiet | Quiet, tested |
 | --- | --- | --- | --- | --- | --- |
 | `INVALID_*` | 574 | 59 | 4 | 514 | 97 |
-| `CODEX_*` | 180 | 13 | 0 | 167 | 70 |
+| `CODEX_*` | 180 | 13 | 0 | 167 | 71 |
 | `PRODUCT_*` | 123 | 20 | 12 | 98 | 25 |
 | `PROJECT_*` | 123 | 39 | 3 | 83 | 21 |
 | `RUNTIME_*` | 92 | 10 | 1 | 82 | 29 |
@@ -114,7 +115,7 @@ Quiet codes by last word:
 | --- | --- |
 | (`INVALID_*` prefix) | 514 |
 | `MISMATCH` | 387 |
-| `CONFLICT` | 104 |
+| `CONFLICT` | 105 |
 | `INVALID` | 87 |
 | `REQUIRED` | 85 |
 | `ERROR` | 85 |
@@ -126,7 +127,7 @@ Quiet codes by last word:
 
 ## Documented codes
 
-These 57 codes are named in English docs or skills (10 in skills), so an agent
+These 58 codes are named in English docs or skills (10 in skills), so an agent
 may branch on them:
 - `CHAIN_BUILD_CHANGED`, `CHAIN_TOOL_NOT_CHAINABLE`,
   `CHAIN_TOOL_REFUSED`, `COMPUTE_OUTPUT_LIMIT`
@@ -137,26 +138,26 @@ may branch on them:
 - `INVALID_SESSION_INPUT`, `INVALID_SESSION_WORK_EVIDENCE`,
   `INVALID_SNAPSHOT_COMPOSITION`, `INVALID_TOOL_ARGUMENTS`
 - `LOCAL_MUTATION_CLEANUP_FAILED`, `LOCAL_WORKER_BACKEND_UNAVAILABLE`,
-  `LOCAL_WORKER_RUNTIME_MODEL_MISMATCH`, `LOCAL_WORKER_RUNTIME_UNRESOLVED`
-- `MANAGED_OPERATION_NOT_ON_DEFAULT_SURFACE`, `NATIVE_HOOK_DIRECT_INGRESS_REQUIRED`,
-  `NATIVE_HOOK_INGRESS_REQUIRED`, `NOT_INITIALIZED`
-- `NO_PENDING_REVIEW`, `ONBOARDING_PRODUCT_CANON_CONFLICT`,
-  `ONBOARDING_PRODUCT_CANON_DRIFT`, `ONBOARDING_PRODUCT_SUCCESSOR_UNVERIFIABLE`
-- `OPERATION_REMOVED`, `PRODUCT_GRAPH_BUILD_STALE`,
-  `PRODUCT_GRAPH_CHECK_FOLDER_INVALID`, `PRODUCT_GRAPH_CHECK_LIMIT`
-- `PRODUCT_GRAPH_CHECK_TARGET_MISSING`, `PRODUCT_GRAPH_CHECK_WRITE_FAILED`,
-  `PRODUCT_GRAPH_NODE_NOT_FOUND`, `PRODUCT_GRAPH_NOT_BUILT`
-- `PRODUCT_GRAPH_NOT_REPRODUCIBLE`, `PRODUCT_GRAPH_QUERY_BASIS_CHANGED`,
-  `PRODUCT_GRAPH_RUN_LIMIT`, `PRODUCT_GRAPH_RUN_TARGET_MISSING`
-- `PRODUCT_GRAPH_SOURCE_TOO_LARGE`, `PROJECT_NOT_READY`,
-  `PROJECT_RELOCATION_AVAILABLE`, `PROJECT_RELOCATION_PENDING`
-- `RECOVERY_BASIS_NOT_HELD`, `REFRESH_WRITER_BUSY`,
-  `RUNTIME_ADAPTER_CONTROL_NOT_ENABLED`, `RUN_RESULT_LEGACY_INTEGRATION_PENDING`
-- `SESSION_PATH_ESCAPE`, `SESSION_SELECTION_LOST`,
-  `SINGLE_SESSION_ENTRY_AVAILABLE`, `SNAPSHOT_GIT_EXECUTABLE_UNAVAILABLE`
-- `STORAGE_VERSION_MISMATCH`, `WORK_DOCUMENT_NAME_OCCUPIED`,
-  `WORLD_MODEL_CANON_BASIS_CONFLICT`, `WORLD_MODEL_SNAPSHOT_MISSING`
-- `WORLD_MODEL_SNAPSHOT_RELEASED`
+  `LOCAL_WORKER_EFFORT_UNAVAILABLE`, `LOCAL_WORKER_RUNTIME_MODEL_MISMATCH`
+- `LOCAL_WORKER_RUNTIME_UNRESOLVED`, `MANAGED_OPERATION_NOT_ON_DEFAULT_SURFACE`,
+  `NATIVE_HOOK_DIRECT_INGRESS_REQUIRED`, `NATIVE_HOOK_INGRESS_REQUIRED`
+- `NOT_INITIALIZED`, `NO_PENDING_REVIEW`,
+  `ONBOARDING_PRODUCT_CANON_CONFLICT`, `ONBOARDING_PRODUCT_CANON_DRIFT`
+- `ONBOARDING_PRODUCT_SUCCESSOR_UNVERIFIABLE`, `OPERATION_REMOVED`,
+  `PRODUCT_GRAPH_BUILD_STALE`, `PRODUCT_GRAPH_CHECK_FOLDER_INVALID`
+- `PRODUCT_GRAPH_CHECK_LIMIT`, `PRODUCT_GRAPH_CHECK_TARGET_MISSING`,
+  `PRODUCT_GRAPH_CHECK_WRITE_FAILED`, `PRODUCT_GRAPH_NODE_NOT_FOUND`
+- `PRODUCT_GRAPH_NOT_BUILT`, `PRODUCT_GRAPH_NOT_REPRODUCIBLE`,
+  `PRODUCT_GRAPH_QUERY_BASIS_CHANGED`, `PRODUCT_GRAPH_RUN_LIMIT`
+- `PRODUCT_GRAPH_RUN_TARGET_MISSING`, `PRODUCT_GRAPH_SOURCE_TOO_LARGE`,
+  `PROJECT_NOT_READY`, `PROJECT_RELOCATION_AVAILABLE`
+- `PROJECT_RELOCATION_PENDING`, `RECOVERY_BASIS_NOT_HELD`,
+  `REFRESH_WRITER_BUSY`, `RUNTIME_ADAPTER_CONTROL_NOT_ENABLED`
+- `RUN_RESULT_LEGACY_INTEGRATION_PENDING`, `SESSION_PATH_ESCAPE`,
+  `SESSION_SELECTION_LOST`, `SINGLE_SESSION_ENTRY_AVAILABLE`
+- `SNAPSHOT_GIT_EXECUTABLE_UNAVAILABLE`, `STORAGE_VERSION_MISMATCH`,
+  `WORK_DOCUMENT_NAME_OCCUPIED`, `WORLD_MODEL_CANON_BASIS_CONFLICT`
+- `WORLD_MODEL_SNAPSHOT_MISSING`, `WORLD_MODEL_SNAPSHOT_RELEASED`
 
 ## Merge candidates
 
@@ -164,14 +165,14 @@ These are proposals for the merge decision, not changes. Every candidate keeps
 the human-readable message. Under design 4.6, the old code is still returned in
 a separate response field for two minor versions.
 
-1. **Keep as is.** Keep all 363 consumed codes and the 57 documented ones. Inside
+1. **Keep as is.** Keep all 364 consumed codes and the 58 documented ones. Inside
    the four prefix-branch groups, keep at least the prefix.
-2. **First candidates.** These are the 1,579 quiet codes that no test asserts.
+2. **First candidates.** These are the 1,578 quiet codes that no test asserts.
    Group each area's codes by their last word into one area code, for example
    `PRODUCT_*_MISMATCH` → `PRODUCT_MISMATCH` and `CODEX_*_INVALID` →
    `CODEX_INVALID`. No test needs to change; only the registry list and the emit
    sites do.
-3. **Second candidates.** These are the 600 quiet codes that tests assert. They
+3. **Second candidates.** These are the 602 quiet codes that tests assert. They
    are the same kind of grouping, but each test assertion has to move to the area
    code or the old-code field.
 4. **`INVALID_*` (574).** This is the largest family and mostly input or record
