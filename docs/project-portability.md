@@ -82,6 +82,40 @@ permission settings are preserved. Resume uses the returned exact Session route.
 Equal files are reused, missing owned publication steps may converge, and third
 states remain conflicts. Import does not replay completed or uncertain effects.
 
+### Memory in a bundle
+
+A bundle carries the Project's [memory](session-work-context.md) and the
+selected Session's memory. Other Sessions' memory stays behind. The export
+result names the files it carries, so look at them before you give a bundle to
+someone else. A memory file that cannot be used, for example because it is not
+UTF-8 text, is left out; the result says why, and the rest is exported.
+
+What import does with memory depends on the target:
+
+| Target | Project memory | Session memory |
+| --- | --- | --- |
+| A folder without this Project | Written | Written |
+| A folder that already holds this Project | The target's stays as it is, even when it has none | Written only when that Session has no memory file there |
+
+Import never merges two memory files and never replaces one. A memory file that
+is not written is kept in the import archive, in the imported Session's folder:
+`imports/<bundle-id>/memory/project.md` or `session.md`. The result names each
+archived file, the file it was meant for and the reason.
+
+To take archived memory back, open the archived file and copy the lines you want
+into the target file, or ask Lode to add them. If the target has no memory file,
+you can copy the archived file there under the name `memory.md`. Lines you copy
+into a file that already has items may repeat a number such as `[m1]`; give the
+copied line a number that is not in use, or let Lode add the item.
+
+`LODE_AGENT_MEMORY` applies here too. With `session` the Project's memory is
+neither exported nor put in place by an import; with `none` that holds for both
+files. Memory that is in the bundle but switched off goes to the archive.
+
+**Older versions leave memory out without saying so.** Lode before 0.3.0-beta.145
+imports everything else in the bundle. Import it with a newer version, or copy
+the memory files by hand.
+
 ## Retained source originals and exact diffs
 
 Default export includes eligible full-file source originals already retained by Lode
