@@ -738,7 +738,7 @@ npm run verify:runtime-adapters
 npm run verify:runtime-lifecycle
 ```
 
-명시적 live verifier는 실제 provider model call과 하나의 isolated workspace write를 수행하므로 normal regression과 의도적으로 분리되어 있습니다. build되고 integrity-verified된 native supervisor와 deliberate opt-in이 필요합니다. 기본값은 이미 적합성을 확인한 Session을 건너뛰는 `run-only`입니다. `session-and-run`은 더 완전한 regression path를 유지합니다. mode는 product-level model-call quota를 부과하는 대신 coverage를 선택합니다. legacy `LODE_AGENT_LIVE_CODEX_E2E` name은 compatibility를 위해 계속 허용됩니다.
+명시적 live verifier는 실제 provider model call과 하나의 isolated workspace write를 수행하므로 normal regression과 의도적으로 분리되어 있습니다. build되고 integrity-verified된 native supervisor와 deliberate opt-in이 필요합니다. 기본값은 이미 적합성을 확인한 Session을 건너뛰는 `run-only`입니다. `session-and-run`은 더 완전한 regression path를 유지합니다. mode는 product-level model-call quota를 부과하는 대신 coverage를 선택합니다. legacy `LODE_AGENT_LIVE_CODEX_E2E` name은 compatibility를 위해 계속 허용됩니다. 각 이름의 `HEAD_AGENT_` 표기도 허용되지만, 한 이름의 두 표기에 서로 다른 값을 설정하면 verifier는 시작을 거부합니다.
 
 ```text
 LODE_AGENT_LIVE_RUNTIME_E2E=1 LODE_AGENT_LIVE_RUNTIME=codex LODE_AGENT_LIVE_RUNTIME_E2E_MODE=run-only npm run verify:live-runtime
