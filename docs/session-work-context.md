@@ -64,8 +64,10 @@ on the command line these are `lode-agent memory add`, `memory remove` and
 to make room. A subagent can read the memory but not change it.
 
 You can edit the files by hand. Lode keeps every line it did not write itself. If
-an edit takes a file over its limit, the items that fit are delivered with a note
-saying how many are left out, and new items are refused until the file fits again.
+you save the file at the very moment Lode writes it, your save can be lost, so check
+the file if you edited it while Lode was adding or removing an item. If an edit
+takes a file over its limit, the items that fit are delivered with a note saying how
+many are left out, and new items are refused until the file fits again.
 A file that is a link, is not UTF-8 text or is larger than 64 KiB is not used, and
 Lode says why instead of repairing it.
 
