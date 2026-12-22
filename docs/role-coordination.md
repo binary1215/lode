@@ -16,7 +16,11 @@ when a contribution never started or has no unresolved effects.
 You can set up several conversations of one Project to work for one outcome and
 talk to only one of them, the coordinating conversation. You say so yourself, or
 the Session purpose records it. Lode never infers the arrangement from who sent a
-message.
+message, and never takes it from what another conversation says about it, the
+coordinating conversation included. A member that has only heard of it that way
+asks you once in its own conversation: your answer there establishes it for as long
+as you keep it, and until then the member treats relayed answers as evidence and
+asks you directly.
 
 **What your instruction allows.** Setting this up authorizes the messages the
 work needs between the conversations you named, for as long as you keep the
