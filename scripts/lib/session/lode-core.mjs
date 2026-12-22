@@ -802,16 +802,6 @@ export async function inspectRuntimeAdapters(root = ".") {
   };
 }
 
-export function createCheckpoint({ root = ".", summary, next = "" } = {}) {
-  void root;
-  void summary;
-  void next;
-  fail(
-    "The legacy time-based checkpoint API is retired. Use createRecoveryCheckpoint or the `lode-agent checkpoint` command, which creates the canonical content-addressed SessionRunCheckpoint.",
-    "LEGACY_CHECKPOINT_API_RETIRED",
-  );
-}
-
 // Current installation projections only. No source client configuration,
 // Project identity, user policy, binding, or root integration is imported.
 export function buildCurrentInstallationProjections({ projectRoot, pluginRoot, directory = ".lode" } = {}) {

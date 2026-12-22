@@ -7,6 +7,5 @@ export {
   inspectProject,
   isProjectRecoveryReadable,
   inspectRuntimeAdapters,
-  createCheckpoint,
   coreContract,
 } from "./session/lode-core.mjs";
