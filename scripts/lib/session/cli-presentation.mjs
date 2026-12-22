@@ -1586,8 +1586,33 @@ function formatProductGraph(value) {
   return `${text}\n구조화된 결과:\n${JSON.stringify(structured)}\n`;
 }
 
+// One memory layer: how full it is, then the items as they are in the file.
+export function formatMemoryLayer(layer) {
+  const { limits, used, remaining } = layer;
+  const title = `${layer.scope === "project" ? "Project" : "Session"} memory (${layer.path})`;
+  if (layer.status === "unusable")
+    return `${title} cannot be used: ${layer.unusable.reason}. Nothing from it is given to a conversation, and Lode does not change it.\n`;
+  const lines = [
+    `${title}: ${used.items} of ${limits.items} items, ${used.characters} of ${limits.characters} characters. Room left: ${remaining.items} items, ${remaining.characters} characters, at most ${limits.itemCharacters} for one item.`,
+  ];
+  for (const item of layer.items)
+    lines.push(
+      `- [${item.id}] ${item.date} · ${item.text} · basis: ${item.basis}${item.ageDays ? ` (${item.ageDays} days old)` : ""}${item.delivered ? "" : " (over the limit: not given to a conversation)"}`,
+    );
+  if (!layer.items.length) lines.push("No items.");
+  if (layer.ignoredLines) lines.push(`Other lines in the file that Lode keeps but does not use: ${layer.ignoredLines}.`);
+  return `${lines.join("\n")}\n`;
+}
+
+function formatMemory(value) {
+  if (value?.status === "session_selection_unresolved") return formatUnavailableSession(value);
+  if (!value?.memory) return formatMemoryLayer(value);
+  return `${value.status === "added" ? "Added" : "Removed"} ${value.item.id}: ${value.item.text}\n${formatMemoryLayer(value.memory)}`;
+}
+
 export function formatMcpToolContent(name, value) {
   name = resolveOperation(name)?.semanticName ?? name;
+  if (["lode_memory_list", "lode_memory_update"].includes(name)) return formatMemory(value);
   if (["lode_product_graph_build", "lode_product_graph_check", "lode_product_graph_baseline", "lode_product_graph_query"].includes(name))
     return formatProductGraph(value) ?? JSON.stringify(value);
   if (name === "lode_session_list") return formatSessionList(value);
@@ -1707,6 +1732,7 @@ export function formatCliResult(command, value, presentation = {}) {
   if (command === "tools-read-chain")
     return `${JSON.stringify(value)}
 `;
+  if (["memory-list", "memory-add", "memory-remove"].includes(command)) return formatMemory(value);
   if (command === "runtime-invocation-read") return formatPreparedRuntimeRead(value);
   if (value?.status === "session_selection_unresolved") return formatUnavailableSession(value, { doctor: command === "doctor" });
   if (command === "worker-prepare") return formatWorkerPreparation(value);

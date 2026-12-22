@@ -224,6 +224,9 @@ export function usage({ all = false, surface = "ordinary" } = {}) {
     `${cliDisplay} project-document-publish <project> --input <prepared-project-and-targets.json>`,
     `${cliDisplay} project-document-status <project>`,
     `${cliDisplay} session-work-read <project> [--scan-evidence] [--after-evidence-id <returned-id>] [--input <read-bounds.json>]`,
+    `${cliDisplay} memory list <project> [--scope session|project]`,
+    `${cliDisplay} memory add <project> --text <one line> --basis <where it comes from> [--scope session|project]`,
+    `${cliDisplay} memory remove <project> --id <m1> [--scope session|project]`,
     `${cliDisplay} session-restore <project> [--checkpoint <session-run-checkpoint-id>]`,
     `${cliDisplay} session-continue <project> --runtime <claude|codex|opencode> [--checkpoint <session-run-checkpoint-id>]`,
     `${cliDisplay} compact-prepare <project> --input <recovery.json>`,
@@ -418,6 +421,10 @@ async function runSpelledCommand(
   } = {},
 ) {
   const entry = commandEntry(argv);
+  if (entry.argv[0] === "memory")
+    throw Object.assign(new Error("memory needs list, add or remove, then the project folder: memory list <project>. Nothing was run."), {
+      code: "CLI_MEMORY_COMMAND_INCOMPLETE",
+    });
   const parsed = parse(entry.argv);
   refuseUnknownOptions(parsed);
   const index = argv.indexOf("--session");
@@ -490,7 +497,7 @@ async function runSpelledCommand(
         onProcess,
         onExportScope,
       });
-    if (index < 0 && !sessionCallRequiresBinding(parsed.command, "cli")) return await operation();
+    if (index < 0 && !sessionCallRequiresBinding(parsed.command, "cli", parsed.options)) return await operation();
     try {
       return withSessionCallContext({ root: parsed.root, sessionId: index >= 0 ? parsed.options.session : undefined, context: sessionContext }, operation);
     } catch (error) {

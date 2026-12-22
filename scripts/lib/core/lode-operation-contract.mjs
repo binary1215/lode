@@ -99,6 +99,8 @@ const ROWS = [
   { canonicalName: "lode_checkpoint_sync", router: false, sessionDependent: true, managedMutation: false, kind: "operation", nativeRole: null },
   { canonicalName: "lode_session_work_record", router: false, sessionDependent: true, managedMutation: false, kind: "operation", nativeRole: null },
   { canonicalName: "lode_session_work_read", router: false, sessionDependent: true, managedMutation: false, kind: "operation", nativeRole: null },
+  { canonicalName: "lode_memory_list", router: false, sessionDependent: true, managedMutation: false, kind: "operation", nativeRole: null },
+  { canonicalName: "lode_memory_update", router: false, sessionDependent: true, managedMutation: false, kind: "operation", nativeRole: null },
   { canonicalName: "lode_session_restore", router: false, sessionDependent: true, managedMutation: false, kind: "operation", nativeRole: null },
   { canonicalName: "lode_session_continue", router: false, sessionDependent: true, managedMutation: false, kind: "operation", nativeRole: null },
   { canonicalName: "lode_worker_integration", router: false, sessionDependent: true, managedMutation: true, kind: "operation", nativeRole: null },

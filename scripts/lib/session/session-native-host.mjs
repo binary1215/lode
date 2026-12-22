@@ -264,7 +264,7 @@ export function createNativeSessionHostBridge({
     if (typeof args?.project_root !== "string" || !args.project_root) return handler(request, route());
     if (name === "lode_session_list") return handler(request, route());
     if (caller.status === "legacy") return handler(request, route());
-    if (!sessionCallRequiresBinding(name) && !Object.hasOwn(args, "session_id")) return handler(request, route());
+    if (!sessionCallRequiresBinding(name, "mcp", args) && !Object.hasOwn(args, "session_id")) return handler(request, route());
     if (caller.status !== "known") {
       // Creating a new Project has no existing Session to guess or lose.
       // Keep that original Core setup usable, but never claim native linkage.

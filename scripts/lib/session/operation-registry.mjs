@@ -64,6 +64,13 @@ import {
 // head_world_model's formatted MCP response cap.
 export const WORLD_MODEL_STATUS_MCP_MAX_BYTES = 4 * 1024 * 1024;
 
+const memoryScopeSchema = {
+  type: "string",
+  enum: ["session", "project"],
+  default: "session",
+  description: "session: the selected Session's memory. project: only what every Session of the Project needs.",
+};
+
 const waitTimeout = (options) => (options["wait-timeout-ms"] == null ? 0 : Number(options["wait-timeout-ms"]));
 
 function onlyFields(input, allowed, label) {
@@ -2798,6 +2805,62 @@ export const OPERATIONS = Object.freeze([
       ],
     },
     impl: () => import("./session-work-context.mjs").then((module) => module.readSessionWorkContext),
+  },
+  {
+    name: "lode_memory_list",
+    tool: {
+      name: "lode_memory_list",
+      description:
+        "Read one layer of Lode's bounded memory: the items with their numbers, dates, basis and age, and the room that is left. scope session (default) is the selected Session's memory.md, scope project is the Project's. The current request, constraints and cancellations come before memory, and memory never supplies a protected decision.",
+      inputSchema: {
+        type: "object",
+        properties: { project_root: { type: "string", minLength: 1 }, scope: memoryScopeSchema },
+        required: ["project_root"],
+        additionalProperties: false,
+      },
+      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    },
+    mcp: { args: (args) => [{ root: args.project_root, scope: args.scope }] },
+    cli: { command: "memory-list", flags: ["scope"], args: ({ root, options }) => [{ root, scope: options.scope }] },
+    impl: () => import("./memory-surface.mjs").then((module) => module.readMemoryLayer),
+  },
+  {
+    name: "lode_memory_update",
+    tool: {
+      name: "lode_memory_update",
+      description:
+        "Add or remove one memory item that the next conversation will be given and follow. Add when the user corrects you or settles a preference, when an option was considered and rejected (with the reason), when a pitfall shows that the code does not, or to point to a lasting source document. Remove an item that is wrong, stale or changed by the user; to rewrite one, remove it and add the new text. Progress and results belong in checkpoints and work evidence. Never store a secret, credential or token: the file is ordinary text in the Project folder, and Git tracks it unless it is ignored. Room: session 12 items, 2,500 characters, 300 per item; project 8 items, 1,200 characters, 250 per item. A full layer refuses; nothing is dropped or shortened. Every answer carries the current list and the room that is left.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          project_root: { type: "string", minLength: 1 },
+          action: { type: "string", enum: ["add", "remove"] },
+          scope: memoryScopeSchema,
+          text: { type: "string", minLength: 1, description: "add: what the next conversation must know, in one line." },
+          basis: {
+            type: "string",
+            minLength: 1,
+            description: "add: where it comes from, in one line, such as the user's correction and its date, a file or a commit.",
+          },
+          id: { type: "string", pattern: "^m[1-9][0-9]{0,8}$", description: "remove: the item's number as listed, such as m3." },
+        },
+        required: ["project_root", "action"],
+        additionalProperties: false,
+      },
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
+    },
+    mcp: {
+      args: (args) => [{ root: args.project_root, action: args.action, scope: args.scope, text: args.text, basis: args.basis, id: args.id }],
+    },
+    cli: {
+      command: "memory-add",
+      aliases: ["memory-remove"],
+      flags: ["scope", "text", "basis", "id"],
+      args: ({ root, command, options }) => [
+        { root, action: command.slice("memory-".length), scope: options.scope, text: options.text, basis: options.basis, id: options.id },
+      ],
+    },
+    impl: () => import("./memory-surface.mjs").then((module) => module.updateMemoryLayer),
   },
   {
     name: "lode_session_restore",
