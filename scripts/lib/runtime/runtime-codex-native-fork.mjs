@@ -17,7 +17,7 @@ import { failCode as fail } from "../core/errors.mjs";
 
 // Optional P5 adapter. No process, connection, authorization or lease is created
 // here. The fixed Codex runner owns the existing lease and result publication.
-// Installed 0.153.4 schemas prove syntax, not instruction/tool/goal isolation.
+// Installed 0.160.0 schemas prove syntax, not instruction/tool/goal isolation.
 export const CODEX_NATIVE_FORK_VERSION = "0.1.0";
 export const CODEX_NATIVE_FORK_ACTUAL_UNAVAILABLE = "CODEX_NATIVE_FORK_INSTALLED_ENFORCEMENT_UNPROVEN";
 const hosts = new WeakMap();

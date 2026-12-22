@@ -64,7 +64,7 @@ export function buildCodexNativePrefixPolicyPlan({ freshPolicy, seedText } = {})
       maximumChildThreads: 1,
       maximumChildTurns: 1,
     },
-    legacyHistory: { projection: "codex-3d2ee51-text-seed", showRawAgentReasoning: false },
+    legacyHistory: { projection: "codex-a956835-text-seed", showRawAgentReasoning: false },
     observations: {
       childHistoryReadback: false,
       childGoalReadback: false,

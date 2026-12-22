@@ -19,7 +19,7 @@ function freeze(value) {
 }
 
 // These are obligations, not Codex flags or assertions of enforcement. The
-// installed 0.153.4 schema has no universal tool switch or readableRoots field.
+// installed 0.160.0 schema has no universal tool switch or readableRoots field.
 export const CODEX_WORKER_REQUIRED_ENFORCEMENT = Object.freeze([
   "effective-os-sandbox",
   "selected-input-reads",

@@ -1,6 +1,6 @@
 import { sameCodexItemEvidence as same } from "./runtime-codex-turn-evidence.mjs";
 
-// Pinned 3d2ee51: protocol/legacy_events.rs + protocol/thread_history.rs.
+// Pinned a956835: protocol/legacy_events.rs + protocol/thread_history.rs.
 // One owned text-only seed, legacy history, raw reasoning explicitly disabled.
 // Live UUIDs are NOT stored item-N IDs. Preserve both domains; do not strip IDs
 // and compare unordered bags or normalize the stored side into a passing shape.

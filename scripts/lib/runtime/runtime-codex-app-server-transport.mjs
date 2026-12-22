@@ -924,7 +924,8 @@ export function assertCodexFreshProposalFeatureList({ policy, stdout }) {
   if (typeof stdout !== "string" || Buffer.byteLength(stdout) > 512 * 1024) fail("CODEX_FRESH_PROPOSAL_FEATURE_LIST_INVALID");
   const observed = new Map();
   for (const line of stdout.split(/\r?\n/u).filter((line) => line.trim())) {
-    const match = /^([a-z0-9_]+)\s+(.+?)\s+(true|false)\s*$/u.exec(line);
+    // Names may be dotted: 0.160.0 lists guardianv2.thread_context.
+    const match = /^([a-z0-9_]+(?:\.[a-z0-9_]+)*)\s+(.+?)\s+(true|false)\s*$/u.exec(line);
     if (!match || observed.has(match[1])) fail("CODEX_FRESH_PROPOSAL_FEATURE_LIST_INVALID");
     observed.set(match[1], match[3] === "true");
   }

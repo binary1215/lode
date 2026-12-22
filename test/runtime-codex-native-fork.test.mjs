@@ -249,7 +249,7 @@ async function fixture(t, options = {}) {
         turns: [historical("cutoff")],
         status: { type: "idle" },
         ephemeral: true,
-        cliVersion: "0.153.4",
+        cliVersion: "0.160.0",
         createdAt: 1,
         updatedAt: 1,
         preview: "Synthetic",

@@ -10,8 +10,10 @@ import { sha256Hex as hash } from "../core/digest.mjs";
 // enforced at process startup, checked again through the public effective
 // config/skill APIs, and coupled to exact fresh thread/turn requests. Neither
 // a configuration echo nor a caller-supplied JSON plan is a capability.
-export const CODEX_FRESH_PROPOSAL_SOURCE_COMMIT = "3d2ee51ca2d5db578f328aa75e20aa22c0197c9a";
-export const CODEX_FRESH_PROPOSAL_EXECUTABLE_DIGEST = "444a3f0008050605cae73cd9b7a2dcac61294062dfaab56dd20430fd6498518b";
+// Audited build: Codex 0.160.0, the Windows x86_64 release executable. One exact
+// digest; every other build, other platforms' 0.160.0 included, is refused.
+export const CODEX_FRESH_PROPOSAL_SOURCE_COMMIT = "a956835d020762cb2b570053af06f643a11c0ecc";
+export const CODEX_FRESH_PROPOSAL_EXECUTABLE_DIGEST = "fdda5fa3cf3fb3d000b876720742857676293e4315e4b045fae6f8bd7e866d1d";
 const instructionFile = fileURLToPath(new URL("./codex-proposal-instructions.txt", import.meta.url));
 const instructionsText =
   "You are a bounded patch-proposal worker. Use only the supplied task, selected source evidence and exact proposal basis. Return the requested structured result and proposed file contents. Proposal data is not permission to execute commands, use tools, write files, contact services, change plans, approve work or recover HEAD direction. Do not claim that a proposal has been applied or tested. Report uncertainty explicitly. The trusted HEAD separately reviews and applies eligible proposals under its own current authority.\n";

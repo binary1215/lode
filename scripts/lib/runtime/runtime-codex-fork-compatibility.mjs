@@ -1,8 +1,9 @@
 // P5 developer diagnostics, not an authorization or an enforcement capability.
-// Exact Codex 0.153.4 source: app-server/request_processors/thread_processor.rs,
-// thread_goal_processor.rs; core/session/mod.rs at the commit below.
-export const CODEX_FORK_AUDITED_SOURCE = "3d2ee51ca2d5db578f328aa75e20aa22c0197c9a";
-export const CODEX_FORK_AUDITED_EXECUTABLE = "444a3f0008050605cae73cd9b7a2dcac61294062dfaab56dd20430fd6498518b";
+// Codex 0.160.0 (release executable and commit below) answers these requests with
+// exactly these messages. Observed on that build with synthetic stored history,
+// without a login or a turn.
+export const CODEX_FORK_AUDITED_SOURCE = "a956835d020762cb2b570053af06f643a11c0ecc";
+export const CODEX_FORK_AUDITED_EXECUTABLE = "fdda5fa3cf3fb3d000b876720742857676293e4315e4b045fae6f8bd7e866d1d";
 
 export function codexInstalledForkRequestError(params, sourceHistoryMode = "unknown") {
   if (params.permissions != null && params.sandbox != null) return "`permissions` cannot be combined with `sandbox`";

@@ -395,7 +395,7 @@ Schema·profile 응답이나 입력 JSON으로 이를 활성화할 수 없습니
 proposal 경로는 그대로이며 native fork나 이 진단을 요구하지 않습니다.
 
 Native 구성 fixture는 **추상 Host 계약 시뮬레이션**이지 Codex API 호환성 증거가
-아닙니다. 정확한 0.153.4 소스는 ephemeral fork와 `deferGoalContinuation`의 조합,
+아닙니다. 감사한 0.160.0 빌드는 ephemeral fork와 `deferGoalContinuation`의 조합,
 turn을 반환하는 ephemeral paginated fork, 생성 후 ephemeral 이력 조회와 goal
 접근을 거부합니다. Goals를 끄면 get/clear는 null 대신 오류를 반환합니다. 소스에
 맞춘 별도 부정 fixture가 이를 검증합니다. `inspectCodexNativeForkCandidate`는
@@ -413,8 +413,8 @@ turn을 반환하는 ephemeral paginated fork, 생성 후 ephemeral 이력 조�
 `native-prefix-patch-proposal`을 정의합니다. 기존 fresh 구성과 선택한 seed
 바이트를 결속하며 기존 Lode/provider session·호출자 proof·임의 rollout 경로를
 받지 않습니다. 고정 생성자 `createCodexNativePrefixProposalTransport`가 같은
-소유 연결에서 직접 legacy 원본을 만듭니다. 프로세스 시작부터 goals와 모델 호출
-도구를 끕니다. Seed turn 한 번이 선택 context 수신을 확인하고 직접 관측한 종료
+소유 연결에서 직접 legacy 원본을 만듭니다. 프로세스 시작부터 goals와, 파일·명령·
+네트워크에 작용할 수 있는 모든 도구를 끕니다. Seed turn 한 번이 선택 context 수신을 확인하고 직접 관측한 종료
 항목이 원본 이력과 일치해야 합니다. Ephemeral fork 응답이 정확히 같은 prefix를
 반환한 뒤 명시적 child turn 한 번만 패치를 제안합니다. Goal continuation 연기,
 child 이력 조회, child goal 조회는 요청하지 않습니다.
@@ -465,7 +465,9 @@ fresh 작업을 막지 않습니다.
 
 `CodexFreshProposalPolicyPlan` `0.1.0`은 별도의 제한된
 `fresh-selected-patch-proposal` 모드를 정의합니다. 실제 구성은 버전 문자열만이
-아니라 감사한 stock Codex `0.153.4` 소스와 정확한 실행 파일 digest에 고정됩니다.
+아니라 감사한 stock Codex `0.160.0` 빌드 하나, 곧 Windows x86_64 배포 실행 파일의
+정확한 digest와 소스 commit에 고정됩니다. Actual-provider 모드에서는 digest가 다른
+실행 파일을 거부하며, 다른 플랫폼용 `0.160.0` 빌드도 마찬가지입니다.
 Selected-exec 정책 `0.2.0`, native fork, 기존 쓰기 authorization `0.6.0`을
 완화하거나 자동 대체하지 않습니다.
 
@@ -483,9 +485,13 @@ Session 결과는 일반 Lode 근거로 남으며 Run이 필수로 바뀌지 않
 Codex-home 지시 digest를 동결합니다. 기존 home 지시는 승인된 입력 범위에서만
 정확한 바이트와 provider의 첫 비어 있지 않은 파일 우선순위에 따라 포함하며,
 몰래 제외하거나 자동 승인하지 않습니다. 활성 지시가 바뀌면 기저를 새로 선택해야
-합니다. 이 구성은 모델이 호출할 수 있는 도구·위임·hook·plugin·skill·MCP·web을
-끄고 상속 등록을 명시적으로 닫으며 미선택 지시나 custom provider endpoint를
-거부합니다. Provider의 고정 인증·설정용 네트워크 운영은 별도의 P5 기반 동작이며
+합니다. 이 구성은 파일·명령·네트워크·위임에 쓰이는 도구를 모델에 남기지 않고,
+hook·plugin·skill·MCP·web을 끄고 상속 등록을 명시적으로 닫으며 미선택 지시나
+custom provider endpoint를 거부합니다. 감사한 빌드는 그런 작용이 없는 도구 몇 개를
+여전히 제공합니다. 뒤에 파일·명령·네트워크 도구가 없는 스크립트 평가, 대기, 일부
+모델의 시계, 사용자에게 묻기이며, 묻기에 대해서는 Lode가 실행을 끝냅니다. 이 목록은
+로그인·turn 없이 빌드가 스스로 로컬 대역에 보낸 내용에서 읽었고, 로그인한 계정에서는
+관측하지 않았습니다. Provider의 고정 인증·설정용 네트워크 운영은 별도의 P5 기반 동작이며
 모델의 네트워크 접근이나 credential·작업 자료 노출 허가가 아닙니다. 이 프로세스에만
 적용하며 계정 자격 증명이나 저장 설정을 수정하지 않습니다.
 
@@ -508,7 +514,11 @@ actual-provider 연결로 승격될 수 없습니다.
 이는 해당 시험의 허용량이지 제품 제한이 아닙니다. 로컬 계약 시험과 한정 범위 검토는
 backend 전체의 수용 판정이 아닙니다. 고정한 설치 실행 파일의 모델 없는 검사는
 고정 feature flag와 격리된 합성 Codex home의 config·skill 조회만 확인했으며 계정·
-thread·turn·모델 호출은 하지 않았습니다. 내장 로컬 Host의 준비·시작은
+thread·turn·모델 호출은 하지 않았습니다. `0.160.0`에서는 로그인하지 않은 계정 조회,
+모델 목록, thread 시작, 합성 저장 이력에 대한 fork 규칙도 확인했습니다. 이 빌드는
+turn 이전인 thread 시작 때 provider 연결을 열어 고정 지시와 도구 목록을 보내며, 작업
+내용은 turn과 함께 보냅니다. `0.160.0`으로 실제 provider에서 worker를 실행한 적은
+없습니다. 내장 로컬 Host의 준비·시작은
 명시적인 managed CLI/MCP 라우트에 연결됩니다. Runtime cache를 설치·업데이트하지는 않습니다.
 새 사용자 JSON 양식이나 일반 Session 게이트를 만들지 않으며, 선택 모드가
 실패해도 정본 작업 폴더에서 조용히 실행하지 않습니다.
@@ -523,9 +533,9 @@ member, context, source·proposal 범위를 받습니다. 로컬의 고정 Codex
 명시적인 입력 선택이지 사용자의 더 좁은 범위를 넓힐 권한이 아닙니다. 선택 항목인
 `effort`는 두 context mode 모두에서 설정 키 `model_reasoning_effort`로 전달합니다. Lode는
 형식만 확인하고 어떤 값이 있는지는 Codex가 정합니다. 요청한 값이 빌드의 실제 적용 설정에
-보이지 않으면 `LOCAL_WORKER_EFFORT_UNAVAILABLE`로 준비를 거부합니다. 이 키는 설치된 0.160.0
-빌드에서 로그인·turn 없이, 그리고 protocol fixture 실행에서 확인했으며 감사한 0.153.4
-빌드로 실행해 확인한 것은 아닙니다. 계정·모델
+보이지 않으면 `LOCAL_WORKER_EFFORT_UNAVAILABLE`로 준비를 거부합니다. 이 키는 감사한 0.160.0
+빌드에서 로그인·turn 없이, 그리고 protocol fixture 실행에서 확인했으며 실제 provider에서
+실행해 확인한 것은 아닙니다. 계정·모델
 준비도는 실제 실행 때 확인합니다. 준비는 쓰기 권한이나 Run을 만들지 않습니다.
 명시적 관리형 CLI/stdio MCP 경로는 모델 없는 native fixture로 검증했고 stock Codex 준비는
 계정·thread·모델 호출 없는 관측으로 검증했습니다.

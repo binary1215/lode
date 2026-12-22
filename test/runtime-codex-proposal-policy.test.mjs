@@ -8,6 +8,8 @@ import {
   buildCodexFreshProposalPolicyPlan,
   verifyCodexFreshProposalPolicyPlan,
   codexFreshProposalStartupArguments,
+  CODEX_FRESH_PROPOSAL_EXECUTABLE_DIGEST,
+  CODEX_FRESH_PROPOSAL_SOURCE_COMMIT,
   codexFreshProposalThreadParams,
   codexFreshProposalTurnParams,
   assertCodexFreshProposalEffectiveConfig,
@@ -15,6 +17,7 @@ import {
   codexFreshProposalEnvironment,
   assertCodexFreshProposalInstructionSources,
 } from "../scripts/lib/runtime/runtime-codex-proposal-policy.mjs";
+import { CODEX_FORK_AUDITED_EXECUTABLE, CODEX_FORK_AUDITED_SOURCE } from "../scripts/lib/runtime/runtime-codex-fork-compatibility.mjs";
 
 const copy = (value) => JSON.parse(JSON.stringify(value));
 const hash = (value) => crypto.createHash("sha256").update(value).digest("hex");
@@ -31,6 +34,42 @@ function fixture(t, options = {}) {
     policy: buildCodexFreshProposalPolicyPlan({ executablePath: fs.realpathSync(process.execPath), codexHome, evidenceMode: "protocol-fixture", ...options }),
   };
 }
+
+// The build pinned before 0.160.0. Nothing accepts it any more.
+const RETIRED = { commit: "3d2ee51ca2d5db578f328aa75e20aa22c0197c9a", digest: "444a3f0008050605cae73cd9b7a2dcac61294062dfaab56dd20430fd6498518b" };
+
+test("only the audited 0.160.0 executable is accepted for the actual provider; the retired 0.153.4 build is refused", (t) => {
+  assert.equal(CODEX_FRESH_PROPOSAL_EXECUTABLE_DIGEST, "fdda5fa3cf3fb3d000b876720742857676293e4315e4b045fae6f8bd7e866d1d");
+  assert.equal(CODEX_FRESH_PROPOSAL_SOURCE_COMMIT, "a956835d020762cb2b570053af06f643a11c0ecc");
+  assert.deepEqual([CODEX_FORK_AUDITED_EXECUTABLE, CODEX_FORK_AUDITED_SOURCE], [CODEX_FRESH_PROPOSAL_EXECUTABLE_DIGEST, CODEX_FRESH_PROPOSAL_SOURCE_COMMIT]);
+  const { root, codexHome, policy } = fixture(t);
+  const refused = { code: "CODEX_FRESH_PROPOSAL_POLICY_CONFLICT" };
+  const named = path.join(root, "codex.exe");
+  fs.writeFileSync(named, "codex-cli 0.160.0\n");
+  const build = { executablePath: named, codexHome, evidenceMode: "actual-provider" };
+  assert.throws(() => buildCodexFreshProposalPolicyPlan(build), { ...refused, message: "Fresh proposal provider build is not the audited executable." });
+
+  // Structural check of a written plan: only the exact digest, commit and file name pass.
+  const plan = (digest, commit = CODEX_FRESH_PROPOSAL_SOURCE_COMMIT, executablePath = named) => ({
+    ...copy(policy),
+    evidenceMode: "actual-provider",
+    executablePath,
+    executableIdentity: { pathDigest: hash(executablePath), contentDigest: digest },
+    sourceAuditCommit: commit,
+  });
+  const current = plan(CODEX_FRESH_PROPOSAL_EXECUTABLE_DIGEST);
+  assert.deepEqual(verifyCodexFreshProposalPolicyPlan(current), current);
+  for (const edited of [
+    plan(RETIRED.digest),
+    plan(RETIRED.digest, RETIRED.commit),
+    plan(CODEX_FRESH_PROPOSAL_EXECUTABLE_DIGEST, RETIRED.commit),
+    plan(hash("another build")),
+    plan(CODEX_FRESH_PROPOSAL_EXECUTABLE_DIGEST, undefined, path.join(root, "other.exe")),
+  ])
+    assert.throws(() => verifyCodexFreshProposalPolicyPlan(edited), refused);
+  // A plan stored before the move names the old commit, so it is refused, fixture plans included.
+  assert.throws(() => verifyCodexFreshProposalPolicyPlan({ ...copy(policy), sourceAuditCommit: RETIRED.commit }), refused);
+});
 
 test("fresh proposal plan is explicitly separate and never a serialized enforcement capability", (t) => {
   const { policy } = fixture(t);
@@ -275,8 +314,9 @@ test("a Codex plan without an effort keeps its exact bytes; with one it records 
   const build = (options) =>
     buildCodexFreshProposalPolicyPlan({ executablePath: fs.realpathSync(process.execPath), codexHome, evidenceMode: "protocol-fixture", ...options });
   // Taken from the tree before the option existed; only what names this machine
-  // (paths, the home's digest, the Node executable's identity) is replaced.
-  const portable = JSON.stringify({ ...policy, executableIdentity: "MACHINE", codexHomeDigest: "MACHINE" }, (_, value) =>
+  // (paths, the home's digest, the Node executable's identity) is replaced, and
+  // the audit commit, which has moved since.
+  const portable = JSON.stringify({ ...policy, sourceAuditCommit: RETIRED.commit, executableIdentity: "MACHINE", codexHomeDigest: "MACHINE" }, (_, value) =>
     typeof value === "string" && path.isAbsolute(value) ? "PATH" : value,
   );
   assert.equal(hash(portable), "91c8a8e7bd473603ee3e246df7a8c4ec79c51f09cb4888f20c1ba94a362c13dc");

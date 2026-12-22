@@ -456,7 +456,7 @@ No schema/profile echo or supplied JSON enables it. The default public fresh
 proposal path is unchanged and does not require native fork or this diagnostic.
 
 The native composition fixture is an **abstract Host-contract simulation**, not
-Codex API compatibility proof. Exact 0.153.4 source rejects ephemeral forks with
+Codex API compatibility proof. The audited 0.160.0 build rejects ephemeral forks with
 `deferGoalContinuation`, ephemeral paginated forks returning turns, subsequent
 ephemeral history reads, and ephemeral goal access. Disabled goals also make
 goal get/clear fail rather than return a null goal. Source-faithful negative
@@ -476,8 +476,8 @@ optional native-backend limits, not new gates on normal fresh proposals.
 selected seed bytes, not an existing Lode/provider session, caller proof or
 arbitrary rollout path. The fixed constructor
 `createCodexNativePrefixProposalTransport` creates its own legacy source on the
-same owned connection. Goals and model-callable tools are disabled at process
-start. One seed turn acknowledges the selected context; its direct terminal items
+same owned connection. Goals, and every tool that could act on files, commands or
+the network, are disabled at process start. One seed turn acknowledges the selected context; its direct terminal items
 must match the source history. An ephemeral fork must return that exact prefix,
 then exactly one explicit child turn proposes a patch. It never requests deferred
 goal continuation, child history or child goal state.
@@ -532,9 +532,11 @@ or changed metadata fail this optional mode without blocking fresh work.
 ## Fresh patch-proposal backend candidate
 
 `CodexFreshProposalPolicyPlan` `0.1.0` describes a separate, bounded
-`fresh-selected-patch-proposal` mode. Its concrete recipe is pinned to the audited
-stock Codex `0.153.4` source and exact executable digest, not merely the version
-string. It is not a relaxation or automatic replacement of selected-exec policy
+`fresh-selected-patch-proposal` mode. Its concrete recipe is pinned to one audited
+build of stock Codex `0.160.0`, the Windows x86_64 release executable, by exact
+digest and source commit, not merely the version string. In actual-provider mode
+an executable with any other digest is refused, builds of `0.160.0` for other
+platforms included. It is not a relaxation or automatic replacement of selected-exec policy
 `0.2.0`, native fork, or existing write-bound authorization `0.6.0`.
 
 Authorization `0.7.0` retains selected input and a read-only `proposalBasis` with
@@ -552,9 +554,14 @@ startup configuration and selected Codex-home instruction digests. Existing home
 instructions are included only within the approved input scope, using their exact
 bytes and the provider's first-nonempty precedence; they are not silently dropped
 or automatically approved. Changed active instructions require a newly selected
-basis. The recipe disables model-callable tools, delegation, hooks, plugins,
-skills, MCP and web access, closes inherited registrations explicitly and rejects
-unselected instructions or a custom provider endpoint. Provider-owned fixed
+basis. The recipe leaves the model no tool for files, commands, the network or
+delegation, disables hooks, plugins, skills, MCP and web access, closes inherited
+registrations explicitly and rejects unselected instructions or a custom provider
+endpoint. The audited build still offers a few tools without such effects: script
+evaluation with no file, command or network tool behind it, waiting, a clock for
+some models, and asking the user, which Lode answers by ending the run. This list
+was read from what the build itself sends, to a local stand-in, without a login or
+a turn; a signed-in account was not observed. Provider-owned fixed
 authentication/settings network operations remain separate P5 substrate, not
 model-callable network access or permission to expose credentials/task data.
 This process-scoped recipe does not edit account credentials or saved settings.
@@ -580,7 +587,12 @@ model calls; that test allowance is not a product quota. Local contract tests an
 fixed-scope reviews do not constitute whole-backend acceptance. Model-free checks
 of the pinned installed executable confirmed fixed feature flags and config/skill
 readbacks in an isolated synthetic Codex home only; that probe made no account,
-thread, turn or model call. The built-in local Host connects preparation and
+thread, turn or model call. For `0.160.0` the check also covered a logged-out
+account read, the model list, thread start and the fork rules on synthetic stored
+history. That build opens its provider connection at thread start, before the
+turn, and sends the fixed instructions and tool list then; the task is sent with
+the turn. No worker has run against the real provider with `0.160.0`.
+The built-in local Host connects preparation and
 start through the explicit managed CLI/MCP route; it does not
 install or update a runtime cache.
 There is no new user JSON form or general Session gate, and failure of this
@@ -599,9 +611,9 @@ user's narrower input scope. An optional `effort` is passed as the configuration
 key `model_reasoning_effort`, in both context modes. Lode checks its shape only;
 Codex decides which values exist. When the build does not show the requested value
 in its effective config, preparation is refused with
-`LOCAL_WORKER_EFFORT_UNAVAILABLE`. The key was observed without a login or a turn on
-an installed 0.160.0 build and in protocol-fixture runs, not in a run on the audited
-0.153.4 build. Account/model readiness is checked only at actual
+`LOCAL_WORKER_EFFORT_UNAVAILABLE`. The key was observed on the audited 0.160.0 build
+without a login or a turn, and in protocol-fixture runs, not in a run against the
+real provider. Account/model readiness is checked only at actual
 execution. Preparation does not grant write authority or create a Run. The
 explicit managed CLI/stdio MCP paths have model-free native fixture coverage;
 stock Codex preparation has no-account/no-thread/no-model observation coverage.

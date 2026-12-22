@@ -52,7 +52,7 @@ function schemaSpawn(_command, args) {
   const command = args.join(" ");
   const output =
     command === "--version"
-      ? "codex 0.153.4\n"
+      ? "codex 0.160.0\n"
       : command === "--help"
         ? "exec\nmcp-server\napp-server\n"
         : command === "exec --help"
@@ -342,7 +342,15 @@ test("fresh proposal schema is portable0.2 and exact feature preflight fails clo
   const features = Object.keys(f.policy.startupConfig.features);
   const stdout = features.map((name) => `${name.padEnd(50)}  under development  false`).join("\n");
   assert.equal(assertCodexFreshProposalFeatureList({ policy: f.policy, stdout }).fixedDisabledCount, features.length);
+  // The audited build lists a dotted name; it is one more feature, not another spelling of its prefix.
+  const dotted = `${stdout}\nguardianv2.thread_context  removed  false`;
+  assert.equal(assertCodexFreshProposalFeatureList({ policy: f.policy, stdout: dotted }).featureCount, features.length + 1);
   for (const invalid of [
+    `${stdout}\n.guardianv2 removed false`,
+    `${stdout}\nguardianv2. removed false`,
+    `${stdout}\nguardianv2..x removed false`,
+    `${dotted}\nguardianv2.thread_context removed false`,
+    dotted.replace(/^guardianv2 .*$/mu, "guardianv2.other  removed  false"),
     stdout.replace("false", "true"),
     stdout.split("\n").slice(1).join("\n"),
     `${stdout}\n${features[0]} stable false`,
