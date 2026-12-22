@@ -9,7 +9,6 @@ import {
   inspectProject,
   convergeProjectInstallation,
   inspectRuntimeAdapters,
-  createCheckpoint,
   coreContract,
 } from "../scripts/lib/session/lode-core.mjs";
 import { prepareContextWorkflow, previewContextWorkflow } from "../scripts/lib/session/context-workflow.mjs";
@@ -91,14 +90,6 @@ test("diagnostics use Lode while retaining exact existing error codes and roles"
   });
   assert.throws(() => convergeProjectInstallation({ root: empty, pluginRoot }), { code: "NOT_INITIALIZED", message: "Lode Agent Core is not initialized." });
   await assert.rejects(inspectRuntimeAdapters(empty), { code: "NOT_INITIALIZED", message: "Lode Agent Core is not initialized." });
-  assert.throws(
-    () => createCheckpoint({ root, summary: "Do not save" }),
-    (error) => {
-      assert.equal(error.code, "LEGACY_CHECKPOINT_API_RETIRED");
-      assert(error.message.includes("`lode-agent checkpoint`"));
-      return true;
-    },
-  );
   assert.deepEqual(coreContract().roles, ["head", "developer", "coder", "reviewer"]);
   assert.deepEqual(inventory(root), before);
   assert.deepEqual(fs.readdirSync(empty), []);
