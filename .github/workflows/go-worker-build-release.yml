@@ -240,7 +240,8 @@ jobs:
 
       - name: Verify actual Windows observer contracts before the full suite
         if: runner.os == 'Windows'
-        run: node --test --test-isolation=none --test-concurrency=1 --test-name-pattern="private.*wire|Windows exact parent query|actual local OS probe|actual owned child birth|host-c.*separate Hook processes|host-c.*actual command stdin" test/native-session-process.test.mjs test/native-session-observations.test.mjs
+        # The warm-up comes first: a fresh runner's first process query outlasts the product's limits.
+        run: node test/helpers/warm-windows-powershell.mjs && node --test --test-isolation=none --test-concurrency=1 --test-name-pattern="private.*wire|Windows exact parent query|actual local OS probe|actual owned child birth|host-c.*separate Hook processes|host-c.*actual command stdin" test/native-session-process.test.mjs test/native-session-observations.test.mjs
 
       # The full JavaScript suite, not a smoke subset. npm test builds the
       # supervisor fixture when the prepared root above is absent.
