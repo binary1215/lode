@@ -36,10 +36,10 @@ Host/MCP reload.
   request without an effort is unchanged.
 - What was and was not exercised for the effort: no worker ran against a real
   provider with an effort. The Codex key was observed on an installed 0.160.0
-  build without a login or a turn, and without that build's network traffic
-  being observed, and in protocol-fixture runs. It was not observed on the
-  audited 0.153.4 build, which remains the only build Lode's Codex workers
-  accept.
+  build, with a thread started but without a login or a turn, and without that
+  build's network traffic being observed, and in protocol-fixture runs. It was
+  not observed on the audited 0.153.4 build, which remains the only build
+  Lode's Codex workers accept.
 - The live runtime verifier (`scripts/verify-live-codex-runtime.mjs`) now reads
   the `LODE_AGENT_LIVE_…` names its documentation gives. Before, it read only
   the old `HEAD_AGENT_LIVE_…` names, so the documented command stopped at the
