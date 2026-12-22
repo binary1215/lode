@@ -278,6 +278,19 @@ CLI에도 같은 연쇄 읽기가 있고, 검사와 답도 같습니다:
   `action: "prepare"`입니다. 폐기 예정 이름은 더 이상 안내하지 않으며, 제거 버전
   전까지는 계속 호출할 수 있습니다.
 
+## 제거된 이름
+
+릴리스에서 제거된 이름은 알 수 없는 이름으로 처리되지 않습니다. 어느 표기로, 어느
+경로로 호출하든(직접 호출, 라우터 경유, 연쇄 읽기, discovery의 정확한 이름 조회,
+CLI 명령) 코드가 `OPERATION_REMOVED`인 거부 하나를 돌려줍니다. 연쇄 읽기는 같은
+문장을 자체 코드 `CHAIN_TOOL_REFUSED`로 돌려줍니다. 문장에는 이름을 제거한 버전과
+이유, 그리고 대체하는 것이 없다는 사실이 담깁니다. 이 거부는 Project, Session, 인수
+확인보다 먼저 나오며 아무것도 실행하지 않습니다.
+
+| 작업 | CLI 명령 | 제거된 버전 |
+| --- | --- | --- |
+| `lode_project_native_history` | `project-native-history` | 0.3.0-beta.143 |
+
 ## 매핑
 
 <!-- generated: mcp-surface-groups (node scripts/generate-mcp-surface-docs.mjs) -->

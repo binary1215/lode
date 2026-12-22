@@ -307,6 +307,20 @@ directly, through `lode_tools_read` / `lode_tools_call`, and in their historical
   `lode_context` with `action: "prepare"`. They no longer suggest the
   deprecated names, which stay callable until the removal version.
 
+## Removed names
+
+A name that a release removed does not become an unknown name. Calling it, in
+any spelling and on any route (directly, through a router, in a read chain, by
+exact name in discovery, or as a CLI command), returns one refusal with the code
+`OPERATION_REMOVED`. A read chain gives the same text under its own code,
+`CHAIN_TOOL_REFUSED`. The text says which version removed the name and why, and
+that nothing replaces it. The refusal comes before any Project, Session or
+argument check, and nothing is run.
+
+| Operation | CLI command | Removed in |
+| --- | --- | --- |
+| `lode_project_native_history` | `project-native-history` | 0.3.0-beta.143 |
+
 ## Mapping
 
 <!-- generated: mcp-surface-groups (node scripts/generate-mcp-surface-docs.mjs) -->

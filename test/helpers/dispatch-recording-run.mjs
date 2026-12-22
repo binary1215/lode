@@ -26,6 +26,7 @@ export const FIXTURE_ROOT = "/lode-dispatch-fixture/project";
 const PASS_THROUGH = new Map([
   ["lode-operation-contract", null],
   ["operation-groups", null],
+  ["removed-names", null],
   ["managed-maintenance-surface", null],
   ["mcp-argument-validation", null],
   ["lode-artifact-composition", null],

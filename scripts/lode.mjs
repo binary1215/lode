@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { ARTIFACT_COMPOSITION } from "./lib/lode-artifact-composition.mjs";
 import { legacyReasonCodeFields } from "./lib/core/errors.mjs";
 import { callRegistered, explainUnownedProjectRoot, unownedRootModeForCommand, registeredCommand } from "./lib/session/operation-registry.mjs";
+import { removedCommandError } from "./lib/core/removed-names.mjs";
 import { nearName } from "./lib/core/mcp-argument-validation.mjs";
 import { commandEntry, isManagedMutation, requireOperationSurface, requireSurface } from "./lib/session/managed-maintenance-surface.mjs";
 import { withSessionCallContext, sessionCallRequiresBinding, sessionSelectionUnresolved } from "./lib/session/session-routing.mjs";
@@ -378,6 +379,9 @@ export async function runCommand(argv = process.argv.slice(2), options = {}) {
   // same Project (Windows only; a read of project.json, never a write).
   // The root is argv[offset + 1]; when it is omitted it defaults to ".".
   const offset = argv.length - commandEntry(argv).argv.length;
+  // A removed command answers before its options, Project or Session are read.
+  const removed = registeredCommand(argv[offset]) ? null : removedCommandError(argv[offset]);
+  if (removed) throw removed;
   if (argv.length <= offset) return await runSpelledCommand(argv, options);
   const given = argv[offset + 1] ?? ".";
   const withRoot = (root) => (root === given ? argv : [...argv.slice(0, offset + 1), root, ...argv.slice(offset + 2)]);

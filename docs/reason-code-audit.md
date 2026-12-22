@@ -24,7 +24,7 @@ listed code:
 | branch | shipped line that compares it (`===`, `!==`, `case`, `includes`, `has`, `test`) | consumed |
 | keyed | shipped object key (`CODE: …`) | consumed |
 | listed | shipped array or `Set` literal entry | consumed (usually a branch set) |
-| Go | `native/**/*.go` | consumed (the Go worker or bridge emits or reads it) |
+| Go | `native/**/*.go` | consumed (the native supervisor or ArcadeDB bridge emits or reads it) |
 | documented | English `docs/`, `README.md` or `skills/` | documented |
 | tested | `test/`, `scripts/verify-*`, codemods | tested |
 | emit | any other shipped occurrence (`fail(…)`, a `code` field) | neither |
