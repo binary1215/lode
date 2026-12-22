@@ -2,8 +2,8 @@
 
 Compared: 2026-12-22.
 
-- Lode: commit `d4617fc` (0.3.0-beta.144) with the changes of
-  0.3.0-beta.145 merged. The Lode values were measured on 2026-12-23.
+- Lode: version 0.3.0-beta.145. The Lode values were measured on 2026-12-23, on
+  the code of this version before it was released.
 - Original: [`Won6314/head-agent-core`](https://github.com/Won6314/head-agent-core),
   branch `context-0.11.0` at commit
   [`b9d604a7ead3`](https://github.com/Won6314/head-agent-core/tree/b9d604a7ead3)

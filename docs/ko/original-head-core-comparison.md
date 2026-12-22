@@ -4,8 +4,8 @@
 
 비교일: 2026-12-22.
 
-- Lode: 커밋 `d4617fc`(0.3.0-beta.144)에 0.3.0-beta.145의 변경을 합친 상태.
-  Lode 값은 2026-12-23에 쟀습니다.
+- Lode: 버전 0.3.0-beta.145. Lode 값은 2026-12-23에, 이 버전을 내기 전의 코드에서
+  쟀습니다.
 - 원본: [`Won6314/head-agent-core`](https://github.com/Won6314/head-agent-core)의
   `context-0.11.0` 브랜치, 커밋
   [`b9d604a7ead3`](https://github.com/Won6314/head-agent-core/tree/b9d604a7ead3)
