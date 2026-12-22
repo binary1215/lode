@@ -1225,8 +1225,10 @@ test("builds an incremental, freshness-aware Repository World Model", async (t) 
   const unchanged = await buildWorldModel({ root, gitHistoryAdapter });
   assert.equal(first.status, "indexed");
   assert.equal(unchanged.status, "unchanged");
-  assert.equal(first.pointer.sourceAdapters.compute.fallbackUsed, true);
-  assert.equal(first.pointer.sourceAdapters.compute.fallbackReasonCode, "GO_WORKER_NOT_AVAILABLE");
+  assert.equal(first.pointer.sourceAdapters.compute.backend, "javascript-reference");
+  assert.equal(first.pointer.sourceAdapters.compute.adapterName, "repository-scan-javascript-reference");
+  assert.equal(first.pointer.sourceAdapters.compute.fallbackUsed, false);
+  assert.equal(first.pointer.sourceAdapters.compute.fallbackReasonCode, "");
   assert.equal(first.snapshot.worldModelId, unchanged.snapshot.worldModelId);
   assert.equal(
     first.snapshot.files.some((item) => item.path === "AGENTS.md"),

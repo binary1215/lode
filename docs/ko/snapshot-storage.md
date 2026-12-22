@@ -8,7 +8,7 @@
 
 저장량을 우선한 선택이며 지연 증가를 감수합니다. 파일 48개·파일당 함수 16개의 동일 조건 합성 비교에서 한 줄 수정의 신규 저장량은 410,222→99,716바이트로 75.7% 줄었지만 첫 생성은 약 28% 느렸습니다. 파일 네 개 사례에서는 첫 저장량이 약 28%, 최초 시간이 22%, 코드 refresh 시간이 23% 늘었습니다. warm-cache 로컬 측정이며 보편적 속도·Host/model·총 I/O 개선을 뜻하지 않습니다. 전체 복원·원본 검증·메타데이터 비용은 그래프 크기에 따라 남습니다.
 
-기존 `shared-domains-v2`는 물리 schema 2 / producer 0.2.0과 전체 코드 묶음을 유지합니다. whole JSON/gzip·Git·domain-v1과 함께 제자리에서 읽고 기존 programmatic adapter 옵션으로 선택할 수 있습니다. 별도 공개 CLI/MCP 선택 옵션을 추가한 것은 아닙니다. 같은 ID를 반복하면 원래 저장 표현과 바이트를 재사용합니다. 설치·재개·조회·같은 입력의 색인은 원본을 변환하지 않으며, 실제 새 snapshot만 신규 기본값을 쓸 수 있습니다.
+기존 `shared-domains-v2`는 물리 schema 2 / producer 0.2.0과 전체 코드 묶음을 유지합니다. whole JSON/gzip과 함께 제자리에서 읽고 기존 programmatic adapter 옵션으로 선택할 수 있습니다. 별도 공개 CLI/MCP 선택 옵션을 추가한 것은 아닙니다. Git·domain-v1·zstd 스냅샷은 계속 읽지만 Lode는 더 이상 쓰지 않습니다. 같은 ID를 반복하면 원래 저장 표현과 바이트를 재사용합니다. 설치·재개·조회·같은 입력의 색인은 원본을 변환하지 않으며, 실제 새 snapshot만 신규 기본값을 쓸 수 있습니다.
 
 선택된 Project 소유 근거가 없는 순수 하위 adapter는 기존 whole 문서 저장을
 유지하며 초기화를 요구하지 않습니다. 명시적 composition 선택은 소유 근거를
@@ -36,8 +36,8 @@ Graph 포인터 다음 World 포인터를 게시하는 기존 부분 실패 보�
 | gzip `chunked-code-v3` | 검증된 선택 소유 근거의 신규 완전 저장 기본값입니다. 저장 중복을 줄이며 지연 비용을 공개합니다. |
 | gzip `shared-domains-v2` | 명시적으로 선택하는 전체 코드 묶음 형식과 보존된 schema-2 이력입니다. |
 | Whole JSON/gzip | 보존된 과거 파일과 선택 소유 근거가 없는 하위 adapter입니다. |
-| Private Git | 명시적으로 선택하며 기존 원본 검증을 유지합니다. |
-| Domain-v1 또는 zstd | 기존 programmatic adapter 옵션이며 런타임 지원을 공개합니다. 공개 CLI/MCP 선택 옵션은 없습니다. |
+| Private Git | 읽기 전용이며 기존 원본 검증을 유지합니다. Lode는 더 이상 쓰지 않습니다. |
+| Domain-v1 또는 zstd | 읽기 전용입니다. zstd는 런타임 지원이 필요하며 없으면 알립니다. Lode는 더 이상 둘 다 쓰지 않습니다. |
 | GC 조회 | 읽기 전용이며 일반 시작에 정리가 필요하지 않습니다. |
 | 명시적 GC 적용 | 기존 안전 계약에 따라 지원되고 검증된 미참조 저장물만 삭제합니다. |
 
@@ -113,31 +113,29 @@ GC만 OS 파일시스템을 확인합니다. Windows는 숨김·기한 제한 Dr
 
 별도 retained-history 블록은 `/world-model/snapshots/`, `/graph-projection/snapshots/`, `/snapshot-bundles/`, `/snapshot-objects.git/`의 새 파일이 실수로 추적되지 않도록 합니다. 이 원본에는 보존·복구 가치가 있으며 폐기 가능한 cache가 아닙니다. Canon·Session 기록·Capsule·pointer·역사 boundary·설치 manifest·사용자 편집 문서는 이 목록에 포함하지 않습니다. helper는 Git을 실행하거나 기존 추적·staging·전역 설정을 바꾸지 않습니다. ignore로 디스크 공간을 회수하지는 않습니다.
 
-## 로컬 Git snapshot 실험 후보
+## Private Git snapshot 저장소 (읽기 전용)
 
-일반 신규 저장 기본값은 gzip입니다. 내부 World/Graph 로컬 adapter의 명시적 `snapshotEncoding: "git"` 옵션만 새 snapshot을 Project 관리 디렉터리의 `snapshot-objects.git`에 저장합니다. 제품 저장소의 Git 설정·index·branch·hook 또는 원격에는 접근하지 않습니다. 기존 JSON/gzip은 이관하거나 재인코딩하지 않습니다. 기본 소비자는 세 표현을 읽을 수 있으며, 정확한 ID·Project·내용 hash 검증은 그대로 적용됩니다.
+Lode는 Project 관리 디렉터리의 `snapshot-objects.git`에 있는 snapshot을 읽고 storage GC로 정리합니다. 예전에는 내부 adapter 옵션이 이 저장소에 썼지만, 어떤 명령이나 도구로도 선택할 수 없어 쓰기 코드를 제거했습니다. 조회는 제품 저장소의 Git 설정·index·branch·hook 또는 원격에는 접근하지 않습니다. 원본을 이관하거나 재인코딩하지 않습니다. 기본 소비자는 세 표현을 읽을 수 있으며, 정확한 ID·Project·내용 hash 검증은 그대로 적용됩니다.
 
 Git 원문에는 실제 파일 경로가 없으므로 필요한 World/Graph 반환값에 `file: null` 또는 `snapshotLocation: null`과 작은 `snapshotStorage` 설명을 반환합니다. 여기에는 store ID, object format/ID, encoding, 원문 byte length와 SHA-256이 포함됩니다. current pointer와 refresh receipt 경로는 실제 JSON 파일을 가리킵니다. 경로 필드가 없는 bounded World MCP status에는 새 locator를 추가하지 않습니다.
 
 이 I/O를 소비하는 World·freshness·Compiler·계보·Explorer 및 관련 workflow는 비동기 완료값을 기다립니다. factory, hash, verifier, diff 계산은 동기로 유지합니다. CLI와 MCP는 같은 완료값과 오류를 소비하며, 조회가 snapshot을 새로 수집하거나 외부 adapter를 자동 선택하지 않습니다. legacy historical inventory 0.1의 파일 pin 형식도 바꾸지 않습니다.
 
-각 private Git 작업은 하나의 deadline과 취소 신호를 사용하고 shell·filter·textconv·lazy fetch 없이 실행합니다. 자식 프로세스는 숨김으로 실행하고 종료까지 기다립니다. immutable ref는 create-only이며 같은 원문 경쟁 쓰기만 수렴합니다. Project/store/원문/object 불일치, 링크된 경로, 외부 alternates와 허용되지 않은 private 설정은 해당 작업을 실패시킵니다. 일반 조회·쓰기는 ref 삭제·GC·자동 pack을 하지 않습니다. 위 명시적 정리만 지원하는 orphan 저장물을 회수하며 source별 Git writer는 추가하지 않습니다. 관리 store의 물리적 변경은 코드 source freshness의 입력이 아니며 실제 source·Canon·P3 변경 검사는 유지합니다.
+각 private Git 작업은 하나의 deadline과 취소 신호를 사용하고 shell·filter·textconv·lazy fetch 없이 실행합니다. 자식 프로세스는 숨김으로 실행하고 종료까지 기다립니다. Project/store/원문/object 불일치, 링크된 경로, 외부 alternates와 허용되지 않은 private 설정은 해당 작업을 실패시킵니다. 일반 조회는 ref 삭제·GC·자동 pack을 하지 않습니다. 위 명시적 정리만 지원하는 orphan 저장물을 회수합니다. 관리 store의 물리적 변경은 코드 source freshness의 입력이 아니며 실제 source·Canon·P3 변경 검사는 유지합니다.
 
-기본값 채택은 별도 실측·독립 검토 사항입니다. packed active store의 크기만으로 원본 백업까지 포함한 전체 디스크 절감이나 읽기 성능 향상을 주장하면 안 됩니다.
+## 이전 domain bundle 배치 (읽기 전용)
 
-## 로컬 domain bundle 시험 후보 — 기본값 변경 아님
+gzip 또는 zstd 묶음을 쓰는 `domain-bundles-v1` 스냅샷은 계속 읽습니다. 예전에는 내부 adapter 옵션이 이 형식을 썼지만, 어떤 명령이나 도구로도 선택할 수 없어 쓰기 코드를 제거했습니다. 일반적인 완전한 새 스냅샷은 위의 v3를 쓰며, `snapshotLayout: "whole"`은 전체 파일 저장을 유지합니다. 기존 ID·JSON/gzip 원문·Git 객체·과거 byte pin을 다시 쓰지 않습니다.
 
-내부 로컬 어댑터의 명시적 `snapshotLayout: "domain-bundles-v1"` 시험은 유지합니다. 일반적인 완전한 스냅샷은 위의 flat v2를 쓰며, `snapshotLayout: "whole"`은 전체 파일 저장을 유지합니다. 기존 ID·JSON/gzip 원문·Git 객체·과거 byte pin을 다시 쓰지 않으며 사용자 pin/save/승인 절차를 추가하지 않습니다.
+Graph protocol 0.16은 이 배치와 별개이며 관계의 `logicalRelationId`, 근거에 민감한 `contentRevisionId`/`edgeId`, 정확한 `sourceSnapshotId` 관측을 분리합니다. 논리 신원에는 Project, 양 끝의 논리 신원과 연속성 세대/불확실성, 관계 종류·출처·권한·producer가 포함됩니다. 내용 revision은 실제 endpoint·근거·freshness·confidence도 보존합니다. snapshot을 직접 가리키는 관계는 그 정확한 endpoint를 따릅니다. 삭제 후 재생성, 다른 Session, 근거·confidence 변경을 같은 revision으로 합치지 않습니다. 기존 0.15 및 이전 형식의 원래 ID와 검증은 유지합니다.
 
-후보 Graph protocol 0.16은 관계의 `logicalRelationId`, 근거에 민감한 `contentRevisionId`/`edgeId`, 정확한 `sourceSnapshotId` 관측을 분리합니다. 논리 신원에는 Project, 양 끝의 논리 신원과 연속성 세대/불확실성, 관계 종류·출처·권한·producer가 포함됩니다. 내용 revision은 실제 endpoint·근거·freshness·confidence도 보존합니다. snapshot을 직접 가리키는 관계는 그 정확한 endpoint를 따릅니다. 삭제 후 재생성, 다른 Session, 근거·confidence 변경을 같은 revision으로 합치지 않습니다. 기존 0.15 및 이전 형식의 원래 ID와 검증은 유지합니다.
-
-작은 구성 문서가 최대 세 불변 묶음을 참조합니다. World 코드 사실/의미 분석, snapshot 관측 소속을 분리한 코드 그래프, 나머지 그래프 구성입니다. 전체 저장소 근거를 가진 Repository와 제품/결정 관계는 변경되는 구성에 남습니다. 결정만 바뀌면 코드 묶음을 재사용하고, 정확히 복원할 때 관측 소속을 다시 결합합니다. 노드마다 파일을 만들지 않습니다. `bundleEncoding: "zstd"`는 지원 runtime에서만 명시적으로 시험하며 미지원 시 설치하지 않습니다.
+v1 배치에서는 작은 구성 문서가 최대 세 불변 묶음을 참조합니다. World 코드 사실/의미 분석, snapshot 관측 소속을 분리한 코드 그래프, 나머지 그래프 구성입니다. 전체 저장소 근거를 가진 Repository와 제품/결정 관계는 변경되는 구성에 남습니다. 결정만 바뀌면 코드 묶음을 재사용하고, 정확히 복원할 때 관측 소속을 다시 결합합니다. 노드마다 파일을 만들지 않습니다. zstd 묶음을 읽으려면 runtime 지원이 필요하며, 없으면 알리고 설치하지 않습니다.
 
 코드 분석 결과는 이전에 검증된 World의 전체 입력 basis가 같을 때만 재사용합니다. Project·모든 scanner 사실·소스 범위/규칙·producer 버전·source relation 입력·관리 파일 제외가 포함됩니다. Canon/제품 관계와 연속성은 다시 계산합니다. 실제 재사용 여부를 진단 결과에 표시하며 mtime/크기나 코드 바이트만으로 판단하지 않습니다.
 
 reader는 구성·묶음의 Project/type/schema/producer, 관리 영역 내 정확한 주소, SHA-256·복원 길이를 확인합니다. 깊이·묶음 수·총 복원량은 제한하며 기존 512 MiB 저장 상한 안에서 복원합니다. 검증 재사용은 요청 내부의 불변 주소에만 묶습니다. 누락·손상은 해당 조회에서 실패하고 현재 내용으로 메우지 않습니다. 복원된 World/Graph는 기존 의미·구조 검증도 통과해야 합니다. 물리 원문 참조와 복원 내용 digest를 구분하며 P2 방향 권위를 만들지 않습니다.
 
-명시적 Git 후보와 결합하면 Git 구성 문서 + gzip domain 파일의 혼합 저장입니다. 모든 묶음이 Git 객체라는 의미가 아닙니다. 일반 조회·승인 시 자동 pack·삭제·ref 삭제·원격 접근은 없습니다. Git 실행 파일 부재는 `SNAPSHOT_GIT_EXECUTABLE_UNAVAILABLE`로 알리고 기존 파일 기반 읽기는 계속 동작합니다. 제품 폴더에 .git이 없어도 private 후보 저장은 가능합니다.
+private Git 구성 문서가 gzip domain 파일을 참조할 수도 있습니다. 이는 혼합 저장입니다. 모든 묶음이 Git 객체라는 의미가 아닙니다. 일반 조회·승인 시 자동 pack·삭제·ref 삭제·원격 접근은 없습니다. Git 실행 파일 부재는 `SNAPSHOT_GIT_EXECUTABLE_UNAVAILABLE`로 알리고 기존 파일 기반 읽기는 계속 동작합니다. 제품 폴더에 .git이 없어도 private 저장소가 있을 수 있습니다.
 
 ### typed 보존 참조 관측
 
@@ -145,17 +143,17 @@ reader는 구성·묶음의 Project/type/schema/producer, 관리 영역 내 정�
 
 이 typedClosure는 조회 순서의 관측이며 삭제 안전성 인증이 아닙니다. 명시 apply는 위의 별도 typed 삭제 의존성 검증과 일시 writer 수명을 사용합니다. 이 관측 결과만으로 삭제하지 않으며 Git ref와 원본 묶음은 보존합니다.
 
-private Git 저장은 자기 소유 store/staging 내부에 ignore를 새로 만듭니다. `!.gitkeep` 같은 상위 예외가 있어도 그 파일을 생략하지 않습니다. 중첩된 `*` 제외가 객체를 사용자 index 밖에 두기 때문입니다. 기존 ignore와 tracked 상태를 보존하며 stage/untrack을 수행하지 않습니다. 내부 객체는 복구 가치가 있는 보존 자료이며 disposable cache가 아닙니다.
+private Git 저장소는 만들어질 때의 ignore 파일을 유지합니다. 중첩된 `*` 제외가 `!.gitkeep` 같은 상위 예외가 있어도 객체를 사용자 index 밖에 둡니다. 내부 객체는 복구 가치가 있는 보존 자료이며 disposable cache가 아닙니다.
 
 정확한 source bundle pin은 기존 bundleKey·Project·schema·observation 검증기가 실제로 파싱한 같은 buffer의 raw digest를 사용합니다. 관측한 물리 바이트가 이 digest와 다르면 파일은 보존하되 미검증·부분 상태로 표시합니다. 경로를 전후로 다시 읽는 것만으로는 이 결합이나 ABA 치환 방지를 증명하지 못합니다. 이후 reader/writer 수명까지 인증하는 것은 아닙니다.
 
 ## 증분 규모 개선의 적용 범위
 
-명시적 whole-file gzip과 기존 domain-bundles-v1 읽기·쓰기 계약은 유지합니다. 전체 World/Graph hash·원문·Project·권한 검증은 줄이지 않습니다. 같은 관측의 변경 원문은 분석 후 누적하지 않으며, 재사용하는 이전 분석의 소유 검증은 유지합니다. 사용자 cache/save/pin/승인 절차나 daemon은 추가하지 않습니다.
+명시적 whole-file gzip과 기존 domain-bundles-v1 스냅샷 읽기는 유지합니다. 전체 World/Graph hash·원문·Project·권한 검증은 줄이지 않습니다. 같은 관측의 변경 원문은 분석 후 누적하지 않으며, 재사용하는 이전 분석의 소유 검증은 유지합니다. 사용자 cache/save/pin/승인 절차나 daemon은 추가하지 않습니다.
 
 다음은 위 coalesced v3 구현보다 앞선, 서로 다른 별도 실험의 기록이며 현재 기본 v3가 미채택이라는 뜻이 아닙니다.
 
-파일별 관계 재사용과 두 packed-chunk 형식은 별도 로컬 고정 후보에서 시험했습니다. 관계 재사용의 검증/복사 비용과 chunk의 전체 복원·파일 검사 비용 때문에 해당 측정에서 전체 지연이 증가해 활성 제품 경로에는 채택하지 않았습니다. 기존 domain 시험의 정확한 전체 codeAnalysisInputBasis 재사용은 유지합니다. 전체 탐색/해시·관계 생성·직렬화/검증·스냅샷 목록 및 Git namespace 검사 비용은 남아 있으며, 이 수정만으로 전체 파이프라인이 변경량에 비례한다고 하지 않습니다. 증분 분석 개선이 자동으로 이력·원문 이관이나 GC·ref 삭제를 실행하지 않으며, 명시적 storage-gc는 위의 별도 계약을 따릅니다.
+파일별 관계 재사용과 두 packed-chunk 형식은 별도 로컬 고정 후보에서 시험했습니다. 관계 재사용의 검증/복사 비용과 chunk의 전체 복원·파일 검사 비용 때문에 해당 측정에서 전체 지연이 증가해 활성 제품 경로에는 채택하지 않았습니다. 정확한 전체 codeAnalysisInputBasis 재사용은 유지합니다. 전체 탐색/해시·관계 생성·직렬화/검증·스냅샷 목록 및 Git namespace 검사 비용은 남아 있으며, 이 수정만으로 전체 파이프라인이 변경량에 비례한다고 하지 않습니다. 증분 분석 개선이 자동으로 이력·원문 이관이나 GC·ref 삭제를 실행하지 않으며, 명시적 storage-gc는 위의 별도 계약을 따릅니다.
 
 ### 요청 안에서의 private Git 읽기
 
