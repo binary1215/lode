@@ -82,6 +82,7 @@ function checkNames(body) {
   const name = /^ {4}name: (.+)$/m.exec(body)[1];
   const matrix = /^ {6}matrix:\n((?: {8}.*(?:\n|$))+)/m.exec(body)?.[1];
   if (!matrix) return [name];
+  assert.doesNotMatch(matrix, /^ {8}exclude:/m, `This test does not read "exclude" in a job matrix; extend checkNames for "${name}"`);
   let entries = [{}];
   for (const [, key, values] of matrix.matchAll(/^ {8}([a-z_]+): \[(.+)\]$/gm)) {
     entries = entries.flatMap((entry) => values.split(",").map((value) => ({ ...entry, [key]: value.trim() })));
@@ -97,7 +98,7 @@ test("the workflow still reports every status check that main requires", () => {
   assert.deepEqual(
     missing,
     [],
-    `No job reports these checks, which the repository rule on main requires: ${missing.join("; ")}. ` +
+    `No job reports these checks, or this test cannot read how their name or matrix is written; the repository rule on main requires them: ${missing.join("; ")}. ` +
       "No pull request can merge without them. Change the rule on GitHub before the job name; this test reads only files and cannot see the rule. " +
       `Reported: ${reported.join("; ")}`,
   );
