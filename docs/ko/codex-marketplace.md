@@ -26,7 +26,7 @@ plugins/lode-agent-core/<verified distribution files>
 플러그인 디렉터리는 불변 사용자 배포에 쓰이는 것과 동일한 허용 목록 파일 집합으로
 빌드됩니다. `.git`, `test`, `node_modules`, 로컬 개발자 `dist`, 임시 트리와 캐시는
 제외됩니다. 그런 다음 CI는 다섯 개 매트릭스 아티팩트를 하나의 검증된 `dist/`
-번들로 조립합니다. 모든 대상은 플러그인 버전과 소스 커밋이 일치해야 하며 worker,
+번들로 조립합니다. 모든 대상은 플러그인 버전과 소스 커밋이 일치해야 하며
 supervisor 및 읽기 전용 ArcadeDB bridge 매니페스트 검사를 통과해야 합니다. 누락되거나
 불필요한 대상, 서로 다른 커밋이 섞인 대상, 다이제스트가 유효하지 않은 대상이 있으면
 게시가 중단됩니다. `distribution-manifest.json`은 모든 소스 및 네이티브 파일을

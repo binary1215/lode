@@ -28,7 +28,7 @@ allowlist used by the Codex marketplace. It excludes Git metadata, tests,
 development-only goals and fixtures, local build output, temporary trees,
 caches, and credentials. CI then overlays the exact five verified build-matrix
 targets. Each target must share the plugin version and source commit and pass
-the worker, supervisor, and read-only ArcadeDB bridge integrity contracts. The
+the supervisor and read-only ArcadeDB bridge integrity contracts. The
 original verified manifest, including every native byte, is retained as
 `.lode-source-distribution-manifest.json` to bind source release lineage.
 

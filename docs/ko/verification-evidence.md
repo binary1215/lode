@@ -51,7 +51,7 @@ provider/model, 저장소 revision, 작업, 권한, 외부 의존성 조건에�
 디렉터리 단위 trigger는 소스, 테스트, native 코드, 문서, 배포 입력을 포함합니다.
 전체 JavaScript suite는 release와 두 marketplace의 독립적인 선행 조건입니다.
 Cross-build는 대상 실행 파일을 준비하며, Windows와 macOS 작업은 별도로 설치,
-native health, 소유 프로세스 정리, rollback과 uninstall smoke를 실행합니다.
+doctor, native 감독, 소유 프로세스 정리, rollback과 uninstall smoke를 실행합니다.
 
 CI 결과, 로컬 Windows 결과, cross-build, 실제 marketplace 설치, live provider
 동작은 각각 별도의 증거입니다. 작업 구성이 존재한다는 것만으로 통과한 실행이

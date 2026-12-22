@@ -28,7 +28,7 @@ plugins/lode-agent-core/<allowlisted distribution files>
 먼저 준비하고 검증합니다. Git 메타데이터, 테스트, 개발 전용 목표와 fixture, 로컬
 빌드 출력, 임시 트리, 캐시 및 자격 증명은 제외됩니다. 이어서 CI는 정확히 다섯 개의
 검증된 빌드 매트릭스 대상을 덧씌웁니다. 각 대상은 동일한 플러그인 버전과 소스
-커밋을 공유하고 worker, supervisor 및 읽기 전용 ArcadeDB bridge 무결성 계약을
+커밋을 공유하고 supervisor 및 읽기 전용 ArcadeDB bridge 무결성 계약을
 통과해야 합니다. 모든 네이티브 바이트를 포함한 원래의 검증된 매니페스트는 소스
 릴리스 계보를 바인딩하기 위해 `.lode-source-distribution-manifest.json`으로
 보존됩니다.

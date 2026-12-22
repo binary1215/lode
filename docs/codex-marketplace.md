@@ -24,7 +24,7 @@ The plugin directory is built from the same allowlisted file set used by the
 immutable user distribution. It excludes `.git`, `test`, `node_modules`, local
 developer `dist`, temporary trees, and caches. CI then assembles the five matrix
 artifacts into one verified `dist/` bundle. Every target must match the plugin
-version and source commit and must pass its worker, supervisor, and read-only
+version and source commit and must pass its supervisor and read-only
 ArcadeDB bridge manifest checks; a missing, extra, mixed-commit, or digest-invalid
 target stops publication. `distribution-manifest.json` hashes every source and
 native file, and the branch marker binds the marketplace name, plugin
