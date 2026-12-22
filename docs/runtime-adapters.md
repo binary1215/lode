@@ -853,7 +853,7 @@ npm run verify:runtime-adapters
 npm run verify:runtime-lifecycle
 ```
 
-The explicit live verifier is intentionally separate from normal regression because it performs real provider model calls and one isolated workspace write. It requires a built, integrity-verified native supervisor and deliberate opt-in. It defaults to `run-only`, which skips the already conformed Session; `session-and-run` retains the fuller regression path. The mode selects coverage rather than imposing a product-level model-call quota. The legacy `LODE_AGENT_LIVE_CODEX_E2E` names remain accepted for compatibility:
+The explicit live verifier is intentionally separate from normal regression because it performs real provider model calls and one isolated workspace write. It requires a built, integrity-verified native supervisor and deliberate opt-in. It defaults to `run-only`, which skips the already conformed Session; `session-and-run` retains the fuller regression path. The mode selects coverage rather than imposing a product-level model-call quota. The legacy `LODE_AGENT_LIVE_CODEX_E2E` names remain accepted for compatibility, and so is the `HEAD_AGENT_` spelling of each name; if both spellings of one name are set to different values, the verifier refuses to start:
 
 ```text
 LODE_AGENT_LIVE_RUNTIME_E2E=1 LODE_AGENT_LIVE_RUNTIME=codex LODE_AGENT_LIVE_RUNTIME_E2E_MODE=run-only npm run verify:live-runtime
