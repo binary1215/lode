@@ -17,7 +17,12 @@ import { withProjectMutation } from "../storage/project-mutation-lock.mjs";
 import { buildRuntimeVersionEvidence } from "../runtime/runtime-machine-execution.mjs";
 import { resolveReadOnlyRuntimeExecutableTarget } from "../runtime/runtime-machine-discovery.mjs";
 import { buildRuntimeProtocolEvidence, buildRuntimeProjectBinding, readRuntimeRootHelp } from "../runtime/runtime-protocol-evidence.mjs";
-import { buildRuntimeInvocationAuthorization, readRuntimeInvocationAuthorization, reconcileWorkerMember } from "../runtime/runtime-invocation-lifecycle.mjs";
+import {
+  isRuntimeEffort,
+  buildRuntimeInvocationAuthorization,
+  readRuntimeInvocationAuthorization,
+  reconcileWorkerMember,
+} from "../runtime/runtime-invocation-lifecycle.mjs";
 import { resolveRuntimeOperationalStateRoot } from "../runtime/runtime-execution-lease.mjs";
 import { captureWorkerSourceBasis } from "./worker-source-basis.mjs";
 import { captureWorkerWriteBasis } from "./worker-patch-basis.mjs";
@@ -34,6 +39,7 @@ import {
   buildClaudeFreshProposalPolicyPlan,
   verifyClaudeFreshProposalPolicyPlan,
   assertClaudeFreshProposalPolicy,
+  CLAUDE_EFFORT_OPTION,
   claudeRecipeSurfaceMissing,
   discoverClaudeExecutable,
   isClaudeModelId,
@@ -114,6 +120,7 @@ function normalize(input, { hostRuntime = null } = {}) {
     "sourcePaths",
     "proposalPaths",
     "model",
+    "effort",
     "runtime",
     "timeoutMs",
     "instructionScope",
@@ -149,6 +156,8 @@ function normalize(input, { hostRuntime = null } = {}) {
   }
   if (runtime === "claude" && input.contextMode === "native-prefix")
     fail("Native-prefix preparation is a Codex-only contract; the Claude backend runs fresh proposals only.", "LOCAL_WORKER_BACKEND_UNAVAILABLE");
+  if (input.effort !== undefined && !isRuntimeEffort(input.effort))
+    fail("A worker effort is a short lowercase name (letters, digits and hyphens, at most 32 characters); omit it to use the provider's default.");
   if (input.contextMode !== undefined && !["fresh", "native-prefix"].includes(input.contextMode)) fail("Unsupported worker context mode.");
   if (
     input.contextMode === "native-prefix" &&
@@ -165,6 +174,7 @@ function normalize(input, { hostRuntime = null } = {}) {
     sourcePaths: input.sourcePaths ?? [],
     proposalPaths: input.proposalPaths ?? [],
     model: input.model,
+    ...(input.effort === undefined ? {} : { effort: input.effort }),
     runtime,
     timeoutMs: input.timeoutMs ?? 60000,
     instructionScope: input.instructionScope ?? "selected-only",
@@ -238,6 +248,7 @@ function readPreparedUnlocked(file, root, projectId, sessionId, runId, request =
     verifyClaudeFreshProposalPolicyPlan(record.policy);
     if (record.request.runtime !== "claude" || record.policy.wireModel !== record.request.model) fail("Prepared Claude policy differs from its request.");
   } else verifyCodexFreshProposalPolicyPlan(record.policy);
+  if (record.policy.effort !== record.request.effort) fail("Prepared policy effort differs from its request.");
   const destination = location(root, projectId, sessionId, runId, record.request.taskKey, false, originalFormat(record.projectBinding));
   if (file !== destination.file && file !== basisFile(destination, record.sourceBasis, record.proposalBasis))
     fail("Preparation file does not match its exact member/basis.");
@@ -386,6 +397,7 @@ async function prepareLocalBoundedWorkerInternal(
           executablePath: target.executablePath,
           environment: fixture ? { HOME: fixture.claudeHome, USERPROFILE: fixture.claudeHome } : hostEnvironment,
           wireModel: request.model,
+          effort: request.effort,
           evidenceMode: fixture ? "protocol-fixture" : "actual-provider",
           ...(claudeDiscovery ? { executableSource: claudeDiscovery.source, pathPassedOver: claudeDiscovery.pathPassedOver } : {}),
         })
@@ -394,6 +406,7 @@ async function prepareLocalBoundedWorkerInternal(
           codexHome,
           model: `openai/${request.model}`,
           wireModel: request.model,
+          effort: request.effort,
           evidenceMode: fixture ? "protocol-fixture" : "actual-provider",
           approvedGlobalInstructionDigests: selectedInstructions(codexHome, request.instructionScope),
         });
@@ -429,6 +442,13 @@ async function prepareLocalBoundedWorkerInternal(
         signal,
         onProcess,
         verifyInventory: true,
+      }).catch((cause) => {
+        if (cause.code === "LOCAL_WORKER_EFFORT_UNAVAILABLE")
+          fail(
+            "The installed Codex build does not show model_reasoning_effort in its effective config, so the requested effort cannot be passed on; prepare the worker without an effort.",
+            cause.code,
+          );
+        throw cause;
       });
     }
     let observerFailure;
@@ -477,6 +497,11 @@ async function prepareLocalBoundedWorkerInternal(
       if (observerFailure) throw observerFailure;
       const evidenced = observation.probeOutcomes.find((item) => item.name === "root-help");
       if (help.outcome.status !== "verified" || help.outcome.outputDigest !== evidenced?.outputDigest) fail("The Claude Code help changed during preparation.");
+      if (request.effort !== undefined && claudeRecipeSurfaceMissing(help.text, [CLAUDE_EFFORT_OPTION]).length)
+        fail(
+          `The installed Claude Code help does not show ${CLAUDE_EFFORT_OPTION}, so the requested effort cannot be passed on; update Claude Code or prepare the worker without an effort.`,
+          "LOCAL_WORKER_EFFORT_UNAVAILABLE",
+        );
       const missing = claudeRecipeSurfaceMissing(help.text);
       if (missing.length)
         fail(`The installed Claude Code help does not show every recipe option (missing: ${missing.join(", ")}).`, "LOCAL_WORKER_BACKEND_UNAVAILABLE");
@@ -535,6 +560,7 @@ async function prepareLocalBoundedWorkerInternal(
     role: request.role,
     authorizationId: built.authorization.authorizationId,
     model: request.model,
+    ...(request.effort === undefined ? {} : { effort: request.effort }),
     runtime: request.runtime,
     sourceCount: record.sourceBasis.length,
     proposalTargetCount: record.proposalBasis.length,
@@ -569,7 +595,7 @@ function authorizationInput(record) {
   return {
     root,
     runtime: request.runtime,
-    runtimeSelection: { model: policy.model },
+    runtimeSelection: { model: policy.model, ...(policy.effort === undefined ? {} : { effort: policy.effort }) },
     workspaceMode: "read-only",
     scope: record.runId ? { kind: "run" } : { kind: "session", request: request.task },
     protocolEvidence,

@@ -5,6 +5,10 @@ import readline from "node:readline";
 import { buildCodexFreshProposalPolicyPlan } from "../../scripts/lib/runtime/runtime-codex-proposal-policy.mjs";
 const scenario = process.argv[2] || "normal";
 const policy = buildCodexFreshProposalPolicyPlan({ executablePath: fs.realpathSync(process.execPath), codexHome: process.env.CODEX_HOME, evidenceMode: "protocol-fixture" });
+// Present only when an effort was requested: the real startup arguments follow
+// the scenario, and this peer reports what they carry, as the real build does.
+const effortArgument = process.argv.slice(3).find((value) => value.startsWith("model_reasoning_effort="));
+const effort = effortArgument === undefined ? undefined : JSON.parse(effortArgument.slice(effortArgument.indexOf("=") + 1));
 if (scenario === "environment-check") {
   if (["NODE_OPTIONS", "OPENAI_API_KEY", "OPENAI_BASE_URL", "CODEX_CONFIG", "CODEX_RS_LOG"].some(key => process.env[key] !== undefined)
     || process.env.CODEX_INTERNAL_APP_SERVER_REMOTE_CONTROL_DISABLED !== "1") process.exit(12);
@@ -117,6 +121,7 @@ lines.on("line", line => {
   if (frame.method === "config/read") {
     const config = structuredClone(policy.startupConfig);
     if (prefixMode) config.show_raw_agent_reasoning = scenario === "prefix-raw-config-drift";
+    if (effort !== undefined && scenario !== "effort-ignored") config.model_reasoning_effort = effort;
     if (scenario === "enabled-mcp") config.mcp_servers.unapproved = { enabled: true };
     return reply(frame.id, { config, origins: {}, layers: null });
   }
@@ -168,6 +173,8 @@ lines.on("line", line => {
       source: "appServer", status: { type: "idle" }, turns: [], forkedFromId: null, parentThreadId: null, path: null };
     const response = { thread, cwd: process.cwd(), runtimeWorkspaceRoots: [], model: params.model, modelProvider: params.modelProvider,
       approvalPolicy: "never", approvalsReviewer: "user", sandbox: { type: "readOnly", networkAccess: false }, instructionSources: [] };
+    // Codex 0.160.0 names the effort of a started thread here.
+    if (effort !== undefined && scenario !== "effort-unnamed") response.reasoningEffort = scenario === "effort-thread-mismatch" ? null : effort;
     if (prefixMode) {
       if (params.ephemeral !== false || params.historyMode !== "legacy" || JSON.stringify(params.dynamicTools) !== "[]") throw new Error("source recipe mismatch");
       thread.ephemeral = false; thread.historyMode = "legacy"; seedResponse = structuredClone(response);

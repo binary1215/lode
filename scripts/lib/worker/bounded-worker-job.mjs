@@ -741,6 +741,10 @@ export function readBoundedWorkerJob({ root = ".", authorizationId } = {}, { onP
       receiptId: record.receipt.receiptId,
       draftId: record.draft.draftId,
       actualProviderInvoked: record.receipt.providerBoundary.actualProviderInvoked,
+      // The requested effort beside its model; the provider reports neither back here.
+      ...(authorization.runtimeSelection?.effort === undefined
+        ? {}
+        : { model: authorization.runtimeSelection.model, effort: authorization.runtimeSelection.effort }),
     },
   };
 }

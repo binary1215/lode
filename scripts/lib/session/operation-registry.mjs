@@ -2885,6 +2885,12 @@ export const OPERATIONS = Object.freeze([
           project_root: { type: "string", minLength: 1 },
           task: { type: "string", minLength: 1 },
           model: { type: "string", minLength: 1 },
+          effort: {
+            type: "string",
+            pattern: "^[a-z][a-z0-9-]{0,31}$",
+            description:
+              "Optional reasoning effort. Lode checks the shape and passes the value through without validating its meaning; the provider decides which values exist. Refused when it cannot be passed on, never dropped.",
+          },
           task_key: { type: "string", pattern: "^[a-z][a-z0-9-]{0,95}$" },
           role: { type: "string", enum: ["developer", "coder", "reviewer"] },
           outcome: { type: "string", minLength: 1 },
@@ -2924,6 +2930,7 @@ export const OPERATIONS = Object.freeze([
       flags: [
         "context",
         "context-mode",
+        "effort",
         "input",
         "instruction-scope",
         "model",
@@ -2947,6 +2954,7 @@ export const OPERATIONS = Object.freeze([
           "source",
           "propose",
           "model",
+          "effort",
           "runtime",
           "timeout-ms",
           "instruction-scope",
@@ -2967,6 +2975,7 @@ export const OPERATIONS = Object.freeze([
                 sourcePaths: options.source ? options.source.split(",") : [],
                 proposalPaths: options.propose ? options.propose.split(",") : [],
                 model: options.model,
+                effort: options.effort,
                 runtime: options.runtime,
                 timeoutMs: options["timeout-ms"] == null ? undefined : Number(options["timeout-ms"]),
                 instructionScope: options["instruction-scope"],

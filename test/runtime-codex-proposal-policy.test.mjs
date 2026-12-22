@@ -269,3 +269,40 @@ test("historical structural verification does not bind a retained policy to the 
   retained.startupConfig.compact_prompt = "unselected historical prompt";
   assert.throws(() => verifyCodexFreshProposalPolicyPlan(retained));
 });
+
+test("a Codex plan without an effort keeps its exact bytes; with one it records and passes model_reasoning_effort", (t) => {
+  const { codexHome, policy } = fixture(t);
+  const build = (options) =>
+    buildCodexFreshProposalPolicyPlan({ executablePath: fs.realpathSync(process.execPath), codexHome, evidenceMode: "protocol-fixture", ...options });
+  // Taken from the tree before the option existed; only what names this machine
+  // (paths, the home's digest, the Node executable's identity) is replaced.
+  const portable = JSON.stringify({ ...policy, executableIdentity: "MACHINE", codexHomeDigest: "MACHINE" }, (_, value) =>
+    typeof value === "string" && path.isAbsolute(value) ? "PATH" : value,
+  );
+  assert.equal(hash(portable), "91c8a8e7bd473603ee3e246df7a8c4ec79c51f09cb4888f20c1ba94a362c13dc");
+  assert.deepEqual(build({ effort: undefined }), policy);
+  assert.ok(!Object.hasOwn(policy, "effort") && !Object.hasOwn(policy.startupConfig, "model_reasoning_effort"));
+
+  const chosen = build({ effort: "some-new-level" });
+  assert.equal(chosen.effort, "some-new-level");
+  const args = codexFreshProposalStartupArguments(chosen);
+  assert.deepEqual(
+    args.filter((value) => value.startsWith("model_reasoning_effort")),
+    ['model_reasoning_effort="some-new-level"'],
+  );
+  assert.equal(args.length, codexFreshProposalStartupArguments(policy).length + 2);
+  assert.deepEqual(verifyCodexFreshProposalPolicyPlan(copy(chosen)), chosen);
+  const { effort, ...dropped } = chosen;
+  for (const edited of [dropped, { ...chosen, effort: "low" }, { ...policy, effort }, { ...chosen, effort: "High" }])
+    assert.throws(() => verifyCodexFreshProposalPolicyPlan(edited), { code: "CODEX_FRESH_PROPOSAL_POLICY_CONFLICT" });
+  for (const invalid of ["", "High", "two words", '"', "x".repeat(33), null, 3])
+    assert.throws(() => build({ effort: invalid }), { code: "CODEX_FRESH_PROPOSAL_POLICY_CONFLICT" }, String(invalid));
+
+  // A build that ignores the key is refused; it never runs at another effort.
+  const config = copy(chosen.startupConfig);
+  assert.equal(assertCodexFreshProposalEffectiveConfig({ policy: chosen, response: { config } }).verified, true);
+  for (const reported of [undefined, null, "low"])
+    assert.throws(() => assertCodexFreshProposalEffectiveConfig({ policy: chosen, response: { config: { ...config, model_reasoning_effort: reported } } }), {
+      code: "LOCAL_WORKER_EFFORT_UNAVAILABLE",
+    });
+});

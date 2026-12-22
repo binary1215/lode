@@ -27,6 +27,7 @@ function wireProblem() {
   if (value("--tools") !== "" || value("--setting-sources") !== "") return "tools or setting sources not empty";
   if (value("--mcp-config") !== JSON.stringify({ mcpServers: {} })) return "mcp config not empty";
   if (!/^claude-/.test(value("--model") || "")) return "model";
+  if (value("--effort") !== settings.expectEffort) return "effort";
   if (!(value("--system-prompt") || "").startsWith("You are a bounded patch-proposal worker.")) return "system prompt";
   if (args.includes("--dangerously-skip-permissions") || args.includes("--allowedTools")) return "forbidden flag";
   let schema;
