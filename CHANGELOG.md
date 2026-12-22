@@ -26,14 +26,16 @@ Host/MCP reload.
 - The current request, constraints and cancellations come before memory, and
   memory never replaces a protected decision. The Skill says when to add an
   item and when to remove one.
-- A conversation is given the memory as plain text when it starts, is cleared
-  or is compacted. A resumed or forked conversation and a subagent get none.
-  Without memory items the start output is what it was before. When no Session
-  is selected and the Project has exactly one Session, that Session's items are
+- A Claude Code or Codex conversation is given the memory as plain text when it
+  starts, is cleared or is compacted; a resumed or forked conversation already
+  holds it and gets nothing again. OpenCode has no such moments and receives
+  the memory with every request. A subagent gets none on any Host. Without
+  memory items the start output is what it was before. When no Session is
+  selected and the Project has exactly one Session, that Session's items are
   delivered too, under a heading that names it; this selects nothing. With two
-  or more Sessions only the Project items are delivered. OpenCode receives the
-  memory with every request. The delivery only reads: if anything fails, the
-  conversation starts without memory and without an error.
+  or more Sessions only the Project items are delivered. The delivery only
+  reads: if anything fails, the conversation starts without memory and without
+  an error.
 - An export carries the Project's memory and the selected Session's, and its
   result names the files. Import never merges two memory files and never
   replaces one: into a Project that already exists, the Project's memory stays
