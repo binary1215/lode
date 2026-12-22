@@ -85,11 +85,6 @@ export function coreContract() {
       "compute-adapter-contract",
       "worker-protocol-contract",
       "javascript-reference-compute-adapter",
-      "go-worker-stdio-transport",
-      "go-worker-distribution-manifest",
-      "native-worker-integrity-verification",
-      "native-worker-bounded-process-lifecycle",
-      "native-worker-javascript-fallback",
       "compute-backend-conformance",
       "repository-scan-compute-operation",
       "go-repository-scan-conformance-candidate",
@@ -133,7 +128,6 @@ export function coreContract() {
       "general-authorized-relationship-promotion",
       "compute-backed-graph-and-context-operations",
       "go-repository-scan-production-selection",
-      "native-worker-descendant-tree-supervision",
       "ast-accurate-semantic-call-graph",
       "live-runtime-state-probe",
       "provider-session-runtime-control",
@@ -245,7 +239,6 @@ export function coreContract() {
     (capability) =>
       !new Set([
         "runtime-descendant-tree-supervision",
-        "native-worker-descendant-tree-supervision",
         "actual-provider-runtime-event-normalization",
         "actual-provider-session-project-binding",
         "arcadedb-live-prepared-query-performance-evidence",
