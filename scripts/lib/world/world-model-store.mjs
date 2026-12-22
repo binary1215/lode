@@ -1,12 +1,6 @@
 import { verifyLooseSnapshotAddress } from "./snapshot-backend-reclamation.mjs";
 import { withSnapshotReferences, withSnapshotReferencesAsync } from "./snapshot-reference-lifetime.mjs";
-import {
-  DOMAIN_BUNDLE_LAYOUT,
-  SHARED_DOMAIN_LAYOUT,
-  CHUNKED_CODE_LAYOUT,
-  createSnapshotComposition,
-  hydrateSnapshotEntry,
-} from "./snapshot-domain-bundles.mjs";
+import { SHARED_DOMAIN_LAYOUT, CHUNKED_CODE_LAYOUT, createSnapshotComposition, hydrateSnapshotEntry } from "./snapshot-domain-bundles.mjs";
 import { GitSnapshotStore } from "./git-snapshot-store.mjs";
 import { storedSnapshotLocation, readSnapshotFile, writeStoredSnapshot, listStoredSnapshotIds } from "./snapshot-storage-codec.mjs";
 import fs from "node:fs";
@@ -64,18 +58,15 @@ export function assertWorldModelStoreAdapter(adapter) {
 }
 
 export class LocalJsonWorldModelStoreAdapter {
-  constructor({ projectRoot, storage = null, snapshotEncoding = "gzip", snapshotLayout, bundleEncoding = "gzip", gitOptions = {} }) {
+  constructor({ projectRoot, storage = null, snapshotEncoding = "gzip", snapshotLayout, gitOptions = {} }) {
     if (typeof projectRoot !== "string" || !projectRoot.trim()) fail("Local JSON adapter requires projectRoot.", "WORLD_MODEL_STORE_ROOT_REQUIRED");
     this.projectRoot = path.resolve(projectRoot);
     this.storage = storage;
     // Layout selection is not ownership verification. Unowned lower adapters
     // retain their whole-document contract; compositions still recheck owner.
-    if (snapshotLayout === undefined)
-      snapshotLayout = snapshotEncoding === "git" || !projectOwnsRecordedRoot(storage, this.projectRoot) ? "whole" : CHUNKED_CODE_LAYOUT;
-    if (!["whole", DOMAIN_BUNDLE_LAYOUT, SHARED_DOMAIN_LAYOUT, CHUNKED_CODE_LAYOUT].includes(snapshotLayout))
-      fail("Unknown snapshot layout.", "INVALID_SNAPSHOT_LAYOUT");
+    if (snapshotLayout === undefined) snapshotLayout = projectOwnsRecordedRoot(storage, this.projectRoot) ? CHUNKED_CODE_LAYOUT : "whole";
+    if (!["whole", SHARED_DOMAIN_LAYOUT, CHUNKED_CODE_LAYOUT].includes(snapshotLayout)) fail("Unknown snapshot layout.", "INVALID_SNAPSHOT_LAYOUT");
     this.snapshotLayout = snapshotLayout;
-    this.bundleEncoding = bundleEncoding;
     this.snapshotEncoding = snapshotEncoding;
     this.gitOptions = gitOptions;
     this.gitStore = () => new GitSnapshotStore({ projectRoot: this.projectRoot, storage: this.storage, ...this.gitOptions });
@@ -85,7 +76,7 @@ export class LocalJsonWorldModelStoreAdapter {
   describe() {
     return {
       contract: WORLD_MODEL_STORAGE_CONTRACT,
-      adapterKind: this.snapshotEncoding === "git" ? "local-git-snapshot-candidate" : "local-json",
+      adapterKind: "local-json",
       adapterVersion: this.adapterVersion,
       authority: "derived-evidence-only",
       rebuildable: true,
@@ -104,7 +95,7 @@ export class LocalJsonWorldModelStoreAdapter {
     return storedSnapshotLocation(
       this.projectRoot,
       path.join(this.projectRoot, formatForVerifiedOwner(this.storage).directory, "world-model", "snapshots", `${snapshotId(worldModelId)}.json`),
-      this.snapshotEncoding === "git" ? "gzip" : this.snapshotEncoding,
+      this.snapshotEncoding,
     );
   }
 
@@ -133,20 +124,8 @@ export class LocalJsonWorldModelStoreAdapter {
     if (existing) return { ...existing, created: false };
     // The storage adapter also accepts opaque documents; only complete typed
     // snapshots use the default composition. Their Core verifier is unchanged.
-    if (
-      this.snapshotLayout === DOMAIN_BUNDLE_LAYOUT ||
-      ([SHARED_DOMAIN_LAYOUT, CHUNKED_CODE_LAYOUT].includes(this.snapshotLayout) && document.temporalProvenanceGraph?.kind === "GraphSnapshot")
-    ) {
-      document = createSnapshotComposition({
-        root: this.projectRoot,
-        storage: this.storage,
-        document,
-        encoding: this.bundleEncoding,
-        layout: this.snapshotLayout,
-      }).document;
-    }
-    if (this.snapshotEncoding === "git") {
-      return hydrateSnapshotEntry({ root: this.projectRoot, storage: this.storage, entry: await this.gitStore().write(worldModelId, document) });
+    if ([SHARED_DOMAIN_LAYOUT, CHUNKED_CODE_LAYOUT].includes(this.snapshotLayout) && document.temporalProvenanceGraph?.kind === "GraphSnapshot") {
+      document = createSnapshotComposition({ root: this.projectRoot, storage: this.storage, document, layout: this.snapshotLayout }).document;
     }
     const written = writeStoredSnapshot({
       root: this.projectRoot,

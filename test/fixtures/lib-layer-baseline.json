@@ -99,7 +99,6 @@
     "world/project-graph.mjs -> session/session-work-evidence-original.mjs",
     "world/refresh-trigger.mjs -> head-core.mjs",
     "world/repository-scan.mjs -> runtime/compute-adapter.mjs",
-    "world/repository-scan.mjs -> worker/go-worker-adapter.mjs",
     "world/snapshot-backend-reclamation.mjs -> runtime/runtime-process-supervisor.mjs",
     "world/snapshot-deletion-closure.mjs -> runtime/execution-lineage.mjs",
     "world/snapshot-deletion-closure.mjs -> runtime/run-lineage.mjs",

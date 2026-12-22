@@ -37,11 +37,6 @@ function canonical(value) {
 }
 const codeKinds = new Set(["File", "FileRevision", "Symbol", "SymbolRevision", "Test", "TestRevision"]);
 const equal = (a, b) => JSON.stringify(canonical(a)) === JSON.stringify(canonical(b));
-function encode(raw, encoding) {
-  if (encoding === "gzip") return zlib.gzipSync(raw);
-  if (encoding === "zstd" && typeof zlib.zstdCompressSync === "function") return zlib.zstdCompressSync(raw);
-  fail("SNAPSHOT_BUNDLE_CODEC_UNAVAILABLE");
-}
 function bundleDirectory(root, storage) {
   return path.join(root, formatForVerifiedOwner(storage).directory, "snapshot-bundles");
 }
@@ -53,9 +48,8 @@ function put(context, domain, payload) {
   context.metrics.hashCount++;
   context.metrics.hashedBytes += raw.length;
   if (raw.length > SNAPSHOT_STORAGE_LIMITS.decodedBytes) fail("SNAPSHOT_STORAGE_LIMIT");
-  const sha256 = hash(raw),
-    suffix = context.encoding === "zstd" ? ".json.zst" : ".json.gz";
-  const file = safeSnapshotPath(context.root, path.join(bundleDirectory(context.root, context.storage), sha256 + suffix));
+  const sha256 = hash(raw);
+  const file = safeSnapshotPath(context.root, path.join(bundleDirectory(context.root, context.storage), sha256 + ".json.gz"));
   const ref = {
     kind: document.kind,
     schemaVersion: 1,
@@ -64,12 +58,12 @@ function put(context, domain, payload) {
     producer,
     sha256,
     byteLength: raw.length,
-    encoding: context.encoding,
+    encoding: "gzip",
     address: path.relative(context.root, file).replaceAll("\\", "/"),
   };
   assertProjectStorageUnchanged(context.storage);
   if (!fs.existsSync(file)) {
-    const encoded = encode(raw, context.encoding);
+    const encoded = zlib.gzipSync(raw);
     if (encoded.length > SNAPSHOT_STORAGE_LIMITS.compressedBytes) fail("SNAPSHOT_STORAGE_LIMIT");
     try {
       atomicCreateArtifact(file, encoded);
@@ -159,13 +153,12 @@ function readBundle(context, ref, depth) {
   context.cache.set(key, value.payload);
   return value.payload;
 }
-function contextFor(root, storage, encoding = "gzip") {
+function contextFor(root, storage) {
   if (!storage?.projectId || fs.realpathSync(root) !== storage.projectRoot) fail("SNAPSHOT_BUNDLE_OWNER_REQUIRED");
   assertProjectStorageUnchanged(storage);
   return {
     root,
     storage,
-    encoding,
     maxBundles: 8,
     chunked: false,
     addresses: new Map(),
@@ -265,9 +258,9 @@ function joinGraphParts(context, composition, depth, strict = false) {
     edges: merge(composition.edgeOrder, composition.otherEdges, code.edges),
   };
 }
-function createSnapshotCompositionUncoordinated({ root, storage, document, encoding = "gzip", layout = DOMAIN_BUNDLE_LAYOUT }) {
-  if (![DOMAIN_BUNDLE_LAYOUT, SHARED_DOMAIN_LAYOUT, CHUNKED_CODE_LAYOUT].includes(layout)) fail("INVALID_SNAPSHOT_LAYOUT");
-  const context = contextFor(root, storage, encoding),
+function createSnapshotCompositionUncoordinated({ root, storage, document, layout }) {
+  if (![SHARED_DOMAIN_LAYOUT, CHUNKED_CODE_LAYOUT].includes(layout)) fail("INVALID_SNAPSHOT_LAYOUT");
+  const context = contextFor(root, storage),
     world = document.kind !== "GraphSnapshot" && (document.kind === "RepositoryWorldModel" || Boolean(document.worldModelId));
   context.chunked = layout === CHUNKED_CODE_LAYOUT;
   if (context.chunked) context.maxBundles = 512;
@@ -276,7 +269,6 @@ function createSnapshotCompositionUncoordinated({ root, storage, document, encod
   if (!graph || graph.kind !== "GraphSnapshot" || graph.projectId !== storage.projectId || document.projectId !== storage.projectId)
     fail("INVALID_SNAPSHOT_BUNDLE_INPUT");
   const graphParts = splitGraphParts(context, graph);
-  const graphRef = layout !== DOMAIN_BUNDLE_LAYOUT ? graphParts : put(context, "graph-composition", graphParts);
   let code = null;
   if (world) {
     const codePayload = {
@@ -307,8 +299,8 @@ function createSnapshotCompositionUncoordinated({ root, storage, document, encod
   return {
     document: {
       kind: "SnapshotComposition",
-      schemaVersion: context.chunked ? 3 : layout === SHARED_DOMAIN_LAYOUT ? 2 : 1,
-      producer: context.chunked ? chunkProducer : layout === SHARED_DOMAIN_LAYOUT ? flatProducer : producer,
+      schemaVersion: context.chunked ? 3 : 2,
+      producer: context.chunked ? chunkProducer : flatProducer,
       projectId: storage.projectId,
       [world ? "worldModelId" : "graphSnapshotId"]: snapshotId,
       snapshotKind: world ? "world-model" : "graph-snapshot",
@@ -316,7 +308,7 @@ function createSnapshotCompositionUncoordinated({ root, storage, document, encod
       reconstructedSha256: hash(reconstructed),
       body: world ? body : null,
       code,
-      graph: graphRef,
+      graph: graphParts,
     },
     metrics: context.metrics,
   };
