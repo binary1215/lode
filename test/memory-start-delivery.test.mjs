@@ -8,6 +8,7 @@ import { MEMORY_LIMITS, addMemory } from "../scripts/lib/session/bounded-memory.
 import { createSessionHostAdapter } from "../scripts/lib/session/session-host-adapter.mjs";
 import { MAX_CONTEXT_CHARACTERS, startupProjection } from "../scripts/lib/session/session-host-context-projection.mjs";
 import { nativeClearHandoffPending } from "../scripts/lib/session/session-clear-handoff.mjs";
+import { appendUserPromptReference } from "../scripts/lib/session/user-prompt-reference.mjs";
 import { updateProjectDirection } from "../scripts/lib/session/project-direction.mjs";
 import { withProjectMutation } from "../scripts/lib/storage/project-mutation-lock.mjs";
 import { observeNativeHook } from "../scripts/lib/session/native-session-observations.mjs";
@@ -143,6 +144,7 @@ test("memory arrives whole when the rest of the start context fills its limit", 
     assert(alone.length > limit - memory.length, `${runtime}: the rest alone (${alone.length}) leaves no room for memory`);
     assert(text.endsWith("\n\n" + memory), `${runtime}: memory is whole and last`);
     assert(text.length <= limit, `${runtime}: ${text.length} of ${limit}`);
+    assert.equal(appendUserPromptReference(text, "r".repeat(limit - text.length), limit), text, "a prompt reference without room is left out, not memory");
     const rest = JSON.parse(text.slice(0, -(memory.length + 2)));
     assert.equal(rest.logicalSessionId, f.session.sessionId);
     assert.equal(rest.currentProjectDirection.input.cancelledActions[0].length, 3000, "current direction still fits");
