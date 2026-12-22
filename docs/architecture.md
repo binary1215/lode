@@ -125,6 +125,13 @@ exact fields while exposing current common direction separately; it cannot undo
 a later shared constraint or cancelled action. The record grants no execution
 authorization.
 
+Two kinds of text in the Project folder belong to the user and can be edited by
+hand: `.lode/instructions/project.md`, and the bounded memory in `.lode/memory.md`
+and in `memory.md` beside each Session record. They are not hash-tracked, and
+exports carry them. Lode writes memory through its memory operations and delivers
+it at conversation start; it does neither for `project.md`. See
+[Session work context](session-work-context.md).
+
 `lode_project_graph` queries a bounded P4 observation index and optional retained
 World layer. Work and Product views reference common originals. Results retain
 basis/revision, integrity, freshness, coverage, provenance and candidate/rejection

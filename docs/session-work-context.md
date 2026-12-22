@@ -11,7 +11,8 @@ This is not transcript recovery or a guarantee that unsaved conversation survive
 
 Current common direction belongs to ProjectDirection. Session-local purpose,
 constraints and cancellations stay in explicit Session P2 direction: the existing
-Session purpose and latest checkpoint, not a shared Project update or P3 memory.
+Session purpose and latest checkpoint, not a shared Project update and not the
+memory described below.
 For example, a Session can retain “investigate locally, no network” in its purpose
 and explicit decisions, then replace an earlier rewrite proposal with “rewrite
 cancelled; explain only” in its current checkpoint. A sibling Session is unchanged.
@@ -23,7 +24,56 @@ otherwise unrepresented reasons, rejected alternatives, selected observations,
 pending work and uncertainty need a small Session-owned P3 Evidence original.
 Its historical suggestions cannot populate recovery fields or approve work.
 The new record has a distinct subtype under the existing Evidence plane, not a
-second direction store, history document, global memory database or daemon.
+second direction store, history document, database or daemon.
+
+## Memory
+
+Lode keeps a small memory in two text files. The next conversation is given it
+when it starts and follows it.
+
+| Layer | File | Room |
+| --- | --- | --- |
+| Session | `memory.md` in the Session's folder: `.lode/sessions/` for the default Session, `.lode/sessions/by-id/<session-id>/` for the others | 12 items, 2,500 characters, 300 per item |
+| Project | `.lode/memory.md` | 8 items, 1,200 characters, 250 per item |
+
+Projects that still use a `.head` folder keep both files there.
+
+It is for what a later conversation would otherwise get wrong:
+
+- your corrections and settled preferences;
+- options that were considered and rejected, with the reason;
+- pitfalls that the code does not show;
+- where to find lasting source documents.
+
+Progress, results and remaining work stay in checkpoints and work evidence.
+
+Two limits always hold:
+
+1. **What you say now comes first.** The current request and the current
+   constraints and cancellations come before memory. When they differ, Lode
+   follows your present words and corrects the memory.
+2. **Memory never replaces a protected decision.** A Product Canon review, a
+   ReviewDecision, a Conformance Finding disposition, or permission for an effect
+   that leaves the machine still needs your own current answer. Other agreements
+   in memory are reused while they remain valid, so you are not asked again.
+
+Each item is one line with its date, its text and where it comes from. Lode adds
+and removes items with `lode_memory_update` and reads them with `lode_memory_list`;
+on the command line these are `lode-agent memory add`, `memory remove` and
+`memory list`. A full layer refuses a new item: nothing is dropped or shortened
+to make room. A subagent can read the memory but not change it.
+
+You can edit the files by hand. Lode keeps every line it did not write itself. If
+an edit takes a file over its limit, the items that fit are delivered with a note
+saying how many are left out, and new items are refused until the file fits again.
+
+**Do not put secrets in them.** The files are ordinary text in the Project
+folder. They travel with the folder and with exports, and anyone who can edit the
+folder can edit them. No password, credential or token belongs there.
+
+Set the environment variable `LODE_AGENT_MEMORY` to `session` to leave the
+Project layer out, or to `none` to turn memory off. The default is `all`; an
+unknown value counts as `session`.
 
 ## A light preservation path
 

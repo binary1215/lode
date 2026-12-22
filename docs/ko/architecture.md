@@ -96,6 +96,13 @@ compare-and-swap으로 경합한 쓰기가 시각이나 마지막 쓰기만으�
 제공하므로 더 최신인 공통 제약이나 취소된 작업을 되돌리지 않습니다.
 방향 기록 자체가 실행 authorization을 부여하지도 않습니다.
 
+Project 폴더에는 사용자가 소유하고 손으로 고칠 수 있는 글이 두 가지 있습니다.
+`.lode/instructions/project.md`, 그리고 `.lode/memory.md`와 각 Session 기록 옆의
+`memory.md`에 있는 크기가 정해진 메모리입니다. 해시로 추적하지 않으며 내보내기에 함께
+담깁니다. Lode는 메모리 작업으로 메모리를 쓰고 대화가 시작될 때 전달합니다.
+`project.md`에는 둘 다 하지 않습니다.
+[Session 작업 맥락](session-work-context.md)을 참고하세요.
+
 `lode_project_graph`는 제한된 P4 관측 색인과 선택적 보존 World 층을 조회합니다.
 작업과 Product 관점은 공통 원본을 참조합니다. 관계 확장에서도 리비전·기준,
 무결성, 최신성, 확인 범위, 출처와 원래 후보·거절 상태를 유지합니다.

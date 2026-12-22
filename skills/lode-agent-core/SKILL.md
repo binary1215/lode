@@ -75,6 +75,12 @@ independent authorized work. Retained storage formats:
   Current user direction/cancellations and P2 take precedence over every Todo.
 - Common direction: read `lode_project_direction_read`; publish user direction
   with `lode_project_direction_update` and its exact basis (`expected_direction_id`).
+- Memory: follow the items given at the start, after the user's present words and
+  current constraints. Add one (`lode_memory_update`) when the user corrects you or
+  settles a preference, an option is rejected, or a pitfall shows; `scope: "project"`
+  only when every Session needs it. Remove or rewrite an item that is wrong, stale
+  or changed by the user. No secrets, and never a protected decision taken from
+  memory. See [Session work context](../../docs/session-work-context.md).
 - `lode_session_list` previews Sessions read-only; inspect partial/error coverage
   before concluding there is no unfinished work. See
   [existing work](references/project-discovery.md#existing-work-and-recorded-conclusions).
