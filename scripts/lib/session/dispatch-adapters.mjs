@@ -198,6 +198,7 @@ export function localWorkerInput(args, start = false) {
         source_paths: "sourcePaths",
         proposal_paths: "proposalPaths",
         model: "model",
+        effort: "effort",
         runtime: "runtime",
         timeout_ms: "timeoutMs",
         instruction_scope: "instructionScope",
@@ -442,29 +443,10 @@ export async function projectBundleFromMcp(name, args, signal, onExportScope = n
     if (typeof args.bundle_root !== "string" || !args.bundle_root.trim()) throw new Error("A bundle_root or explicit standalone handoff_file is required.");
     if (args.include_native_history !== undefined && typeof args.include_native_history !== "boolean")
       throw new Error("include_native_history must be boolean.");
-    const common = core.projectBundleSummary(
+    return core.projectBundleSummary(
       core.inspectProjectBundle({ bundleRoot: args.bundle_root, expectedBundleId: args.expected_bundle_id ?? null, signal, handoffOptions }),
+      { includeNativeHistory: args.include_native_history === true },
     );
-    if (!args.include_native_history) return common;
-    const native = await import("./project-native-transfer.mjs");
-    try {
-      return {
-        ...common,
-        nativeHistory: native.projectNativeTransferSummary(
-          native.readProjectNativeTransfer({ bundleRoot: args.bundle_root, expectedBundleId: common.bundleId, signal }),
-        ),
-      };
-    } catch (error) {
-      return {
-        ...common,
-        nativeHistory: {
-          status: "native-transfer-invalid",
-          isError: true,
-          primaryFailure: { code: error.code || "NATIVE_TRANSFER_READ_FAILED" },
-          ordinaryCoreBlocked: false,
-        },
-      };
-    }
   }
   if (name === "lode_project_bundle_export")
     return core.exportProjectBundle({
@@ -487,26 +469,4 @@ export async function projectBundleFromMcp(name, args, signal, onExportScope = n
     nextRead: { tool: publicToolName("lode_conversation_enter"), arguments: { project_root: result.targetRoot, session_id: result.selectedSessionId } },
     selectionScope: "exact-current-request-no-default-change",
   };
-}
-
-export async function projectNativeHistoryFromMcp(args, signal, nativeHistoryHost = null, onProcess) {
-  const allowed = ["action", "provider", "bundle_root", "expected_bundle_id", "native_home", "executable", "thread_ids", "runtime_root", "companion_paths"];
-  if (!args || typeof args !== "object" || Array.isArray(args) || Object.keys(args).some((key) => !allowed.includes(key)))
-    throw new Error("Unsupported native history arguments.");
-  if (typeof args.bundle_root !== "string" || !args.bundle_root.trim()) throw new Error("Native history requires one exact bundle location.");
-  return (await import("./project-native-history.mjs")).operateProjectNativeHistory({
-    action: args.action,
-    provider: args.provider,
-    bundleRoot: args.bundle_root,
-    expectedBundleId: args.expected_bundle_id ?? null,
-    nativeHome: args.native_home,
-    executable: args.executable,
-    threadIds: args.thread_ids,
-    root: args.runtime_root,
-    companionPaths: args.companion_paths ?? [],
-    nativeHistoryHost,
-    pluginRoot,
-    signal,
-    onProcess,
-  });
 }

@@ -14,13 +14,9 @@ import { compileContext, readContextCapsule } from "../scripts/lib/session/conte
 import { queryProjectGraph } from "../scripts/lib/world/project-graph.mjs";
 import { runCommand } from "../scripts/lode.mjs";
 import { inspectSnapshotPreservationClosure } from "../scripts/lib/world/snapshot-preservation-closure.mjs";
-import {
-  ensureProjectStorageIgnore,
-  GENERATED_STORAGE_IGNORE_RULES,
-  RETAINED_STORAGE_IGNORE_RULES,
-  ensureOwnedSnapshotStoreIgnore,
-} from "../scripts/lib/storage/project-storage-ignore.mjs";
+import { ensureProjectStorageIgnore, GENERATED_STORAGE_IGNORE_RULES, RETAINED_STORAGE_IGNORE_RULES } from "../scripts/lib/storage/project-storage-ignore.mjs";
 import { GitSnapshotStore, snapshotGitProcessStatus } from "../scripts/lib/world/git-snapshot-store.mjs";
+import { HistoricalGitSnapshotStore, HistoricalWorldModelStoreAdapter, HistoricalGraphProjectionAdapter } from "./helpers/historical-snapshot-writers.mjs";
 import zlib from "node:zlib";
 import { dispatch } from "../scripts/mcp-server.mjs";
 import { hydrateSnapshotComposition } from "../scripts/lib/world/snapshot-domain-bundles.mjs";
@@ -50,8 +46,8 @@ function fixture(t, options = {}) {
     root,
     storage,
     canon,
-    world: new LocalJsonWorldModelStoreAdapter({ projectRoot: root, storage, snapshotLayout: "domain-bundles-v1", ...options }),
-    graph: new LocalJsonGraphProjectionAdapter({ projectRoot: root, storage, snapshotLayout: "domain-bundles-v1", ...options }),
+    world: new HistoricalWorldModelStoreAdapter({ projectRoot: root, storage, snapshotLayout: "domain-bundles-v1", ...options }),
+    graph: new HistoricalGraphProjectionAdapter({ projectRoot: root, storage, snapshotLayout: "domain-bundles-v1", ...options }),
   };
 }
 const hash = (bytes) => crypto.createHash("sha256").update(bytes).digest("hex");
@@ -212,7 +208,7 @@ test("native zstd domain bundles reconstruct current and historical World withou
   assert.deepEqual((await readWorldModelForDiscovery({ root: f.root })).snapshot, first.snapshot);
   fs.writeFileSync(path.join(f.root, "module.py"), "def compute_value():\n    return 3\n");
   const second = await buildWorldModel({ root: f.root, storeAdapter: f.world, graphProjectionAdapter: f.graph });
-  assert.notEqual(second.snapshot.codeAnalysisInputBasis, first.snapshot.codeAnalysisInputBasis);
+  assert.notEqual(second.sourceDiagnostics.codeAnalysis.inputBasis, first.sourceDiagnostics.codeAnalysis.inputBasis);
   assert.equal(second.sourceDiagnostics.codeAnalysis.reused, false);
   assert.deepEqual((await readWorldModelSnapshot({ root: f.root, worldModelId: first.snapshot.worldModelId })).snapshot, first.snapshot);
 });
@@ -228,21 +224,16 @@ test("private Git optionality, Windows lock retry and owned ignore preserve user
   const baseline = await buildWorldModel({ root: f.root, storeAdapter: ordinary });
   assert.equal(events.length, 0);
   assert(baseline.file.endsWith(".gz"));
-  const unavailable = new GitSnapshotStore({ projectRoot: f.root, storage: f.storage, gitCommand: missingCommand, onProcess: (e) => events.push(e) });
+  const unavailable = new HistoricalGitSnapshotStore({ projectRoot: f.root, storage: f.storage, gitCommand: missingCommand, onProcess: (e) => events.push(e) });
   await assert.rejects(() => unavailable.write(baseline.snapshot.worldModelId, baseline.snapshot), { code: "SNAPSHOT_GIT_EXECUTABLE_UNAVAILABLE" });
   assert.deepEqual(snapshotGitProcessStatus(), []);
-  const store = new GitSnapshotStore({ projectRoot: f.root, storage: f.storage, onProcess: (e) => events.push(e) });
+  const store = new HistoricalGitSnapshotStore({ projectRoot: f.root, storage: f.storage, onProcess: (e) => events.push(e) });
   await store.ensure(store.context());
   const ignore = path.join(store.directory, ".gitignore");
   assert.match(fs.readFileSync(ignore, "utf8"), /not disposable cache/);
   const user = path.join(f.root, ".gitignore"),
     userText = "!keep-this.txt\n";
   fs.writeFileSync(user, userText);
-  const owned = path.join(path.dirname(store.directory), "snapshot-objects.git.00000000-0000-0000-0000-000000000000.staging");
-  fs.mkdirSync(owned);
-  assert.equal(ensureOwnedSnapshotStoreIgnore({ root: f.root, storage: f.storage, directory: owned }).status, "created");
-  assert.match(fs.readFileSync(path.join(owned, ".gitignore"), "utf8"), /\n\*\n/);
-  assert.equal(fs.readFileSync(user, "utf8"), userText);
   const lock = path.join(store.directory, store.ref(baseline.snapshot.worldModelId) + ".lock");
   fs.mkdirSync(path.dirname(lock), { recursive: true });
   fs.writeFileSync(lock, "synthetic owned lock");
@@ -425,7 +416,7 @@ test("new decision supersession and cancellation stay current while exact old Wo
 test("private Git cannot read planted global config or execute a planted reference transaction hook", async (t) => {
   const f = fixture(t),
     snapshot = (await buildWorldModel({ root: f.root, persist: false })).snapshot;
-  const store = new GitSnapshotStore({ projectRoot: f.root, storage: f.storage });
+  const store = new HistoricalGitSnapshotStore({ projectRoot: f.root, storage: f.storage });
   await store.ensure(store.context());
   fs.writeFileSync(path.join(store.directory, "disabled-global-config"), "this is intentionally invalid Git configuration\n");
   fs.mkdirSync(path.join(store.directory, "disabled-hooks"));
@@ -561,11 +552,6 @@ test("generated ignore respects disjoint exceptions and exact managed upgrade wi
       assert.equal(r.status, "preserved");
       assert.equal(r.reasonCode, "USER_IGNORE_RULES_TAKE_PRECEDENCE");
       assert.equal(fs.existsSync(file), false);
-      const nested = path.join(f.root, f.storage.directory, "snapshot-objects.git");
-      fs.mkdirSync(nested, { recursive: true });
-      const policy = ensureOwnedSnapshotStoreIgnore({ root: f.root, storage: f.storage, directory: nested });
-      assert.equal(policy.reasonCode, "USER_IGNORE_RULES_TAKE_PRECEDENCE");
-      assert.equal(fs.existsSync(path.join(nested, ".gitignore")), false);
       continue;
     }
     assert(r.rules.included.includes("/world-model/snapshots/"), exception);

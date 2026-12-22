@@ -10,7 +10,6 @@ import { resolveVerifiedProcessSupervisor } from "../../scripts/lib/runtime/runt
 export const NATIVE_FIXTURE_SETTINGS = Object.freeze({
   supervisorRoot: "LODE_AGENT_PROCESS_SUPERVISOR_FIXTURE_ROOT",
   fileEffectRoot: "LODE_AGENT_FILE_EFFECT_FIXTURE_ROOT",
-  goWorkerRoot: "LODE_AGENT_GO_WORKER_FIXTURE_ROOT",
   ownerCrashFixture: "LODE_AGENT_TEST_OWNER_CRASH_FIXTURE",
   terminalHoldRoot: "LODE_AGENT_TEST_TERMINAL_HOLD_FIXTURE_ROOT",
   codexHostDiscovery: "LODE_AGENT_TEST_CODEX_HOST_DISCOVERY",
@@ -41,7 +40,6 @@ export function testSetting(canonical, environment = process.env) {
 }
 
 export const supervisorFixtureRoot = (environment) => testSetting(NATIVE_FIXTURE_SETTINGS.supervisorRoot, environment);
-export const goWorkerFixtureRoot = (environment) => testSetting(NATIVE_FIXTURE_SETTINGS.goWorkerRoot, environment);
 export const ownerCrashFixture = (environment) => testSetting(NATIVE_FIXTURE_SETTINGS.ownerCrashFixture, environment);
 export const terminalHoldFixtureRoot = (environment) => testSetting(NATIVE_FIXTURE_SETTINGS.terminalHoldRoot, environment);
 export const codexHostDiscoverySelected = (environment) => testSetting(NATIVE_FIXTURE_SETTINGS.codexHostDiscovery, environment) === "1";

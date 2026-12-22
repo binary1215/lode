@@ -33,6 +33,9 @@ Keep English and Korean documentation aligned. Separate source/unit tests,
 synthetic protocol tests, actual browser GUI, live provider behavior, publication,
 installation and Host reload. A passing test or review does not imply the others.
 
+A version bump needs an entry for that version in both CHANGELOG.md and
+CHANGELOG.ko.md; a test compares the two files with `package.json`.
+
 Publishing a version requires its own authorization and the existing workflow;
 do not hand-edit marketplace snapshots. Do not include local development goals,
 private test data or credentials in a contribution. See [Security](SECURITY.md)

@@ -63,9 +63,9 @@ work-id는 Lode sessionId, runId나 provider 대화 ID가 아닙니다. 실제 �
 수 있는지 확인합니다. 공식 기록의 참조만으로 대상 파일이 복제·보존되지는
 않습니다. 동기화 서비스나 일반 작업의 추가 승인 절차를 만들지 않습니다.
 
-JS와 Go repository scanner는 루트와 중첩 위치에서 `.agent-work`라는 이름의 디렉터리를 대소문자 구분 없이 제외합니다. 무관한 숨김 소스는 계속 포함 대상입니다. 저장된 source scope를 바꾸거나 파일을 이전하지 않습니다. 명시적 include scope도 기술적 제외를 덮어쓰지 않으므로 제품 파일은 제품 위치에 둡니다.
+repository scanner는 루트와 중첩 위치에서 `.agent-work`라는 이름의 디렉터리를 대소문자 구분 없이 제외합니다. 무관한 숨김 소스는 계속 포함 대상입니다. 저장된 source scope를 바꾸거나 파일을 이전하지 않습니다. 명시적 include scope도 기술적 제외를 덮어쓰지 않으므로 제품 파일은 제품 위치에 둡니다.
 
-스캔 생산자 `0.5.1`은 포함 대상 변경을 `0.5.0`과 구분하며 선언 스키마는 계속 읽을 수 있습니다. 기존 freshness 검사는 포함 대상 파일을 비교하며 World indexer identity도 버전 변경을 감지합니다. 과거 불변 snapshot은 근거로 보존합니다. 현재 World 근거가 필요하면 기존 refresh/reconcile을 사용하며 파생 스캔 갱신을 위해 Canon을 자동 승격하거나 재온보딩하지 않습니다. native worker도 다시 빌드해야 하며 구 worker가 새 생산자인 것처럼 응답해서는 안 됩니다.
+스캔 생산자 `0.5.1`은 포함 대상 변경을 `0.5.0`과 구분하며 선언 스키마는 계속 읽을 수 있습니다. 기존 freshness 검사는 포함 대상 파일을 비교하며 World indexer identity도 버전 변경을 감지합니다. 과거 불변 snapshot은 근거로 보존합니다. 현재 World 근거가 필요하면 기존 refresh/reconcile을 사용하며 파생 스캔 갱신을 위해 Canon을 자동 승격하거나 재온보딩하지 않습니다.
 
 이 저장소는 해당 디렉터리 이름을 Git에서 ignore하고 중첩 경로까지 배포 열거에서 제외합니다. 다른 프로젝트의 Git·패키징 정책은 유지하며 이 가이드가 자동 수정하지 않습니다. Ignore는 커밋한 근거를 untrack하거나 과거 이력을 지우지 않습니다.
 

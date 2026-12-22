@@ -176,7 +176,7 @@ apply, prepare-result, publish-result입니다. Run을 여는 호출과 이후 �
 | 실행하거나 바꾸는 작업은 정확한 프로젝트와 소유한 프로세스 또는 경로에 묶임 | 프로젝트 fence, 호출자 fence, 안전 루트 검사, native supervisor | 시작 전 거절 또는 제한된 정리 영수증 | 읽기 전용 경로는 이미 실행 전용 fence를 생략 |
 | 의미 식별자는 내용에서 파생되고 최신성을 확인할 수 있음 | 정규 해시, snapshot 포인터, 어댑터 검증 | 오래되었거나 변조된 식별자 거절 | 시간과 물리 어댑터 식별자는 이미 제외 |
 | 자격 증명과 원시 제공자 transcript는 운영 데이터로 남고 정규 데이터가 아님 | 환경 필터, 제한된 임시 스트림, transcript 없는 영수증 | 비밀을 저장하지 않고 누락된 자격 증명을 보고 | 제공자가 자기 인증 저장소를 유지하는 동안 필요 없음 |
-| Git, GraphDB, native 가속, 문서 호스트는 선택 사항이며 유일한 권한이 되지 않음 | 어댑터 계약과 다시 만들 수 있는 내장 artifact | 공개된 fallback 또는 어댑터 내부 실패 | 그 어댑터를 고르지 않으면 어댑터 검사도 사라짐 |
+| Git, GraphDB, 문서 호스트는 선택 사항이며 유일한 권한이 되지 않음 | 어댑터 계약과 다시 만들 수 있는 내장 artifact | 공개된 fallback 또는 어댑터 내부 실패 | 그 어댑터를 고르지 않으면 어댑터 검사도 사라짐 |
 | 거절된 동작은 보고하고 다른 길로 다시 시도하지 않으며, 결과를 모르는 동작은 반복하지 않음 | 진입 문단, lease 소비 영수증, 최대 한 번 worker lease | 결과에 거절 또는 알 수 없는 결과가 나타남 | 계획 없음 |
 
 ### 위험 경로별 규칙
@@ -200,8 +200,9 @@ apply, prepare-result, publish-result입니다. Run을 여는 호출과 이후 �
   ReviewDecision을 요구합니다.
 - Graph와 문서 어댑터만 재구축 가능성, snapshot 일치, 오래됨과 변조 거절, 승격 권한
   없음을 요구합니다.
-- Native 계산만 manifest 무결성과 JavaScript 기준 구현과 같은 결과를 요구합니다.
-  없을 때는 JavaScript fallback을 공개합니다.
+- 저장소 스캔은 native 부분도 별도 규칙도 없이 JavaScript로 실행됩니다. 남은 native
+  프로그램인 프로세스 supervisor와 읽기 전용 ArcadeDB bridge는 아래 배포 규칙을
+  따릅니다.
 - 배포만 소유 경로, 변경 불가 릴리스 식별자, 검증된 native 패키지, 복구 가능한
   포인터 변경, 프로젝트 상태 보존을 요구합니다.
 - Codex만 고정된 `exec` 옵션과 이식 가능한 출력 스키마를 요구합니다. OpenCode만

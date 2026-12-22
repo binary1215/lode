@@ -356,6 +356,14 @@ function makeTransport(options, fixture, readOnlyProbe = false, proposal = null,
             fail("CODEX_RPC_PROPOSAL_MODEL_UNAVAILABLE");
           freshModelChecked = true;
         }
+        // A build that names the thread's effort must name the requested one. One
+        // that does not name it was already checked through its effective config.
+        if (
+          item.method === "thread/start" &&
+          proposal.policy.effort !== undefined &&
+          ![undefined, proposal.policy.effort].includes(frame.result?.reasoningEffort)
+        )
+          fail("CODEX_RPC_PROPOSAL_THREAD_MISMATCH");
         if (prefixSession && ["thread/start", "thread/read", "thread/fork", "turn/start"].includes(item.method)) {
           prefixSession.response(item.method, frame.result);
           const state = prefixSession.inspect();
@@ -439,7 +447,9 @@ function makeTransport(options, fixture, readOnlyProbe = false, proposal = null,
     if (path.resolve(real) !== path.resolve(executablePath) || hash(fs.readFileSync(real)) !== executableDigest) fail("CODEX_RPC_EXECUTABLE_DRIFT");
     deadlineAt = requestedDeadline;
     const args = fixture
-      ? [proposal ? PROPOSAL_FIXTURE : FIXTURE, options.scenario || "normal"]
+      ? // With an effort the fixture also gets the real startup arguments and
+        // answers from them, so what it reports is what was passed.
+        [proposal ? PROPOSAL_FIXTURE : FIXTURE, options.scenario || "normal", ...(proposal?.policy.effort === undefined ? [] : proposal.args)]
       : proposal
         ? proposal.args
         : preparation
@@ -1366,6 +1376,9 @@ export function createCodexFreshProposalFixtureCapability({ scenario = "normal" 
       "hang-turn",
       "enabled-mcp",
       "enabled-skill",
+      "effort-ignored",
+      "effort-thread-mismatch",
+      "effort-unnamed",
       "environment-check",
       "preflight-normal",
       "preflight-hang",
@@ -1458,6 +1471,7 @@ export async function startCodexFreshProposalTransport({
     authorization.workerInput?.executionBoundary?.policyDigest !== policyDigest ||
     authorization.workerInput?.executionBoundary?.executionRootDigest !== entry.expectedBinding.executionRootDigest ||
     authorization.runtimeSelection?.model !== entry.proposal.policy.model ||
+    authorization.runtimeSelection.effort !== entry.proposal.policy.effort ||
     authorization.workspaceMode !== "read-only" ||
     executionRoot !== entry.executionRoot ||
     !Number.isSafeInteger(deadlineAt) ||

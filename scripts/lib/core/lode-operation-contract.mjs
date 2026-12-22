@@ -212,7 +212,6 @@ const ROWS = [
   { canonicalName: "lode_project_bundle_export", router: false, sessionDependent: true, managedMutation: false, kind: "operation", nativeRole: null },
   { canonicalName: "lode_project_bundle_read", router: false, sessionDependent: false, managedMutation: false, kind: "operation", nativeRole: null },
   { canonicalName: "lode_project_bundle_import", router: false, sessionDependent: false, managedMutation: false, kind: "operation", nativeRole: null },
-  { canonicalName: "lode_project_native_history", router: false, sessionDependent: false, managedMutation: false, kind: "operation", nativeRole: null },
 ];
 
 export const OPERATION_DESCRIPTORS = Object.freeze(

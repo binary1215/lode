@@ -120,11 +120,14 @@ function normalizeWorkspaceMode(value) {
   return mode;
 }
 
+// The shape only. The provider decides which values exist and what they mean.
+export const isRuntimeEffort = (value) => typeof value === "string" && /^[a-z][a-z0-9-]{0,31}$/.test(value);
+
 function normalizeRuntimeSelection(value = {}) {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
     fail("Runtime selection must be an object.", "INVALID_RUNTIME_SELECTION");
   }
-  const unexpected = Object.keys(value).filter((field) => field !== "model");
+  const unexpected = Object.keys(value).filter((field) => !["model", "effort"].includes(field));
   if (unexpected.length) fail(`Runtime selection contains unsupported fields: ${unexpected.sort().join(", ")}.`, "INVALID_RUNTIME_SELECTION");
   const model = value.model == null || value.model === "" ? null : String(value.model).trim();
   if (
@@ -133,7 +136,17 @@ function normalizeRuntimeSelection(value = {}) {
   ) {
     fail("Runtime model selection must use a bounded provider/model identifier.", "INVALID_RUNTIME_SELECTION");
   }
-  return { model };
+  // A key only when given: a selection without an effort keeps its exact bytes.
+  if (value.effort === undefined) return { model };
+  if (!isRuntimeEffort(value.effort)) fail("Runtime effort selection must be a short lowercase name.", "INVALID_RUNTIME_SELECTION");
+  return { model, effort: value.effort };
+}
+
+// Only the managed proposal recipes pass an effort on. Any other invocation is
+// refused instead of recording an effort that reaches no provider.
+function requireEffortCarrier(selection, mode) {
+  if (selection.effort !== undefined && !isWorkerPatchProposalMode(mode))
+    fail("An effort can be selected only for a managed proposal worker.", "INVALID_RUNTIME_SELECTION");
 }
 
 function normalizeLimits(value = {}) {
@@ -593,6 +606,7 @@ export function buildRuntimeInvocationAuthorization({
   const selectedRuntime = normalizeRuntime(runtime);
   const selectedWorkspaceMode = normalizeWorkspaceMode(workspaceMode);
   const selectedRuntimeSelection = normalizeRuntimeSelection(runtimeSelection);
+  requireEffortCarrier(selectedRuntimeSelection, worker?.executionBoundary?.mode);
   const selectedScope = normalizeScopeInput(scope);
   if (!inspected.project.runtimes.includes(selectedRuntime)) fail("Runtime is not enabled for this Lode project.", "RUNTIME_NOT_ENABLED_FOR_PROJECT");
   const projectRoot = inspected.project.projectRoot;
@@ -894,6 +908,7 @@ export function verifyRuntimeInvocationAuthorization(document) {
     fail("Invalid common Project direction basis.", "INVALID_RUNTIME_INVOCATION_AUTHORIZATION");
   const workspaceMode = normalizeWorkspaceMode(document.workspaceMode);
   const runtimeSelection = legacyAuthorization ? { model: null } : normalizeRuntimeSelection(document.runtimeSelection);
+  requireEffortCarrier(runtimeSelection, document.workerInput?.executionBoundary?.mode);
   const expectedActions = [REQUIRED_INVOKE_ACTION, WORKSPACE_ACTION[workspaceMode]];
   const scopeKind = String(document.scope.kind || "")
     .trim()

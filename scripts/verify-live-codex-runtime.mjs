@@ -4,6 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { ENVIRONMENT_NAME_PAIRS } from "../compat/head/public-names.mjs";
 import { initializeProject, inspectProject } from "./lib/head-core.mjs";
 import { compileContext } from "./lib/session/context-compiler.mjs";
 import { createExecutionContract, createWholePlanSnapshot } from "./lib/runtime/execution-lineage.mjs";
@@ -25,17 +26,27 @@ import { integrateReviewedRunCheckpoint } from "./lib/session/session-recovery.m
 
 const pluginRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const nonce = `${process.pid}-${Date.now()}`;
-const providerRuntime = String(process.env.HEAD_AGENT_LIVE_RUNTIME || "codex")
-  .trim()
-  .toLowerCase();
+const settingConflicts = [];
+
+// Reads the LODE_AGENT_ name first and its HEAD_AGENT_ spelling second; an empty
+// value counts as unset. Two different values are refused at the start of main(),
+// because this script spends real model calls on whichever one it would pick.
+function liveSetting(canonical) {
+  const { legacy } = ENVIRONMENT_NAME_PAIRS.find((pair) => pair.canonical === canonical);
+  const value = process.env[canonical] || "";
+  const legacyValue = process.env[legacy] || "";
+  if (value && legacyValue && value !== legacyValue) settingConflicts.push(`${canonical} and ${legacy}`);
+  return value || legacyValue;
+}
+
+const providerRuntime = (liveSetting("LODE_AGENT_LIVE_RUNTIME") || "codex").trim().toLowerCase();
 const providerName = providerRuntime === "opencode" ? "OpenCode" : providerRuntime === "claude" ? "Claude Code" : "Codex";
-const runtimeModel = String(process.env.HEAD_AGENT_LIVE_RUNTIME_MODEL || "").trim() || null;
+const runtimeModel = liveSetting("LODE_AGENT_LIVE_RUNTIME_MODEL").trim() || null;
 const projectRoot = path.join(pluginRoot, `.qa-live-${providerRuntime}-${nonce}`);
 const operationalRoot = path.join(pluginRoot, `.qa-live-${providerRuntime}-operational-${nonce}`);
-const liveOptIn = "HEAD_AGENT_LIVE_RUNTIME_E2E";
-const legacyLiveOptIn = "HEAD_AGENT_LIVE_CODEX_E2E";
-const liveModeEnv = "HEAD_AGENT_LIVE_RUNTIME_E2E_MODE";
-const legacyLiveModeEnv = "HEAD_AGENT_LIVE_CODEX_E2E_MODE";
+// The LIVE_CODEX names are older than the LIVE_RUNTIME ones and still accepted.
+const optedIn = [liveSetting("LODE_AGENT_LIVE_RUNTIME_E2E"), liveSetting("LODE_AGENT_LIVE_CODEX_E2E")].includes("1");
+const requestedMode = [liveSetting("LODE_AGENT_LIVE_RUNTIME_E2E_MODE"), liveSetting("LODE_AGENT_LIVE_CODEX_E2E_MODE")].find(Boolean) || "run-only";
 const LIVE_MODE_PLANS = Object.freeze({
   "run-only": Object.freeze({ mode: "run-only", includeSession: false }),
   "session-and-run": Object.freeze({ mode: "session-and-run", includeSession: true }),
@@ -66,13 +77,10 @@ function digest(value) {
   return crypto.createHash("sha256").update(value).digest("hex");
 }
 
-function resolveLivePlan(environment = process.env) {
-  const mode = String(environment[liveModeEnv] || environment[legacyLiveModeEnv] || "run-only")
-    .trim()
-    .toLowerCase();
-  const plan = LIVE_MODE_PLANS[mode];
+function resolveLivePlan() {
+  const plan = LIVE_MODE_PLANS[requestedMode.trim().toLowerCase()];
   if (!plan) {
-    throw Object.assign(new Error(`${liveModeEnv} must be run-only or session-and-run when provided.`), {
+    throw Object.assign(new Error("LODE_AGENT_LIVE_RUNTIME_E2E_MODE must be run-only or session-and-run when provided."), {
       code: "LIVE_CODEX_E2E_MODE_INVALID",
     });
   }
@@ -138,14 +146,19 @@ async function buildActualRuntimeEvidence(root) {
 }
 
 async function main() {
-  assert(new Set(["claude", "codex", "opencode"]).has(providerRuntime), "HEAD_AGENT_LIVE_RUNTIME must be claude, codex, or opencode.");
+  if (settingConflicts.length) {
+    throw Object.assign(new Error(`These settings are given twice with different values: ${settingConflicts.join("; ")}. Set only the LODE_AGENT_ name.`), {
+      code: "LIVE_RUNTIME_E2E_SETTING_CONFLICT",
+    });
+  }
+  assert(new Set(["claude", "codex", "opencode"]).has(providerRuntime), "LODE_AGENT_LIVE_RUNTIME must be claude, codex, or opencode.");
   assert(
     providerRuntime !== "opencode" || runtimeModel !== null,
-    "HEAD_AGENT_LIVE_RUNTIME_MODEL=provider/model is required for live OpenCode so execution cannot drift to a user-global default.",
+    "LODE_AGENT_LIVE_RUNTIME_MODEL=provider/model is required for live OpenCode so execution cannot drift to a user-global default.",
   );
   activeLivePlan = resolveLivePlan();
-  if (process.env[liveOptIn] !== "1" && process.env[legacyLiveOptIn] !== "1") {
-    throw Object.assign(new Error(`${liveOptIn}=1 is required because ${activeLivePlan.mode} performs real ${providerName} model calls.`), {
+  if (!optedIn) {
+    throw Object.assign(new Error(`LODE_AGENT_LIVE_RUNTIME_E2E=1 is required because ${activeLivePlan.mode} performs real ${providerName} model calls.`), {
       code: "LIVE_RUNTIME_E2E_OPT_IN_REQUIRED",
     });
   }

@@ -1,6 +1,6 @@
 Go runtime and standard-library notices
 
-The native worker, supervisor and read-only bridge are built with Go using
+The native supervisor and read-only bridge are built with Go using
 CGO_ENABLED=0. This file preserves notices for the Go runtime/standard library
 and selected source components that may be linked for supported targets; it is
 not a claim that every listed symbol is linked in every binary.

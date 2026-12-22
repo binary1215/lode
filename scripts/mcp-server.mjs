@@ -14,6 +14,7 @@ import {
   operationGroup,
   resolveGroupedCall,
 } from "./lib/core/operation-groups.mjs";
+import { removedOperationError } from "./lib/core/removed-names.mjs";
 import { READ_CHAIN_REFERENCE, READ_CHAIN_TOOL, READ_CHAIN_TOOL_NAME, runReadChain } from "./lib/core/tools-read-chain.mjs";
 import { chainCompletenessFor, resultShapeFor } from "./lib/core/tool-result-shapes.mjs";
 import { productGraphStructuredContent } from "./lib/world/product-graph-answer.mjs";
@@ -198,7 +199,8 @@ export function discoverTools({ name, prefix, offset = 0, limit = 8 } = {}, surf
     return { ...scope, total: 1, offset: 0, nextOffset: null, tools: [{ ...chain, invokeWith: chain.name, reference: READ_CHAIN_REFERENCE }] };
   }
   const matches = available.filter((tool) => (name != null ? tool.name === name : matchesPrefix(tool, prefix)));
-  if (name != null && !matches.length) throw new Error(`Unknown or unavailable tool on ${surface}: ${name}`);
+  if (name != null && !matches.length)
+    throw removedOperationError(name, ARTIFACT_COMPOSITION.identity) ?? new Error(`Unknown or unavailable tool on ${surface}: ${name}`);
   return {
     ...scope,
     total: matches.length,
@@ -233,6 +235,12 @@ function groupDiscovery(name, withShapes = false) {
     }),
     deprecatedAliases: group.actions.map(({ action, operation }) => ({ name: publicToolName(operation), action, removedIn: DEPRECATED_ALIAS_REMOVAL_VERSION })),
   };
+}
+
+// The name a call asks for: the routed one through lode_tools_read/call, else its own.
+function calledToolName(request) {
+  const routed = ["lode_tools_read", "lode_tools_call"].includes(semanticToolName(request.params?.name));
+  return routed ? request.params?.arguments?.name : request.params?.name;
 }
 
 function requestedToolName(request) {
@@ -317,6 +325,12 @@ export function hostRuntimeOf(nativeSessionBridge) {
 }
 
 export async function dispatch(request, options = {}) {
+  // A removed name answers before the bridge, any Session step and any argument
+  // check, on every route: it needs no Project and runs nothing.
+  if (request.method === "tools/call") {
+    const removed = removedOperationError(calledToolName(request), ARTIFACT_COMPOSITION.identity);
+    if (removed) return failure(request.id ?? null, removed.message, removed.code);
+  }
   if (options.nativeSessionBridge && !options.sessionContext && !options.resolveSessionContext) {
     // Only the bridge grants a held recovery basis, and only to a verified caller.
     const { recoveryBasisMemory: _embedderMemory, ...base } = options;
@@ -515,7 +529,7 @@ export function chainReadTarget(name, args) {
   if (descriptor && descriptor.kind !== "operation")
     return refused(`${publicToolName(name)} cannot be an inner call: routers, discovery and the chain itself are not nested.`);
   const selected = allTools.find((tool) => semanticToolName(tool.name) === semanticToolName(operation));
-  if (!selected || !descriptor) return refused(`Unknown tool: ${publicToolName(name)}.`);
+  if (!selected || !descriptor) return refused(removedOperationError(name, ARTIFACT_COMPOSITION.identity)?.message ?? `Unknown tool: ${publicToolName(name)}.`);
   if (selected.annotations?.readOnlyHint !== true) return refused(`${publicToolName(operation)} is not read-only; a chain calls read-only tools only.`);
   // Only a tool that declares how it says "no answer", "more pages" and "cut"
   // can be an inner call, so a chain never claims more than it knows. Neither
@@ -776,7 +790,6 @@ async function dispatchRouted(
     workerJobHost = null,
     workerJobSupervisor = null,
     workerPreparationBackend = null,
-    nativeHistoryHost = null,
     signal,
     onProcess,
     onExportScope = null,
@@ -876,7 +889,6 @@ async function dispatchRouted(
         workerJobHost,
         workerJobSupervisor,
         workerPreparationBackend,
-        nativeHistoryHost,
         signal,
         onProcess,
         onExportScope,
@@ -941,7 +953,6 @@ export function serveMcp({
   nativeSessionBridge,
   pluginLaunch = null,
   onExportScope = null,
-  nativeHistoryHost = null,
 } = {}) {
   requireSurface(surface);
   if (nativeSessionBridge === undefined) nativeSessionBridge = createNativeSessionHostBridge({ pluginLaunch, servingModuleUrl: import.meta.url });
@@ -999,7 +1010,6 @@ export function serveMcp({
         sessionContext,
         resolveSessionContext,
         nativeSessionBridge,
-        nativeHistoryHost,
         signal: controller?.signal,
         onExportScope: onExportScope ?? ((notice) => fs.writeSync(process.stderr.fd, `${JSON.stringify({ projectExportScope: notice })}\n`)),
         onProcess: (event) => process.stderr.write(`${JSON.stringify({ sourceProcess: event })}\n`),

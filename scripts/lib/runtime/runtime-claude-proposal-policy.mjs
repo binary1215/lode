@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { prepareRuntimeInvocationExecution, verifyRuntimeInvocationAuthorization } from "./runtime-invocation-lifecycle.mjs";
+import { isRuntimeEffort, prepareRuntimeInvocationExecution, verifyRuntimeInvocationAuthorization } from "./runtime-invocation-lifecycle.mjs";
 import { sha256Hex as hash, createHasher } from "../core/digest.mjs";
 import { resolveReadOnlyRuntimeExecutableTarget } from "./runtime-machine-discovery.mjs";
 
@@ -69,11 +69,14 @@ export const CLAUDE_FRESH_PROPOSAL_RECIPE_SURFACE = Object.freeze([
   "--system-prompt",
   "--model",
 ]);
-export function claudeRecipeSurfaceMissing(helpText) {
+// Passed only when a preparation asks for an effort, so it is no part of the
+// surface every worker needs: an older Claude Code without it stays usable.
+export const CLAUDE_EFFORT_OPTION = "--effort";
+export function claudeRecipeSurfaceMissing(helpText, surface = CLAUDE_FRESH_PROPOSAL_RECIPE_SURFACE) {
   const text = typeof helpText === "string" ? helpText : "";
   // A whole option word: not a prefix of a longer one such as --system-prompt-snapshot.
   const shown = (option) => text.split(/[\s,"()|[\]<>]+/u).includes(option);
-  return CLAUDE_FRESH_PROPOSAL_RECIPE_SURFACE.filter((option) => !shown(option));
+  return surface.filter((option) => !shown(option));
 }
 const MODEL_PATTERN = /^claude-[a-z0-9][a-z0-9.-]{0,95}$/;
 // Where the executable was found: the read-only PATH discovery, or the
@@ -218,7 +221,7 @@ export function claudeProviderProfile(environment = process.env) {
   return profile;
 }
 
-function fixedArguments(wireModel) {
+function fixedArguments(wireModel, effort) {
   return [
     "--print",
     "--output-format",
@@ -239,10 +242,11 @@ function fixedArguments(wireModel) {
     instructionsText,
     "--model",
     wireModel,
+    ...(effort === undefined ? [] : [CLAUDE_EFFORT_OPTION, effort]),
   ];
 }
 
-function plan({ evidenceMode, executablePath, executableSource, pathPassedOver = null, identity, providerProfile, wireModel }) {
+function plan({ evidenceMode, executablePath, executableSource, pathPassedOver = null, identity, providerProfile, wireModel, effort }) {
   return {
     kind: "ClaudeFreshProposalPolicyPlan",
     protocolVersion: "0.1.0",
@@ -258,12 +262,13 @@ function plan({ evidenceMode, executablePath, executableSource, pathPassedOver =
     providerProfile,
     model: `anthropic/${wireModel}`,
     wireModel,
+    ...(effort === undefined ? {} : { effort }),
     instructionScope: "selected-only",
     instructionDigest: hash(instructionsText),
-    fixedArguments: fixedArguments(wireModel),
+    fixedArguments: fixedArguments(wireModel, effort),
     resultSchemaArgument: "--json-schema",
     fixedEnvironment: { ...CLAUDE_FRESH_PROPOSAL_FIXED_ENVIRONMENT },
-    recipeSurface: [...CLAUDE_FRESH_PROPOSAL_RECIPE_SURFACE],
+    recipeSurface: [...CLAUDE_FRESH_PROPOSAL_RECIPE_SURFACE, ...(effort === undefined ? [] : [CLAUDE_EFFORT_OPTION])],
     toolsAvailable: ["StructuredOutput"],
     knownUnexcluded: [...CLAUDE_FRESH_PROPOSAL_KNOWN_UNEXCLUDED],
     enforcementVerified: false,
@@ -277,12 +282,14 @@ export function buildClaudeFreshProposalPolicyPlan({
   executablePath,
   environment = process.env,
   wireModel,
+  effort = undefined,
   evidenceMode = "actual-provider",
   executableSource = evidenceMode === "protocol-fixture" ? "protocol-fixture" : "path",
   pathPassedOver = null,
   instructionScope = "selected-only",
 } = {}) {
   if (!["actual-provider", "protocol-fixture"].includes(evidenceMode) || !isClaudeModelId(wireModel)) fail("Invalid Claude proposal provider/model identity.");
+  if (effort !== undefined && !isRuntimeEffort(effort)) fail("Invalid Claude proposal effort.");
   // Including the user's own instruction file needs its own recipe; until then
   // the scope stays selected-only and host-global is reported, not widened.
   if (instructionScope !== "selected-only")
@@ -303,6 +310,7 @@ export function buildClaudeFreshProposalPolicyPlan({
       identity,
       providerProfile: claudeProviderProfile(environment),
       wireModel,
+      effort,
     }),
   );
 }
@@ -325,6 +333,7 @@ export function verifyClaudeFreshProposalPolicyPlan(policy) {
     policy.protocolVersion !== "0.1.0" ||
     !["actual-provider", "protocol-fixture"].includes(policy.evidenceMode) ||
     !isClaudeModelId(policy.wireModel) ||
+    (Object.hasOwn(policy, "effort") && !isRuntimeEffort(policy.effort)) ||
     typeof policy.executablePath !== "string" ||
     !path.isAbsolute(policy.executablePath) ||
     policy.executablePath !== path.resolve(policy.executablePath) ||
@@ -354,6 +363,7 @@ export function verifyClaudeFreshProposalPolicyPlan(policy) {
     identity: policy.executableIdentity,
     providerProfile: { ...policy.providerProfile },
     wireModel: policy.wireModel,
+    effort: policy.effort,
   });
   if (!same(rebuilt, policy)) fail("Claude proposal policy differs from its fixed typed recipe.");
   return freeze(clone(rebuilt));
@@ -369,6 +379,7 @@ export function assertClaudeFreshProposalRecipeCurrent(policy) {
       executablePath: fixed.executablePath,
       environment: fixed.providerProfile,
       wireModel: fixed.wireModel,
+      effort: fixed.effort,
       evidenceMode: fixed.evidenceMode,
       executableSource: fixed.executableSource,
       pathPassedOver: fixed.pathPassedOver,
@@ -401,6 +412,7 @@ export function assertClaudeFreshProposalPolicy({
     auth.runtime !== "claude" ||
     auth.workspaceMode !== "read-only" ||
     auth.runtimeSelection?.model !== fixed.model ||
+    auth.runtimeSelection.effort !== fixed.effort ||
     auth.workerInput?.executionBoundary?.mode !== fixed.mode ||
     auth.workerInput.executionBoundary.policyDigest !== hash(json(fixed)) ||
     executablePath !== fixed.executablePath ||

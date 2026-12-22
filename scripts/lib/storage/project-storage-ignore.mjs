@@ -59,7 +59,7 @@ function exceptionMayReach(pattern, targets, exactFile = false) {
   });
 }
 
-function readIgnorePolicy(root, file, targets, collectExceptions = false) {
+function readIgnorePolicy(root, file) {
   safeSnapshotPath(root, file);
   const before = fs.lstatSync(file, { throwIfNoEntry: false });
   if (!before) return { file, bytes: null, exceptions: [] };
@@ -77,14 +77,6 @@ function readIgnorePolicy(root, file, targets, collectExceptions = false) {
     // Git recognizes ! only in column zero. Escaped ! and indented text are
     // literal patterns, not exceptions. Retaining spaces is conservative.
     if (line.startsWith("!")) exceptions.push(line.slice(1));
-    const explicitPrefix = line.startsWith("!") && /^!?\/?[^*?\[\]\\]+\/\*\*$/.test(line) ? line.slice(1).replace(/^\//, "").slice(0, -2) : null;
-    if (
-      !collectExceptions &&
-      line.startsWith("!") &&
-      ((explicitPrefix && targets.some((target) => target.startsWith(explicitPrefix))) || exceptionMayReach(line.slice(1), targets))
-    ) {
-      throw Object.assign(new Error("User exception may reach generated paths."), { code: "USER_IGNORE_RULES_TAKE_PRECEDENCE" });
-    }
   }
   return { file, bytes, dev: after.dev, ino: after.ino, exceptions };
 }
@@ -177,8 +169,8 @@ export function ensureProjectStorageIgnore({ root, storage }) {
     return withProjectMutation({ root, storage, scope: "storage-ignore", timeoutMs: 0 }, () => {
       safeSnapshotPath(root, file);
       const directory = formatForVerifiedOwner(storage).directory;
-      const policy = readIgnorePolicy(root, path.join(root, ".gitignore"), [], true);
-      const existing = readIgnorePolicy(root, file, [], true);
+      const policy = readIgnorePolicy(root, path.join(root, ".gitignore"));
+      const existing = readIgnorePolicy(root, file);
       // Only the entire exact legacy-generated body identifies an upgrade. A
       // marker inside a user file, extra comment or reordered rule grants none.
       const legacy = [
@@ -235,30 +227,5 @@ export function ensureProjectStorageIgnore({ root, storage }) {
     });
   } catch (error) {
     return { status: "preserved", reasonCode: error.code || "USER_IGNORE_UNAVAILABLE", ordinaryWorkBlocked: false };
-  }
-}
-
-// Retained private snapshots are recovery material, not disposable cache.
-// This create-only nested policy never changes parent/user rules or tracking.
-export function ensureOwnedSnapshotStoreIgnore({ root, storage, directory }) {
-  try {
-    assertProjectStorageUnchanged(storage);
-    const parent = path.join(root, formatForVerifiedOwner(storage).directory);
-    if (path.dirname(directory) !== parent || !/^snapshot-objects\.git(?:\.[a-f0-9-]{36}\.staging)?$/.test(path.basename(directory)))
-      return { status: "preserved", reasonCode: "NOT_OWNED_SNAPSHOT_AREA" };
-    const policies = [root, parent].map((base) =>
-      readIgnorePolicy(root, path.join(base, ".gitignore"), [path.relative(base, directory).replaceAll("\\", "/") + "/"]),
-    );
-    const file = safeSnapshotPath(root, path.join(directory, ".gitignore"));
-    if (fs.existsSync(file)) return { status: "preserved", reasonCode: "EXISTING_OWNED_IGNORE" };
-    assertIgnorePoliciesUnchanged(policies);
-    try {
-      atomicCreateArtifact(file, "# Retained local snapshot objects; not disposable cache.\n*\n!.gitignore\n");
-    } catch (error) {
-      if (error.code !== "EEXIST") throw error;
-    }
-    return { status: "created", trackingChanged: false };
-  } catch (error) {
-    return { status: "preserved", reasonCode: error.code || "USER_IGNORE_UNAVAILABLE" };
   }
 }

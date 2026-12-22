@@ -2,10 +2,6 @@
 
 [영어 원문](../runtime-adapters.md)
 
-별도로 요청하는 버전별 Codex 네이티브 이관과 정책·이어쓰기 검증 한계는
-[Project 이관](project-portability.md)을 참고합니다. bounded worker 전송기나 일반적인
-공급자 resume의 지원 범위를 넓히는 기능은 아닙니다.
-
 ## 일반 Host 위임과 관리형 런타임
 
 전체 기본은 Lode 직접 작업입니다. 일반 위임은 현재 Host가 이미 제공하는 도구와
@@ -407,15 +403,6 @@ turn을 반환하는 ephemeral paginated fork, 생성 후 ephemeral 이력 조�
 지우지는 않습니다. 이는 선택적 native backend의 한계이며 일반 fresh proposal에
 새 게이트를 추가하지 않습니다.
 
-`inspectCodexInstalledPolicySnapshot`은 보존된 실행 파일·schema·help와 선택적인
-날짜 있는 readiness 관측을 읽는 개발자용 진단입니다. 프로세스를 실행하거나 schema를
-생성·setup하지 않으며 capability나 authorization을 발급하지 않습니다. 결과는
-`enforcementAvailable: false`를 유지하고 backend 부재, typed API 관측의 한계,
-환경 관측을 구분합니다. 도구 목록·권한 profile·지시/config echo는 관측일 뿐 완전한
-권한 강제 증거가 아니며 다른 build는 새 snapshot 감사를 필요로 합니다. 일반 사용자의
-필수 단계·양식·admission gate가 아닙니다. 사용자는 Host proof나 새 JSON 승인을
-작성하지 않습니다. [worker 통합](worker-context-integration.md)을 참고하세요.
-
 ## 통제된 native-prefix 제안 후보
 
 `CodexNativePrefixPolicyPlan`은 별도 선택 모드인
@@ -529,7 +516,12 @@ member, context, source·proposal 범위를 받습니다. 로컬의 고정 Codex
 `worker-start --task-key`와 대응 MCP 필드는 별도 모듈 주입 없이 Host를 다시
 연결하며 기존 embedding Host도 지원합니다. 임의 실행 파일·runner·환경·강제 적용
 주장은 공개 입력이 아닙니다. 지침 기본값은 `selected-only`이며 `host-global`은
-명시적인 입력 선택이지 사용자의 더 좁은 범위를 넓힐 권한이 아닙니다. 계정·모델
+명시적인 입력 선택이지 사용자의 더 좁은 범위를 넓힐 권한이 아닙니다. 선택 항목인
+`effort`는 두 context mode 모두에서 설정 키 `model_reasoning_effort`로 전달합니다. Lode는
+형식만 확인하고 어떤 값이 있는지는 Codex가 정합니다. 요청한 값이 빌드의 실제 적용 설정에
+보이지 않으면 `LOCAL_WORKER_EFFORT_UNAVAILABLE`로 준비를 거부합니다. 이 키는 설치된 0.160.0
+빌드에서 로그인·turn 없이, 그리고 protocol fixture 실행에서 확인했으며 감사한 0.153.4
+빌드로 실행해 확인한 것은 아닙니다. 계정·모델
 준비도는 실제 실행 때 확인합니다. 준비는 쓰기 권한이나 Run을 만들지 않습니다.
 명시적 관리형 CLI/stdio MCP 경로는 모델 없는 native fixture로 검증했고 stock Codex 준비는
 계정·thread·모델 호출 없는 관측으로 검증했습니다.
@@ -590,8 +582,16 @@ claude --print --output-format stream-json --verbose --no-session-persistence
   --json-schema <proposal schema> --permission-mode dontAsk --tools ""
   --disable-slash-commands --setting-sources "" --strict-mcp-config
   --mcp-config {"mcpServers":{}} --system-prompt <fixed proposal instructions>
-  --model <exact id>
+  --model <exact id> [--effort <requested effort>]
 ```
+
+`effort`(CLI에서는 `--effort`)는 선택 항목입니다. Lode는 영문 소문자로 시작하고 영문
+소문자·숫자·하이픈만 쓰는 최대 32자 이름인지, 형식만 확인하고 그대로 전달합니다. 값의
+의미는 검증하지 않으며 어떤 값이 있는지는 Claude Code가 정합니다. 요청했을 때만, 그리고
+설치된 도움말에 `--effort`가 보일 때만 전달합니다. 그렇지 않으면 effort를 조용히 빼지 않고
+`LOCAL_WORKER_EFFORT_UNAVAILABLE`로 준비를 거부합니다. Codex 작업자는
+위의 새 patch 제안 backend 후보를 보십시오. 두 runtime 모두 요청한 effort를 준비
+기록·계획·승인·실행 결과에 모델과 함께 기록하고, effort가 다르면 다른 작업입니다. effort를 주지 않으면 아무것도 달라지지 않습니다.
 
 `--dangerously-skip-permissions`는 절대 쓰지 않습니다. 선택한 파일은 입력으로
 전달됩니다. worker는 CLI가 `--json-schema`를 위해 추가하는 구조화 출력 도구 외에는
@@ -751,7 +751,7 @@ npm run verify:runtime-adapters
 npm run verify:runtime-lifecycle
 ```
 
-명시적 live verifier는 실제 provider model call과 하나의 isolated workspace write를 수행하므로 normal regression과 의도적으로 분리되어 있습니다. build되고 integrity-verified된 native supervisor와 deliberate opt-in이 필요합니다. 기본값은 이미 적합성을 확인한 Session을 건너뛰는 `run-only`입니다. `session-and-run`은 더 완전한 regression path를 유지합니다. mode는 product-level model-call quota를 부과하는 대신 coverage를 선택합니다. legacy `LODE_AGENT_LIVE_CODEX_E2E` name은 compatibility를 위해 계속 허용됩니다.
+명시적 live verifier는 실제 provider model call과 하나의 isolated workspace write를 수행하므로 normal regression과 의도적으로 분리되어 있습니다. build되고 integrity-verified된 native supervisor와 deliberate opt-in이 필요합니다. 기본값은 이미 적합성을 확인한 Session을 건너뛰는 `run-only`입니다. `session-and-run`은 더 완전한 regression path를 유지합니다. mode는 product-level model-call quota를 부과하는 대신 coverage를 선택합니다. legacy `LODE_AGENT_LIVE_CODEX_E2E` name은 compatibility를 위해 계속 허용됩니다. 각 이름의 `HEAD_AGENT_` 표기도 허용되지만, 한 이름의 두 표기에 서로 다른 값을 설정하면 verifier는 시작을 거부합니다.
 
 ```text
 LODE_AGENT_LIVE_RUNTIME_E2E=1 LODE_AGENT_LIVE_RUNTIME=codex LODE_AGENT_LIVE_RUNTIME_E2E_MODE=run-only npm run verify:live-runtime

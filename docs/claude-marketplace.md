@@ -28,7 +28,7 @@ allowlist used by the Codex marketplace. It excludes Git metadata, tests,
 development-only goals and fixtures, local build output, temporary trees,
 caches, and credentials. CI then overlays the exact five verified build-matrix
 targets. Each target must share the plugin version and source commit and pass
-the worker, supervisor, and read-only ArcadeDB bridge integrity contracts. The
+the supervisor and read-only ArcadeDB bridge integrity contracts. The
 original verified manifest, including every native byte, is retained as
 `.lode-source-distribution-manifest.json` to bind source release lineage.
 
@@ -79,8 +79,8 @@ choose a provider/model, approve Product Canon, or create a ReviewDecision.
 
 The versioned Claude cache receives all five platform packages, but the runtime
 selects only its exact current-host directory. No installation-time release
-download is required. Native components remain an authority-free compute and
-transport projection; the JavaScript Core still owns semantic validation,
+download is required. Native components supervise owned processes and carry
+read-only ArcadeDB queries without authority; the JavaScript Core still owns semantic validation,
 lineage, and every consequential gate.
 
 ## Upgrade and removal
