@@ -210,6 +210,7 @@
     "refusal-text.mjs": "core",
     "release-observation-projection.mjs": "distribution",
     "release-observation.mjs": "distribution",
+    "removed-names.mjs": "core",
     "repository-scan.mjs": "world",
     "repository-source-scope.mjs": "world",
     "run-lineage.mjs": "runtime",
