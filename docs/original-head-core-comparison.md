@@ -2,7 +2,8 @@
 
 Compared: 2026-12-22.
 
-- Lode: `main` commit `348efa7` (0.3.0-beta.142).
+- Lode: `main` commit `feaa54a` (0.3.0-beta.143) with the changes of
+  0.3.0-beta.144 merged. The Lode values were measured on 2026-12-23.
 - Original: [`Won6314/head-agent-core`](https://github.com/Won6314/head-agent-core),
   branch `context-0.11.0` at commit
   [`b9d604a7ead3`](https://github.com/Won6314/head-agent-core/tree/b9d604a7ead3)
@@ -122,7 +123,7 @@ out here; Lode's are in the rule surface audit.
   paragraph and moves procedure detail into Skills and references that are read
   on demand.
 - **Tool surface.** The original lists ten tools. Lode lists 23 by default;
-  discovery lists a catalog of 51, 19 of which are also in the default list.
+  discovery lists a catalog of 50, 19 of which are also in the default list.
 - **Hosts.** The original dropped OpenCode and added Antigravity. Lode supports
   Claude Code, Codex and OpenCode.
 - **Recent conversation.** After `/clear` or compaction, the original put the last

@@ -4,7 +4,8 @@
 
 비교일: 2026-12-22.
 
-- Lode: `main` 커밋 `348efa7` (0.3.0-beta.142).
+- Lode: `main` 커밋 `feaa54a`(0.3.0-beta.143)에 0.3.0-beta.144의 변경을 합친 상태.
+  Lode 값은 2026-12-23에 쟀습니다.
 - 원본: [`Won6314/head-agent-core`](https://github.com/Won6314/head-agent-core)의
   `context-0.11.0` 브랜치, 커밋
   [`b9d604a7ead3`](https://github.com/Won6314/head-agent-core/tree/b9d604a7ead3)
@@ -112,7 +113,7 @@ Lode 값은 `node scripts/audit-metrics.mjs`에서 왔습니다([규칙 표면
   instructions를 로드합니다. Lode는 짧은 진입 문단을 로드하고, 절차의 세부는 필요할 때
   읽는 Skill과 참조로 옮깁니다.
 - **도구 표면.** 원본은 도구 열 개를 나열합니다. Lode는 기본 23개를 나열하고,
-  discovery는 카탈로그 51개를 나열하며 그중 19개는 기본 목록에도 있습니다.
+  discovery는 카탈로그 50개를 나열하며 그중 19개는 기본 목록에도 있습니다.
 - **Host.** 원본은 OpenCode를 빼고 Antigravity를 더했습니다. Lode는 Claude Code, Codex,
   OpenCode를 지원합니다.
 - **최근 대화.** `/clear`나 압축 뒤에 원본은 직전 다섯 번의 주고받기를 대화에 다시
