@@ -1170,11 +1170,26 @@ test("preparation records a requested effort beside the model and refuses what i
     await assert.rejects(f.host.prepareLocalBoundedWorker({ ...f.input, taskKey: "shape-member", effort }, options), {
       code: "LOCAL_WORKER_PREPARATION_CONFLICT",
     });
-  await assert.rejects(
-    f.host.prepareLocalBoundedWorker({ ...f.input, taskKey: "codex-member", runtime: "codex", model: "gpt-5.6-sol", effort: "high" }, options),
-    { code: "LOCAL_WORKER_EFFORT_UNAVAILABLE" },
-  );
   assert.equal(preparationFiles(f).length, kept);
+  // Codex records and passes it as model_reasoning_effort, in both context modes.
+  for (const contextMode of ["fresh", "native-prefix"]) {
+    const codexInput = {
+      ...f.input,
+      taskKey: `codex-${contextMode}`,
+      runtime: "codex",
+      model: "gpt-5.6-sol",
+      contextMode,
+      selectedContext: "Synthetic context.",
+    };
+    const codex = await f.host.prepareLocalBoundedWorker({ ...codexInput, effort: "high" }, options);
+    const { request, policy } = preparationFiles(f).find((item) => item.request.taskKey === codexInput.taskKey);
+    assert.deepEqual([codex.effort, request.effort, policy.effort], ["high", "high", "high"]);
+    assert.equal((policy.recipe || policy).startupConfig.model_reasoning_effort, "high");
+    assert.deepEqual(authorization(codex).runtimeSelection, { model: "openai/gpt-5.6-sol", effort: "high" });
+    for (const effort of ["low", undefined])
+      await assert.rejects(f.host.prepareLocalBoundedWorker({ ...codexInput, effort }, options), { code: "LOCAL_WORKER_PREPARATION_CONFLICT" });
+  }
+
   // An authorization whose invocation would not pass an effort on takes none.
   for (const runtime of ["claude", "codex"])
     assert.throws(() => buildRuntimeInvocationAuthorization({ root: f.root, runtime, runtimeSelection: { model: null, effort: "high" }, persist: false }), {

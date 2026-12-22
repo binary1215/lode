@@ -529,7 +529,12 @@ member, context, source·proposal 범위를 받습니다. 로컬의 고정 Codex
 `worker-start --task-key`와 대응 MCP 필드는 별도 모듈 주입 없이 Host를 다시
 연결하며 기존 embedding Host도 지원합니다. 임의 실행 파일·runner·환경·강제 적용
 주장은 공개 입력이 아닙니다. 지침 기본값은 `selected-only`이며 `host-global`은
-명시적인 입력 선택이지 사용자의 더 좁은 범위를 넓힐 권한이 아닙니다. 계정·모델
+명시적인 입력 선택이지 사용자의 더 좁은 범위를 넓힐 권한이 아닙니다. 선택 항목인
+`effort`는 두 context mode 모두에서 설정 키 `model_reasoning_effort`로 전달합니다. Lode는
+형식만 확인하고 어떤 값이 있는지는 Codex가 정합니다. 요청한 값이 빌드의 실제 적용 설정에
+보이지 않으면 `LOCAL_WORKER_EFFORT_UNAVAILABLE`로 준비를 거부합니다. 이 키는 설치된 0.160.0
+빌드에서 로그인·turn 없이, 그리고 protocol fixture 실행에서 확인했으며 감사한 0.153.4
+빌드로 실행해 확인한 것은 아닙니다. 계정·모델
 준비도는 실제 실행 때 확인합니다. 준비는 쓰기 권한이나 Run을 만들지 않습니다.
 명시적 관리형 CLI/stdio MCP 경로는 모델 없는 native fixture로 검증했고 stock Codex 준비는
 계정·thread·모델 호출 없는 관측으로 검증했습니다.
@@ -597,9 +602,9 @@ claude --print --output-format stream-json --verbose --no-session-persistence
 소문자·숫자·하이픈만 쓰는 최대 32자 이름인지, 형식만 확인하고 그대로 전달합니다. 값의
 의미는 검증하지 않으며 어떤 값이 있는지는 Claude Code가 정합니다. 요청했을 때만, 그리고
 설치된 도움말에 `--effort`가 보일 때만 전달합니다. 그렇지 않으면 effort를 조용히 빼지 않고
-`LOCAL_WORKER_EFFORT_UNAVAILABLE`로 준비를 거부합니다. Codex runtime에 effort를 주면 같은
-코드로 거부합니다. 요청한 effort는 준비 기록·계획·승인·실행 결과에 모델과 함께 기록되고,
-effort가 다르면 다른 작업입니다. effort를 주지 않으면 아무것도 달라지지 않습니다.
+`LOCAL_WORKER_EFFORT_UNAVAILABLE`로 준비를 거부합니다. Codex 작업자는
+위의 새 patch 제안 backend 후보를 보십시오. 두 runtime 모두 요청한 effort를 준비
+기록·계획·승인·실행 결과에 모델과 함께 기록하고, effort가 다르면 다른 작업입니다. effort를 주지 않으면 아무것도 달라지지 않습니다.
 
 `--dangerously-skip-permissions`는 절대 쓰지 않습니다. 선택한 파일은 입력으로
 전달됩니다. worker는 CLI가 `--json-schema`를 위해 추가하는 구조화 출력 도구 외에는

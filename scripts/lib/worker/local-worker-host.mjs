@@ -158,10 +158,6 @@ function normalize(input, { hostRuntime = null } = {}) {
     fail("Native-prefix preparation is a Codex-only contract; the Claude backend runs fresh proposals only.", "LOCAL_WORKER_BACKEND_UNAVAILABLE");
   if (input.effort !== undefined && !isRuntimeEffort(input.effort))
     fail("A worker effort is a short lowercase name (letters, digits and hyphens, at most 32 characters); omit it to use the provider's default.");
-  // Refused, never dropped: whether the audited Codex build takes an effort for
-  // an app-server turn has not been established.
-  if (runtime === "codex" && input.effort !== undefined)
-    fail("A worker effort is available for the Claude runtime only; prepare the Codex worker without it.", "LOCAL_WORKER_EFFORT_UNAVAILABLE");
   if (input.contextMode !== undefined && !["fresh", "native-prefix"].includes(input.contextMode)) fail("Unsupported worker context mode.");
   if (
     input.contextMode === "native-prefix" &&
@@ -250,9 +246,9 @@ function readPreparedUnlocked(file, root, projectId, sessionId, runId, request =
     if (record.policy.seed.text !== record.request.selectedContext) fail("Prepared native prefix differs from the selected input.");
   } else if (record.policy?.kind === "ClaudeFreshProposalPolicyPlan") {
     verifyClaudeFreshProposalPolicyPlan(record.policy);
-    if (record.request.runtime !== "claude" || record.policy.wireModel !== record.request.model || record.policy.effort !== record.request.effort)
-      fail("Prepared Claude policy differs from its request.");
+    if (record.request.runtime !== "claude" || record.policy.wireModel !== record.request.model) fail("Prepared Claude policy differs from its request.");
   } else verifyCodexFreshProposalPolicyPlan(record.policy);
+  if (record.policy.effort !== record.request.effort) fail("Prepared policy effort differs from its request.");
   const destination = location(root, projectId, sessionId, runId, record.request.taskKey, false, originalFormat(record.projectBinding));
   if (file !== destination.file && file !== basisFile(destination, record.sourceBasis, record.proposalBasis))
     fail("Preparation file does not match its exact member/basis.");
@@ -410,6 +406,7 @@ async function prepareLocalBoundedWorkerInternal(
           codexHome,
           model: `openai/${request.model}`,
           wireModel: request.model,
+          effort: request.effort,
           evidenceMode: fixture ? "protocol-fixture" : "actual-provider",
           approvedGlobalInstructionDigests: selectedInstructions(codexHome, request.instructionScope),
         });
@@ -445,6 +442,13 @@ async function prepareLocalBoundedWorkerInternal(
         signal,
         onProcess,
         verifyInventory: true,
+      }).catch((cause) => {
+        if (cause.code === "LOCAL_WORKER_EFFORT_UNAVAILABLE")
+          fail(
+            "The installed Codex build does not show model_reasoning_effort in its effective config, so the requested effort cannot be passed on; prepare the worker without an effort.",
+            cause.code,
+          );
+        throw cause;
       });
     }
     let observerFailure;

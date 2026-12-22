@@ -142,11 +142,11 @@ function normalizeRuntimeSelection(value = {}) {
   return { model, effort: value.effort };
 }
 
-// Only the managed Claude proposal recipe passes an effort on. Any other
-// invocation is refused instead of recording an effort that reaches no provider.
-function requireEffortCarrier(selection, runtime, mode) {
-  if (selection.effort !== undefined && (runtime !== "claude" || !isWorkerPatchProposalMode(mode)))
-    fail("An effort can be selected only for a managed Claude proposal worker.", "INVALID_RUNTIME_SELECTION");
+// Only the managed proposal recipes pass an effort on. Any other invocation is
+// refused instead of recording an effort that reaches no provider.
+function requireEffortCarrier(selection, mode) {
+  if (selection.effort !== undefined && !isWorkerPatchProposalMode(mode))
+    fail("An effort can be selected only for a managed proposal worker.", "INVALID_RUNTIME_SELECTION");
 }
 
 function normalizeLimits(value = {}) {
@@ -606,7 +606,7 @@ export function buildRuntimeInvocationAuthorization({
   const selectedRuntime = normalizeRuntime(runtime);
   const selectedWorkspaceMode = normalizeWorkspaceMode(workspaceMode);
   const selectedRuntimeSelection = normalizeRuntimeSelection(runtimeSelection);
-  requireEffortCarrier(selectedRuntimeSelection, selectedRuntime, worker?.executionBoundary?.mode);
+  requireEffortCarrier(selectedRuntimeSelection, worker?.executionBoundary?.mode);
   const selectedScope = normalizeScopeInput(scope);
   if (!inspected.project.runtimes.includes(selectedRuntime)) fail("Runtime is not enabled for this Lode project.", "RUNTIME_NOT_ENABLED_FOR_PROJECT");
   const projectRoot = inspected.project.projectRoot;
@@ -908,7 +908,7 @@ export function verifyRuntimeInvocationAuthorization(document) {
     fail("Invalid common Project direction basis.", "INVALID_RUNTIME_INVOCATION_AUTHORIZATION");
   const workspaceMode = normalizeWorkspaceMode(document.workspaceMode);
   const runtimeSelection = legacyAuthorization ? { model: null } : normalizeRuntimeSelection(document.runtimeSelection);
-  requireEffortCarrier(runtimeSelection, runtime, document.workerInput?.executionBoundary?.mode);
+  requireEffortCarrier(runtimeSelection, document.workerInput?.executionBoundary?.mode);
   const expectedActions = [REQUIRED_INVOKE_ACTION, WORKSPACE_ACTION[workspaceMode]];
   const scopeKind = String(document.scope.kind || "")
     .trim()

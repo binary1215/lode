@@ -605,7 +605,13 @@ field reconnect that Host without an injected module; explicit embedding Hosts
 remain supported. Arbitrary executable, runner, environment and enforcement
 assertions are not wire inputs. `selected-only` instructions are the default;
 `host-global` is explicit input selection, never implied permission to widen a
-user's narrower input scope. Account/model readiness is checked only at actual
+user's narrower input scope. An optional `effort` is passed as the configuration
+key `model_reasoning_effort`, in both context modes. Lode checks its shape only;
+Codex decides which values exist. When the build does not show the requested value
+in its effective config, preparation is refused with
+`LOCAL_WORKER_EFFORT_UNAVAILABLE`. The key was observed without a login or a turn on
+an installed 0.160.0 build and in protocol-fixture runs, not in a run on the audited
+0.153.4 build. Account/model readiness is checked only at actual
 execution. Preparation does not grant write authority or create a Run. The
 explicit managed CLI/stdio MCP paths have model-free native fixture coverage;
 stock Codex preparation has no-account/no-thread/no-model observation coverage.
@@ -683,10 +689,10 @@ lowercase name of at most 32 letters, digits and hyphens, and passes it through;
 it does not validate the meaning, and Claude Code decides which values exist.
 The option is passed only when requested and only when the installed help shows
 `--effort`; otherwise preparation is refused with `LOCAL_WORKER_EFFORT_UNAVAILABLE`
-instead of dropping the effort. The Codex runtime refuses an effort with the same
-code. The requested effort is recorded next to the model in the preparation, the
-plan, the authorization and the run result, and a different effort is a different
-task. Without one, nothing changes.
+instead of dropping the effort. For Codex workers see the fresh patch-proposal
+backend above. For both, the requested effort is recorded next to the model in the
+preparation, the plan, the authorization and the run result, and a different effort
+is a different task. Without one, nothing changes.
 
 It never uses `--dangerously-skip-permissions`. The selected files
 travel in the input. The worker has no tool except the structured output tool the

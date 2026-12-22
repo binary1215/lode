@@ -2967,7 +2967,7 @@ export const OPERATIONS = Object.freeze([
             type: "string",
             pattern: "^[a-z][a-z0-9-]{0,31}$",
             description:
-              "Optional reasoning effort, claude only. Lode checks the shape and passes the value through without validating its meaning; the provider decides which values exist. Refused when it cannot be passed on, never dropped.",
+              "Optional reasoning effort. Lode checks the shape and passes the value through without validating its meaning; the provider decides which values exist. Refused when it cannot be passed on, never dropped.",
           },
           task_key: { type: "string", pattern: "^[a-z][a-z0-9-]{0,95}$" },
           role: { type: "string", enum: ["developer", "coder", "reviewer"] },
