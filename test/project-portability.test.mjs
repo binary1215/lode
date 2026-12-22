@@ -747,6 +747,11 @@ test("a bundle with an attached conversation history companion inspects and impo
     const absent = (await call("lode_project_bundle_read", { bundle_root: destination, include_native_history: true })).nativeHistory;
     assert.deepEqual([absent.status, absent.present, absent.read, absent.paths], ["native-companion-not-present", false, false, []]);
 
+    // An unrelated file with the folder's name is not a companion and stops nothing.
+    fs.writeFileSync(path.join(destination, "native"), "unrelated");
+    assert.deepEqual(await call("lode_project_bundle_read", { bundle_root: destination }), plain);
+    fs.rmSync(path.join(destination, "native"));
+
     for (const relative of layout.files) {
       const file = path.join(destination, relative);
       fs.mkdirSync(path.dirname(file), { recursive: true });

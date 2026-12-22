@@ -844,7 +844,15 @@ export function inspectPendingProjectImport({ root } = {}) {
 // inspection and import leave them as they are.
 const NATIVE_COMPANION_PATHS = ["native-history.json", ...["codex", "claude", "opencode"].map((provider) => `native/${provider}/history`)];
 function nativeCompanionReport(bundleRoot) {
-  const paths = NATIVE_COMPANION_PATHS.filter((relative) => fs.lstatSync(path.join(bundleRoot, relative), { throwIfNoEntry: false }));
+  const paths = NATIVE_COMPANION_PATHS.filter((relative) => {
+    try {
+      fs.lstatSync(path.join(bundleRoot, relative));
+      return true;
+    } catch (error) {
+      // Something that cannot be examined is there; it must not stop the common records.
+      return !["ENOENT", "ENOTDIR"].includes(error.code);
+    }
+  });
   return {
     status: paths.length ? "native-companion-present-not-read" : "native-companion-not-present",
     present: paths.length > 0,

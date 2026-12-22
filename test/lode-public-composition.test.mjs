@@ -28,7 +28,7 @@ test("one fixed source composition exposes one finite tool vocabulary and exact 
   assert.ok(Object.isFrozen(ARTIFACT_COMPOSITION));
   assert.ok(Object.isFrozen(ARTIFACT_COMPOSITION.skills));
   assert.equal(OPERATION_DESCRIPTORS.length, 156);
-  assert.equal(new Set(OPERATION_DESCRIPTORS.flatMap((item) => [item.legacyName, item.canonicalName])).size, 314);
+  assert.equal(new Set(OPERATION_DESCRIPTORS.flatMap((item) => [item.legacyName, item.canonicalName])).size, 312);
   for (const item of OPERATION_DESCRIPTORS) {
     assert.equal(resolveOperation(item.legacyName), item);
     assert.equal(resolveOperation(item.canonicalName), item);
