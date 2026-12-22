@@ -32,8 +32,8 @@ GitHub Release는 별도로 지정한 릴리스에만 만들며 과거 중간 �
 - 삭제: LSP 호스트 브리지와 Codex 설치 정책 개발자 진단, 그리고 그 테스트만 읽던 설정
   (`LODE_AGENT_CODEX_INSTALLED_POLICY_EXECUTABLE`, `_EXEC_HELP`,
   `_SCHEMA_DIRECTORY`와 `HEAD_AGENT_` 표기). 둘 다 제품 모듈이 쓰지 않았습니다.
-- 변경: `lode_core_contract`가 Go 작업자 기능(구현 다섯, 보류 하나)을 더 이상
-  나열하지 않습니다.
+- 변경: `lode_core_contract`가 Go 작업자와 Go 저장소 스캔 기능(구현 여섯, 보류
+  하나)을 더 이상 나열하지 않습니다.
 - 삭제: 퇴역한 `createCheckpoint` 함수(`LEGACY_CHECKPOINT_API_RETIRED`만 던지던
   함수)와 그 사유 코드. `checkpoint` 명령, 체크포인트 동기화, 복원, 저장된 기록은
   그대로입니다.

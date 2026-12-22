@@ -41,8 +41,8 @@ Host/MCP reload.
   (`LODE_AGENT_CODEX_INSTALLED_POLICY_EXECUTABLE`, `_EXEC_HELP`,
   `_SCHEMA_DIRECTORY` and their `HEAD_AGENT_` spellings). No product module
   used either.
-- Changed: `lode_core_contract` no longer lists the Go worker capabilities
-  (five implemented, one deferred).
+- Changed: `lode_core_contract` no longer lists the Go worker and Go repository
+  scan capabilities (six implemented, one deferred).
 - Removed: the retired `createCheckpoint` function, which only threw
   `LEGACY_CHECKPOINT_API_RETIRED`, and that reason code. The `checkpoint`
   command, checkpoint sync, restore and stored records are unchanged.
