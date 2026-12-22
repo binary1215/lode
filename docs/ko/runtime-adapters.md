@@ -590,8 +590,16 @@ claude --print --output-format stream-json --verbose --no-session-persistence
   --json-schema <proposal schema> --permission-mode dontAsk --tools ""
   --disable-slash-commands --setting-sources "" --strict-mcp-config
   --mcp-config {"mcpServers":{}} --system-prompt <fixed proposal instructions>
-  --model <exact id>
+  --model <exact id> [--effort <requested effort>]
 ```
+
+`effort`(CLI에서는 `--effort`)는 선택 항목입니다. Lode는 영문 소문자로 시작하고 영문
+소문자·숫자·하이픈만 쓰는 최대 32자 이름인지, 형식만 확인하고 그대로 전달합니다. 값의
+의미는 검증하지 않으며 어떤 값이 있는지는 Claude Code가 정합니다. 요청했을 때만, 그리고
+설치된 도움말에 `--effort`가 보일 때만 전달합니다. 그렇지 않으면 effort를 조용히 빼지 않고
+`LOCAL_WORKER_EFFORT_UNAVAILABLE`로 준비를 거부합니다. Codex runtime에 effort를 주면 같은
+코드로 거부합니다. 요청한 effort는 준비 기록·계획·승인·실행 결과에 모델과 함께 기록되고,
+effort가 다르면 다른 작업입니다. effort를 주지 않으면 아무것도 달라지지 않습니다.
 
 `--dangerously-skip-permissions`는 절대 쓰지 않습니다. 선택한 파일은 입력으로
 전달됩니다. worker는 CLI가 `--json-schema`를 위해 추가하는 구조화 출력 도구 외에는

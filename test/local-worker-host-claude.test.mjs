@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -8,6 +9,7 @@ import { EventEmitter } from "node:events";
 import test from "node:test";
 import { initializeProject, inspectProject } from "../scripts/lib/head-core.mjs";
 import { formatForVerifiedOwner } from "../scripts/lib/storage/project-storage-format.mjs";
+import { buildRuntimeInvocationAuthorization, readRuntimeInvocationAuthorization } from "../scripts/lib/runtime/runtime-invocation-lifecycle.mjs";
 import { readRuntimeInvocationRecord } from "../scripts/lib/runtime/runtime-invocation-record.mjs";
 import { isManagedMutation } from "../scripts/lib/session/managed-maintenance-surface.mjs";
 import { compileContext } from "../scripts/lib/session/context-compiler.mjs";
@@ -1097,4 +1099,134 @@ test("a Claude worker past its time limit settles as timed out", { skip }, async
   const state = await f.settle(member);
   assert.ok(["timed-out", "failed"].includes(state.status), JSON.stringify(state));
   await assertStoppedWithoutPatch(f, member, state, "timed-out");
+});
+
+// The requested effort: optional, shape-checked, passed through or refused.
+const digestOf = (value) => crypto.createHash("sha256").update(JSON.stringify(value)).digest("hex");
+const EFFORT_HELP = CLAUDE_HELP.replace("  --model <model>", "  --model <model>\n  --effort <level>  Effort level for the current session");
+const preparationFiles = (f) => {
+  const directory = path.join(f.operational, "worker-preparations", f.projectId);
+  return fs.existsSync(directory)
+    ? fs
+        .readdirSync(directory)
+        .filter((name) => name.endsWith(".json"))
+        .map((name) => JSON.parse(fs.readFileSync(path.join(directory, name), "utf8")))
+    : [];
+};
+
+test("a Claude plan without an effort keeps its exact bytes; with one it records and passes it once", (t) => {
+  const s = policyScratch(t);
+  const build = (extra = {}) =>
+    buildClaudeFreshProposalPolicyPlan({ executablePath: s.executable, environment: s.environment, wireModel: "claude-fixture-model", ...extra });
+  const plain = build();
+  // Taken from 0.3.0-beta.142, with this machine's paths left out.
+  assert.equal(
+    digestOf({ ...plain, executablePath: "", executableIdentity: { ...plain.executableIdentity, pathDigest: "" }, providerProfile: {} }),
+    "f56b3e08ee550529880d84d26dd8846aaad73f0b3b46803f6e39fbe299498e26",
+  );
+  assert.deepEqual(build({ effort: undefined }), plain);
+  assert.ok(!Object.hasOwn(plain, "effort") && !plain.recipeSurface.includes("--effort"));
+  const chosen = build({ effort: "high" });
+  assert.equal(chosen.effort, "high");
+  assert.deepEqual(chosen.fixedArguments, [...plain.fixedArguments, "--effort", "high"]);
+  assert.deepEqual(chosen.recipeSurface, [...plain.recipeSurface, "--effort"]);
+  assert.deepEqual(verifyClaudeFreshProposalPolicyPlan(JSON.parse(JSON.stringify(chosen))), chosen);
+  assert.deepEqual(assertClaudeFreshProposalRecipeCurrent(chosen), chosen);
+  const { effort, ...dropped } = chosen;
+  for (const edited of [dropped, { ...chosen, effort: "low" }, { ...plain, effort }, { ...chosen, effort: "--model" }])
+    assert.throws(() => verifyClaudeFreshProposalPolicyPlan(edited), { code: "CLAUDE_FRESH_PROPOSAL_POLICY_CONFLICT" });
+  for (const invalid of ["", "High", "-high", "a b", "x".repeat(33), null, 3])
+    assert.throws(() => build({ effort: invalid }), { code: "CLAUDE_FRESH_PROPOSAL_POLICY_CONFLICT" }, String(invalid));
+});
+
+test("preparation records a requested effort beside the model and refuses what it cannot pass on", { skip: prepareSkip }, async (t) => {
+  const f = await fixture(t, { help: EFFORT_HELP });
+  const options = { root: f.root, protocolFixtureBackend: f.backend };
+  const authorization = (member) => readRuntimeInvocationAuthorization({ root: f.root, authorizationId: member.authorizationId }).authorization;
+  const plain = await f.host.prepareLocalBoundedWorker(f.input, options);
+  assert.ok(!Object.hasOwn(plain, "effort"));
+  const [plainRecord] = preparationFiles(f);
+  // The request record of 0.3.0-beta.142 for the same input.
+  assert.equal(digestOf(plainRecord.request), "be112ac9e175ee13f35997401912b7213b48542520bebd64e967e1b669a41a2d");
+  assert.deepEqual(authorization(plain).runtimeSelection, { model: "anthropic/claude-fixture-model" });
+  // A different effort is a different task, as a different model is.
+  await assert.rejects(f.host.prepareLocalBoundedWorker({ ...f.input, effort: "high" }, options), { code: "LOCAL_WORKER_PREPARATION_CONFLICT" });
+
+  // The provider decides which values exist, so an unfamiliar one is passed through.
+  const chosen = await f.host.prepareLocalBoundedWorker({ ...f.input, taskKey: "effort-member", effort: "some-new-level" }, options);
+  assert.equal(chosen.effort, "some-new-level");
+  const record = preparationFiles(f).find((item) => item.request.taskKey === "effort-member");
+  assert.equal(record.request.effort, "some-new-level");
+  assert.equal(record.policy.effort, "some-new-level");
+  assert.deepEqual(authorization(chosen).runtimeSelection, { model: "anthropic/claude-fixture-model", effort: "some-new-level" });
+  assert.equal((await f.host.prepareLocalBoundedWorker({ ...f.input, taskKey: "effort-member", effort: "some-new-level" }, options)).status, "reused");
+  for (const effort of ["low", undefined])
+    await assert.rejects(f.host.prepareLocalBoundedWorker({ ...f.input, taskKey: "effort-member", effort }, options), {
+      code: "LOCAL_WORKER_PREPARATION_CONFLICT",
+    });
+
+  const kept = preparationFiles(f).length;
+  for (const effort of ["", "High", "two words", "--model", "x".repeat(33), null, 3])
+    await assert.rejects(f.host.prepareLocalBoundedWorker({ ...f.input, taskKey: "shape-member", effort }, options), {
+      code: "LOCAL_WORKER_PREPARATION_CONFLICT",
+    });
+  await assert.rejects(
+    f.host.prepareLocalBoundedWorker({ ...f.input, taskKey: "codex-member", runtime: "codex", model: "gpt-5.6-sol", effort: "high" }, options),
+    { code: "LOCAL_WORKER_EFFORT_UNAVAILABLE" },
+  );
+  assert.equal(preparationFiles(f).length, kept);
+  // An authorization whose invocation would not pass an effort on takes none.
+  for (const runtime of ["claude", "codex"])
+    assert.throws(() => buildRuntimeInvocationAuthorization({ root: f.root, runtime, runtimeSelection: { model: null, effort: "high" }, persist: false }), {
+      code: "INVALID_RUNTIME_SELECTION",
+    });
+
+  // An older Claude Code: still usable without an effort, refused with one.
+  const old = await fixture(t);
+  const oldOptions = { root: old.root, protocolFixtureBackend: old.backend };
+  await assert.rejects(old.host.prepareLocalBoundedWorker({ ...old.input, effort: "high" }, oldOptions), (error) => {
+    assert.equal(error.code, "LOCAL_WORKER_EFFORT_UNAVAILABLE");
+    assert.match(error.message, /--effort/u);
+    return true;
+  });
+  assert.equal(preparationFiles(old).length, 0);
+  assert.equal((await old.host.prepareLocalBoundedWorker(old.input, oldOptions)).status, "prepared");
+});
+
+test("the CLI and MCP take an effort, and the worker's result names it beside the model", { skip }, async (t) => {
+  const f = await fixture(t, { help: EFFORT_HELP });
+  f.settings({ expectEffort: "high" });
+  const cli = await f.cli.runCommand(
+    [
+      "worker-prepare",
+      f.root,
+      "--task",
+      f.input.task,
+      "--model",
+      f.input.model,
+      "--effort",
+      "high",
+      "--task-key",
+      "effort-cli",
+      "--source",
+      "selected.txt",
+      "--propose",
+      "selected.txt",
+    ],
+    { workerPreparationBackend: f.backend },
+  );
+  const mcp = await f.mcp(
+    "lode_bounded_worker_prepare",
+    { task: f.input.task, model: f.input.model, effort: "high", task_key: "effort-mcp", source_paths: ["selected.txt"], proposal_paths: ["selected.txt"] },
+    { workerPreparationBackend: f.backend },
+  );
+  f.prepared.push(cli, mcp);
+  for (const member of f.prepared) {
+    assert.equal(member.effort, "high");
+    await f.host.startLocalBoundedWorker({ root: f.root, authorizationId: member.authorizationId });
+    const state = await f.settle(member);
+    assert.equal(state.status, "completed", JSON.stringify(state));
+    assert.equal(state.result.model, "anthropic/claude-fixture-model");
+    assert.equal(state.result.effort, "high");
+  }
 });

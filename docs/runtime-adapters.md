@@ -675,8 +675,18 @@ claude --print --output-format stream-json --verbose --no-session-persistence
   --json-schema <proposal schema> --permission-mode dontAsk --tools ""
   --disable-slash-commands --setting-sources "" --strict-mcp-config
   --mcp-config {"mcpServers":{}} --system-prompt <fixed proposal instructions>
-  --model <exact id>
+  --model <exact id> [--effort <requested effort>]
 ```
+
+`effort` (`--effort` on the CLI) is optional. Lode checks only its shape, a
+lowercase name of at most 32 letters, digits and hyphens, and passes it through;
+it does not validate the meaning, and Claude Code decides which values exist.
+The option is passed only when requested and only when the installed help shows
+`--effort`; otherwise preparation is refused with `LOCAL_WORKER_EFFORT_UNAVAILABLE`
+instead of dropping the effort. The Codex runtime refuses an effort with the same
+code. The requested effort is recorded next to the model in the preparation, the
+plan, the authorization and the run result, and a different effort is a different
+task. Without one, nothing changes.
 
 It never uses `--dangerously-skip-permissions`. The selected files
 travel in the input. The worker has no tool except the structured output tool the

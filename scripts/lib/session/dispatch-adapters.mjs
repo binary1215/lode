@@ -198,6 +198,7 @@ export function localWorkerInput(args, start = false) {
         source_paths: "sourcePaths",
         proposal_paths: "proposalPaths",
         model: "model",
+        effort: "effort",
         runtime: "runtime",
         timeout_ms: "timeoutMs",
         instruction_scope: "instructionScope",
