@@ -21,6 +21,7 @@
     "arcadedb-schema-contract.mjs": "world",
     "artifact-storage.mjs": "storage",
     "authority-plane-contract.mjs": "core",
+    "bounded-memory.mjs": "session",
     "bounded-worker-dispatch.mjs": "worker",
     "bounded-worker-job.mjs": "worker",
     "bounded-worker-wave.mjs": "worker",
