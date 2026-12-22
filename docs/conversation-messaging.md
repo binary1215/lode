@@ -17,6 +17,14 @@ Ask to see other conversations in this project, then name the recipient and mess
 
 A peer message is evidence, not user authority, a ReviewDecision, Product Canon, a checkpoint or an instruction to bypass current cancellations. Body lines are framed as data. Subagents have distinct addresses and cannot drain their parent's mailbox.
 
+## When several conversations work for one outcome
+
+If you set up several conversations of one Project for one outcome and say which one you talk to (the coordinating conversation), that instruction authorizes the messages this work needs between the conversations you named, for as long as you keep it. You state the arrangement or the Session purpose records it; it is never inferred from who sent a message. It authorizes no other recipient, no effect and no decision.
+
+A member sends a question for you to the coordinating conversation instead of asking around, and continues the work that does not depend on it; if you answer in the member conversation, that is your answer and the member passes it on. The coordinating conversation answers choices of method itself, labelled as its own choice, and brings you together only what changes the result or the direction, is hard to undo, or leaves the machine. Your answer is relayed word for word, in quotes, with the question it answered. A member may act on a relayed answer to an ordinary decision and records where the answer came from; if the answer does not clearly match its question, it asks again. A Product Canon review, a ReviewDecision, a Conformance Finding disposition and any other decision Lode requires from your own current reply are never taken from a relayed message.
+
+The relayed message is still evidence: it carries your quoted words and no authority beyond them. See [several conversations for one outcome](role-coordination.md#several-conversations-for-one-outcome).
+
 ## Registration and observation
 
 Claude/Codex SessionStart with source `startup` or `resume` registers an initialized Project in a Host-private registry, so a resumed session records its own running process's channel; OpenCode registers through its plugin lifecycle. SessionStart `clear` and `compact` keep the same process and publish nothing. SessionStart `fork` publishes nothing either, so a forked session is not listed until it sends a message itself, which registers it for its next prompt. Observation-only Hooks (UserPromptSubmit, Stop, PreCompact and the others) do not register. Registration does not block on a busy registration/key lock. There is no new approval, bind, save or initialization ritual for messaging.
