@@ -79,12 +79,16 @@ password, credential or token belongs there.
 An export carries the Project's memory and the selected Session's. Importing into
 a Project that already exists never merges or replaces a memory file: what is
 there stays, and a file from the bundle that is not put in place goes to the import
-archive. Lode versions before 0.3.0-beta.145 import everything else and leave the memory out
-without saying so. See [Project portability](project-portability.md).
+archive. Lode versions before 0.3.0-beta.145 import everything else and leave the
+memory out without saying so. See [Project portability](project-portability.md).
 
 Set the environment variable `LODE_AGENT_MEMORY` to `session` to leave the
 Project layer out, or to `none` to turn memory off. The default is `all`; an
-unknown value counts as `session`.
+unknown value counts as `session`. The setting covers the tools, the delivery,
+exports and imports alike.
+
+When a conversation receives the memory, and which layers it gets, is described
+under “Bounded memory at the start of a conversation” below.
 
 ## A light preservation path
 
@@ -548,8 +552,8 @@ none, and neither does a Project that was moved and not yet resumed.
   same Session.
 - The delivery reads the files only. It takes no Project lock and writes nothing;
   if anything fails, the conversation starts without memory and without an error.
-- `LODE_AGENT_MEMORY` set to `all` (the default), `session` or `none` decides which
-  layers are delivered. Any other value counts as `session`.
+- `LODE_AGENT_MEMORY` decides which layers are delivered. Its values, and what the
+  files hold, are described under “Memory” above.
 
 These rules are tested with synthetic Host events. Whether a real Host passes the
 text on to its model is a separate check.
