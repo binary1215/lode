@@ -66,10 +66,13 @@ to make room. A subagent can read the memory but not change it.
 You can edit the files by hand. Lode keeps every line it did not write itself. If
 an edit takes a file over its limit, the items that fit are delivered with a note
 saying how many are left out, and new items are refused until the file fits again.
+A file that is a link, is not UTF-8 text or is larger than 64 KiB is not used, and
+Lode says why instead of repairing it.
 
 **Do not put secrets in them.** The files are ordinary text in the Project
-folder. They travel with the folder and with exports, and anyone who can edit the
-folder can edit them. No password, credential or token belongs there.
+folder. They go wherever the folder goes, and Git tracks them like any other file
+unless you ignore them. Anyone who can edit the folder can edit them. No password,
+credential or token belongs there.
 
 Set the environment variable `LODE_AGENT_MEMORY` to `session` to leave the
 Project layer out, or to `none` to turn memory off. The default is `all`; an

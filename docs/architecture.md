@@ -127,9 +127,9 @@ authorization.
 
 Two kinds of text in the Project folder belong to the user and can be edited by
 hand: `.lode/instructions/project.md`, and the bounded memory in `.lode/memory.md`
-and in `memory.md` beside each Session record. They are not hash-tracked, and
-exports carry them. Lode writes memory through its memory operations and delivers
-it at conversation start; it does neither for `project.md`. See
+and in `memory.md` beside each Session record. They are not hash-tracked.
+Lode creates `project.md` at initialization and no operation writes it afterwards;
+memory is written by the memory operations and delivered at conversation start. See
 [Session work context](session-work-context.md).
 
 `lode_project_graph` queries a bounded P4 observation index and optional retained
