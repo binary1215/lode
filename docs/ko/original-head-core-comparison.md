@@ -80,7 +80,7 @@ Lode 값은 `node scripts/audit-metrics.mjs`에서 왔습니다([규칙 표면
 | managed 실행: 승인, 최대 한 번 lease, native 프로세스 supervisor, 제한된 worker, 하나의 통합 흐름 | 지속적인 소유, 중단 뒤 복구, 알 수 없는 효과 추적이 필요한 작업에 계약이 있습니다. 일반 위임은 Host에 남습니다. |
 | 증거가 연결된 후보와 명시적 검토를 갖춘 선택적 Product 온보딩 | Product 의미는 사용자의 결정으로만 바뀌고 모델 추론으로는 바뀌지 않습니다. |
 | 명시적 전달 결과를 주는 같은 Project 대화 목록과 메시징 | 보낸 쪽이 메시지가 전달, 대기, 알 수 없음, 거절 중 무엇인지 알고, 알 수 없는 인계는 다시 보내지 않습니다. [대화 메시징](conversation-messaging.md) 참고. |
-| marketplace 패키지, Windows, macOS, Linux 설치기, 선택적 native 바이너리 | 설치와 업데이트가 플랫폼마다 같은 방식으로 동작합니다. |
+| marketplace 패키지, Windows, macOS, Linux 설치기, 선택적 native worker | 설치와 업데이트가 플랫폼마다 같은 방식으로 동작합니다. |
 
 ## 두 쪽이 다른 길을 가는 곳
 
