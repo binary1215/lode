@@ -138,24 +138,10 @@
         "test/lode-storage-format.test.mjs > a distinct physical root case variant remains source on POSIX or case-sensitive Windows",
         "test/product-graph.test.mjs > S4: NFC and NFD spellings of one document name are a listed problem, never two documents"
       ],
-      "ci-step": [
-        "test/head-core.test.mjs > verifies Go worker distribution identity and discloses safe JavaScript fallback"
-      ],
+      "ci-step": [],
       "opt-in": [
         "test/head-core.test.mjs > Git CLI history excludes Host-only commits and decorations while retaining product refs",
-        "test/lsp-host-process.test.mjs > P01/P02 ready fake derives barrel and direct outgoing relations from didOpen",
-        "test/lsp-host-process.test.mjs > P03/P04 semantic negatives and empty completion remain candidate-free",
-        "test/lsp-host-process.test.mjs > P05/P06 allowed notifications and server requests do not create authority or side effects",
-        "test/lsp-host-process.test.mjs > P07/P09 protocol corruption, ambiguity, timeout, cancellation, and crash fail closed",
-        "test/lsp-host-process.test.mjs > P08/P11 ownership and endpoint contamination never publish candidates",
-        "test/lsp-host-process.test.mjs > P10 repeated and reordered execution preserves semantic digest",
-        "test/lsp-host-process.test.mjs > P12/P18 shared deadlines, stderr, final producer, and setup cleanup are actual branches",
-        "test/lsp-host-process.test.mjs > P13/P17 ready profile exercises owned bridge, fake server, and intentional grandchild cleanup",
-        "test/lsp-host-real-process.test.mjs > RQ U01-U07 fresh A/B, E-GOLDEN, V05, and F01-F04 satisfy the closed real fixture contract",
-        "test/lsp-host-real-process.test.mjs > RQ create-only evidence retains actual A/B raw data across a B wrapper assertion failure",
-        "test/lsp-host-real-process.test.mjs > RQ fixed publisher trust and admission handles fail closed before launch",
         "test/npm-test-entrypoint.test.mjs > automatic fixture rebuilds changed Go sources while explicit CI fixture remains caller-owned",
-        "test/runtime-codex-installed-policy.test.mjs > optional developer preflight recognizes retained installed bytes but still issues no proof",
         "test/runtime-codex-proposal-transport.test.mjs > native prefix actual constructor reaches fixed preflight recipe but is stopped before any process or account call",
         "test/source-context-workflow.test.mjs > modern Python mapping-rest binding cannot resolve to a same-name module function"
       ]
@@ -294,24 +280,10 @@
         "test/directory-name-case.test.mjs > a moved Project is still reported as relocated",
         "test/directory-name-case.test.mjs > outside an entry point Project selection keeps its previous result"
       ],
-      "ci-step": [
-        "test/head-core.test.mjs > verifies Go worker distribution identity and discloses safe JavaScript fallback"
-      ],
+      "ci-step": [],
       "opt-in": [
         "test/head-core.test.mjs > Git CLI history excludes Host-only commits and decorations while retaining product refs",
-        "test/lsp-host-process.test.mjs > P01/P02 ready fake derives barrel and direct outgoing relations from didOpen",
-        "test/lsp-host-process.test.mjs > P03/P04 semantic negatives and empty completion remain candidate-free",
-        "test/lsp-host-process.test.mjs > P05/P06 allowed notifications and server requests do not create authority or side effects",
-        "test/lsp-host-process.test.mjs > P07/P09 protocol corruption, ambiguity, timeout, cancellation, and crash fail closed",
-        "test/lsp-host-process.test.mjs > P08/P11 ownership and endpoint contamination never publish candidates",
-        "test/lsp-host-process.test.mjs > P10 repeated and reordered execution preserves semantic digest",
-        "test/lsp-host-process.test.mjs > P12/P18 shared deadlines, stderr, final producer, and setup cleanup are actual branches",
-        "test/lsp-host-process.test.mjs > P13/P17 ready profile exercises owned bridge, fake server, and intentional grandchild cleanup",
-        "test/lsp-host-real-process.test.mjs > RQ U01-U07 fresh A/B, E-GOLDEN, V05, and F01-F04 satisfy the closed real fixture contract",
-        "test/lsp-host-real-process.test.mjs > RQ create-only evidence retains actual A/B raw data across a B wrapper assertion failure",
-        "test/lsp-host-real-process.test.mjs > RQ fixed publisher trust and admission handles fail closed before launch",
         "test/npm-test-entrypoint.test.mjs > automatic fixture rebuilds changed Go sources while explicit CI fixture remains caller-owned",
-        "test/runtime-codex-installed-policy.test.mjs > optional developer preflight recognizes retained installed bytes but still issues no proof",
         "test/runtime-codex-proposal-transport.test.mjs > native prefix actual constructor reaches fixed preflight recipe but is stopped before any process or account call",
         "test/source-context-workflow.test.mjs > modern Python mapping-rest binding cannot resolve to a same-name module function"
       ]
@@ -328,25 +300,11 @@
       "filesystem": [
         "test/lode-storage-format.test.mjs > a distinct physical root case variant remains source on POSIX or case-sensitive Windows"
       ],
-      "ci-step": [
-        "test/head-core.test.mjs > verifies Go worker distribution identity and discloses safe JavaScript fallback"
-      ],
+      "ci-step": [],
       "opt-in": [
         "test/head-core.test.mjs > Git CLI history excludes Host-only commits and decorations while retaining product refs",
         "test/local-worker-host.test.mjs > default shipped CLI prepares fresh and native-prefix against stock Codex without a thread, account or model call",
-        "test/lsp-host-process.test.mjs > P01/P02 ready fake derives barrel and direct outgoing relations from didOpen",
-        "test/lsp-host-process.test.mjs > P03/P04 semantic negatives and empty completion remain candidate-free",
-        "test/lsp-host-process.test.mjs > P05/P06 allowed notifications and server requests do not create authority or side effects",
-        "test/lsp-host-process.test.mjs > P07/P09 protocol corruption, ambiguity, timeout, cancellation, and crash fail closed",
-        "test/lsp-host-process.test.mjs > P08/P11 ownership and endpoint contamination never publish candidates",
-        "test/lsp-host-process.test.mjs > P10 repeated and reordered execution preserves semantic digest",
-        "test/lsp-host-process.test.mjs > P12/P18 shared deadlines, stderr, final producer, and setup cleanup are actual branches",
-        "test/lsp-host-process.test.mjs > P13/P17 ready profile exercises owned bridge, fake server, and intentional grandchild cleanup",
-        "test/lsp-host-real-process.test.mjs > RQ U01-U07 fresh A/B, E-GOLDEN, V05, and F01-F04 satisfy the closed real fixture contract",
-        "test/lsp-host-real-process.test.mjs > RQ create-only evidence retains actual A/B raw data across a B wrapper assertion failure",
-        "test/lsp-host-real-process.test.mjs > RQ fixed publisher trust and admission handles fail closed before launch",
         "test/npm-test-entrypoint.test.mjs > automatic fixture rebuilds changed Go sources while explicit CI fixture remains caller-owned",
-        "test/runtime-codex-installed-policy.test.mjs > optional developer preflight recognizes retained installed bytes but still issues no proof",
         "test/runtime-codex-proposal-transport.test.mjs > native prefix actual constructor reaches fixed preflight recipe but is stopped before any process or account call",
         "test/source-context-workflow.test.mjs > modern Python mapping-rest binding cannot resolve to a same-name module function"
       ]

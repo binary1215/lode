@@ -32,16 +32,6 @@ import {
   validateRepositoryScanResult,
 } from "../scripts/lib/world/repository-scan.mjs";
 import {
-  createWorkerHealthReferenceAdapter,
-  defaultGoWorkerManifestPath,
-  GoWorkerComputeAdapter,
-  resolveVerifiedGoWorker,
-  validateGoWorkerManifest,
-  WORKER_HEALTH_INPUT,
-  WORKER_HEALTH_OPERATION,
-  WORKER_HEALTH_SEMANTIC_PRODUCER,
-} from "../scripts/lib/worker/go-worker-adapter.mjs";
-import {
   buildFreshHeadReview,
   createExecutionContract,
   createNextWholePlanSnapshot,
@@ -151,7 +141,6 @@ import {
   readDocumentChangeReviewDecision,
   reviewDocumentChanges,
 } from "../scripts/lib/world/document-change-review.mjs";
-import { NATIVE_FIXTURE_SETTINGS, goWorkerFixtureRoot, skipReason } from "./helpers/native-fixtures.mjs";
 
 const pluginRoot = path.resolve(import.meta.dirname, "..");
 const pluginVersion = JSON.parse(fs.readFileSync(path.join(pluginRoot, "package.json"), "utf8")).version;
@@ -4244,68 +4233,23 @@ test("routes deterministic repository scan v1 through a replaceable compute adap
   assert.notEqual(referenceWorld.sourceDiagnostics.compute.adapterName, candidateWorld.sourceDiagnostics.compute.adapterName);
 });
 
-test("verifies Go worker distribution identity and discloses safe JavaScript fallback", async (t) => {
-  const fixtureRoot = goWorkerFixtureRoot();
-  if (!fixtureRoot) {
-    t.skip(skipReason.ciStep("Verify native stdio and JavaScript conformance", NATIVE_FIXTURE_SETTINGS.goWorkerRoot, "Go worker distribution identity"));
-    return;
-  }
-  const resolved = resolveVerifiedGoWorker({ pluginRoot: fixtureRoot });
-  assert.match(resolved.manifest.manifestId, /^go-worker-manifest-[a-f0-9]{24}$/);
-  // The fixture is built for the operating system that runs the test (the
-  // Windows job and the Linux job both run this lane).
-  assert.equal(resolved.manifest.target.platform, process.platform);
-  // The expected folder is the distribution's naming, not read from the
-  // manifest under test: windows-x64, linux-x64, darwin-arm64, ...
-  const expectedDirectory = `${process.platform === "win32" ? "windows" : process.platform}-${process.arch}`;
-  assert.equal(resolved.workerRelativePath, `dist/${expectedDirectory}/lode-agent-worker${process.platform === "win32" ? ".exe" : ""}`);
-
-  const absentRoot = temporaryProject();
-  t.after(() => fs.rmSync(absentRoot, { recursive: true, force: true }));
-  assert.throws(() => resolveVerifiedGoWorker({ pluginRoot: absentRoot }), { code: "GO_WORKER_NOT_AVAILABLE" });
-  const absentAdapter = new GoWorkerComputeAdapter({ pluginRoot: absentRoot });
-  const absent = await executeComputeOperation({
-    adapter: absentAdapter,
-    operation: WORKER_HEALTH_OPERATION,
-    input: WORKER_HEALTH_INPUT,
-    semanticProducer: WORKER_HEALTH_SEMANTIC_PRODUCER,
-  });
-  assert.equal(absent.diagnostics.backend, "javascript-reference");
-  assert.equal(absent.diagnostics.fallbackUsed, true);
-  assert.equal(absent.diagnostics.fallbackReasonCode, "GO_WORKER_NOT_AVAILABLE");
-
-  const corruptRoot = temporaryProject();
-  t.after(() => fs.rmSync(corruptRoot, { recursive: true, force: true }));
-  fs.cpSync(fixtureRoot, corruptRoot, { recursive: true });
-  const corruptManifestFile = defaultGoWorkerManifestPath({ pluginRoot: corruptRoot });
-  const corruptManifest = JSON.parse(fs.readFileSync(corruptManifestFile, "utf8"));
-  const corruptBinary = path.join(path.dirname(corruptManifestFile), corruptManifest.binary.relativePath);
-  fs.appendFileSync(corruptBinary, "tamper");
-  assert.throws(() => resolveVerifiedGoWorker({ pluginRoot: corruptRoot }), { code: "GO_WORKER_BINARY_DIGEST_MISMATCH" });
-  const corruptAdapter = new GoWorkerComputeAdapter({ pluginRoot: corruptRoot });
-  const recovered = await executeComputeOperation({
-    adapter: corruptAdapter,
-    operation: WORKER_HEALTH_OPERATION,
-    input: WORKER_HEALTH_INPUT,
-    semanticProducer: WORKER_HEALTH_SEMANTIC_PRODUCER,
-  });
-  assert.equal(recovered.diagnostics.fallbackUsed, true);
-  assert.equal(recovered.diagnostics.fallbackReasonCode, "GO_WORKER_BINARY_DIGEST_MISMATCH");
-  const unsafeManifest = clone(corruptManifest);
-  unsafeManifest.binary.relativePath = "../escape.exe";
-  assert.throws(() => validateGoWorkerManifest(unsafeManifest), { code: "INVALID_GO_WORKER_MANIFEST" });
+test("the JavaScript reference adapter answers in process, names itself without a fallback and passes conformance", async () => {
+  const operation = "fixture.health.v1";
+  const semanticProducer = { name: "fixture-health", version: "0.1.0" };
+  const input = { probe: "lode-agent-core" };
+  const health = () => ({ kind: "FixtureHealthResult", status: "ready", instructionAuthority: false, promotionAuthority: false, controlAuthority: false });
+  const adapter = new JsReferenceComputeAdapter({ operations: { [operation]: health } });
+  const answered = await executeComputeOperation({ adapter, operation, input, semanticProducer });
+  assert.equal(answered.diagnostics.backend, "javascript-reference");
+  assert.equal(answered.diagnostics.executionMode, "in-process");
+  assert.equal(answered.diagnostics.fallbackUsed ?? false, false);
+  assert.equal(answered.diagnostics.fallbackReasonCode ?? "", "");
+  assert.equal(answered.result.status, "ready");
 
   const conformance = await verifyComputeAdapterConformance({
-    referenceAdapter: createWorkerHealthReferenceAdapter(),
-    candidateAdapter: absentAdapter,
-    fixtures: [
-      {
-        name: "worker-health-fallback",
-        operation: WORKER_HEALTH_OPERATION,
-        input: WORKER_HEALTH_INPUT,
-        semanticProducer: WORKER_HEALTH_SEMANTIC_PRODUCER,
-      },
-    ],
+    referenceAdapter: new JsReferenceComputeAdapter({ name: "fixture-health-reference", operations: { [operation]: health } }),
+    candidateAdapter: adapter,
+    fixtures: [{ name: "fixture-health", operation, input, semanticProducer }],
   });
   assert.match(conformance.conformanceReportId, /^compute-conformance-[a-f0-9]{24}$/);
 });

@@ -92,8 +92,6 @@ control-plane executor는 timeout과 external cancellation을 `AbortSignal`에 �
 
 conformance는 제공된 fixture에 대해서만 equivalence를 입증합니다. operation-specific schema, deterministic JavaScript implementation, failure fixture, representative benchmark corpus 및 semantic identity check가 존재하기 전에는 어떤 operation도 다른 backend로 이전할 수 없습니다.
 
-`worker.health.v1`은 canonical authority-free readiness result를 반환하며 가장 작은 conformance operation입니다.
-
 `repository.scan.v1`의 tracked corpus는 JavaScript, Python, Markdown/Unicode, configuration, Dockerfile, test classification, excluded directory, explicit source scope, unsupported file, managed projection, invalid root 및 resource-limit failure를 다룹니다. canonical JSON은 JavaScript UTF-16 key ordering 및 escaping을 사용합니다.
 
 ## 기록되는 diagnostic

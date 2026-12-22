@@ -96,8 +96,6 @@ The control-plane executor applies timeout and external cancellation to an `Abor
 
 Conformance proves equivalence only for the supplied fixtures. An operation cannot move to another backend until its operation-specific schema, deterministic JavaScript implementation, failure fixtures, representative benchmark corpus, and semantic identity checks exist.
 
-`worker.health.v1` returns a canonical authority-free readiness result and is the smallest conformance operation.
-
 The tracked `repository.scan.v1` corpus covers JavaScript, Python, Markdown/Unicode, configuration, Dockerfile, test classification, excluded directories, explicit source scope, unsupported files, managed projections, invalid roots, and resource-limit failures. Canonical JSON uses JavaScript UTF-16 key ordering and escaping.
 
 ## Recorded diagnostics
