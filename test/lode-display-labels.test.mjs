@@ -4,13 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
-import {
-  initializeProject,
-  inspectProject,
-  convergeProjectInstallation,
-  inspectRuntimeAdapters,
-  coreContract,
-} from "../scripts/lib/session/lode-core.mjs";
+import { initializeProject, inspectProject, convergeProjectInstallation, inspectRuntimeAdapters, coreContract } from "../scripts/lib/session/lode-core.mjs";
 import { prepareContextWorkflow, previewContextWorkflow } from "../scripts/lib/session/context-workflow.mjs";
 import { formatForVerifiedOwner } from "../scripts/lib/storage/project-storage-format.mjs";
 import { runCommand } from "../scripts/lode.mjs";
