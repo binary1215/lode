@@ -243,11 +243,11 @@ Graph 계보는 두 번째 이력 저장소를 만들지 않고 보존된 conten
 
 `DeploymentResultAdapter`는 별도의 Host observation 경계입니다. Provider run/session/process identity를 저장하지 않고 bounded deployment fact와 evidence digest를 제공합니다. Core는 create-only `BranchStateObservation`, `DeploymentResultObservation`, 조건을 충족한 `ReleaseObservation` P3 evidence를 기록하기 전에 reachable Git history와 현재 product ref를 독립적으로 검증합니다. 해당 P4 graph projection은 배포를 허가하거나, 제품 outcome을 승인하거나, Product Canon을 변경하거나, P2 복구 방향을 쓸 수 없습니다. [`release-observation.md`](release-observation.md)를 참고하세요.
 
-## Native compute plane
+## Compute plane
 
 `ComputeAdapter` 계약 `0.3.0`과 WorkerProtocol `0.2.0`은 semantic ID를 변경하거나 JavaScript 제어 영역에서 권한을 이전하지 않는 교체 가능한 연산 경계를 정의합니다. 정식 요청은 버전이 지정된 작업, 입력 다이제스트, semantic producer 및 리소스 제한을 바인딩합니다. 정식 응답은 전부 성공하거나 전부 실패하며, 다이제스트가 검증되고, 크기가 제한되고, 구조화되며, `authorityEffect: none`으로 고정됩니다.
 
-`JsReferenceComputeAdapter`는 적합성 기준과 로컬 fallback으로 유지됩니다. `GoWorkerComputeAdapter`는 콘텐츠 주소 지정 platform manifest를 검증하고, 실행 파일을 플러그인 배포 루트로 한정하며, shell 없이 직접 실행하고, stdio와 시간을 제한하며, 정확한 자식 PID 종료를 검증합니다. 누락, 비호환, 손상, 미지원, spawn 실패 또는 crash된 네이티브 경로는 공개된 운영 사유 코드와 함께 JavaScript로 fallback합니다. 유효하지 않은 네이티브 응답, timeout 및 취소 실패는 fail-closed 방식으로 실패합니다. 이제 Go `repository.scan.v1` 후보는 다국어 및 Unicode 증거와 명시적 include/exclude source scope를 포함해 일곱 개의 완전한 성공/실패 응답 및 동일한 corpus ID와 일치합니다. 비교 benchmark 결과 소규모 및 중간 입력에서는 성능이 저하되고 대규모 입력에서는 근소하게 개선될 뿐이므로, release manifest는 여전히 `worker.health.v1`만 알립니다. 프로덕션 World Model scan은 JavaScript에 남습니다. compute 기반 graph 작업과 benchmark로 정당화된 네이티브 선택 정책은 계속 연기됩니다. [`compute-adapter.md`](compute-adapter.md)를 참조하세요.
+`JsReferenceComputeAdapter`는 작업을 프로세스 안에서 실행하며, 현재 제공되는 유일한 연산 백엔드입니다. 저장소 스캔도 이 어댑터를 사용합니다. 다른 백엔드는 같은 계약 뒤에 추가할 수 있고 동일한 결과를 반환해야 합니다. timeout과 취소는 fail-closed로 처리됩니다. [`compute-adapter.md`](compute-adapter.md)를 참조하세요.
 
 `GitHistoryAdapter`는 재구축 가능하고 콘텐츠 주소가 지정된 commit 증거를 별도로 제공합니다. 기본 비동기 Git CLI 어댑터는 프로세스를 실행할 수 없을 때 명시적인 coverage 정보와 함께 fail-open할 수 있습니다. byte-preserving host-export 어댑터는 제한된 런타임에서 동일한 semantic input을 제공합니다. 현재 refs는 도달 가능성을 검증하며, commit message는 지시나 승격된 결정이 아니라 증거로 남습니다.
 

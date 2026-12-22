@@ -82,7 +82,7 @@ the commit above; the method is in the last column.
 | Managed execution: authorizations, at-most-once leases, a native process supervisor, bounded workers and one integration flow | Work that needs durable ownership, recovery after interruption or tracking of unknown effects has a contract. Ordinary delegation stays with the Host. |
 | Optional Product onboarding with evidence-linked candidates and an explicit review | Product meaning changes only by the user's decision, never from model inference. |
 | Same-Project conversation listing and messaging with explicit delivery outcomes | A sender learns whether a message was delivered, queued, unknown or refused, and an unknown handoff is not replayed. See [conversation messaging](conversation-messaging.md). |
-| Marketplace packages, installers for Windows, macOS and Linux, and optional native workers | Installation and updates work the same way on each platform. |
+| Marketplace packages, installers for Windows, macOS and Linux, and optional native binaries | Installation and updates work the same way on each platform. |
 
 ## Where the two take different routes
 
