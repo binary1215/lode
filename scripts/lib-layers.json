@@ -115,6 +115,7 @@
     "marketplace-content.mjs": "distribution",
     "mcp-argument-validation.mjs": "core",
     "measurement-workflow.mjs": "world",
+    "memory-start-delivery.mjs": "session",
     "native-artifact-delivery.mjs": "distribution",
     "native-registration-journal.mjs": "distribution",
     "native-session-observations.mjs": "session",
