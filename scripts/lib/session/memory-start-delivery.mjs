@@ -1,6 +1,6 @@
 import { enabledMemoryScopes, renderMemory } from "./bounded-memory.mjs";
 import { createSessionHostAdapter } from "./session-host-adapter.mjs";
-import { createSessionCallContext, withSessionCallContext } from "./session-routing.mjs";
+import { createSessionCallContext, projectHasSingleSession, withSessionCallContext } from "./session-routing.mjs";
 import { nativeClearHandoffPending } from "./session-clear-handoff.mjs";
 
 // What a Host start hands over from the bounded memory files. Reads only: no
@@ -14,16 +14,20 @@ const LINK_SETTLE_MS = 500;
 
 const selected = (binding) => ["bound", "default"].includes(binding.status);
 
-// The memory text for one verified caller, or "". Without a selected Session it
-// is the Project layer only; no Session is chosen here.
+// The memory text for one verified caller, or "". A caller that never selected a
+// Session gets the layer of the Project's only Session, named in its heading;
+// with more Sessions, or a lost selection, it is the Project layer only. The
+// Session is known to this one read: nothing is bound, selected or written.
 export function callerMemoryText({ root, adapter, environment = process.env } = {}) {
   try {
     if (!enabledMemoryScopes(environment).length) return "";
     const binding = adapter.read({ root });
-    if (!selected(binding)) return renderMemory({ root, scopes: ["project"], environment });
+    const only = binding.status === "absent" && projectHasSingleSession(root);
+    if (!selected(binding) && !only) return renderMemory({ root, scopes: ["project"], environment });
     const context = createSessionCallContext();
-    context.select(root, binding.sessionId);
-    return withSessionCallContext({ root, context }, () => renderMemory({ root, scopes: ["project", "session"], environment }));
+    const { sessionId } = context.select(root, only ? "" : binding.sessionId);
+    const sessionNote = only ? `of ${sessionId}, the Project's only Session (none is selected)` : "";
+    return withSessionCallContext({ root, context }, () => renderMemory({ root, scopes: ["project", "session"], sessionNote, environment }));
   } catch {
     return "";
   }

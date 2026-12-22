@@ -315,7 +315,8 @@ const HEADING =
   "Lode memory: the user's corrections and settled preferences from earlier conversations. Follow them; the current request, constraints and cancellations come first.";
 
 // The delivery text, or "" when there is nothing to say. Layers switched off are left out.
-export function renderMemory({ root = ".", scopes = ["project", "session"], environment = process.env, now = new Date() } = {}) {
+// sessionNote says in the Session layer's own heading whose memory it is.
+export function renderMemory({ root = ".", scopes = ["project", "session"], sessionNote = "", environment = process.env, now = new Date() } = {}) {
   const lines = [];
   for (const scope of ["project", "session"].filter((name) => scopes.includes(name) && enabledMemoryScopes(environment).includes(name))) {
     const place = locate(root, scope),
@@ -326,7 +327,7 @@ export function renderMemory({ root = ".", scopes = ["project", "session"], envi
       continue;
     }
     if (!memory.items.length) continue;
-    lines.push(scope === "project" ? "Project memory:" : "Session memory:");
+    lines.push(scope === "project" ? "Project memory:" : `Session memory${sessionNote && ` ${sessionNote}`}:`);
     memory.items.forEach((item, index) => {
       if (!item.delivered) return;
       lines.push(state.items[index].segment.line + (item.ageDays > MEMORY_AGE_NOTICE_DAYS ? ` (${item.ageDays} days old)` : ""));

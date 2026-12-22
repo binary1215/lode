@@ -420,9 +420,11 @@ Codex session metadata header를 읽을 수 있습니다. 시작 방향이 크�
 
 - **기억이 없으면 출력도 없습니다.** 기억 항목이 없으면 시작 출력은 기억 기능이 생기기
   전과 똑같습니다.
-- **Session을 대신 고르지 않습니다.** 선택된 Session이 없으면 Project 항목만 전달합니다.
-  Claude Code와 Codex에서 새로 연 대화에는 아직 선택된 Session이 없으므로, Session
-  항목은 Session을 선택한 뒤에 읽을 수 있습니다.
+- **선택된 Session이 없을 때.** Claude Code와 Codex에서 새로 연 대화에는 아직 선택된
+  Session이 없습니다. Project에 Session이 하나뿐이면 그 Session의 항목도 전달하고,
+  제목에 어느 Session인지 적습니다. 이것으로 Session이 선택되지는 않으며, 전달한 뒤에도
+  대화에는 선택된 Session이 없습니다. Session이 둘 이상이거나 이전 선택을 잃은 경우에는
+  Project 항목만 전달합니다. Lode는 어느 Session인지 추측하지 않습니다.
 - **기억의 자리는 따로 있습니다.** Claude Code에서는 기억만 출력하는 두 번째 시작 명령이
   전달합니다. Codex와 OpenCode에서는 시작 맥락의 마지막 부분으로 전달하며, 자리가
   모자라면 기억이 아니라 나머지 부분을 줄입니다.

@@ -5,6 +5,7 @@ import path from "node:path";
 import test from "node:test";
 import plugin from "../scripts/opencode-plugin.mjs";
 import { MEMORY_LIMITS, addMemory } from "../scripts/lib/session/bounded-memory.mjs";
+import { createLodeSession } from "../scripts/lib/session/session-routing.mjs";
 import { createSessionHostAdapter } from "../scripts/lib/session/session-host-adapter.mjs";
 import { MAX_CONTEXT_CHARACTERS, startupProjection } from "../scripts/lib/session/session-host-context-projection.mjs";
 import { nativeClearHandoffPending } from "../scripts/lib/session/session-clear-handoff.mjs";
@@ -93,10 +94,51 @@ test("each Host start delivers the Project layer, then the selected Session's, a
   }
 });
 
+test("without a selected Session, the Project's only Session gives its layer by name and nothing is selected by it", async (t) => {
+  const f = setup(t, { select: false });
+  // The shared fixture has a second Session; this Project keeps only its default one.
+  fs.rmSync(path.join(f.root, ".lode", "sessions", "by-id"), { recursive: true });
+  const only = JSON.parse(fs.readFileSync(path.join(f.root, ".lode", "sessions", "current.json"), "utf8")).sessionId;
+  const bare = {
+    claude: (await sessionStartContext({ runtime: "claude", event: f.event(), environment: f.environment })).hookSpecificOutput.additionalContext,
+    codex: await f.codex(),
+    opencode: await f.opencode(),
+  };
+  addMemory({ root: f.root, ...PROJECT });
+  addMemory({ root: f.root, ...SESSION });
+  const before = snapshot(f.base);
+  const memory = await f.claude();
+  bothLayers(memory);
+  assert(memory.includes(`\nSession memory of ${only}, the Project's only Session (none is selected):\n- [m1]`), memory);
+  assert.equal(await f.codex(), bare.codex + "\n\n" + memory);
+  assert.equal(await f.opencode(), bare.opencode + "\n\n" + memory);
+  const ordinary = await sessionStartContext({ runtime: "claude", event: f.event(), environment: f.environment });
+  assert.equal(ordinary.hookSpecificOutput.additionalContext, bare.claude);
+  assert.equal(await f.claude({}, { LODE_AGENT_MEMORY: "none" }), null);
+  assert(!(await f.claude({}, { LODE_AGENT_MEMORY: "session" })).includes(PROJECT.text));
+  for (const runtime of ["claude", "codex", "opencode"]) assert.equal(f.host(runtime).read({ root: f.root }).status, "absent", runtime);
+  assert.deepEqual(snapshot(f.base), before);
+
+  // A selection that was lost is not replaced by a guess.
+  assert.equal(f.host("claude", "lost-native").lose({ root: f.root, expectedRevision: 0 }).binding.status, "lost");
+  const lost = await f.claude({ session_id: "lost-native" });
+  assert(lost.includes(PROJECT.text) && !lost.includes(SESSION.text));
+
+  // A selected Session is delivered as before; a second Session ends the only-Session case.
+  f.host("claude", "bound-native").select({ root: f.root, sessionId: only, expectedRevision: 0 });
+  createLodeSession({ root: f.root });
+  const bound = await f.claude({ session_id: "bound-native" });
+  bothLayers(bound);
+  assert(bound.includes("\nSession memory:\n"));
+  const unbound = await f.claude();
+  assert(unbound.includes(PROJECT.text) && !unbound.includes(SESSION.text));
+});
+
 test("a sub-agent, an unselected Session, a moved Project and no Project get what they should", async (t) => {
   const f = setup(t, { select: false });
   f.remember(PROJECT);
   f.remember(SESSION);
+  addMemory({ root: f.root, scope: "session", text: SESSION.text, basis: "the other Session" });
   for (const text of [await f.claude(), await f.codex(), await f.opencode()]) {
     assert(text.includes(PROJECT.text));
     assert(!text.includes(SESSION.text), "no Session is chosen for the caller");

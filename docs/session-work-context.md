@@ -471,9 +471,12 @@ none, and neither does a Project that was moved and not yet resumed.
 
 - **No memory, no output.** Without memory items the start output is exactly what
   it was before memory existed.
-- **No Session is chosen for you.** Without a selected Session only the Project
-  items are delivered. A new Claude Code or Codex conversation has no selected
-  Session yet, so its Session items can be read once a Session is selected.
+- **When no Session is selected.** A new Claude Code or Codex conversation has no
+  selected Session yet. If the Project has exactly one Session, that Session's
+  items are delivered too, and their heading names the Session. This selects
+  nothing: the conversation still has no Session afterwards. With two or more
+  Sessions, or if an earlier selection was lost, only the Project items are
+  delivered; Lode does not guess which Session you mean.
 - **Memory keeps its own room.** In Claude Code a second start command prints only
   the memory. Codex and OpenCode receive it as the last part of the start context,
   and the other parts are reduced to fit beside it, never the memory.
