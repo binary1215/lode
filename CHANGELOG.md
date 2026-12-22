@@ -11,6 +11,45 @@ are made only for separately designated releases; missing intermediate tags are
 not backfilled. Marketplace publication does not prove local installation or
 Host/MCP reload.
 
+## 0.3.0-beta.143 — publication tracked separately
+
+- This version removes features that no released command could reach, or that
+  were retired. The removals follow one rule: nothing stored is deleted or
+  rewritten, and everything an earlier version wrote still opens.
+- Removed: conversation history transfer between clients (operation
+  `lode_project_native_history`, CLI `project-native-history`, with 243 reason
+  codes). An export bundle that carries such history still inspects and
+  imports, and nothing in the bundle folder changes. Inspection reports the
+  history as present and not read (`native-companion-present-not-read`), also
+  when `include_native_history` is not given and in the CLI inspection.
+- Removed: the Go repository scan and the Go worker. Repository scans run in
+  JavaScript directly; the unused Go scan path, its selection and its fallback
+  bookkeeping are gone. World Models built by earlier versions stay current and
+  are not rewritten.
+- Changed: native packages no longer contain the Go worker. From this version
+  each platform archive holds the process supervisor and the read-only ArcadeDB
+  bridge with their manifests, the build metadata and the Go notices. Archive
+  names are unchanged.
+- Snapshots and archives of earlier versions are still verified in full, worker
+  included. The snapshot's version decides which file set is required, and the
+  other shape is refused.
+- Removed: writing of the private Git, `domain-bundles-v1` and zstd snapshot
+  layouts, which no command could select. Snapshots stored that way are still
+  read and collected.
+- Removed: the LSP host bridge and the Codex installed-policy developer
+  diagnostic, with the settings only their tests read
+  (`LODE_AGENT_CODEX_INSTALLED_POLICY_EXECUTABLE`, `_EXEC_HELP`,
+  `_SCHEMA_DIRECTORY` and their `HEAD_AGENT_` spellings). No product module
+  used either.
+- Changed: `lode_core_contract` no longer lists the Go worker capabilities
+  (five implemented, one deferred).
+- Removed: the retired `createCheckpoint` function, which only threw
+  `LEGACY_CHECKPOINT_API_RETIRED`, and that reason code. The `checkpoint`
+  command, checkpoint sync, restore and stored records are unchanged.
+- Changed: a removed operation or command now answers with the version that
+  removed it and why (`OPERATION_REMOVED`), instead of "unknown". Two unused
+  one-shot codemods are removed.
+
 ## 0.3.0-beta.142 — publication tracked separately
 
 - Changed on Windows: while a worker's operational folders are being created,
