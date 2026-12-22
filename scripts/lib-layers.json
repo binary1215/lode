@@ -98,6 +98,7 @@
     "mcp-argument-validation.mjs": "core",
     "measurement-workflow.mjs": "world",
     "memory-file.mjs": "storage",
+    "memory-surface.mjs": "session",
     "memory-start-delivery.mjs": "session",
     "native-artifact-delivery.mjs": "distribution",
     "native-session-observations.mjs": "session",

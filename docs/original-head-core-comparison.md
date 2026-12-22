@@ -2,8 +2,8 @@
 
 Compared: 2026-12-22.
 
-- Lode: `main` commit `feaa54a` (0.3.0-beta.143) with the changes of
-  0.3.0-beta.144 merged. The Lode values were measured on 2026-12-23.
+- Lode: commit `d4617fc` (0.3.0-beta.144) with the changes of
+  0.3.0-beta.145 merged. The Lode values were measured on 2026-12-23.
 - Original: [`Won6314/head-agent-core`](https://github.com/Won6314/head-agent-core),
   branch `context-0.11.0` at commit
   [`b9d604a7ead3`](https://github.com/Won6314/head-agent-core/tree/b9d604a7ead3)
@@ -87,9 +87,6 @@ out here; Lode's are in the rule surface audit.
 - **Checks in the real app.** The original has written real-app check procedures
   and runs them. Lode's tests run almost entirely without a provider, and only a
   few paths have a recorded live run.
-- **Memory.** The original keeps a small, bounded memory for a work session and
-  for the project and delivers it by itself. Lode has recorded direction, work
-  evidence and checkpoints, but no such memory.
 - **Waking an ended terminal conversation.** A message to one starts a turn there.
   In Lode the message waits until that conversation is used again, or is reported
   as `unreachable`.
@@ -123,13 +120,19 @@ out here; Lode's are in the rule surface audit.
   paragraph and moves procedure detail into Skills and references that are read
   on demand.
 - **Tool surface.** The original lists ten tools. Lode lists 23 by default;
-  discovery lists a catalog of 50, 19 of which are also in the default list.
+  discovery lists a catalog of 52, 19 of which are also in the default list.
 - **Hosts.** The original dropped OpenCode and added Antigravity. Lode supports
   Claude Code, Codex and OpenCode.
+- **Memory.** Both keep a small, bounded memory for a work session and for the
+  project, with the same number of items and characters. Both refuse an item when
+  it is full, and hand it over when a conversation starts, after compaction and
+  after `/clear`. Lode took this over from the original in 0.3.0-beta.145, with
+  its own file format and code. In Lode the delivery has been tested only with
+  synthetic Host events, not in the real apps. See [Session work context](session-work-context.md).
 - **Recent conversation.** After `/clear` or compaction, the original put the last
   five exchanges back into the conversation (read in 0.9.7, not checked again) and
   now also delivers its memory. Lode restores recorded direction and a bounded
-  reference to the user's last prompt.
+  reference to the user's last prompt, and delivers its memory.
 - **First run.** The original asked the user once and then wrote project settings,
   including the default-fork setting for Claude Code (read in 0.9.7, not checked
   again). Lode initializes without writing root instruction files unless asked.

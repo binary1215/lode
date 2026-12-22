@@ -42,6 +42,9 @@ const cliProjectCalls = new Map(
     "project-direction-read": "lode_project_direction_read",
     "project-direction-update": "lode_project_direction_update",
     "session-list": "lode_session_list",
+    "memory-list": "lode_memory_list",
+    "memory-add": "lode_memory_update",
+    "memory-remove": "lode_memory_update",
     "session-create": "lode_session_create",
     "world-query": "lode_world_query",
     "world-history": "lode_git_history",
@@ -73,6 +76,8 @@ const selectedSessionCalls = new Set([
   "lode_product_operating_status",
   "lode_session_work_record",
   "lode_session_work_read",
+  "lode_memory_list",
+  "lode_memory_update",
   "lode_work_document_configure",
   "lode_work_document_prepare",
   "lode_work_document_publish",
@@ -81,11 +86,13 @@ const selectedSessionCalls = new Set([
   "lode_project_document_publish",
   "lode_project_document_status",
 ]);
-export function sessionCallRequiresBinding(name, surface = "mcp") {
+// Without its arguments a call is judged by the operation alone. The Project
+// layer of memory belongs to no Session, so with scope project it needs none.
+export function sessionCallRequiresBinding(name, surface = "mcp", args = null) {
   if (surface === "cli") {
     if (independentCliInfo.has(name)) return false;
     const peer = cliProjectCalls.get(name);
-    return peer ? sessionCallRequiresBinding(peer) : true;
+    return peer ? sessionCallRequiresBinding(peer, "mcp", args) : true;
   }
   const operation = resolveOperation(name);
   // An unregistered name is judged by its spelling as before: only historical
@@ -96,6 +103,7 @@ export function sessionCallRequiresBinding(name, surface = "mcp") {
       ? canonicalOperationName(name)
       : "";
   name = operation?.semanticName ?? name;
+  if (args?.scope === "project" && (name === "lode_memory_list" || name === "lode_memory_update")) return false;
   return (
     /^(lode_checkpoint_|lode_run_|lode_runtime_invocation_|lode_bounded_worker_|lode_worker_integration|lode_compact_)/u.test(prefixed) ||
     selectedSessionCalls.has(name)

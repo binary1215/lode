@@ -396,7 +396,7 @@ async function dispatchSpelledRequest(request, options) {
   }
   // Only views/effects that actually consume the selected Session need its
   // binding. Project-scoped Product/Observation/source work is independent.
-  const dependent = sessionCallRequiresBinding(requestedName);
+  const dependent = sessionCallRequiresBinding(requestedName, "mcp", args);
   let sessionContext = options.sessionContext;
   let bindingFailure = null;
   if (request.method === "tools/call" && args?.project_root && requestedName === "lode_project_status") {
