@@ -868,7 +868,37 @@ export function inspectPendingProjectImport({ root } = {}) {
   return null;
 }
 
-export function projectBundleSummary(inspected) {
+// Lode up to 0.3.0-beta.142 could attach a provider's conversation history to a
+// bundle folder: a native-history.json link and native/<provider>/history. This
+// version only says whether either is there. It opens nothing in them, and
+// inspection and import leave them as they are.
+const NATIVE_COMPANION_PATHS = ["native-history.json", ...["codex", "claude", "opencode"].map((provider) => `native/${provider}/history`)];
+function nativeCompanionReport(bundleRoot) {
+  const paths = NATIVE_COMPANION_PATHS.filter((relative) => {
+    try {
+      fs.lstatSync(path.join(bundleRoot, relative));
+      return true;
+    } catch (error) {
+      // Something that cannot be examined is there; it must not stop the common records.
+      return !["ENOENT", "ENOTDIR"].includes(error.code);
+    }
+  });
+  return {
+    status: paths.length ? "native-companion-present-not-read" : "native-companion-not-present",
+    present: paths.length > 0,
+    paths,
+    read: false,
+    note: paths.length
+      ? "The bundle folder holds conversation history that an earlier Lode version attached. This version does not read, restore or change it; the common Project records are unaffected."
+      : "The bundle folder holds no attached conversation history. This version does not read such history.",
+    ordinaryCoreBlocked: false,
+  };
+}
+
+// A companion that is present is always reported; includeNativeHistory also asks
+// for the answer when there is none.
+export function projectBundleSummary(inspected, { includeNativeHistory = false } = {}) {
+  const nativeHistory = nativeCompanionReport(inspected.bundleRoot);
   return {
     status: inspected.status,
     bundleId: inspected.bundleId,
@@ -888,6 +918,7 @@ export function projectBundleSummary(inspected) {
     handoff: inspected.handoff ?? { status: "handoff-not-included" },
     projectAdmissionReady: inspected.projectAdmissionReady,
     coverage: inspected.coverage,
+    ...(nativeHistory.present || includeNativeHistory ? { nativeHistory } : {}),
     authorityPlane: "P4",
     grantsRecoveryAuthority: false,
     restoresExecutionPermission: false,

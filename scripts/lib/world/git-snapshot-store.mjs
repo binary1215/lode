@@ -1,8 +1,5 @@
-import { withSnapshotReferencesAsync } from "./snapshot-reference-lifetime.mjs";
-import { ensureOwnedSnapshotStoreIgnore } from "../storage/project-storage-ignore.mjs";
 import fs from "node:fs";
 import path from "node:path";
-import crypto from "node:crypto";
 import { spawn } from "node:child_process";
 import { formatForVerifiedOwner } from "../storage/project-storage-format.mjs";
 import {
@@ -12,12 +9,9 @@ import {
   noteCopiedGitSnapshotRead,
 } from "../storage/project-storage-format.mjs";
 import { safeSnapshotPath, decodeSnapshotBytes, SNAPSHOT_STORAGE_LIMITS } from "./snapshot-storage-codec.mjs";
-import { atomicCreateArtifact } from "../core/fs-atomic.mjs";
-import { withProjectMutationAsync } from "../storage/project-mutation-lock.mjs";
 import { createSnapshotBatchDecoder } from "./git-snapshot-batch.mjs";
 import { sha256Hex as hash } from "../core/digest.mjs";
 import { failCode as fail } from "../core/errors.mjs";
-import { renamePath } from "../core/fs-atomic.mjs";
 
 // Git uses NUL on Windows and /dev/null elsewhere.
 const gitNull = process.platform === "win32" ? "NUL" : "/dev/null";
@@ -52,7 +46,7 @@ async function command(store, args, { input = null, maxBytes = MAX, deadline, si
   const argv = [
     "--no-pager",
     "--no-replace-objects",
-    ...(args[0] === "init" ? [] : ["--git-dir=" + store.directory]),
+    "--git-dir=" + store.directory,
     "-c",
     "core.hooksPath=" + gitNull,
     "-c",
@@ -259,25 +253,6 @@ export class GitSnapshotStore {
     }
     return result.stdout;
   }
-  async ensure(context) {
-    return withProjectMutationAsync({ root: this.root, storage: this.storage, scope: "snapshot-store-init" }, async () => {
-      if (this.checkOwner(context.deadline)) return;
-      const staging = this.directory + "." + crypto.randomUUID() + ".staging";
-      safeSnapshotPath(this.root, staging);
-      try {
-        await this.invoke(["init", "--bare", "--object-format=sha256", "--template=", staging], context, { maxBytes: 8192 });
-        this.ignorePolicy = ensureOwnedSnapshotStoreIgnore({ root: this.root, storage: this.storage, directory: staging });
-        atomicCreateArtifact(path.join(staging, "lode-owner.json"), JSON.stringify(this.owner) + "\n");
-        renamePath(staging, this.directory);
-      } finally {
-        if (fs.existsSync(staging)) {
-          safeSnapshotPath(this.root, staging);
-          fs.rmSync(staging, { recursive: true });
-        }
-      }
-      this.checkOwner(context.deadline);
-    });
-  }
   ref(id) {
     if (!ID.test(id || "")) fail("INVALID_SNAPSHOT_GIT_ID");
     return "refs/lode-snapshots/" + id;
@@ -414,55 +389,6 @@ export class GitSnapshotStore {
       },
       readIdentity.owner,
     );
-  }
-  async write(id, document) {
-    return withSnapshotReferencesAsync({ root: this.root, storage: this.storage }, () => this.writeUnderLifetime(id, document));
-  }
-  async writeUnderLifetime(id, document) {
-    const context = this.context();
-    this.ref(id);
-    if (document.projectId !== this.storage.projectId || (document.worldModelId || document.graphSnapshotId) !== id) fail("SNAPSHOT_GIT_IDENTITY_MISMATCH");
-    const bytes = Buffer.from(JSON.stringify(document) + "\n");
-    if (bytes.length > MAX) fail("SNAPSHOT_STORAGE_LIMIT");
-    await this.ensure(context);
-    const existing = await this.read(id, context);
-    if (existing) {
-      if (hash(Buffer.from(JSON.stringify(existing.document) + "\n")) !== hash(bytes)) fail("SNAPSHOT_GIT_IMMUTABLE_CONFLICT");
-      return { ...existing, created: false };
-    }
-    const objectId = (await this.invoke(["hash-object", "-w", "--stdin"], context, { input: bytes, maxBytes: 128 })).toString("ascii").trim();
-    if (!OID.test(objectId)) fail("SNAPSHOT_GIT_OBJECT_ID_INVALID");
-    const metadata = {
-      schemaVersion: 1,
-      projectId: this.storage.projectId,
-      storeId: this.storeId,
-      snapshotId: id,
-      objectFormat: "sha256",
-      objectId,
-      encoding: "utf8-json",
-      byteLength: bytes.length,
-      rawSha256: hash(bytes),
-    };
-    const metadataOid = (await this.invoke(["hash-object", "-w", "--stdin"], context, { input: JSON.stringify(metadata) + "\n", maxBytes: 128 }))
-      .toString("ascii")
-      .trim();
-    if (!OID.test(metadataOid)) fail("SNAPSHOT_GIT_OBJECT_ID_INVALID");
-    const tree = (
-      await this.invoke(["mktree"], context, {
-        input: "100644 blob " + metadataOid + "\tmetadata.json\n100644 blob " + objectId + "\tsnapshot.json\n",
-        maxBytes: 128,
-      })
-    )
-      .toString("ascii")
-      .trim();
-    if (!OID.test(tree)) fail("SNAPSHOT_GIT_OBJECT_ID_INVALID");
-    const update = await command(this, ["update-ref", this.ref(id), tree, "0".repeat(64)], { ...context, maxBytes: 8192 });
-    if (update.code !== 0) {
-      const winner = await this.read(id, context);
-      if (winner && winner.snapshotStorage.rawSha256 === metadata.rawSha256) return { ...winner, created: false };
-      fail("SNAPSHOT_GIT_IMMUTABLE_CONFLICT");
-    }
-    return { ...(await this.read(id, context)), created: true };
   }
   async list(prefix) {
     const context = this.context();

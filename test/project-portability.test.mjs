@@ -714,3 +714,76 @@ test("legacy default-owned Run keeps exact ownership through named import and it
   assert.equal(withSessionRoute(root, sourceId, () => getPendingReviewContext({ root })).pendingReview.runId, run.runId);
   assert.deepEqual(fs.readFileSync(path.join(root, ".lode/sessions/current.json")), defaultBefore);
 });
+
+// Bundles that Lode up to 0.3.0-beta.142 attached provider conversation history
+// to stay usable: the history is reported as present, never opened or changed.
+test("a bundle with an attached conversation history companion inspects and imports its common part and keeps the companion bytes", async (t) => {
+  const f = fixture(t);
+  f.save({ summary: "Selected work beside an attached conversation" });
+  const bytes = (root) =>
+    fs
+      .readdirSync(root, { recursive: true, withFileTypes: true })
+      .filter((entry) => entry.isFile())
+      .map((entry) => path.join(entry.parentPath, entry.name))
+      .sort()
+      .map((file) => [path.relative(root, file), fs.readFileSync(file).toString("base64")]);
+  const call = async (name, args) => {
+    const response = await dispatch({ jsonrpc: "2.0", id: name, method: "tools/call", params: { name, arguments: args } });
+    assert(!response.error && !response.result.isError, JSON.stringify(response));
+    return response.result.structuredContent;
+  };
+  // Neither valid JSON nor UTF-8: reading either file as history would fail.
+  const layouts = [
+    { files: ["native-history.json", "native/codex/history/manifest.json"], paths: ["native-history.json", "native/codex/history"] },
+    { files: ["native-history.json", "native/claude/history/objects/a.bin"], paths: ["native-history.json", "native/claude/history"] },
+    // An attachment interrupted before its link was written.
+    { files: ["native/opencode/history/capture-intent.json"], paths: ["native/opencode/history"] },
+  ];
+  for (const [index, layout] of layouts.entries()) {
+    const destination = path.join(f.base, `companion-bundle-${index}`);
+    const exported = f.route(() => exportProjectBundle({ root: f.root, destination }));
+    const plain = await call("lode_project_bundle_read", { bundle_root: destination });
+    assert(!Object.hasOwn(plain, "nativeHistory"), "a bundle without a companion answers as before");
+    const absent = (await call("lode_project_bundle_read", { bundle_root: destination, include_native_history: true })).nativeHistory;
+    assert.deepEqual([absent.status, absent.present, absent.read, absent.paths], ["native-companion-not-present", false, false, []]);
+
+    // An unrelated file with the folder's name is not a companion and stops nothing.
+    fs.writeFileSync(path.join(destination, "native"), "unrelated");
+    assert.deepEqual(await call("lode_project_bundle_read", { bundle_root: destination }), plain);
+    fs.rmSync(path.join(destination, "native"));
+
+    for (const relative of layout.files) {
+      const file = path.join(destination, relative);
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, Buffer.from([0x7b, 0xff, 0x00, index]));
+    }
+    const before = bytes(destination);
+    const asked = await call("lode_project_bundle_read", { bundle_root: destination, include_native_history: true });
+    const unasked = await call("lode_project_bundle_read", { bundle_root: destination });
+    const cli = await runCommand(["project-bundle-inspect", destination]);
+    for (const { nativeHistory, ...common } of [asked, unasked, cli]) {
+      assert.equal(nativeHistory.status, "native-companion-present-not-read");
+      assert.equal(nativeHistory.present, true);
+      assert.equal(nativeHistory.read, false);
+      assert.deepEqual(nativeHistory.paths, layout.paths);
+      assert.match(nativeHistory.note, /does not read, restore or change it/);
+      assert.deepEqual(common, plain, "the common part is the same as without a companion");
+    }
+
+    const root = path.join(f.base, `companion-target-${index}`);
+    fs.mkdirSync(root);
+    const imported = await call("lode_project_bundle_import", { target_root: root, bundle_root: destination, expected_bundle_id: exported.bundleId });
+    assert.equal(imported.selectedSessionId, f.session.sessionId);
+    const resumed = await runCommand(["resume", root, "--session", f.session.sessionId]);
+    assert.equal(resumed.readiness.core.state, "ready");
+    assert(!bytes(root).some(([file]) => /native-history\.json|native[\\/](codex|claude|opencode)/.test(file)), "nothing of the companion is copied");
+    assert.deepEqual(bytes(destination), before, "the bundle folder is unchanged");
+  }
+  const refused = await dispatch({
+    jsonrpc: "2.0",
+    id: "type",
+    method: "tools/call",
+    params: { name: "lode_project_bundle_read", arguments: { bundle_root: path.join(f.base, "companion-bundle-0"), include_native_history: "yes" } },
+  });
+  assert(refused.error || refused.result.isError);
+});

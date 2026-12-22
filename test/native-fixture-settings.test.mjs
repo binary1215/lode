@@ -88,9 +88,9 @@ test("no test file reads a native fixture setting from process.env itself", () =
   // The checker itself recognises each spelling of a read.
   assert.deepEqual(directReads("x = process.env.HEAD_AGENT_PROCESS_SUPERVISOR_FIXTURE_ROOT;"), ["HEAD_AGENT_PROCESS_SUPERVISOR_FIXTURE_ROOT"]);
   assert.deepEqual(directReads('x = process.env["LODE_AGENT_FILE_EFFECT_FIXTURE_ROOT"];'), ["LODE_AGENT_FILE_EFFECT_FIXTURE_ROOT"]);
-  assert.deepEqual(directReads("const { LODE_AGENT_GO_WORKER_FIXTURE_ROOT: root } = process.env;"), ["LODE_AGENT_GO_WORKER_FIXTURE_ROOT"]);
-  assert.deepEqual(directReads("x = globalThis.process.env['HEAD_AGENT_GO_WORKER_FIXTURE_ROOT'];"), ["HEAD_AGENT_GO_WORKER_FIXTURE_ROOT"]);
-  assert.deepEqual(directReads("const root = process.env?.LODE_AGENT_GO_WORKER_FIXTURE_ROOT;"), ["LODE_AGENT_GO_WORKER_FIXTURE_ROOT"]);
+  assert.deepEqual(directReads("const { LODE_AGENT_FILE_EFFECT_FIXTURE_ROOT: root } = process.env;"), ["LODE_AGENT_FILE_EFFECT_FIXTURE_ROOT"]);
+  assert.deepEqual(directReads("x = globalThis.process.env['HEAD_AGENT_FILE_EFFECT_FIXTURE_ROOT'];"), ["HEAD_AGENT_FILE_EFFECT_FIXTURE_ROOT"]);
+  assert.deepEqual(directReads("const root = process.env?.LODE_AGENT_FILE_EFFECT_FIXTURE_ROOT;"), ["LODE_AGENT_FILE_EFFECT_FIXTURE_ROOT"]);
   assert.deepEqual(directReads("const e = process.env; const root = e.HEAD_AGENT_FILE_EFFECT_FIXTURE_ROOT;"), ["HEAD_AGENT_FILE_EFFECT_FIXTURE_ROOT"]);
   assert.deepEqual(directReads("const { env } = process; const root = env.LODE_AGENT_TEST_OWNER_CRASH_FIXTURE;"), ["LODE_AGENT_TEST_OWNER_CRASH_FIXTURE"]);
   assert.deepEqual(directReads('const name = "LODE_AGENT_PROCESS_SUPERVISOR_FIXTURE_ROOT"; const root = process.env[name];'), [
@@ -153,15 +153,15 @@ test("skip reasons start with their class and name both spellings of a setting",
   const classes = ["other-os: ", "native-fixture: ", "ci-step: ", "opt-in: ", "no-source: ", "filesystem: ", "host-limit: "];
   const reasons = [
     skipReason.otherOperatingSystem("Windows", "x"),
-    skipReason.nativeFixture(NATIVE_FIXTURE_SETTINGS.goWorkerRoot, "x"),
-    skipReason.ciStep("step", NATIVE_FIXTURE_SETTINGS.goWorkerRoot, "x"),
+    skipReason.nativeFixture(NATIVE_FIXTURE_SETTINGS.fileEffectRoot, "x"),
+    skipReason.ciStep("step", NATIVE_FIXTURE_SETTINGS.fileEffectRoot, "x"),
     skipReason.optInExternalProgram(NATIVE_FIXTURE_SETTINGS.codexHostDiscovery, "x"),
     skipReason.fixtureHasNoSource("x"),
     skipReason.filesystemProperty("x"),
     skipReason.hostLimit("x"),
   ];
   reasons.forEach((reason, index) => assert.ok(reason.startsWith(classes[index]), reason));
-  assert.match(reasons[1], /LODE_AGENT_GO_WORKER_FIXTURE_ROOT \(or HEAD_AGENT_GO_WORKER_FIXTURE_ROOT\)/);
+  assert.match(reasons[1], /LODE_AGENT_FILE_EFFECT_FIXTURE_ROOT \(or HEAD_AGENT_FILE_EFFECT_FIXTURE_ROOT\)/);
   assert.equal(nativeFixtureSkip("x", { environment: { [NATIVE_FIXTURE_SETTINGS.supervisorRoot]: "root" } }), false);
   assert.ok(nativeFixtureSkip("x", { environment: {} }).startsWith("native-fixture: "));
   const both = [NATIVE_FIXTURE_SETTINGS.ownerCrashFixture, NATIVE_FIXTURE_SETTINGS.terminalHoldRoot];

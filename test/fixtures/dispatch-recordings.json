@@ -190,6 +190,7 @@
     "project_root": "<root>",
     "task": "sample-task",
     "model": "sample-model",
+    "effort": "sample-effort",
     "task_key": "sample-task_key",
     "role": "developer",
     "outcome": "sample-outcome",
@@ -212,6 +213,7 @@
       {
        "task": "sample-task",
        "model": "sample-model",
+       "effort": "sample-effort",
        "taskKey": "sample-task_key",
        "role": "developer",
        "outcome": "sample-outcome",
@@ -249,6 +251,7 @@
     "project_root": "<root>",
     "task": "sample-task",
     "model": "sample-model",
+    "effort": "",
     "task_key": "",
     "role": "",
     "outcome": "",
@@ -267,6 +270,7 @@
       {
        "task": "sample-task",
        "model": "sample-model",
+       "effort": "",
        "taskKey": "",
        "role": "",
        "outcome": "",
@@ -7299,7 +7303,10 @@
     {
      "fn": "project-portability#projectBundleSummary",
      "args": [
-      "$undefined"
+      "$undefined",
+      {
+       "includeNativeHistory": false
+      }
      ]
     }
    ],
@@ -8282,127 +8289,6 @@
    "outcome": {
     "error": -32000,
     "message": "Cannot read properties of undefined (reading 'readiness')"
-   }
-  },
-  {
-   "surface": "mcp",
-   "tool": "lode_project_native_history",
-   "input": {
-    "action": "capture",
-    "bundle_root": "sample-bundle_root"
-   },
-   "calls": [
-    {
-     "fn": "project-native-history#operateProjectNativeHistory",
-     "args": [
-      {
-       "action": "capture",
-       "provider": "$undefined",
-       "bundleRoot": "sample-bundle_root",
-       "expectedBundleId": null,
-       "nativeHome": "$undefined",
-       "executable": "$undefined",
-       "threadIds": "$undefined",
-       "root": "$undefined",
-       "companionPaths": [],
-       "nativeHistoryHost": null,
-       "pluginRoot": "<plugin>",
-       "signal": "$undefined",
-       "onProcess": "$undefined"
-      }
-     ]
-    }
-   ],
-   "outcome": {
-    "ok": true
-   }
-  },
-  {
-   "surface": "mcp",
-   "tool": "lode_project_native_history",
-   "input": {
-    "provider": "codex",
-    "action": "capture",
-    "bundle_root": "sample-bundle_root",
-    "expected_bundle_id": "sample-expected_bundle_id",
-    "native_home": "sample-native_home",
-    "executable": "sample-executable",
-    "thread_ids": [
-     "sample-thread_ids"
-    ],
-    "runtime_root": "sample-runtime_root",
-    "companion_paths": [
-     "sample-companion_paths"
-    ]
-   },
-   "calls": [
-    {
-     "fn": "project-native-history#operateProjectNativeHistory",
-     "args": [
-      {
-       "action": "capture",
-       "provider": "codex",
-       "bundleRoot": "sample-bundle_root",
-       "expectedBundleId": "sample-expected_bundle_id",
-       "nativeHome": "sample-native_home",
-       "executable": "sample-executable",
-       "threadIds": [
-        "sample-thread_ids"
-       ],
-       "root": "sample-runtime_root",
-       "companionPaths": [
-        "sample-companion_paths"
-       ],
-       "nativeHistoryHost": null,
-       "pluginRoot": "<plugin>",
-       "signal": "$undefined",
-       "onProcess": "$undefined"
-      }
-     ]
-    }
-   ],
-   "outcome": {
-    "ok": true
-   }
-  },
-  {
-   "surface": "mcp",
-   "tool": "lode_project_native_history",
-   "input": {
-    "provider": "",
-    "action": "capture",
-    "bundle_root": "sample-bundle_root",
-    "expected_bundle_id": "",
-    "native_home": "",
-    "executable": "",
-    "thread_ids": [],
-    "runtime_root": "",
-    "companion_paths": []
-   },
-   "calls": [
-    {
-     "fn": "project-native-history#operateProjectNativeHistory",
-     "args": [
-      {
-       "action": "capture",
-       "provider": "",
-       "bundleRoot": "sample-bundle_root",
-       "expectedBundleId": "",
-       "nativeHome": "",
-       "executable": "",
-       "threadIds": [],
-       "root": "",
-       "companionPaths": [],
-       "nativeHistoryHost": null,
-       "pluginRoot": "<plugin>",
-       "signal": "$undefined",
-       "onProcess": "$undefined"
-      }
-     ]
-    }
-   ],
-   "outcome": {
-    "ok": true
    }
   },
   {
@@ -18104,92 +17990,6 @@
   },
   {
    "surface": "cli",
-   "command": "project-native-history",
-   "argv": [
-    "project-native-history",
-    "<root>"
-   ],
-   "calls": [
-    {
-     "fn": "project-native-history#operateProjectNativeHistory",
-     "args": [
-      {
-       "action": "$undefined",
-       "provider": "$undefined",
-       "bundleRoot": "<root>",
-       "expectedBundleId": null,
-       "nativeHome": "$undefined",
-       "executable": "$undefined",
-       "threadIds": "$undefined",
-       "companionPaths": [],
-       "root": "$undefined",
-       "pluginRoot": "<plugin>",
-       "nativeHistoryHost": null,
-       "signal": "$undefined",
-       "onProcess": "$undefined"
-      }
-     ]
-    }
-   ],
-   "outcome": {
-    "ok": true
-   }
-  },
-  {
-   "surface": "cli",
-   "command": "project-native-history",
-   "argv": [
-    "project-native-history",
-    "<root>",
-    "--action",
-    "sample-action",
-    "--companions",
-    "sample-companions",
-    "--executable",
-    "sample-executable",
-    "--expected-bundle",
-    "sample-expected-bundle",
-    "--native-home",
-    "sample-native-home",
-    "--provider",
-    "sample-provider",
-    "--runtime-root",
-    "sample-runtime-root",
-    "--threads",
-    "sample-threads"
-   ],
-   "calls": [
-    {
-     "fn": "project-native-history#operateProjectNativeHistory",
-     "args": [
-      {
-       "action": "sample-action",
-       "provider": "sample-provider",
-       "bundleRoot": "<root>",
-       "expectedBundleId": "sample-expected-bundle",
-       "nativeHome": "sample-native-home",
-       "executable": "sample-executable",
-       "threadIds": [
-        "sample-threads"
-       ],
-       "companionPaths": [
-        "sample-companions"
-       ],
-       "root": "sample-runtime-root",
-       "pluginRoot": "<plugin>",
-       "nativeHistoryHost": null,
-       "signal": "$undefined",
-       "onProcess": "$undefined"
-      }
-     ]
-    }
-   ],
-   "outcome": {
-    "ok": true
-   }
-  },
-  {
-   "surface": "cli",
    "command": "release-observe",
    "argv": [
     "release-observe",
@@ -20744,6 +20544,7 @@
        "sourcePaths": [],
        "proposalPaths": [],
        "model": "$undefined",
+       "effort": "$undefined",
        "runtime": "$undefined",
        "timeoutMs": "$undefined",
        "instructionScope": "$undefined"
@@ -20773,6 +20574,8 @@
     "sample-context",
     "--context-mode",
     "sample-context-mode",
+    "--effort",
+    "sample-effort",
     "--input",
     "<cwd>/input.json",
     "--instruction-scope",
@@ -20813,6 +20616,8 @@
     "sample-context",
     "--context-mode",
     "sample-context-mode",
+    "--effort",
+    "sample-effort",
     "--input",
     "<cwd>/input-extra-field.json",
     "--instruction-scope",
@@ -20853,6 +20658,8 @@
     "sample-context",
     "--context-mode",
     "sample-context-mode",
+    "--effort",
+    "sample-effort",
     "--instruction-scope",
     "sample-instruction-scope",
     "--model",
@@ -20892,6 +20699,7 @@
         "sample-propose"
        ],
        "model": "sample-model",
+       "effort": "sample-effort",
        "runtime": "sample-runtime",
        "timeoutMs": null,
        "instructionScope": "sample-instruction-scope"

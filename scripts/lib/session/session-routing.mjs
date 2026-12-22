@@ -33,7 +33,6 @@ const validId = (id) => typeof id === "string" && /^session-[a-fA-F0-9-]{36}$/.t
 const independentCliInfo = new Set(["help", "--help", "-h", "help-all", "version", "--version"]);
 const cliProjectCalls = new Map(
   Object.entries({
-    "project-native-history": "lode_project_native_history",
     "project-export": "lode_project_bundle_export",
     "project-bundle-inspect": "lode_project_bundle_read",
     "project-import": "lode_project_bundle_import",

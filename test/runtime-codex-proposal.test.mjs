@@ -71,7 +71,7 @@ function schemaSpawn(_command, args) {
   return child;
 }
 
-async function fixture(t, { timeoutMs = 6000, taskKey = "fresh-proposal", nativePrefix = false } = {}) {
+async function fixture(t, { timeoutMs = 6000, taskKey = "fresh-proposal", nativePrefix = false, effort = undefined, authorizedEffort = effort } = {}) {
   const parent = fs.realpathSync(process.env.LODE_AGENT_TEST_TMP || process.env.HEAD_AGENT_TEST_TMP || os.tmpdir());
   const directory = fs.mkdtempSync(path.join(parent, "head-fresh-proposal-"));
   const root = path.join(directory, "project"),
@@ -121,13 +121,13 @@ async function fixture(t, { timeoutMs = 6000, taskKey = "fresh-proposal", native
   const sourceBasis = captureWorkerSourceBasis({ root, paths: ["selected.txt"], maxBytes: 1024 * 1024 });
   const proposalBasis = captureWorkerWriteBasis({ root, paths: ["selected.txt"], maxBytes: 1024 * 1024 });
   const workspaceBinding = prepareWorkerWorkspace({ projectRoot: root, workspaceRoot: path.join(directory, "selected"), sourceBasis, maxBytes: 1024 * 1024 });
-  const recipe = buildCodexFreshProposalPolicyPlan({ executablePath: fs.realpathSync(process.execPath), codexHome, evidenceMode: "protocol-fixture" });
+  const recipe = buildCodexFreshProposalPolicyPlan({ executablePath: fs.realpathSync(process.execPath), codexHome, effort, evidenceMode: "protocol-fixture" });
   const policy = nativePrefix ? buildCodexNativePrefixPolicyPlan({ freshPolicy: recipe, seedText: "Synthetic selected prefix only." }) : recipe;
   const executionBoundary = workerPatchProposalExecutionBoundary({ binding: workspaceBinding, policy, sourceBasis, proposalBasis });
   const authorization = buildRuntimeInvocationAuthorization({
     root,
     runtime: "codex",
-    runtimeSelection: { model: policy.model },
+    runtimeSelection: { model: policy.model, ...(authorizedEffort ? { effort: authorizedEffort } : {}) },
     workspaceMode: "read-only",
     scope: { kind: "session", request: "Propose a bounded text edit; do not write files." },
     protocolEvidence,
@@ -495,6 +495,21 @@ for (const scenario of [
     f.assertP2();
   });
 }
+
+for (const nativePrefix of [false, true])
+  test(`a requested effort reaches the ${nativePrefix ? "native prefix" : "fresh"} app-server and the authorization must name the same one`, async (t) => {
+    const f = await fixture(t, { effort: "high", nativePrefix, timeoutMs: 20000 });
+    assert.equal(f.policy.effort, "high");
+    const result = await f.execute();
+    assert.equal(result.receipt.status, "completed");
+    const planned = f.processEvents.filter((event) => event.args?.includes('model_reasoning_effort="high"'));
+    assert.ok(planned.length > 0);
+    f.assertP2();
+    for (const authorizedEffort of ["low", null]) {
+      const other = await fixture(t, { effort: "high", authorizedEffort, nativePrefix });
+      await assert.rejects(other.execute(), { code: nativePrefix ? "CODEX_NATIVE_PREFIX_POLICY_CONFLICT" : "CODEX_FRESH_PROPOSAL_POLICY_CONFLICT" });
+    }
+  });
 
 for (const mode of ["cancel", "timeout"]) {
   test(`fresh ${mode} holds the consumed lease until owned-tree cleanup`, async (t) => {

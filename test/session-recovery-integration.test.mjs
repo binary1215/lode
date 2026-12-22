@@ -5,7 +5,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { initializeProject, inspectProject, createCheckpoint } from "../scripts/lib/head-core.mjs";
+import { initializeProject, inspectProject } from "../scripts/lib/head-core.mjs";
 import { inspectProjectExperience } from "../scripts/lib/session/project-bootstrap.mjs";
 import { compileContext } from "../scripts/lib/session/context-compiler.mjs";
 import { createExecutionContract, createWholePlanSnapshot } from "../scripts/lib/runtime/execution-lineage.mjs";
@@ -119,7 +119,6 @@ test("the public checkpoint surface creates one content-addressed P2 canon and r
   const beforeCheckpoint = await inspectProjectExperience({ root });
   assert.equal(beforeCheckpoint.readiness.recovery.state, "no-current-checkpoint");
   assert.equal(beforeCheckpoint.readiness.recovery.userDecisionRequired, false);
-  assert.throws(() => createCheckpoint({ root, summary: "legacy", next: "legacy" }), { code: "LEGACY_CHECKPOINT_API_RETIRED" });
 
   const checkpointed = await runCommand([
     "checkpoint",

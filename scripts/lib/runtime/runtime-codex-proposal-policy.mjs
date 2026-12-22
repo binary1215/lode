@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { prepareRuntimeInvocationExecution, verifyRuntimeInvocationAuthorization } from "./runtime-invocation-lifecycle.mjs";
+import { isRuntimeEffort, prepareRuntimeInvocationExecution, verifyRuntimeInvocationAuthorization } from "./runtime-invocation-lifecycle.mjs";
 import { verifyWorkerWorkspace } from "../worker/worker-workspace.mjs";
 import { sha256Hex as hash } from "../core/digest.mjs";
 
@@ -134,9 +134,12 @@ const disabledFeatures = [
   "guardian_ext",
 ];
 
-function configuration({ mcpServerNames, disabledSkillPaths, model, instructions, materialPath = instructionFile }) {
+function configuration({ mcpServerNames, disabledSkillPaths, model, effort, instructions, materialPath = instructionFile }) {
   return {
     model,
+    // Only when requested. A build that does not know the key leaves it out of
+    // the effective config, which the check below refuses before any turn.
+    ...(effort === undefined ? {} : { model_reasoning_effort: effort }),
     model_provider: "openai",
     approval_policy: "never",
     approvals_reviewer: "user",
@@ -163,6 +166,7 @@ export function buildCodexFreshProposalPolicyPlan({
   model = "openai/gpt-5.6-sol",
   wireModel = "gpt-5.6-sol",
   wireModelProvider = "openai",
+  effort = undefined,
   evidenceMode = "actual-provider",
   mcpServerNames = [],
   disabledSkillPaths = [],
@@ -176,6 +180,7 @@ export function buildCodexFreshProposalPolicyPlan({
     !/^[A-Za-z0-9][A-Za-z0-9._-]{0,191}$/.test(wireModel)
   )
     fail("Invalid fresh proposal provider/model identity.");
+  if (effort !== undefined && !isRuntimeEffort(effort)) fail("Invalid fresh proposal effort.");
   const binary = regular(executablePath, 512 * 1024 * 1024),
     executableDigest = hash(binary);
   if (
@@ -226,11 +231,12 @@ export function buildCodexFreshProposalPolicyPlan({
     model,
     wireModel,
     wireModelProvider,
+    ...(effort === undefined ? {} : { effort }),
     mcpServerNames: names,
     disabledSkillPaths: skills,
     globalInstructionState: globalInstructions(codexHome, approvedGlobalInstructionDigests),
     instructionDigest: hash(instructions),
-    startupConfig: configuration({ mcpServerNames: names, disabledSkillPaths: skills, model: wireModel, instructions }),
+    startupConfig: configuration({ mcpServerNames: names, disabledSkillPaths: skills, model: wireModel, effort, instructions }),
     enforcementVerified: false,
     instructionAuthority: false,
     promotionAuthority: false,
@@ -250,6 +256,7 @@ export function verifyCodexFreshProposalPolicyPlan(policy) {
     policy.wireModelProvider !== "openai" ||
     policy.model !== `openai/${policy.wireModel}` ||
     !/^[A-Za-z0-9][A-Za-z0-9._-]{0,191}$/.test(policy.wireModel) ||
+    (Object.hasOwn(policy, "effort") && !isRuntimeEffort(policy.effort)) ||
     ![policy.executablePath, policy.codexHome].every((file) => typeof file === "string" && path.isAbsolute(file) && file === path.resolve(file)) ||
     !digestText(policy.executableIdentity?.contentDigest) ||
     (policy.evidenceMode === "actual-provider" &&
@@ -310,6 +317,7 @@ export function verifyCodexFreshProposalPolicyPlan(policy) {
     model: policy.model,
     wireModel: policy.wireModel,
     wireModelProvider: "openai",
+    ...(policy.effort === undefined ? {} : { effort: policy.effort }),
     mcpServerNames: [...policy.mcpServerNames],
     disabledSkillPaths: [...policy.disabledSkillPaths],
     globalInstructionState: instructionState,
@@ -318,6 +326,7 @@ export function verifyCodexFreshProposalPolicyPlan(policy) {
       mcpServerNames: policy.mcpServerNames,
       disabledSkillPaths: policy.disabledSkillPaths,
       model: policy.wireModel,
+      effort: policy.effort,
       instructions: instructionsText,
       materialPath: policy.startupConfig.model_instructions_file,
     }),
@@ -361,6 +370,10 @@ function checkSubset(expected, actual, route = "config") {
 export function assertCodexFreshProposalEffectiveConfig({ policy, response }) {
   const fixed = verifyCodexFreshProposalPolicyPlan(policy),
     config = response?.config;
+  if (fixed.effort !== undefined && config?.model_reasoning_effort !== fixed.effort)
+    throw Object.assign(new Error("This Codex build does not show the requested effort (model_reasoning_effort) in its effective config."), {
+      code: "LOCAL_WORKER_EFFORT_UNAVAILABLE",
+    });
   checkSubset(fixed.startupConfig, config);
   if (!config?.mcp_servers || Object.values(config.mcp_servers).some((server) => !server || server.enabled !== false))
     fail("An inherited MCP registration remains enabled or unknown.");
@@ -440,6 +453,7 @@ export function assertCodexFreshProposalPolicy({
     auth.runtime !== "codex" ||
     auth.workspaceMode !== "read-only" ||
     auth.runtimeSelection?.model !== fixed.model ||
+    auth.runtimeSelection.effort !== fixed.effort ||
     auth.workerInput?.executionBoundary?.mode !== fixed.mode ||
     auth.workerInput.executionBoundary.policyDigest !== hash(json(fixed)) ||
     executablePath !== fixed.executablePath ||

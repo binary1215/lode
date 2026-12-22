@@ -50,8 +50,8 @@ these outcomes. Current fixtures do not prove general superiority or task succes
 Directory-level triggers cover source, tests, native code, docs, and distribution
 inputs. The complete JavaScript suite is an independent prerequisite for release
 and both marketplaces. Cross-builds prepare target bytes; Windows and macOS jobs
-separately execute installation, native health, owned-process cleanup, rollback,
-and uninstall smoke.
+separately execute installation, doctor, native supervision, owned-process
+cleanup, rollback, and uninstall smoke.
 
 CI results, local Windows results, cross-builds, actual marketplace installation,
 and live provider behavior are separate evidence. A configured job is not a

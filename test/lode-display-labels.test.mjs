@@ -4,14 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
-import {
-  initializeProject,
-  inspectProject,
-  convergeProjectInstallation,
-  inspectRuntimeAdapters,
-  createCheckpoint,
-  coreContract,
-} from "../scripts/lib/session/lode-core.mjs";
+import { initializeProject, inspectProject, convergeProjectInstallation, inspectRuntimeAdapters, coreContract } from "../scripts/lib/session/lode-core.mjs";
 import { prepareContextWorkflow, previewContextWorkflow } from "../scripts/lib/session/context-workflow.mjs";
 import { formatForVerifiedOwner } from "../scripts/lib/storage/project-storage-format.mjs";
 import { runCommand } from "../scripts/lode.mjs";
@@ -69,8 +62,6 @@ test("canonical light and complete help use the real launcher without changing s
   assert.equal(complete.surface, "ordinary-complete");
   assert(light.commands.every((line) => line.startsWith("lode-agent ")));
   assert(complete.commands.every((line) => line.startsWith("lode-agent ")));
-  assert.match(complete.commandNotes["project-native-history"], /capture requires --provider/);
-  assert.match(complete.commandNotes["project-native-history"], /default CLI bootstrap remains unavailable/);
   assert.equal(light.advancedCommand, "lode-agent help-all");
   assert.equal(complete.advancedCommand, null);
   assert.equal(light.executionMeans.default, "lode-direct");
@@ -91,14 +82,6 @@ test("diagnostics use Lode while retaining exact existing error codes and roles"
   });
   assert.throws(() => convergeProjectInstallation({ root: empty, pluginRoot }), { code: "NOT_INITIALIZED", message: "Lode Agent Core is not initialized." });
   await assert.rejects(inspectRuntimeAdapters(empty), { code: "NOT_INITIALIZED", message: "Lode Agent Core is not initialized." });
-  assert.throws(
-    () => createCheckpoint({ root, summary: "Do not save" }),
-    (error) => {
-      assert.equal(error.code, "LEGACY_CHECKPOINT_API_RETIRED");
-      assert(error.message.includes("`lode-agent checkpoint`"));
-      return true;
-    },
-  );
   assert.deepEqual(coreContract().roles, ["head", "developer", "coder", "reviewer"]);
   assert.deepEqual(inventory(root), before);
   assert.deepEqual(fs.readdirSync(empty), []);

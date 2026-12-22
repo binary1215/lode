@@ -1,8 +1,8 @@
 # Recovery and compaction
 
 Read this when you resume work after a restart, compaction, provider change or
-context loss; when you publish recovery direction; or when you export, import or
-read native history or a handoff. Ordinary entry is in
+context loss; when you publish recovery direction; or when you export or import
+Project records or read a handoff. Ordinary entry is in
 [conversation UX](conversation-ux.md#task-first-entry) and recovery states in
 [recovery presentation](conversation-ux.md#recovery-presentation); this
 reference adds the procedures behind them.
@@ -110,41 +110,6 @@ progress, and read missing items with `todo_id`, `after_todo_id` or
 `scan_todos` with `after_evidence_id`. Unknown coverage is neither empty nor
 complete. A task grants no effect. Resolve competing branches with exact
 `resolves` references. Details: [Session restore](../../../docs/session-recovery.md).
-
-## Native history
-
-The operation is `lode_project_native_history` (CLI `project-native-history`)
-with `action` capture, read, restore or register. It is not on the default tool
-list: inspect it with `lode_tools_discover` and call its returned `invokeWith`
-route. Details, supported versions and qualification limits are in
-[Project portability](../../../docs/project-portability.md).
-
-1. Take the capture `provider` from the user's request or a verified Host route;
-   read, restore and register may only reuse the verified companion link
-   provider, and an explicit provider must match it. IDs and executable names
-   identify no provider.
-2. Resolve the user's native selection yourself, by exact explicit selection or
-   a verified Host route rather than titles or recency, and pass the selected
-   source project (capture) or target project (restore, register) as
-   `runtime_root` for Claude and OpenCode; read needs only the bundle. Codex
-   differs: it takes `runtime_root` (the target, i.e. current, workspace) only
-   for register and refuses it for capture and restore
-   (`PROJECT_NATIVE_RUNTIME_ROOT_NOT_USED`).
-3. Leave the user's default profile and its database untouched. OpenCode writes
-   only into an existing, explicitly selected isolated profile; Lode does not
-   create or migrate it. Registration that omits a child or older item is not
-   proof of missing history.
-
-**On failure:** an unavailable adapter does not fall back to Codex, and an
-unknown SDK outcome is not retried automatically. Preserve partial or uncertain
-native effects and primary failures; on a new authorized request, inspect the
-exact current targets instead of replaying import or publication. Common
-recovery and handoff reading continue meanwhile.
-
-Raw history restoration, observed listing and model continuation are separate
-claims. Historical messages set no current permissions, model or agent;
-importing history resumes no pending tool, compaction or subtask; native links
-grant no Session binding or direction.
 
 ## Retained Project storage
 

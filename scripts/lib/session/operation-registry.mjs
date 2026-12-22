@@ -56,7 +56,6 @@ import {
   initializeGraphDbFromMcp,
   initializeProjectFromMcp,
   projectBundleFromMcp,
-  projectNativeHistoryFromMcp,
   runtimeResultFromMcp,
   workerIntegrationFromMcp,
 } from "./dispatch-adapters.mjs";
@@ -309,7 +308,7 @@ export const OPERATIONS = Object.freeze([
           include_native_history: {
             type: "boolean",
             description:
-              "Inspect the optional native companion as data only, without SDK startup. A native failure remains separate from the common Project result.",
+              "Always say whether the bundle folder holds a native history companion. This version checks only that it exists and does not read it; a companion that is present is reported without this argument too.",
           },
           bundle_root: { type: "string", minLength: 1 },
           handoff_file: { type: "string", minLength: 1, description: "Explicit standalone Markdown file; source and current authority remain unverified." },
@@ -362,83 +361,6 @@ export const OPERATIONS = Object.freeze([
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
     mcp: { handle: (args, { signal, onExportScope }) => projectBundleFromMcp("lode_project_bundle_import", args, signal, onExportScope) },
-  },
-  {
-    name: "lode_project_native_history",
-    cli: {
-      command: "project-native-history",
-      flags: ["action", "companions", "executable", "expected-bundle", "native-home", "provider", "runtime-root", "threads"],
-      handle: async (context) => {
-        const { root, options, onProcess, signal, nativeHistoryHost, pluginRoot } = context;
-        const allowed = new Set(["action", "provider", "native-home", "executable", "threads", "runtime-root", "expected-bundle", "companions"]);
-        if (Object.keys(options).some((key) => !allowed.has(key))) throw new Error("Unsupported native history arguments.");
-        return (await import("./project-native-history.mjs")).operateProjectNativeHistory({
-          action: options.action,
-          provider: options.provider,
-          bundleRoot: root,
-          expectedBundleId: options["expected-bundle"] ?? null,
-          nativeHome: options["native-home"],
-          executable: options.executable,
-          threadIds:
-            options.threads === undefined
-              ? undefined
-              : String(options.threads)
-                  .split(",")
-                  .map((value) => value.trim()),
-          companionPaths:
-            options.companions === undefined
-              ? []
-              : String(options.companions)
-                  .split(",")
-                  .map((value) => value.trim()),
-          root: options["runtime-root"],
-          pluginRoot,
-          nativeHistoryHost,
-          signal,
-          onProcess,
-        });
-      },
-    },
-    tool: {
-      name: "lode_project_native_history",
-      description:
-        "Operate an explicitly selected same-platform native companion. read never starts a client and keeps Handoff/common recovery independent. capture requires provider; other actions derive it only from a verified link. Codex retains its pinned contract. Claude 2.1.223 restores exact files without overwriting conflicts; register optionally reads an installed SDK, never starts a model. OpenCode source capture still requires the current Host exact-ID export. Restore/register can use the fixed Windows x64 baseline 1.19.5 binary with an existing explicitly selected isolated DB, qualified schema/migrations and current Project mapping. All selected sessions/messages/parts publish in one transaction with source-bound field validation, global ID/ancestry checks and exact readback. No automatic DB initialization/migration, ordinary-profile fallback or default CLI bootstrap. A competing writer affects only native work; read-only clients need not stop. DB readback is distinct from official picker/model visibility. Claude/OpenCode effects require runtime_root; OpenCode source capture is Host-routed and does not accept source native_home/executable overrides. Missing tools/unsupported profiles limit native work only. Partial/uncertain effects are not automatically replayed; successful raw/history readback does not prove picker visibility, current model settings or continuation readiness. No model turn, app kill, configuration/credential migration or P2 authority; selected raw content is not redacted. Lode supplies verified selection and paths, not user JSON.",
-      inputSchema: {
-        type: "object",
-        properties: {
-          provider: {
-            type: "string",
-            enum: ["codex", "claude", "opencode"],
-            description:
-              "Explicit source/expected same target platform. Required for capture; other actions may reuse only the verified companion link provider.",
-          },
-          action: { type: "string", enum: ["capture", "read", "restore", "register"] },
-          bundle_root: { type: "string", minLength: 1 },
-          expected_bundle_id: { type: "string", pattern: "^project-bundle-[a-f0-9]{24}$" },
-          native_home: { type: "string", minLength: 1 },
-          executable: { type: "string", minLength: 1 },
-          thread_ids: {
-            type: "array",
-            minItems: 1,
-            uniqueItems: true,
-            items: { type: "string", pattern: "^[A-Za-z0-9][A-Za-z0-9_-]{0,255}$" },
-            description: "Exact selected native IDs for the explicit provider. Core applies that provider's format; OpenCode session IDs are not Codex UUIDs.",
-          },
-          runtime_root: { type: "string", minLength: 1 },
-          companion_paths: {
-            type: "array",
-            uniqueItems: true,
-            items: { type: "string", minLength: 1 },
-            description:
-              "Optional explicitly selected Claude companion paths relative to its project history directory, each below a selected native ID directory. The agent obtains these from the selected source; no external references are followed.",
-          },
-        },
-        required: ["action", "bundle_root"],
-        additionalProperties: false,
-      },
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
-    },
-    mcp: { handle: (args, { signal, nativeHistoryHost, onProcess }) => projectNativeHistoryFromMcp(args, signal, nativeHistoryHost, onProcess) },
   },
   {
     name: "lode_project_initialize_or_resume",
@@ -3026,6 +2948,12 @@ export const OPERATIONS = Object.freeze([
           project_root: { type: "string", minLength: 1 },
           task: { type: "string", minLength: 1 },
           model: { type: "string", minLength: 1 },
+          effort: {
+            type: "string",
+            pattern: "^[a-z][a-z0-9-]{0,31}$",
+            description:
+              "Optional reasoning effort. Lode checks the shape and passes the value through without validating its meaning; the provider decides which values exist. Refused when it cannot be passed on, never dropped.",
+          },
           task_key: { type: "string", pattern: "^[a-z][a-z0-9-]{0,95}$" },
           role: { type: "string", enum: ["developer", "coder", "reviewer"] },
           outcome: { type: "string", minLength: 1 },
@@ -3065,6 +2993,7 @@ export const OPERATIONS = Object.freeze([
       flags: [
         "context",
         "context-mode",
+        "effort",
         "input",
         "instruction-scope",
         "model",
@@ -3088,6 +3017,7 @@ export const OPERATIONS = Object.freeze([
           "source",
           "propose",
           "model",
+          "effort",
           "runtime",
           "timeout-ms",
           "instruction-scope",
@@ -3108,6 +3038,7 @@ export const OPERATIONS = Object.freeze([
                 sourcePaths: options.source ? options.source.split(",") : [],
                 proposalPaths: options.propose ? options.propose.split(",") : [],
                 model: options.model,
+                effort: options.effort,
                 runtime: options.runtime,
                 timeoutMs: options["timeout-ms"] == null ? undefined : Number(options["timeout-ms"]),
                 instructionScope: options["instruction-scope"],
@@ -6478,7 +6409,7 @@ export async function callRegistered(entry, surface, input, context = input) {
 
 // Operations that create a Project or read a folder that is not a Project
 // (a bundle, an import target): their failures are their own and pass through.
-const READS_NON_PROJECT_PATH = new Set(["lode_project_bundle_export", "lode_project_bundle_read", "lode_project_bundle_import", "lode_project_native_history"]);
+const READS_NON_PROJECT_PATH = new Set(["lode_project_bundle_export", "lode_project_bundle_read", "lode_project_bundle_import"]);
 function unownedRootMode(name) {
   if (READS_NON_PROJECT_PATH.has(name)) return "none";
   return name === "lode_project_initialize_or_resume" ? "own" : "explain";
@@ -6493,7 +6424,7 @@ export function unownedRootModeForCommand(command) {
 // in the caller's terms: the folder does not exist, holds a Project not yet
 // resumed here, or holds none. Any other failure passes through unchanged.
 // storage: "explain" (a Project operation), "own" (init/resume: only a missing
-// folder is explained) or "none" (a bundle or native history path, which is
+// folder is explained) or "none" (a bundle path, which is
 // not a project folder: everything passes through).
 export async function explainUnownedProjectRoot(error, root, { storage = "explain" } = {}) {
   if (typeof root !== "string" || !root || !error || storage === "none") return error;

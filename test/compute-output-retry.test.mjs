@@ -11,9 +11,9 @@ import {
   JsReferenceComputeAdapter,
   validateComputeResponse,
 } from "../scripts/lib/runtime/compute-adapter.mjs";
-import { GoWorkerComputeAdapter } from "../scripts/lib/worker/go-worker-adapter.mjs";
 import {
   buildRepositoryScanInput,
+  createRepositoryScanReferenceAdapter,
   executeIncrementalRepositoryScan,
   executeRepositoryScan,
   scanRepositoryReference,
@@ -237,23 +237,20 @@ test("caller cancellation and a single total deadline prevent later retries", as
   assert.equal(earlyCalls, 0);
 });
 
-test("real 65MiB JS result is computed once and re-enveloped completely at 128MiB through Go fallback", async (t) => {
+test("real 65MiB JS result is computed once and re-enveloped completely at 128MiB", async (t) => {
   let computes = 0;
-  const adapter = new GoWorkerComputeAdapter({
-    pluginRoot: path.join(os.tmpdir(), "lode-no-installed-fixture-worker"),
-    fallbackAdapter: new JsReferenceComputeAdapter({
-      operations: {
-        [operation]: () => {
-          computes++;
-          return { payload: computes === 1 ? "x".repeat(65 * MiB) : "new observation" };
-        },
+  const adapter = new JsReferenceComputeAdapter({
+    operations: {
+      [operation]: () => {
+        computes++;
+        return { payload: computes === 1 ? "x".repeat(65 * MiB) : "new observation" };
       },
-    }),
+    },
   });
   const result = await run(adapter);
   assert.equal(computes, 1);
   assert.deepEqual(result.diagnostics.outputBudgetAttempts, budgets.slice(0, 2));
-  assert.equal(result.diagnostics.fallbackUsed, true);
+  assert.equal(result.diagnostics.backend, "javascript-reference");
   assert.equal(result.response.result.payload.length, 65 * MiB);
   validateComputeResponse(result.request, result.response);
   t.diagnostic(
@@ -345,10 +342,7 @@ test("incremental and initial scans retain complete captured facts across output
   try {
     initial = await executeRepositoryScan({
       projectRoot: root,
-      adapter: new GoWorkerComputeAdapter({
-        pluginRoot: root,
-        fallbackAdapter: (await import("../scripts/lib/world/repository-scan.mjs")).createRepositoryScanReferenceAdapter(),
-      }),
+      adapter: createRepositoryScanReferenceAdapter(),
     });
   } finally {
     fs.readFileSync = originalRead;

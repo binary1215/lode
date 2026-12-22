@@ -62,6 +62,48 @@ function workflowJobs() {
   return new Map([...jobs].map(([name, body]) => [name, body.join("\n")]));
 }
 
+// The status checks main's repository rule requires. GitHub holds the rule, and this copy cannot tell when it changes:
+// change the rule first, then this list together with the job name.
+const REQUIRED_CHECKS = [
+  "Prepare build metadata",
+  "Full JavaScript regression suite",
+  "Test Go worker and supervisor",
+  "Execute native install lifecycle on windows-latest",
+  "Execute native install lifecycle on macos-latest",
+  "Build windows-amd64",
+  "Build linux-amd64",
+  "Build linux-arm64",
+  "Build darwin-amd64",
+  "Build darwin-arm64",
+];
+
+// One job reports one check for each matrix entry. Reads the two forms the workflow uses: `key: [a, b]` and an `include` list.
+function checkNames(body) {
+  const name = /^ {4}name: (.+)$/m.exec(body)[1];
+  const matrix = /^ {6}matrix:\n((?: {8}.*(?:\n|$))+)/m.exec(body)?.[1];
+  if (!matrix) return [name];
+  assert.doesNotMatch(matrix, /^ {8}exclude:/m, `This test does not read "exclude" in a job matrix; extend checkNames for "${name}"`);
+  let entries = [{}];
+  for (const [, key, values] of matrix.matchAll(/^ {8}([a-z_]+): \[(.+)\]$/gm)) {
+    entries = entries.flatMap((entry) => values.split(",").map((value) => ({ ...entry, [key]: value.trim() })));
+  }
+  const included = matrix.split(/^ {10}- /m).slice(1);
+  if (included.length) entries = included.map((item) => Object.fromEntries([...item.matchAll(/^ *([a-z_]+): (.+)$/gm)].map(([, key, value]) => [key, value])));
+  return entries.map((entry) => name.replace(/\$\{\{ matrix\.([a-z_]+) \}\}/g, (placeholder, key) => entry[key] ?? placeholder));
+}
+
+test("the workflow still reports every status check that main requires", () => {
+  const reported = [...workflowJobs().values()].flatMap(checkNames);
+  const missing = REQUIRED_CHECKS.filter((name) => !reported.includes(name));
+  assert.deepEqual(
+    missing,
+    [],
+    `No job reports these checks, or this test cannot read how their name or matrix is written; the repository rule on main requires them: ${missing.join("; ")}. ` +
+      "No pull request can merge without them. Change the rule on GitHub before the job name; this test reads only files and cannot see the rule. " +
+      `Reported: ${reported.join("; ")}`,
+  );
+});
+
 test("every workflow job has a time limit and the host jobs run the Go tests before the JavaScript suite", () => {
   const jobs = workflowJobs();
   assert.deepEqual([...jobs.keys()], ["prepare", "javascript", "host_smoke", "test", "build", "release", "marketplace", "claude_marketplace"]);
@@ -84,9 +126,13 @@ test("every workflow job has a time limit and the host jobs run the Go tests bef
   }
   const goJob = jobs.get("test");
   assert.match(goJob, /run: go test -v \.\/\.\.\./, "the Linux Go job names every Go test that ran and every one that skipped");
-  assert.match(goJob, /verifies Go worker distribution identity and discloses safe JavaScript fallback/);
-  assert.match(goJob, /LODE_AGENT_GO_WORKER_FIXTURE_ROOT=/);
-  assert.match(goJob, /HEAD_AGENT_GO_WORKER_FIXTURE_ROOT=/);
+  // The native archives hold the supervisor and the ArcadeDB bridge, and no job builds another command.
+  const workflow = [...jobs.values()].join("\n");
+  assert.doesNotMatch(workflow, /WORKER-MANIFEST|cmd\/lode-agent-worker|go-worker-manifest|verify-go-worker/);
+  for (const job of ["test", "build"]) {
+    assert.match(jobs.get(job), /generate-process-supervisor-manifest\.mjs/, `${job} writes the supervisor manifest`);
+    assert.match(jobs.get(job), /generate-arcadedb-native-bridge-manifest\.mjs/, `${job} writes the bridge manifest`);
+  }
 });
 
 test("no test file declares a skip that cannot carry a reason", () => {

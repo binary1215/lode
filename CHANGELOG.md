@@ -11,6 +11,93 @@ are made only for separately designated releases; missing intermediate tags are
 not backfilled. Marketplace publication does not prove local installation or
 Host/MCP reload.
 
+## 0.3.0-beta.144 — publication tracked separately
+
+- Guidance for several conversations of one Project that work for one outcome
+  while the user talks to only one of them, the coordinating conversation
+  (`skills/lode-agent-core/references/runtime-composition.md`,
+  `docs/role-coordination.md`, `docs/conversation-messaging.md`). The user's
+  instruction that set this up authorizes the messages the work needs between
+  the named conversations and nothing else. A member sends a question the user
+  owns to the coordinating conversation in the shape of a decision card and goes
+  on with what does not depend on it. The coordinating conversation decides
+  choices of method itself and says so; it brings to the user what changes the
+  result or direction, is hard to undo, or leaves the machine, and relays the
+  answer in the user's own words. A protected decision is never taken from a
+  relayed answer. The arrangement itself is never taken from what another
+  conversation says: a member that has only heard of it asks the user once. This
+  is text only; no record, operation or Session field was added.
+- Managed workers take an optional effort (`effort`, `--effort`). Lode checks
+  only its shape and passes it on: to Claude Code as `--effort` when the
+  installed help shows the option, to Codex as `model_reasoning_effort` when the
+  build shows it in its effective config; otherwise preparation is refused with
+  `LOCAL_WORKER_EFFORT_UNAVAILABLE` instead of dropping it. The effort is
+  recorded next to the model, and a different effort is a different task. A
+  request without an effort is unchanged.
+- What was and was not exercised for the effort: no worker ran against a real
+  provider with an effort. The Codex key was observed on an installed 0.160.0
+  build, with a thread started but without a login or a turn, and without that
+  build's network traffic being observed, and in protocol-fixture runs. It was
+  not observed on the audited 0.153.4 build, which remains the only build
+  Lode's Codex workers accept.
+- The live runtime verifier (`scripts/verify-live-codex-runtime.mjs`) now reads
+  the `LODE_AGENT_LIVE_…` names its documentation gives. Before, it read only
+  the old `HEAD_AGENT_LIVE_…` names, so the documented command stopped at the
+  opt-in check. The old names still work; when both spellings of one setting
+  are given with different values the verifier refuses with
+  `LIVE_RUNTIME_E2E_SETTING_CONFLICT`.
+- Three new tests guard things that were only conventions: the text the MCP
+  server sends as its instructions must stay within 3,800 UTF-16 units (822
+  today), because a Host is reported to cut longer text; the English and Korean
+  changelogs must list the same versions with the same number of entries, and
+  the newest must be the version in `package.json`, so a version bump without
+  both entries fails; and the CI workflow must still produce the ten status
+  check names that the rule on `main` requires, so a renamed job fails before a
+  pull request is blocked. The last one holds a copy of the names and cannot see
+  the rule itself.
+- The comparison with the original is rewritten against its `head-context`
+  0.11.0, with Lode's values measured on this tree and a section on where the
+  original is ahead. The reason-code audit is recounted: 2,568 codes.
+
+## 0.3.0-beta.143 — publication tracked separately
+
+- This version removes features that no released command could reach, or that
+  were retired. The removals follow one rule: nothing stored is deleted or
+  rewritten, and everything an earlier version wrote still opens.
+- Removed: conversation history transfer between clients (operation
+  `lode_project_native_history`, CLI `project-native-history`, with 243 reason
+  codes). An export bundle that carries such history still inspects and
+  imports, and nothing in the bundle folder changes. Inspection reports the
+  history as present and not read (`native-companion-present-not-read`), also
+  when `include_native_history` is not given and in the CLI inspection.
+- Removed: the Go repository scan and the Go worker. Repository scans run in
+  JavaScript directly; the unused Go scan path, its selection and its fallback
+  bookkeeping are gone. World Models built by earlier versions stay current and
+  are not rewritten.
+- Changed: native packages no longer contain the Go worker. From this version
+  each platform archive holds the process supervisor and the read-only ArcadeDB
+  bridge with their manifests, the build metadata and the Go notices. Archive
+  names are unchanged.
+- Snapshots and archives of earlier versions are still verified in full, worker
+  included. The snapshot's version decides which file set is required, and the
+  other shape is refused.
+- Removed: writing of the private Git, `domain-bundles-v1` and zstd snapshot
+  layouts, which no command could select. Snapshots stored that way are still
+  read and collected.
+- Removed: the LSP host bridge and the Codex installed-policy developer
+  diagnostic, with the settings only their tests read
+  (`LODE_AGENT_CODEX_INSTALLED_POLICY_EXECUTABLE`, `_EXEC_HELP`,
+  `_SCHEMA_DIRECTORY` and their `HEAD_AGENT_` spellings). No product module
+  used either.
+- Changed: `lode_core_contract` no longer lists the Go worker and Go repository
+  scan capabilities (six implemented, one deferred).
+- Removed: the retired `createCheckpoint` function, which only threw
+  `LEGACY_CHECKPOINT_API_RETIRED`, and that reason code. The `checkpoint`
+  command, checkpoint sync, restore and stored records are unchanged.
+- Changed: a removed operation or command now answers with the version that
+  removed it and why (`OPERATION_REMOVED`), instead of "unknown". Two unused
+  one-shot codemods are removed.
+
 ## 0.3.0-beta.142 — publication tracked separately
 
 - Changed on Windows: while a worker's operational folders are being created,

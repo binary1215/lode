@@ -205,10 +205,6 @@ export function validateComputeRequest(request) {
     fail("Compute request identity or protocol verification failed.", "COMPUTE_REQUEST_MISMATCH");
   }
   const lode = request.protocol.name === "lode-agent-core-worker-protocol";
-  const producers = {
-    "worker.health.v1": lode ? "lode-agent-core-worker-health" : "head-agent-core-worker-health",
-    "worker.lifecycle.v1": lode ? "lode-agent-core-worker-lifecycle" : "head-agent-core-worker-lifecycle",
-  };
   const rebuilt = buildRequest(
     {
       operation: request.operation,
@@ -224,10 +220,8 @@ export function validateComputeRequest(request) {
   const scopeFormat =
     request.operation === "repository.scan.v1" ? familyFormatForOriginal("lode-agent-core-repository-source-scope", request.input?.sourceScope) : null;
   if (
-    (producers[request.operation] && request.semanticProducer?.name !== producers[request.operation]) ||
-    (request.operation === "worker.health.v1" && request.input?.probe !== (lode ? "lode-agent-core" : "head-agent-core")) ||
-    (request.operation === "repository.scan.v1" &&
-      (!scopeFormat || (scopeFormat.dialect === "lode") !== lode || request.semanticProducer?.name !== scopeFormat.protocol("lode-agent-core-repository-scan")))
+    request.operation === "repository.scan.v1" &&
+    (!scopeFormat || (scopeFormat.dialect === "lode") !== lode || request.semanticProducer?.name !== scopeFormat.protocol("lode-agent-core-repository-scan"))
   ) {
     fail("Compute request family is incoherent.", "COMPUTE_REQUEST_MISMATCH");
   }

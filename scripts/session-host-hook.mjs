@@ -34,10 +34,10 @@ async function spelledSessionStartContext({ runtime, event, environment }) {
   // Codex's per-tool parent ID is ambiguous. Never use an unexpected agent hint
   // to select/write the parent; stock tool hooks are intentionally not wired.
   if (runtime === "codex" && event.agent_id) return {};
-  let entry;
+  let entry, adapter;
   try {
     const { createSessionHostAdapter } = require("./lib/session/session-host-adapter.mjs");
-    const adapter = createSessionHostAdapter({
+    adapter = createSessionHostAdapter({
       runtime,
       nativeSessionId: event.session_id,
       agentId: runtime === "claude" ? event.agent_id || null : null,
@@ -74,7 +74,53 @@ async function spelledSessionStartContext({ runtime, event, environment }) {
     };
   }
   const { startupProjection } = require("./lib/session/session-host-context-projection.mjs");
-  return { hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: startupProjection(entry, event.cwd, runtime) } };
+  // Codex takes one output, so memory is a part of it with its own room.
+  // Claude Code gets memory from its own command (startMemoryOutput).
+  const memory = runtime === "codex" ? codexMemoryPart(event, adapter, environment) : "";
+  const projection = startupProjection(entry, event.cwd, runtime, undefined, { reservedCharacters: memory.length });
+  return { hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: projection + memory } };
+}
+
+function codexMemoryPart(event, adapter, environment) {
+  try {
+    const { MEMORY_START_SOURCES, callerMemoryText, memoryPart } = require("./lib/session/memory-start-delivery.mjs");
+    return MEMORY_START_SOURCES.includes(event.source) ? memoryPart(callerMemoryText({ root: event.cwd, adapter, environment })) : "";
+  } catch {
+    return "";
+  }
+}
+
+// How long after its own start the memory command may still wait for a Session
+// link that the ordinary start command is writing after /clear.
+export const MEMORY_LINK_BUDGET_MS = 3000;
+
+// Whether a Project folder holds any memory file (bounded-memory.mjs names the
+// places). Most have none, and then the start loads no Project reader for it.
+function holdsMemoryFile(root) {
+  const present = (...parts) => Boolean(fs.lstatSync(path.join(root, ...parts, "memory.md"), { throwIfNoEntry: false }));
+  return [".lode", ".head"].some((directory) => {
+    if (!fs.existsSync(path.join(root, directory, "project.json"))) return false;
+    if (present(directory) || present(directory, "sessions")) return true;
+    const named = path.join(directory, "sessions", "by-id");
+    return fs.existsSync(path.join(root, named)) && fs.readdirSync(path.join(root, named)).some((session) => present(named, session));
+  });
+}
+
+// Claude Code's second SessionStart command (--memory): only the bounded
+// memory, or null for no output at all. It reads; it never writes or locks.
+export async function startMemoryOutput({ event, environment = process.env, deadlineAt = Date.now() } = {}) {
+  try {
+    event = withRecordedCwd(event);
+    if (typeof event?.cwd !== "string") return null;
+    const text = await withOnDiskSpellingRetry(event.cwd, async (cwd) => {
+      if (!holdsMemoryFile(cwd)) return "";
+      const { claudeStartMemory } = require("./lib/session/memory-start-delivery.mjs");
+      return await claudeStartMemory({ event: { ...event, cwd }, environment, deadlineAt });
+    });
+    return text ? { hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: text } } : null;
+  } catch {
+    return null;
+  }
 }
 
 function promptCaller(runtime, event) {
@@ -298,12 +344,14 @@ export function writeSessionHostOutput(output, sink) {
 
 async function main() {
   const args = process.argv.slice(2),
-    index = args.indexOf("--runtime");
+    index = args.indexOf("--runtime"),
+    memoryOnly = args.includes("--memory");
   let bytes = 0;
   const chunks = [];
   for await (const chunk of process.stdin) {
     bytes += chunk.length;
     if (bytes > 64 * 1024) {
+      if (memoryOnly) return;
       await writeSessionHostOutput({}, process.stdout).catch(() => {});
       return;
     }
@@ -313,7 +361,13 @@ async function main() {
   try {
     event = JSON.parse(Buffer.concat(chunks).toString("utf8"));
   } catch {
-    await writeSessionHostOutput({}, process.stdout).catch(() => {});
+    if (!memoryOnly) await writeSessionHostOutput({}, process.stdout).catch(() => {});
+    return;
+  }
+  if (memoryOnly) {
+    if (args[index + 1] !== "claude") return;
+    const output = await startMemoryOutput({ event, deadlineAt: Math.floor(performance.timeOrigin) + MEMORY_LINK_BUDGET_MS });
+    if (output) await writeSessionHostOutput(output, process.stdout).catch(() => {});
     return;
   }
   const runtime = args[index + 1],

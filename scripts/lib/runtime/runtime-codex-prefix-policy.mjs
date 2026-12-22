@@ -49,6 +49,7 @@ export function buildCodexNativePrefixPolicyPlan({ freshPolicy, seedText } = {})
     model: recipe.model,
     wireModel: recipe.wireModel,
     wireModelProvider: recipe.wireModelProvider,
+    ...(recipe.effort === undefined ? {} : { effort: recipe.effort }),
     executablePath: recipe.executablePath,
     executableIdentity: recipe.executableIdentity,
     codexHome: recipe.codexHome,
@@ -99,6 +100,7 @@ export function assertCodexNativePrefixPolicy({
     auth.runtime !== "codex" ||
     auth.workspaceMode !== "read-only" ||
     auth.runtimeSelection?.model !== fixed.model ||
+    auth.runtimeSelection.effort !== fixed.effort ||
     boundary?.mode !== CODEX_NATIVE_PREFIX_MODE ||
     boundary.policyDigest !== hash(json(fixed)) ||
     executablePath !== fixed.executablePath ||

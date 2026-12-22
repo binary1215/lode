@@ -144,6 +144,7 @@ async function fixture(t, scenario = "normal", options = {}) {
   const recipe = buildCodexFreshProposalPolicyPlan({
     executablePath: fs.realpathSync(options.actualExecutable || process.execPath),
     codexHome,
+    effort: options.effort,
     evidenceMode: options.actualExecutable ? "actual-provider" : "protocol-fixture",
   });
   const policy = options.nativePrefix ? buildCodexNativePrefixPolicyPlan({ freshPolicy: recipe, seedText: "Synthetic controlled source." }) : recipe;
@@ -151,7 +152,7 @@ async function fixture(t, scenario = "normal", options = {}) {
   const authorization = buildRuntimeInvocationAuthorization({
     root,
     runtime: "codex",
-    runtimeSelection: { model: policy.model },
+    runtimeSelection: { model: policy.model, ...(options.effort === undefined ? {} : { effort: options.effort }) },
     workspaceMode: "read-only",
     protocolEvidence,
     projectBinding,
@@ -616,6 +617,28 @@ for (const [scenario, code] of [
         f.journal.some((item) => item.event === "request-sent" && ["thread/start", "turn/start"].includes(item.method)),
         false,
       );
+    });
+  });
+
+test("a build that ignores a requested effort is refused before thread creation", async (t) => {
+  const f = await fixture(t, "effort-ignored", { effort: "high" });
+  await f.run(async (context) => {
+    await f.launch(context);
+    await assert.rejects(f.ready(), { code: "LOCAL_WORKER_EFFORT_UNAVAILABLE" });
+    assert.ok(!f.journal.some((item) => item.event === "request-sent" && ["thread/start", "turn/start"].includes(item.method)));
+  });
+});
+
+for (const scenario of ["effort-thread-mismatch", "effort-unnamed", "normal"])
+  test(`a requested effort with a ${scenario} thread reply`, async (t) => {
+    const f = await fixture(t, scenario, { effort: "high" });
+    await f.run(async (context) => {
+      await f.launch(context);
+      await f.ready();
+      const started = f.request("thread/start", f.startParams);
+      if (scenario === "effort-thread-mismatch") await assert.rejects(started, { code: "CODEX_RPC_PROPOSAL_THREAD_MISMATCH" });
+      else assert.equal((await started).reasoningEffort, scenario === "normal" ? "high" : undefined);
+      assert.ok(!f.journal.some((item) => item.event === "request-sent" && item.method === "turn/start"));
     });
   });
 
