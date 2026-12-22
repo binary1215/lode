@@ -1,9 +1,8 @@
 # Reason code audit
 
 Surveyed: 2026-11-12, on 0.3.0-beta.115 (`main` b466613). All counts and
-the list of documented codes were taken again for 0.3.0-beta.144, which adds two
-codes (beta.143 removed retired features and their codes). The script does not
-count this report itself.
+the list of documented codes were taken again for 0.3.0-beta.145, which adds
+sixteen codes for the bounded memory. The script does not count this report itself.
 
 This audit counts, for every reason code in `REASON_CODES`
 (`scripts/lib/core/errors.mjs`), what uses the code itself rather than its
@@ -40,18 +39,18 @@ candidate to check, not a proven unused one.
 
 | Measure | Codes |
 | --- | --- |
-| Listed in `REASON_CODES` | 2,568 |
-| Consumed in shipped code or Go | 364 |
-| — compared directly | 162 |
+| Listed in `REASON_CODES` | 2,584 |
+| Consumed in shipped code or Go | 370 |
+| — compared directly | 166 |
 | — covered by a prefix branch | 20 |
-| — only keyed in a map | 26 |
-| — only listed in an array or `Set` | 166 |
+| — only keyed in a map | 25 |
+| — only listed in an array or `Set` | 169 |
 | — named in Go sources | 5 |
 | Documented in English docs or skills | 58 (10 in skills) |
-| Asserted by tests or verifiers | 850 |
-| **Quiet** | **2,180** (85%) |
-| — quiet but asserted by a test | 602 |
-| — quiet and never asserted | 1,578 |
+| Asserted by tests or verifiers | 864 |
+| **Quiet** | **2,190** (85%) |
+| — quiet but asserted by a test | 611 |
+| — quiet and never asserted | 1,579 |
 | With a legacy `HEAD_*` spelling still carried | 121 |
 
 **Prefix branches.** Four prefixes branch on a group of codes:
@@ -76,7 +75,7 @@ The area is the code's first word. Areas with at least 20 codes:
 | `INVALID_*` | 574 | 59 | 4 | 514 | 97 |
 | `CODEX_*` | 180 | 13 | 0 | 167 | 71 |
 | `PRODUCT_*` | 123 | 20 | 12 | 98 | 25 |
-| `PROJECT_*` | 123 | 39 | 3 | 83 | 21 |
+| `PROJECT_*` | 123 | 39 | 3 | 83 | 22 |
 | `RUNTIME_*` | 92 | 10 | 1 | 82 | 29 |
 | `ARCADEDB_*` | 83 | 12 | 0 | 71 | 15 |
 | `DOCUMENT_*` | 78 | 6 | 2 | 71 | 11 |
@@ -116,13 +115,13 @@ Quiet codes by last word:
 | (`INVALID_*` prefix) | 514 |
 | `MISMATCH` | 387 |
 | `CONFLICT` | 105 |
-| `INVALID` | 87 |
+| `INVALID` | 90 |
 | `REQUIRED` | 85 |
 | `ERROR` | 85 |
 | `MISSING` | 66 |
 | `UNAVAILABLE` | 60 |
 | `DRIFT` | 57 |
-| `FOUND` | 50 |
+| `FOUND` | 51 |
 | `LIMIT` | 41 |
 
 ## Documented codes
@@ -165,14 +164,14 @@ These are proposals for the merge decision, not changes. Every candidate keeps
 the human-readable message. Under design 4.6, the old code is still returned in
 a separate response field for two minor versions.
 
-1. **Keep as is.** Keep all 364 consumed codes and the 58 documented ones. Inside
+1. **Keep as is.** Keep all 370 consumed codes and the 58 documented ones. Inside
    the four prefix-branch groups, keep at least the prefix.
-2. **First candidates.** These are the 1,578 quiet codes that no test asserts.
+2. **First candidates.** These are the 1,579 quiet codes that no test asserts.
    Group each area's codes by their last word into one area code, for example
    `PRODUCT_*_MISMATCH` → `PRODUCT_MISMATCH` and `CODEX_*_INVALID` →
    `CODEX_INVALID`. No test needs to change; only the registry list and the emit
    sites do.
-3. **Second candidates.** These are the 602 quiet codes that tests assert. They
+3. **Second candidates.** These are the 611 quiet codes that tests assert. They
    are the same kind of grouping, but each test assertion has to move to the area
    code or the old-code field.
 4. **`INVALID_*` (574).** This is the largest family and mostly input or record
