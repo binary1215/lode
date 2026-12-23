@@ -77,11 +77,16 @@ test("the command line says in words that a refresh is running", () => {
   assert.match(shown, /^World: running\.\nState\n  \| A refresh or rebuild of the World is running and not done\./);
 });
 
-test("the text answer names a receipt that was left out and counts its paths", () => {
+test("the text answers count the paths a receipt leaves out and name a Run that kept its inputs", () => {
   const receiptCoverage = { refreshReceiptId: "refresh-receipt-1", changedPaths: { added: 3, changed: 2, removed: 1 } };
-  const text = formatMcpToolContent("lode_world_refresh", { status: "refreshed", nextStep: "Done.", receipt: null, receiptCoverage });
-  assert.equal(text, "World: refreshed. Done.\nRefresh receipt: refresh-receipt-1 (not included here). Paths added: 3; changed: 2; removed: 1.\n");
-  const shown = formatCliResult("world-refresh-status", { status: "current", receipt: null, receiptCoverage });
+  const receipt = { refreshReceiptId: "refresh-receipt-1", executionDrift: { status: "active-run-pinned-inputs", driftDetected: true } };
+  const text = formatMcpToolContent("lode_world_refresh", { status: "refreshed", nextStep: "Done.", receipt, receiptCoverage });
+  assert.equal(
+    text,
+    "World: refreshed. Done.\nRefresh receipt: refresh-receipt-1\nPaths added: 3; changed: 2; removed: 1. They are too many to list here.\nAt this refresh the active Run kept the World it started with. If it is still active, continue it with that, recompile, revise or cancel it.\n",
+  );
+  const shown = formatCliResult("world-refresh-status", { status: "current", receipt, receiptCoverage });
   for (const line of ["added\n  | 3", "changed\n  | 2", "removed\n  | 1"]) assert(shown.includes(`Recorded refresh source ${line}\n`), shown);
-  assert.match(shown, /Read it: lode-agent world-refresh-read "<project>" --receipt "refresh-receipt-1" --json\n/);
+  assert.match(shown, /Unfinished work\n  \| At this refresh the active Run kept the World/);
+  assert.match(shown, /Read them: lode-agent world-refresh-read "<project>" --receipt "refresh-receipt-1" --json\n/);
 });

@@ -1612,7 +1612,17 @@ function formatMemory(value) {
   return `${value.status === "added" ? "Added" : "Removed"} ${value.item.id}: ${value.item.text}\n${formatMemoryLayer(value.memory)}`;
 }
 
-// The structured content holds the receipt, or its id and counts when it names too many paths.
+// What a refresh asks for when work went on with the World it started with. A stored
+// receipt is read later too, so the text speaks of the time of the refresh.
+const REFRESH_DRIFT = Object.freeze({
+  "active-run-pinned-inputs":
+    "At this refresh the active Run kept the World it started with. If it is still active, continue it with that, recompile, revise or cancel it.",
+  "pending-review-result-frozen":
+    "At this refresh a result waited for review. If it still does, review it against its recorded contract and what the refresh changed.",
+});
+const refreshDrift = (receipt) => (receipt?.executionDrift?.driftDetected ? REFRESH_DRIFT[receipt.executionDrift.status] : null);
+
+// The structured content holds the receipt; receiptCoverage counts its paths when they are too many to list.
 function formatWorldRefresh({ status, nextStep, files, worldModel, receipt, receiptCoverage, documents }) {
   const lines = [`World: ${status}. ${nextStep}`];
   if (files) lines.push(`Files analyzed: ${files.analyzed}; reused: ${files.reused}; removed: ${files.removed}.`);
@@ -1620,8 +1630,9 @@ function formatWorldRefresh({ status, nextStep, files, worldModel, receipt, rece
   if (receipt) lines.push(`Refresh receipt: ${receipt.refreshReceiptId}`);
   if (receiptCoverage) {
     const { added, changed, removed } = receiptCoverage.changedPaths;
-    lines.push(`Refresh receipt: ${receiptCoverage.refreshReceiptId} (not included here). Paths added: ${added}; changed: ${changed}; removed: ${removed}.`);
+    lines.push(`Paths added: ${added}; changed: ${changed}; removed: ${removed}. They are too many to list here.`);
   }
+  if (refreshDrift(receipt)) lines.push(refreshDrift(receipt));
   if (documents) lines.push(`World documents: ${documents.status}${documents.reasonCode ? ` (${documents.reasonCode})` : ""}`);
   return `${lines.join("\n")}\n`;
 }
@@ -1998,7 +2009,9 @@ function formatWorldSummary(command, value) {
   const coverage = value?.receiptCoverage;
   if (coverage) {
     for (const [key, count] of Object.entries(coverage.changedPaths)) fact(`Recorded refresh source ${key}`, count);
-    lines.push(`The receipt is too long for this answer. Read it: lode-agent world-refresh-read "<project>" --receipt "${coverage.refreshReceiptId}" --json`);
+    lines.push(
+      `The changed paths are too many for this answer. Read them: lode-agent world-refresh-read "<project>" --receipt "${coverage.refreshReceiptId}" --json`,
+    );
   }
   const flags = Object.entries(value?.changes || {})
     .filter(([, changed]) => changed === true)
@@ -2038,6 +2051,7 @@ function formatWorldSummary(command, value) {
   )
     lines.push("Document changes need their existing review before Canon application; independent work continues.");
   fact("Refresh receipt", value?.receipt?.refreshReceiptId || value?.pointer?.refreshReceiptId);
+  fact("Unfinished work", refreshDrift(value?.receipt));
   fact("Post-refresh documents", postRefresh?.status);
   fact("Post-refresh document reason", postOutcome?.reasonCode || postRefresh?.reasonCode);
   if (["refreshed", "unchanged"].includes(value?.receipt?.status) && (postRefresh?.status === "failed" || postRefresh?.status?.startsWith("blocked-")))
