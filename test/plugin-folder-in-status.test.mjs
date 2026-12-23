@@ -91,6 +91,17 @@ test("the drive letter in the other case is the same plugin folder for status an
   assert.deepEqual([resumed.status, resumed.pluginRootChanged, resumed.updatedManagedFiles], ["current", false, []]);
   await runCommand(["resume", root]);
   assert.equal(fs.readFileSync(manifestFile(root), "utf8"), before);
+  // Files a resume does write, for an added Host, name the folder as it is recorded.
+  const other = folder(t);
+  await runCommand(["init", other, "--runtime", "codex"]);
+  record(other, otherCase);
+  const added = convergeProjectInstallation({ root: other, pluginRoot, addRuntime: "claude" });
+  assert.deepEqual([added.status, added.pluginRootChanged, added.runtimeAddition.status], ["converged", false, "added"]);
+  assert.equal(JSON.parse(fs.readFileSync(manifestFile(other), "utf8")).pluginRoot, otherCase);
+  for (const file of [".mcp.json", ".lode/generated/claude.mcp.json"]) {
+    const text = fs.readFileSync(path.join(other, file), "utf8").replaceAll("\\\\", "\\");
+    assert(text.includes(otherCase) && !text.includes(pluginRoot), text);
+  }
 });
 
 test("a recorded value that is not a folder path is not passed on, and a long one is one bounded line", async (t) => {
@@ -118,7 +129,10 @@ test("a recorded value that is not a folder path is not passed on, and a long on
   const long = `${absolute}${"y".repeat(600)}`;
   record(root, long);
   for (const text of await everywhere(root, { path: pluginRoot, recordedPath: long, recordedMatches: false }))
-    for (const item of text.split("\n").filter((entry) => entry.includes("yyy"))) assert(item.length < 400 && item.includes("y…. A resume"), item);
+    assert.deepEqual(
+      text.match(/.*yyy.*/g).map((entry) => entry.match(/copy of Lode: (.*…)\. A resume/)?.[1].length),
+      [240],
+    );
   await runCommand(["resume", root]);
   await everywhere(root, { path: pluginRoot, recordedPath: pluginRoot, recordedMatches: true });
 });

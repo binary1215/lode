@@ -1065,7 +1065,7 @@ async function initializeOrResume(options) {
   const profile = validateProfile(requestedProfile);
   if (addRuntime && (profile !== "core" || instructionIntegration != null))
     fail(
-      "Add the Host in a call of its own, without the product profile or an instruction integration: those steps can fail after the Host was added. Nothing was changed.",
+      "Add the Host as its own step, without the product profile or an instruction integration: those steps can fail after the Host was added. Nothing was changed.",
       "PROJECT_RUNTIME_ADDITION_SEPARATE",
     );
   const onboardingInput = validateOnboardingInput(onboarding);

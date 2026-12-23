@@ -7,6 +7,7 @@ import path from "node:path";
 import test from "node:test";
 import { initializeProject, inspectProject } from "../scripts/lib/session/lode-core.mjs";
 import { formatCliResult, formatMcpToolContent } from "../scripts/lib/session/cli-presentation.mjs";
+import { boundedRefreshAnswer } from "../scripts/lib/runtime/world-refresh-run.mjs";
 import { runCommand } from "../scripts/lode.mjs";
 import { dispatch } from "../scripts/mcp-server.mjs";
 
@@ -77,16 +78,58 @@ test("the command line says in words that a refresh is running", () => {
   assert.match(shown, /^World: running\.\nState\n  \| A refresh or rebuild of the World is running and not done\./);
 });
 
+// The answer as Lode bounds it, so the texts are read against its real shape.
+const receiptId = `incremental-refresh-receipt-${"a1".repeat(12)}`;
+const kept = { status: "active-run-pinned-inputs", pinnedSourceSnapshotId: "one", driftDetected: true };
+const bounded = (executionDrift, paths = 2_000) =>
+  boundedRefreshAnswer({
+    status: "refreshed",
+    nextStep: "Done.",
+    receipt: {
+      refreshReceiptId: receiptId,
+      executionDrift,
+      observedChanges: {
+        added: Array.from({ length: paths }, (_, index) => ({ path: `src/a-long-folder-name/added-${index}.py` })),
+        changed: [{ path: "one.py" }, { path: "two.py" }],
+        removed: ["three.py"],
+      },
+    },
+  });
+
 test("the text answers count the paths a receipt leaves out and name a Run that kept its inputs", () => {
-  const leftOut = { refreshReceiptId: "refresh-receipt-1", changedPaths: { added: 3, changed: 2, removed: 1 } };
-  const receipt = { refreshReceiptId: "refresh-receipt-1", executionDrift: { status: "active-run-pinned-inputs", driftDetected: true } };
-  const text = formatMcpToolContent("lode_world_refresh", { status: "refreshed", nextStep: "Done.", receipt, leftOut });
+  const answer = bounded(kept);
+  assert(answer.leftOut && !answer.receipt.observedChanges);
   assert.equal(
-    text,
-    "World: refreshed. Done.\nRefresh receipt: refresh-receipt-1\nPaths added: 3; changed: 2; removed: 1. They are too many to list here.\nAt this refresh the active Run kept the World it started with. If it is still active, continue it with that, recompile, revise or cancel it.\n",
+    formatMcpToolContent("lode_world_refresh", answer),
+    `World: refreshed. ${answer.nextStep}\nRefresh receipt: ${receiptId}\nPaths added: 2000; changed: 2; removed: 1. They are too many to list here.\nAt this refresh the active Run kept the World it started with. If it is still active, continue it with that, recompile, revise or cancel it.\n`,
   );
-  const shown = formatCliResult("world-refresh-status", { status: "current", receipt, leftOut });
-  for (const line of ["added\n  | 3", "changed\n  | 2", "removed\n  | 1"]) assert(shown.includes(`Recorded refresh source ${line}\n`), shown);
+  const shown = formatCliResult("world-refresh-status", { ...answer, status: "current" });
+  for (const line of ["added\n  | 2000", "changed\n  | 2", "removed\n  | 1"]) assert(shown.includes(`Recorded refresh source ${line}\n`), shown);
   assert.match(shown, /Unfinished work\n  \| At this refresh the active Run kept the World/);
-  assert.match(shown, /Read them: lode-agent world-refresh-read "<project>" --receipt "refresh-receipt-1" --json\n/);
+  assert(shown.includes(`Read them: lode-agent world-refresh-read "<project>" --receipt "${receiptId}" --json\n`), shown);
+  // That answer leaves the paths out in --json as well, so it is not called the full result.
+  assert.match(shown, /The other details: lode-agent world-refresh-status "<project>" --json\n/);
+  assert.doesNotMatch(shown, /Full original result/);
+  const odd = { ...answer, leftOut: { ...answer.leftOut, refreshReceiptId: 'x" --json; other' } };
+  assert.doesNotMatch(formatCliResult("world-refresh-status", odd), /; other/);
+});
+
+test("the texts speak of unfinished work only when a Run or a waiting result kept something", () => {
+  const texts = (drift) => {
+    const answer = bounded(drift, 1);
+    assert.equal(answer.leftOut, undefined);
+    return [
+      formatMcpToolContent("lode_world_refresh", answer),
+      ...["world-refresh", "world-refresh-status", "world-refresh-read"].map((command) => formatCliResult(command, answer)),
+    ];
+  };
+  for (const text of texts(kept)) assert.match(text, /the active Run kept the World it started with/);
+  for (const text of texts({ status: "pending-review-result-frozen", pinnedSourceSnapshotId: null, driftDetected: true }))
+    assert.match(text, /a result waited for review/);
+  for (const drift of [
+    { status: "no-active-run", driftDetected: false },
+    { ...kept, driftDetected: false },
+    { ...kept, pinnedSourceSnapshotId: null, pinnedWorldModelId: null },
+  ])
+    for (const text of texts(drift)) assert.doesNotMatch(text, /At this refresh|Unfinished work/);
 });

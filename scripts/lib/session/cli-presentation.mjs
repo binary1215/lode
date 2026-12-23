@@ -1642,7 +1642,13 @@ const REFRESH_DRIFT = Object.freeze({
   "pending-review-result-frozen":
     "At this refresh a result waited for review. If it still does, review it against its recorded contract and what the refresh changed.",
 });
-const refreshDrift = (receipt) => (receipt?.executionDrift?.driftDetected ? REFRESH_DRIFT[receipt.executionDrift.status] : null);
+function refreshDrift(receipt) {
+  const drift = receipt?.executionDrift;
+  if (!drift?.driftDetected) return null;
+  // A Run that pinned nothing of the World kept no World.
+  if (drift.status === "active-run-pinned-inputs" && !drift.pinnedSourceSnapshotId && !drift.pinnedWorldModelId) return null;
+  return REFRESH_DRIFT[drift.status];
+}
 
 // The structured content holds the receipt; leftOut counts its paths when they are too many to list.
 function formatWorldRefresh({ status, nextStep, files, worldModel, receipt, leftOut, documents }) {
@@ -1980,6 +1986,9 @@ export function formatCliResult(command, value, presentation = {}) {
   return `${JSON.stringify(value, null, 2)}\n`;
 }
 
+// An id goes into a printed command only when it needs no quoting.
+const PRINTABLE_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]*$/u;
+
 function formatWorldSummary(command, value) {
   const documents = command.startsWith("world-docs-"),
     snapshot = value?.snapshot;
@@ -2032,7 +2041,9 @@ function formatWorldSummary(command, value) {
   if (leftOut) {
     for (const [key, count] of Object.entries(leftOut.changedPaths)) fact(`Recorded refresh source ${key}`, count);
     lines.push(
-      `The changed paths are too many for this answer. Read them: lode-agent world-refresh-read "<project>" --receipt "${leftOut.refreshReceiptId}" --json`,
+      PRINTABLE_ID.test(leftOut.refreshReceiptId)
+        ? `The changed paths are too many for this answer. Read them: lode-agent world-refresh-read "<project>" --receipt "${leftOut.refreshReceiptId}" --json`
+        : "The changed paths are too many for this answer. Read them with world-refresh-read and the receipt named in --json.",
     );
   }
   const flags = Object.entries(value?.changes || {})
@@ -2093,11 +2104,11 @@ function formatWorldSummary(command, value) {
     );
   else {
     const id = command === "world-docs-candidates" ? candidate?.candidateSetId : command === "world-refresh-read" ? value?.receipt?.refreshReceiptId : null;
-    const argument = id && /^[A-Za-z0-9][A-Za-z0-9._:-]*$/u.test(id) ? ` ${command === "world-docs-candidates" ? "--candidate-set" : "--receipt"} "${id}"` : "";
+    const argument = id && PRINTABLE_ID.test(id) ? ` ${command === "world-docs-candidates" ? "--candidate-set" : "--receipt"} "${id}"` : "";
     lines.push(
       id && !argument
         ? "Full original result: add --json to the original command with its exact arguments."
-        : `Full original result: lode-agent ${command} "<project>"${argument} --json`,
+        : `${leftOut ? "The other details" : "Full original result"}: lode-agent ${command} "<project>"${argument} --json`,
     );
   }
   return `${lines.join("\n")}\n`;
