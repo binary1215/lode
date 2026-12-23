@@ -11,6 +11,72 @@ are made only for separately designated releases; missing intermediate tags are
 not backfilled. Marketplace publication does not prove local installation or
 Host/MCP reload.
 
+## 0.3.0-beta.146 — publication tracked separately
+
+- Added: user decision requests. A conversation can write down a question that
+  you, the user, have to decide, so that it is not lost when the conversation is
+  compacted, ends or hands its work on: the question, why it comes up now, the
+  options, an advisory recommendation, what waits for the answer and what can
+  go on meanwhile. Your answer is stored in your own words, byte for byte.
+  `lode_user_decision_list` and `lode_user_decision_update` read and record
+  them (CLI `decision list`, `raise`, `presented`, `answered`,
+  `coordinator-answered`, `withdrawn`, `waiting-work`); both are reached through
+  the tool router, so the ordinary tool list still has 23 tools. Recording a
+  request does not ask you: you see the question when a conversation puts it to
+  you or when you open one of the views below. See
+  `docs/user-decision-requests.md`.
+- A request marked `protected` can be answered only by the conversation's
+  Session that raised it, and a coordinating conversation's own answer is
+  refused for it. The record of such an answer decides nothing: the protected
+  decision is still made through its own operation, in the conversation that
+  applies it. The record keeps how the recording Session was resolved.
+- Where requests show: a conversation's start context says how many questions
+  concern it and since when, only when there are any (without requests the
+  start output is byte for byte what it was); each row of
+  `lode_conversation_list` has a `session` field naming the Session that
+  conversation works in; the project graph has a layer for them; the Graph
+  Explorer's status tab lists open and closed ones, 50 closed at a time; and
+  published documents get a page "질문과 답" for people. That page goes to
+  Obsidian targets only for now, because how Notion rewrites escaped text has
+  not been checked against a real page.
+- Each record is its own file named by its content, so two copies of a
+  repository that record different things for one question merge in git without
+  a conflict and Lode then shows the question as in conflict, with both ends.
+  The way out is a new request that replaces the old one; a replaced request
+  counts as closed and shows what replaced it. A damaged or incomplete chain is
+  shown as unreadable and counted apart, never as open.
+- An export carries the questions a Session raised, coordinates or cites, and
+  the requests that replaced them, and names them before it writes. Import
+  never overwrites a stored request. Versions before 0.3.0-beta.146 import such
+  a bundle without the questions and without saying so.
+- One tool answer carries at most 64 Ki characters of request records; the
+  first record is always whole, the others are whole or left out and named with
+  the way to read them alone. A Host may hand a long answer to the model as a
+  file. A refusal quotes at most the first 500 characters of an earlier answer.
+- The state of a to-do that waits for an answer is taken from the Session's
+  work records, through the record index when it covers them. A start reads at
+  most 200 work records for this; beyond that it says the state was not read
+  and does not count the request as open work. A work record damaged while
+  keeping its size and file time is not seen on the index path.
+- Fixed: an MCP request that held U+2028 or U+2029 was answered twice without
+  an id; it now gets one answer, and answers escape those characters. A lone
+  carriage return no longer ends an MCP request.
+- Changed: `docs/runtime-adapters.md` no longer says that the Codex proposal
+  recipe disables model-callable tools. It says what the recipe turns off and
+  that this does not establish which tools the provider offers the model.
+- Tests: the full run now fails a test that leaves a `LODE_AGENT_*` or
+  `HEAD_AGENT_*` variable changed for the tests after it, naming the test and
+  the variable, never a value; a test that runs on any system compares every
+  declared skip with the skip ledger. Worker and Codex proposal tests put the
+  environment back, and one retry test no longer depends on the wall clock.
+- Not verified: that the start part reaches the model in a real Host (synthetic
+  events only); how Obsidian shows the page; anything on Notion; sub-agent
+  refusal of the update operation on Codex and OpenCode.
+- Not in this release: a closed request in the Graph Explorer does not show the
+  to-dos that waited for it, and its search and Session page do not list
+  requests; the page for people holds at most 256 KiB, leaves closed questions
+  beyond that out whole and counts them.
+
 ## 0.3.0-beta.145 — publication tracked separately
 
 - Added: a small bounded memory in two text files, one for the Project

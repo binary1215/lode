@@ -49,6 +49,11 @@ details.card{display:block}
 .legend{display:flex;flex-wrap:wrap;align-items:center;gap:4px}
 .item{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:baseline}
 .item-text{flex:1 1 220px;min-width:0}
+.decision{display:flex;flex-direction:column;gap:6px;border-top:1px solid var(--line);padding-top:10px;min-width:0}
+.item-list>li:first-child>.decision{border-top:0;padding-top:0}
+.decision-question{font-weight:600}
+.decision-end{display:flex;flex-direction:column;gap:6px;min-width:0}
+.verbatim{margin:0;padding:4px 0 4px 12px;border-left:3px solid var(--line);white-space:pre-wrap;overflow-wrap:anywhere}
 .entrances{display:flex;flex-wrap:wrap;gap:8px}
 .entrance{text-align:left;max-width:100%;overflow-wrap:anywhere}
 .link-button,.tree-link{background:transparent;border:0;padding:0;color:var(--code);text-decoration:underline;text-align:left;max-width:100%;overflow-wrap:anywhere;font:inherit;cursor:pointer}

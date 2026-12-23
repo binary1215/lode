@@ -452,6 +452,7 @@ JSON을 쓰거나 GraphDB를 조작하거나 토큰 단계를 고르거나 MCP �
 - [컨텍스트 압축 복구](docs/ko/compaction-recovery.md)
 - [Session 복구](docs/ko/session-recovery.md)
 - [일반 Host 위임과 선택적 연결](docs/ko/role-coordination.md)
+- [사용자 결정 요청](docs/ko/user-decision-requests.md)
 - [그래프 프로젝션 어댑터](docs/ko/graph-projection-adapter.md)
 - [문서 프로젝션 어댑터](docs/ko/document-projection-adapter.md)
 - [Notion·Obsidian 작업 문서](docs/ko/work-document-projection.md)

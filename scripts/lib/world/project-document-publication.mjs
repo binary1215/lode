@@ -3,6 +3,7 @@ import { readProjectDocumentBasis, projectDocumentNodeId } from "../storage/proj
 import { workDocumentHash as hash, readWorkDocumentBasis, renderWorkDocument } from "./work-document-source.mjs";
 import { createNotionWorkDocumentAdapter, createBoundedNotionRequest, documentDestinationIdentity } from "./work-document-destinations.mjs";
 import { DOCUMENT_LAYOUT_VERSION, documentTreeKey, openDocumentTree } from "./work-document-tree.mjs";
+import { readDocumentQuestions } from "./work-document-questions.mjs";
 import { withLocalMutation, withLocalMutationAsync } from "../storage/project-mutation-lock.mjs";
 
 const HEX = /^[a-f0-9]{64}$/;
@@ -49,7 +50,8 @@ function mergeSelection(root, previous, supplied, caller) {
 
 // Re-read the exact task selection using the existing source/diff/quote/graph
 // reader. A file list is not code mapping, semantic sufficiency or execution.
-async function currentBasis(root, selection, sessionId) {
+async function currentBasis(root, selection, { caller, preparedOn }) {
+  const { sessionId } = caller;
   const basis = readProjectDocumentBasis({ root, ...selection, sessionId });
   const byId = new Map(basis.nodes.map((node) => [node.id, node]));
   for (const ref of selection.readings || []) {
@@ -93,6 +95,9 @@ async function currentBasis(root, selection, sessionId) {
   }
   basis.nodes.sort((a, b) => a.id.localeCompare(b.id));
   const { basisId: ignored, selection: oldSelection, ...payload } = basis;
+  // Present only in a Project that holds such records.
+  const questions = readDocumentQuestions({ root: caller.root, storage: caller.storage, projectId: caller.projectId, preparedOn });
+  if (questions) payload.questions = questions;
   return { ...payload, basisId: hash(payload), selection };
 }
 
@@ -113,7 +118,7 @@ export async function prepareProjectDocuments(options = {}) {
       );
     }
   }
-  const basis = await currentBasis(options.root, selection, store.caller.sessionId);
+  const basis = await currentBasis(options.root, selection, { caller: store.caller, preparedOn: new Date().toISOString().slice(0, 10) });
   const projectionId = hash([basis.basisId, "readable-document-tree", DOCUMENT_LAYOUT_VERSION]);
   const selectionDigest = storeDocumentValue(store, selection);
   store.write(["prepared", projectionId + ".json"], {
@@ -124,6 +129,8 @@ export async function prepareProjectDocuments(options = {}) {
     selectionDigest,
     layoutVersion: DOCUMENT_LAYOUT_VERSION,
     nodeCount: basis.nodes.length,
+    // The day the waiting time on the page of questions is counted to.
+    ...(basis.questions?.preparedOn ? { questionsPreparedOn: basis.questions.preparedOn } : {}),
   });
   withLocalMutation({ directory: store.file("selection.lock") }, () => {
     if ((readSelection(store)?.valueDigest || null) !== (previous?.valueDigest || null))
@@ -188,6 +195,11 @@ export function projectDocumentStatus({ root, sessionId, targetIds } = {}) {
       }),
   };
 }
+// The page of questions goes to Obsidian targets only. A Notion update finds its old
+// text by exact match, the page escapes many ordinary signs, and nobody has yet seen
+// how Notion gives such text back; if it differs, publications there would stop.
+const QUESTIONS_NOT_ON_NOTION =
+  "Questions for the user are shown in Obsidian targets and in the Graph Explorer for now; this Notion publication has no page for them.";
 async function destination(target, supplied) {
   const identity = documentDestinationIdentity(target);
   if (supplied?.[target.id]) return { adapter: supplied[target.id], identity };
@@ -251,7 +263,7 @@ export async function publishProjectDocuments({ root, sessionId, projectionId, t
             fail("Destination scope changed.", "WORK_DOCUMENT_CONFIGURATION_CHANGED");
           if (readSelection(store)?.valueDigest !== prepared.selectionDigest)
             fail("New shared evidence needs merged preparation.", "PROJECT_DOCUMENT_SELECTION_CHANGED");
-          const basis = await currentBasis(root, prepared.selection, store.caller.sessionId);
+          const basis = await currentBasis(root, prepared.selection, { caller: store.caller, preparedOn: prepared.questionsPreparedOn ?? null });
           if (basis.basisId !== prepared.basisId) fail("Source basis changed.", "PROJECT_DOCUMENT_SOURCE_CHANGED");
           return basis;
         };
@@ -289,12 +301,15 @@ export async function publishProjectDocuments({ root, sessionId, projectionId, t
           throw error;
         };
         const basis = await check().catch(endIfStale);
-        const records = recordsInput(basis);
+        const records = recordsInput(basis),
+          questions = adapter.kind === "notion" ? null : (basis.questions ?? null),
+          notice = basis.questions && !questions ? { notice: QUESTIONS_NOT_ON_NOTION } : {};
         tree.setExtras({
           narratives: new Map(basis.nodes.filter((node) => node.narrative).map((node) => [node.kind + "/" + node.key, node.narrative])),
           records: records.works.length || records.readings.length ? records : null,
+          questions,
         });
-        const steps = tree.projectSteps({ records: records.works.length || records.readings.length });
+        const steps = tree.projectSteps({ records: records.works.length || records.readings.length, questions });
         let state = store.read("progress", key + ".json");
         if (state?.projectionId !== projectionId) state = { projectionId, phase: "write", cursor: 0, personEdited: [] };
         const saveState = () => store.write(["progress", key + ".json"], state, true);
@@ -349,9 +364,9 @@ export async function publishProjectDocuments({ root, sessionId, projectionId, t
           store.write(["current", key + ".json"], receipt, true);
           state = { ...state, phase: "complete" };
           saveState();
-          return { status: "current", ...receipt, ...(state.personEdited.length ? { personEdited: state.personEdited } : {}) };
+          return { status: "current", ...receipt, ...notice, ...(state.personEdited.length ? { personEdited: state.personEdited } : {}) };
         }
-        if (state.phase === "complete") return { status: "current", ...store.read("current", key + ".json") };
+        if (state.phase === "complete") return { status: "current", ...store.read("current", key + ".json"), ...notice };
         return {
           status: "continuation-required",
           projectionId,

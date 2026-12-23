@@ -465,6 +465,7 @@ Additional references:
 - [Compaction recovery](docs/compaction-recovery.md)
 - [Session recovery](docs/session-recovery.md)
 - [Ordinary Host delegation and optional attachment](docs/role-coordination.md)
+- [User decision requests](docs/user-decision-requests.md)
 - [Graph projection adapter](docs/graph-projection-adapter.md)
 - [Document projection adapter](docs/document-projection-adapter.md)
 - [Work documents in Notion and Obsidian](docs/work-document-projection.md)
