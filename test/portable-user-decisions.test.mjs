@@ -135,17 +135,20 @@ test("an existing Project gets what is missing and never a fork or a replaced re
     behind = p.raise("Target continues"),
     apart = p.raise("Both continue"),
     same = p.raise("Same"),
+    twice = p.raise("Same answer twice"),
     lost = p.raise("Unreadable there"),
     target = p.folder();
   p.load(p.bundle().bundleRoot, target);
   const fresh = p.raise("Absent there");
   p.revise(p.revise(ahead, "presented"), "answered", { userWords: "go" });
   p.revise(apart, "answered", { userWords: "source" });
+  p.revise(twice, "answered", { userWords: "yes" });
+  p.revise(twice, "answered", { userWords: "yes" }, { root: target });
   p.revise(behind, "answered", { userWords: "target" }, { root: target });
   p.revise(apart, "answered", { userWords: "target" }, { root: target });
   fs.writeFileSync(path.join(target, STORE, lost.requestId, "notes.txt"), "mine");
   const { bundleRoot, bundleId } = p.bundle(),
-    kept = Object.fromEntries([behind, apart, same, lost].map((request) => [request.requestId, records(target, request)])),
+    kept = Object.fromEntries([behind, apart, same, lost, twice].map((request) => [request.requestId, records(target, request)])),
     first = p.load(bundleRoot, target).userDecisions;
   assert.deepEqual(first.written, [fresh.requestId]);
   assert.deepEqual(first.continued, [{ requestId: ahead.requestId, added: 2 }]);
@@ -153,9 +156,10 @@ test("an existing Project gets what is missing and never a fork or a replaced re
   const archive = `.lode/sessions/by-id/${p.member}/imports/${bundleId}/user-decisions`;
   assert.deepEqual(
     new Map(first.archived.map((entry) => [entry.requestId, entry.archivedAs])),
-    new Map([apart, lost].sort((a, b) => (a.requestId < b.requestId ? -1 : 1)).map(({ requestId }) => [requestId, `${archive}/${requestId}`])),
+    new Map([apart, lost, twice].sort((a, b) => (a.requestId < b.requestId ? -1 : 1)).map(({ requestId }) => [requestId, `${archive}/${requestId}`])),
   );
   assert.match(first.archived.find((entry) => entry.requestId === apart.requestId).reason, /recorded something else/);
+  assert.match(first.archived.find((entry) => entry.requestId === twice.requestId).reason, /recorded the same thing at another time; both say the same/);
   assert.match(first.archived.find((entry) => entry.requestId === lost.requestId).reason, /USER_DECISION_FOREIGN_FILE/);
   for (const request of [fresh, ahead]) assert.deepEqual(records(target, request), records(p.root, request));
   for (const [requestId, before] of Object.entries(kept)) assert.deepEqual(records(target, { requestId }), before);
