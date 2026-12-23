@@ -1632,7 +1632,7 @@ const decisionQuote = (value) =>
   decisionText(value)
     .split("\n")
     .map((line) => `     | ${line}`);
-const decisionSession = (session) => (session.purpose ? `"${compactText(inertTerminalText(session.purpose), 160)}"` : `Session ${session.sessionId}`);
+const decisionSession = (session) => (session.purpose ? `"${compactText(inertTerminalText(session.purpose), 160)}"` : "a Session without a stated purpose");
 const SESSION_ROUTES = Object.freeze({ explicit: " (through an explicit Session route)", "project-default": " (through the default Session)" });
 const decisionRecorder = (session) => `${decisionSession(session)}${SESSION_ROUTES[session.sessionRoute] ?? ""}`;
 
@@ -1653,17 +1653,19 @@ function formatDecisionRequest(request, readAt, mark) {
   );
   const closing = answer?.recordedBy ?? withdrawn?.recordedBy;
   if (closing) lines.push(`   Recorded by ${decisionRecorder(closing)}, ${answer?.recordedAt ?? withdrawn.recordedAt}`);
-  if (request.decisionClass === "protected") lines.push("   Protected: only the user's own answer counts, and its own operation carries the decision out.");
+  if (request.decisionClass === "protected" && !request.closed)
+    lines.push("   Protected: only the user's own answer counts, and its own operation carries the decision out.");
   if (request.whyNow) lines.push(...decisionLines("Why now", request.whyNow));
-  for (const option of request.options ?? []) lines.push(...decisionLines(`Option ${decisionText(option.name)}`, option.description ?? "(no description)"));
+  for (const option of request.options ?? [])
+    lines.push(...decisionLines("Option", option.description ? `${option.name}: ${option.description}` : option.name));
   if (request.recommendation) lines.push(...decisionLines("Recommendation (advice, not a decision)", request.recommendation));
   for (const todo of request.waitingWork)
     lines.push(
-      `   Waits for the answer: ${todo.status === "found" ? `${decisionText(todo.task)} (${todo.todoStatus})` : `${todo.todoId} (${TODO_STATES[todo.status] ?? todo.status})`}`,
+      `   ${request.closed ? "Waited" : "Waits"} for the answer: ${todo.status === "found" ? `${decisionText(todo.task)} (${todo.todoStatus})` : `${todo.todoId} (${TODO_STATES[todo.status] ?? todo.status})`}`,
     );
-  for (const item of request.canContinue ?? []) lines.push(...decisionLines("Goes on meanwhile", item));
+  for (const item of request.canContinue ?? []) lines.push(...decisionLines(request.closed ? "Went on meanwhile" : "Goes on meanwhile", item));
   lines.push(
-    `   Request ${request.requestId}; ${request.closed ? "closed, takes no further record" : `the next update follows ${request.chainEnd}`}${request.supersedes ? `; replaces ${request.supersedes}` : ""}`,
+    `   Ids: request ${request.requestId}; ${request.closed ? "closed, takes no further record" : `the next update follows ${request.chainEnd}`}; raised by ${request.raisedBy.sessionId}${request.to ? `, to ${request.to.sessionId}` : ""}${request.supersedes ? `; replaces ${request.supersedes}` : ""}`,
   );
   return `${lines.join("\n")}\n`;
 }
