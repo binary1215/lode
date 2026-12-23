@@ -499,6 +499,104 @@ test("public native-prefix preparation and start bind a controlled two-turn prop
   assert.equal(fs.readFileSync(path.join(f.root, "selected.txt"), "utf8"), "selected original\n");
 });
 
+test("a prepared worker of an earlier pinned build is refused with one next step, and a new task key prepares it", { skip }, async (t) => {
+  const f = await fixture(t),
+    options = { root: f.root, protocolFixtureBackend: f.backend };
+  const first = await f.host.prepareLocalBoundedWorker(f.input, options);
+  f.prepared.push(first);
+  const find = (directory) =>
+    fs
+      .readdirSync(directory, { recursive: true })
+      .map((name) => path.join(directory, name))
+      .filter((file) => file.endsWith(".json") && fs.statSync(file).isFile() && JSON.parse(fs.readFileSync(file, "utf8")).kind === "LocalWorkerPreparation");
+  const files = find(f.operational);
+  assert.equal(files.length, 1);
+  const { sha256CanonicalJson } = await f.importLocal("lib/core/digest.mjs");
+  const { CODEX_FRESH_PROPOSAL_EXECUTABLE_DIGEST: pin } = await f.importLocal("lib/runtime/runtime-codex-proposal-policy.mjs");
+  const { recordDigest, ...payload } = JSON.parse(fs.readFileSync(files[0], "utf8"));
+  assert.equal(recordDigest, sha256CanonicalJson(payload));
+  // The build is a constant in the record; no Codex executable is involved.
+  const executablePath = path.join(f.root, "codex.exe");
+  const preparedFor = (contentDigest) => {
+    const changed = structuredClone(payload);
+    Object.assign(changed.policy, {
+      evidenceMode: "actual-provider",
+      executablePath,
+      executableIdentity: { pathDigest: crypto.createHash("sha256").update(executablePath).digest("hex"), contentDigest },
+    });
+    fs.writeFileSync(files[0], JSON.stringify({ ...changed, recordDigest: sha256CanonicalJson(changed) }));
+  };
+  const outcome = async (work) =>
+    await work().then(
+      () => assert.fail("This preparation must not be used"),
+      (error) => error,
+    );
+  const start = () => f.host.startLocalBoundedWorker({ root: f.root, taskKey: f.input.taskKey });
+  const again = () => f.host.prepareLocalBoundedWorker(f.input, options);
+  preparedFor("a".repeat(64));
+  for (const work of [start, again]) {
+    const error = await outcome(work);
+    assert.equal(error.code, "CODEX_FRESH_PROPOSAL_PINNED_BUILD_CHANGED");
+    assert.match(error.message, /build Lode pins has changed since this worker was prepared/);
+    assert.match(error.message, /started nothing, and nothing is lost/);
+    assert.match(error.message, /Prepare the task again under a new task key\.$/);
+  }
+  assert.equal(fs.existsSync(path.join(f.operational, "worker-jobs")), false);
+  // The same change with the pinned digest is refused as before, by its own rule.
+  preparedFor(pin);
+  assert.equal((await outcome(start)).code, "LOCAL_WORKER_PREPARATION_CONFLICT");
+  // The named step works while the earlier record is still there.
+  preparedFor("a".repeat(64));
+  const next = await f.host.prepareLocalBoundedWorker({ ...f.input, taskKey: "selected-member-again" }, options);
+  f.prepared.push(next);
+  assert.equal(next.status, "prepared");
+  assert.deepEqual(next.providerContact, {
+    threadStartAttempted: false,
+    modelCallAttempted: false,
+    text: "No Codex thread was requested. Generation was not requested.",
+  });
+});
+
+test("a finished worker's status shows both provider facts, and an older record says not recorded", { skip }, async (t) => {
+  const f = await fixture(t);
+  const member = await f.host.prepareLocalBoundedWorker(f.input, { root: f.root, protocolFixtureBackend: f.backend });
+  f.prepared.push(member);
+  await f.host.startLocalBoundedWorker({ root: f.root, taskKey: f.input.taskKey });
+  const input = { root: f.root, authorizationId: member.authorizationId },
+    end = Date.now() + 60000;
+  let state = f.jobs.readBoundedWorkerJob(input, { onProcess });
+  while (!state.ownerExitObserved && Date.now() < end) {
+    await pause();
+    state = f.jobs.readBoundedWorkerJob(input, { onProcess });
+  }
+  state = assertJobCompleted(f, member, f.jobs.reconcileBoundedWorkerJob(input, { onProcess }));
+  assert.deepEqual(state.providerContact, {
+    threadStartAttempted: true,
+    modelCallAttempted: true,
+    text: "A Codex thread was requested, so the provider may have been contacted. Generation was requested.",
+  });
+  const { projectId } = inspectProject(f.root).project;
+  const file = path.join(f.operational, "runtime-output", projectId, member.authorizationId, "terminal.json");
+  const { terminalDigest, ...terminal } = JSON.parse(fs.readFileSync(file, "utf8"));
+  assert.match(terminalDigest, /^[a-f0-9]{64}$/);
+  // A record written before the fact existed.
+  delete terminal.result.threadStartAttempted;
+  fs.writeFileSync(file, JSON.stringify({ ...terminal, terminalDigest: crypto.createHash("sha256").update(JSON.stringify(terminal)).digest("hex") }));
+  const older = f.jobs.readBoundedWorkerJob(input, { onProcess });
+  assert.equal(older.status, "completed");
+  assert.deepEqual(older.providerContact, {
+    threadStartAttempted: "not recorded",
+    modelCallAttempted: true,
+    text: "Not recorded: whether a Codex thread was requested. Generation was requested.",
+  });
+  // Neither a damaged nor a missing record changes the job's own status.
+  fs.writeFileSync(file, "{}");
+  assert.equal(f.jobs.readBoundedWorkerJob(input, { onProcess }).status, "completed");
+  assert.equal(f.jobs.readBoundedWorkerJob(input, { onProcess }).providerContact.threadStartAttempted, "unreadable");
+  fs.unlinkSync(file);
+  assert.equal(f.jobs.readBoundedWorkerJob(input, { onProcess }).providerContact.threadStartAttempted, "not recorded");
+});
+
 test("reviewer source-change regression: same member safely reprepares and concurrent requests converge", { skip }, async (t) => {
   const f = await fixture(t),
     options = { root: f.root, protocolFixtureBackend: f.backend };

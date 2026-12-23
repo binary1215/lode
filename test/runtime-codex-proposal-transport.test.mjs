@@ -298,7 +298,15 @@ test("fresh exact flow has one owned thread and turn, no inherited methods or to
     }
     await assert.rejects(f.request("thread/start", f.startParams), { code: "CODEX_RPC_PROPOSAL_PARAMS_MISMATCH" });
     await f.ready();
+    const facts = () => {
+      const { threadStartAttempted, modelCallAttempted } = f.transport.inspect();
+      return { threadStartAttempted, modelCallAttempted };
+    };
+    assert.deepEqual(facts(), { threadStartAttempted: false, modelCallAttempted: false });
     const response = await f.request("thread/start", f.startParams);
+    assert.deepEqual(facts(), { threadStartAttempted: true, modelCallAttempted: false }, "a started thread is not a generation request");
+    assert.equal(f.journal.at(-1).threadStartAttempted, true);
+    assert.equal(f.journal.at(-1).modelCallAttempted, false);
     await assert.rejects(f.transport.nextNotification({ childThreadId: response.thread.id, deadlineAt: Date.now() + 1000 }), {
       code: "CODEX_RPC_PROPOSAL_TURN_NOT_STARTED",
     });

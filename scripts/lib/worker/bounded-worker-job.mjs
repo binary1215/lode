@@ -32,7 +32,7 @@ import { withProjectMutation } from "../storage/project-mutation-lock.mjs";
 import { verifyWorkerWorkspace, collectWorkerWorkspacePatch } from "./worker-workspace.mjs";
 import { verifyWorkerPatchCandidate } from "./worker-patch-basis.mjs";
 import { verifyCodexWorkerPolicyPlan, inspectCodexWorkerPolicyCapability, withCodexWorkerPolicyCapability } from "../runtime/runtime-codex-worker-policy.mjs";
-import { verifyCodexFreshProposalPolicyPlan } from "../runtime/runtime-codex-proposal-policy.mjs";
+import { codexProviderContact, verifyCodexFreshProposalPolicyPlan } from "../runtime/runtime-codex-proposal-policy.mjs";
 import { verifyCodexNativePrefixPolicyPlan } from "../runtime/runtime-codex-prefix-policy.mjs";
 import { verifyClaudeFreshProposalPolicyPlan, claudeWorkerFailureGuidance } from "../runtime/runtime-claude-proposal-policy.mjs";
 import { buildWorkerPatchProposalCandidate, isWorkerPatchProposalMode } from "./worker-patch-proposal.mjs";
@@ -606,6 +606,16 @@ export async function startBoundedWorkerJob(
   return readBoundedWorkerJob({ root: projectRoot, authorizationId });
 }
 
+// The run's own output record holds what was asked of the provider; the P3
+// receipt has no field for it. A missing or damaged record never blocks status.
+function recordedProviderContact(operationalRoot, authorization) {
+  try {
+    return codexProviderContact(readRuntimeOutputSpool({ operationalRoot, authorization }).terminal?.result);
+  } catch (error) {
+    return codexProviderContact(null, { unreadable: error.code !== "ENOENT" });
+  }
+}
+
 export function readBoundedWorkerJob({ root = ".", authorizationId } = {}, { onProcess = () => {}, inspectorSelection = null } = {}) {
   const { projectRoot, authorization } = identity(root, authorizationId);
   readBoundedWorkerDispatch({ root: projectRoot, authorizationId });
@@ -737,6 +747,9 @@ export function readBoundedWorkerJob({ root = ".", authorizationId } = {}, { onP
     ...(claudeFailure || {}),
     ...(guidance ? { guidance } : {}),
     ...(workspacePatch ? { workspacePatch } : {}),
+    ...(proposalPolicy(binding.policy) && !claudeProposalPolicy(binding.policy)
+      ? { providerContact: recordedProviderContact(operationalRoot, authorization) }
+      : {}),
     result: {
       receiptId: record.receipt.receiptId,
       draftId: record.draft.draftId,

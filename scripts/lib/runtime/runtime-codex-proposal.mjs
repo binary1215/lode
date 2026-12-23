@@ -609,6 +609,7 @@ async function executeProposalInvocation(
         observe("onCleanup", {
           started: cleanup?.started === true,
           cleanup: cleanup || null,
+          threadStartAttempted: observed?.threadStartAttempted === true,
           modelCallAttempted: observed?.modelCallAttempted === true,
           failureCode: failure?.code || null,
         });
@@ -661,7 +662,13 @@ async function executeProposalInvocation(
           providerDiagnosticCodes: failure ? [nativePrefix ? "codex.native-prefix-proposal-contract-failed" : "codex.fresh-proposal-contract-failed"] : [],
           structuredResult: providerResult,
         });
-        const result = { receipt, events, providerResult, modelCallAttempted: observed?.modelCallAttempted === true };
+        const result = {
+          receipt,
+          events,
+          providerResult,
+          threadStartAttempted: observed?.threadStartAttempted === true,
+          modelCallAttempted: observed?.modelCallAttempted === true,
+        };
         spool.complete(result);
         return { ...result, operationalErrors };
       } finally {
@@ -693,6 +700,7 @@ async function executeProposalInvocation(
     runtime: "codex",
     providerMode,
     actualProviderInvoked: leased.result.receipt.providerBoundary.actualProviderInvoked,
+    threadStartAttempted: leased.result.threadStartAttempted,
     modelCallAttempted: leased.result.modelCallAttempted,
     descendantTreeOwnershipValidated: leased.result.receipt.processBoundary.descendantTreeOwnershipValidated,
     operationalErrors: leased.result.operationalErrors,

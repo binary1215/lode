@@ -1903,7 +1903,7 @@ function formatWorkerPreparation(value) {
   if (value?.status !== "unavailable_for_selected_scope") return `${JSON.stringify(value, null, 2)}\n`;
   return [
     "Managed worker not prepared: selected-only input conflicts with existing CLI global instructions.",
-    "This limits this optional preparation, not Lode or the entire provider backend. No model or account call was made by this preparation.",
+    "This limits this optional preparation, not Lode or the entire provider backend. This preparation requested no Codex thread, no generation and no account data.",
     value.guidance.nextStep,
     value.guidance.scopeChange,
     "No authorization or automatic fallback is supplied by this guidance. Technical details: --json",

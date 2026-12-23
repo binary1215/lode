@@ -546,6 +546,34 @@ for (const mode of ["cancel", "timeout"]) {
   });
 }
 
+for (const [scenario, threadStartAttempted] of [
+  ["wrong-model", true],
+  ["catalog-incomplete", false],
+]) {
+  test(`a run that ends ${threadStartAttempted ? "between thread start and turn start" : "before thread start"} records both provider facts`, async (t) => {
+    const f = await fixture(t, { timeoutMs: 20000 });
+    let cleanup;
+    const control = createCodexProposalExecutionControl({
+      authorizationHash: f.authorization.authorizationHash,
+      deadlineAt: Date.now() + 60000,
+      onCleanup(value) {
+        cleanup = value;
+      },
+    });
+    const result = await executeCodexFreshProposalInvocation(f.options(), {
+      protocolFixtureCapability: createCodexFreshProposalFixtureCapability({ scenario }),
+      executionControl: control,
+    });
+    const spool = readRuntimeOutputSpool({ operationalRoot: f.operational, authorization: f.authorization });
+    assert.equal(result.receipt.status, "failed");
+    for (const record of [result, cleanup, spool.terminal.result]) {
+      assert.equal(record.threadStartAttempted, threadStartAttempted);
+      assert.equal(record.modelCallAttempted, false);
+    }
+    f.assertP2();
+  });
+}
+
 for (const scenario of ["preflight-normal", "preflight-enabled", "preflight-hang"]) {
   test(`fresh ${scenario} preserves exact preflight cleanup and observed stderr`, async (t) => {
     // The absolute deadline includes executable/policy verification before

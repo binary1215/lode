@@ -14,7 +14,10 @@ import {
   assertCodexFreshProposalSkills,
   codexFreshProposalEnvironment,
   assertCodexFreshProposalInstructionSources,
+  codexProviderContact,
+  CODEX_FRESH_PROPOSAL_EXECUTABLE_DIGEST,
 } from "../scripts/lib/runtime/runtime-codex-proposal-policy.mjs";
+import { buildCodexNativePrefixPolicyPlan, verifyCodexNativePrefixPolicyPlan } from "../scripts/lib/runtime/runtime-codex-prefix-policy.mjs";
 
 const copy = (value) => JSON.parse(JSON.stringify(value));
 const hash = (value) => crypto.createHash("sha256").update(value).digest("hex");
@@ -42,6 +45,51 @@ test("fresh proposal plan is explicitly separate and never a serialized enforcem
   for (const field of ["enforcementVerified", "instructionAuthority", "promotionAuthority", "recoveryAuthority"]) {
     assert.throws(() => verifyCodexFreshProposalPolicyPlan({ ...policy, [field]: true }));
   }
+});
+
+test("a policy made for a build that is no longer pinned has its own reason code; other changes keep the policy conflict", (t) => {
+  const { policy, root } = fixture(t);
+  // Constants only: no Codex executable exists or is started here.
+  const madeFor = (contentDigest) => {
+    const executablePath = path.join(root, "codex.exe");
+    return { ...copy(policy), evidenceMode: "actual-provider", executablePath, executableIdentity: { pathDigest: hash(executablePath), contentDigest } };
+  };
+  const pinned = madeFor(CODEX_FRESH_PROPOSAL_EXECUTABLE_DIGEST),
+    earlier = madeFor("a".repeat(64));
+  assert.deepEqual(verifyCodexFreshProposalPolicyPlan(pinned), pinned);
+  assert.throws(() => verifyCodexFreshProposalPolicyPlan(earlier), { code: "CODEX_FRESH_PROPOSAL_PINNED_BUILD_CHANGED" });
+  const prefix = buildCodexNativePrefixPolicyPlan({ freshPolicy: pinned, seedText: "Synthetic seed." });
+  assert.throws(() => verifyCodexNativePrefixPolicyPlan({ ...prefix, recipe: earlier }), { code: "CODEX_FRESH_PROPOSAL_PINNED_BUILD_CHANGED" });
+  // A recipe that moved together with the pin is still the same answer.
+  const earlierRecipe = copy(earlier);
+  delete earlierRecipe.startupConfig.features.hooks;
+  assert.throws(() => verifyCodexFreshProposalPolicyPlan(earlierRecipe), { code: "CODEX_FRESH_PROPOSAL_PINNED_BUILD_CHANGED" });
+  for (const damaged of [
+    { ...earlier, workspaceMode: undefined, model: "other" },
+    { ...earlier, executableIdentity: { contentDigest: "short" } },
+    { ...pinned, enforcementVerified: true },
+  ])
+    assert.throws(() => verifyCodexFreshProposalPolicyPlan(damaged), { code: "CODEX_FRESH_PROPOSAL_POLICY_CONFLICT" });
+});
+
+test("a started thread and a requested generation are told apart, and a missing fact is never a no", () => {
+  const started = codexProviderContact({ threadStartAttempted: true, modelCallAttempted: false });
+  assert.deepEqual(started, {
+    threadStartAttempted: true,
+    modelCallAttempted: false,
+    text: "A Codex thread was requested, so the provider may have been contacted. Generation was not requested.",
+  });
+  assert.equal(
+    codexProviderContact({ threadStartAttempted: false, modelCallAttempted: false }).text,
+    "No Codex thread was requested. Generation was not requested.",
+  );
+  assert.deepEqual(codexProviderContact({ modelCallAttempted: true }), {
+    threadStartAttempted: "not recorded",
+    modelCallAttempted: true,
+    text: "Not recorded: whether a Codex thread was requested. Generation was requested.",
+  });
+  assert.equal(codexProviderContact(undefined).modelCallAttempted, "not recorded");
+  assert.equal(codexProviderContact(null, { unreadable: true }).threadStartAttempted, "unreadable");
 });
 
 test("unselected global instructions fail only this optional proposal mode; exact selection binds bytes", (t) => {
@@ -207,7 +255,7 @@ test("skill readback validates discovered disabled paths rather than claiming fu
   }
 });
 
-test("fresh thread and turn have no environment, selected capabilities, dynamic tools or config mutation", (t) => {
+test("fresh thread and turn requests name no environment, selected capabilities, dynamic tools or config change", (t) => {
   const { root, policy } = fixture(t);
   const start = codexFreshProposalThreadParams({ policy, executionRoot: root });
   assert.equal(start.ephemeral, true);

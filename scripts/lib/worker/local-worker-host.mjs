@@ -31,6 +31,8 @@ import { workerPatchProposalExecutionBoundary } from "./worker-patch-proposal.mj
 import {
   buildCodexFreshProposalPolicyPlan,
   verifyCodexFreshProposalPolicyPlan,
+  codexProviderContact,
+  CODEX_FRESH_PROPOSAL_PINNED_BUILD_CHANGED,
   assertCodexFreshProposalPolicy,
 } from "../runtime/runtime-codex-proposal-policy.mjs";
 import { buildCodexNativePrefixPolicyPlan, verifyCodexNativePrefixPolicyPlan, assertCodexNativePrefixPolicy } from "../runtime/runtime-codex-prefix-policy.mjs";
@@ -216,7 +218,18 @@ function selectedInstructions(codexHome, scope) {
 function readPrepared(file, root, projectId, sessionId, runId, request = null) {
   // Short local publication/recovery transaction only; never held across
   // discovery, a provider call, a worker lease, or a user's decision.
-  return withProjectMutation({ root, scope: "worker-host-preparation" }, () => readPreparedUnlocked(file, root, projectId, sessionId, runId, request));
+  try {
+    return withProjectMutation({ root, scope: "worker-host-preparation" }, () => readPreparedUnlocked(file, root, projectId, sessionId, runId, request));
+  } catch (cause) {
+    if (cause.code !== CODEX_FRESH_PROPOSAL_PINNED_BUILD_CHANGED) throw cause;
+    // The old record stays as it is, so its task key keeps this answer.
+    throw Object.assign(
+      new Error(
+        "The Codex build Lode pins has changed since this worker was prepared. This call started nothing, and nothing is lost. Prepare the task again under a new task key.",
+      ),
+      { code: cause.code, cause },
+    );
+  }
 }
 function readPreparedUnlocked(file, root, projectId, sessionId, runId, request = null) {
   // An interrupted link publication is the only accepted two-link state.
@@ -318,6 +331,7 @@ export async function prepareLocalBoundedWorker(input, options = {}) {
       contextMode: request.contextMode || "fresh",
       instructionScope: request.instructionScope,
       modelCallAttempted: false,
+      providerContact: codexProviderContact({ threadStartAttempted: false, modelCallAttempted: false }),
       accountInspected: false,
       workersStarted: 0,
       guidance: {
@@ -575,6 +589,8 @@ async function prepareLocalBoundedWorkerInternal(
       grantsPermission: false,
     },
     modelCallAttempted: false,
+    // Codex only: the Claude backend has no thread request.
+    ...(request.runtime === "codex" ? { providerContact: codexProviderContact({ threadStartAttempted: false, modelCallAttempted: false }) } : {}),
     accountInspected: false,
     workersStarted: 0,
     recoveryAuthority: false,

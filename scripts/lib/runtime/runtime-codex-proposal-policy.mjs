@@ -5,11 +5,15 @@ import { isRuntimeEffort, prepareRuntimeInvocationExecution, verifyRuntimeInvoca
 import { verifyWorkerWorkspace } from "../worker/worker-workspace.mjs";
 import { sha256Hex as hash } from "../core/digest.mjs";
 
-// This is a separate no-task-effects backend, not a relaxation of the 0.2
-// selected-exec/native-fork code-worker contract. The source-pinned recipe is
-// enforced at process startup, checked again through the public effective
-// config/skill APIs, and coupled to exact fresh thread/turn requests. Neither
-// a configuration echo nor a caller-supplied JSON plan is a capability.
+// This is a separate proposal-only backend, not a relaxation of the 0.2
+// selected-exec/native-fork code-worker contract. What Lode does: the fixed
+// recipe below passes settings that turn off the named features, web search,
+// agents, each known MCP server and each known skill; Lode reads those values
+// back through the provider's config and skill APIs, sends exact fresh
+// thread/turn requests, and stops the turn when an item of a type other than
+// userMessage, agentMessage or reasoning appears.
+// What Lode does not establish: which tools the provider offers the model.
+// Neither a configuration echo nor a caller-supplied JSON plan is a capability.
 export const CODEX_FRESH_PROPOSAL_SOURCE_COMMIT = "3d2ee51ca2d5db578f328aa75e20aa22c0197c9a";
 export const CODEX_FRESH_PROPOSAL_EXECUTABLE_DIGEST = "444a3f0008050605cae73cd9b7a2dcac61294062dfaab56dd20430fd6498518b";
 const instructionFile = fileURLToPath(new URL("./codex-proposal-instructions.txt", import.meta.url));
@@ -19,6 +23,43 @@ const json = (value) => JSON.stringify(value);
 const fail = (message) => {
   throw Object.assign(new Error(message), { code: "CODEX_FRESH_PROPOSAL_POLICY_CONFLICT" });
 };
+// A policy made for a build Lode no longer pins: a sound record, unlike a
+// policy conflict, that needs a new preparation.
+export const CODEX_FRESH_PROPOSAL_PINNED_BUILD_CHANGED = "CODEX_FRESH_PROPOSAL_PINNED_BUILD_CHANGED";
+
+// Two separate facts about one run. modelCallAttempted: generation was
+// requested (turn/start was written). threadStartAttempted: a thread was
+// requested before that (thread/start or thread/fork was written). The second
+// says only that the provider may have been contacted: contact at this point
+// was seen on a newer build and never observed on the pinned one. A record
+// without a fact says "not recorded", never "no".
+export function codexProviderContact(facts, { unreadable = false } = {}) {
+  const missing = unreadable ? "unreadable" : "not recorded";
+  const value = (name) => (typeof facts?.[name] === "boolean" ? facts[name] : missing);
+  const threadStartAttempted = value("threadStartAttempted"),
+    modelCallAttempted = value("modelCallAttempted");
+  const say = (fact, yes, no, subject) =>
+    fact === true
+      ? yes
+      : fact === false
+        ? no
+        : unreadable
+          ? `This run's output record could not be read, so ${subject} is unknown.`
+          : `Not recorded: ${subject}.`;
+  return {
+    threadStartAttempted,
+    modelCallAttempted,
+    text: [
+      say(
+        threadStartAttempted,
+        "A Codex thread was requested, so the provider may have been contacted.",
+        "No Codex thread was requested.",
+        "whether a Codex thread was requested",
+      ),
+      say(modelCallAttempted, "Generation was requested.", "Generation was not requested.", "whether generation was requested"),
+    ].join(" "),
+  };
+}
 const freeze = (value) => {
   if (value && typeof value === "object") {
     Object.values(value).forEach(freeze);
@@ -259,9 +300,7 @@ export function verifyCodexFreshProposalPolicyPlan(policy) {
     (Object.hasOwn(policy, "effort") && !isRuntimeEffort(policy.effort)) ||
     ![policy.executablePath, policy.codexHome].every((file) => typeof file === "string" && path.isAbsolute(file) && file === path.resolve(file)) ||
     !digestText(policy.executableIdentity?.contentDigest) ||
-    (policy.evidenceMode === "actual-provider" &&
-      (policy.executableIdentity.contentDigest !== CODEX_FRESH_PROPOSAL_EXECUTABLE_DIGEST ||
-        !/^codex(?:\.exe)?$/i.test(path.basename(policy.executablePath)))) ||
+    (policy.evidenceMode === "actual-provider" && !/^codex(?:\.exe)?$/i.test(path.basename(policy.executablePath))) ||
     !Array.isArray(policy.mcpServerNames) ||
     policy.mcpServerNames.length > 1024 ||
     !same(policy.mcpServerNames, [...new Set(policy.mcpServerNames)].sort()) ||
@@ -287,6 +326,12 @@ export function verifyCodexFreshProposalPolicyPlan(policy) {
     path.basename(policy.startupConfig.model_instructions_file) !== "codex-proposal-instructions.txt"
   )
     fail("Invalid fresh proposal policy.");
+  // Before the recipe comparison: the recipe belongs to the pinned build and
+  // may have changed with it.
+  if (policy.evidenceMode === "actual-provider" && policy.executableIdentity.contentDigest !== CODEX_FRESH_PROPOSAL_EXECUTABLE_DIGEST)
+    throw Object.assign(new Error("This proposal policy was made for a Codex build other than the one Lode pins now."), {
+      code: CODEX_FRESH_PROPOSAL_PINNED_BUILD_CHANGED,
+    });
   const instructionState = policy.globalInstructionState.map((item, index) => {
     if (
       !item ||
@@ -365,7 +410,7 @@ function checkSubset(expected, actual, route = "config") {
   } else if (expected && typeof expected === "object") {
     if (!actual || typeof actual !== "object" || Array.isArray(actual)) fail(`Missing effective ${route}.`);
     for (const [key, value] of Object.entries(expected)) checkSubset(value, actual[key], `${route}.${key}`);
-  } else if (!same(expected, actual)) fail(`Effective ${route} differs from the fixed no-task-effects recipe.`);
+  } else if (!same(expected, actual)) fail(`Effective ${route} differs from the fixed proposal recipe.`);
 }
 export function assertCodexFreshProposalEffectiveConfig({ policy, response }) {
   const fixed = verifyCodexFreshProposalPolicyPlan(policy),
@@ -403,7 +448,7 @@ export function assertCodexFreshProposalSkills({ policy, response, executionRoot
   const seen = new Set();
   for (const skill of entries[0].skills) {
     if (!skill || typeof skill.path !== "string" || skill.enabled !== false || !fixed.disabledSkillPaths.includes(skill.path) || seen.has(skill.path))
-      fail("An unselected skill remains callable in fresh proposal mode.");
+      fail("The provider lists a skill that the fresh proposal recipe did not turn off.");
     seen.add(skill.path);
   }
   return { verified: true, disabledCount: seen.size, recoveryAuthority: false };

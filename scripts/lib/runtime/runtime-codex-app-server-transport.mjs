@@ -44,6 +44,8 @@ const canonical = (value) =>
         )
       : value;
 const METHODS = new Set(["thread/read", "thread/fork", "thread/goal/get", "thread/goal/clear", "turn/start", "account/read", "model/list"]);
+// Requests that make the provider start a thread; it may be contacted then.
+const THREAD_STARTS = new Set(["thread/start", "thread/fork"]);
 const MUTATIONS = new Set(["thread/fork", "thread/goal/clear", "turn/start"]);
 const FIXTURE = fileURLToPath(new URL("../../../test/helpers/codex-app-server-protocol-fixture.mjs", import.meta.url));
 const PROPOSAL_FIXTURE = fileURLToPath(new URL("../../../test/helpers/codex-proposal-protocol-fixture.mjs", import.meta.url));
@@ -224,13 +226,19 @@ function makeTransport(options, fixture, readOnlyProbe = false, proposal = null,
   let providerExitedCode;
   let stopWithoutEffect = false;
   let verifiedCleanup = null;
+  const wrote = (accept) => !readOnlyProbe && deliveries.some((item) => accept(item.method) && item.delivery.writeAttempted);
+  // Kept apart: a started thread is not a generation request.
+  const contactFacts = () => ({
+    threadStartAttempted: wrote((method) => THREAD_STARTS.has(method)),
+    modelCallAttempted: wrote((method) => method === "turn/start"),
+  });
   const record = (event) => {
     const value = {
       ...event,
       authority: "host-operational-evidence-only",
       recoveryAuthority: false,
       actualProviderInvoked: !fixture && (handle !== null || proposal?.preflightStarted === true),
-      modelCallAttempted: !readOnlyProbe && deliveries.some((item) => item.method === "turn/start" && item.delivery.writeAttempted),
+      ...contactFacts(),
       ...(readOnlyProbe ? { diagnosticId, readOnlyProbe: true } : { authorizationHash }),
     };
     transcript.push(value);
@@ -850,7 +858,7 @@ function makeTransport(options, fixture, readOnlyProbe = false, proposal = null,
       closed: observedClose,
       failureCode: failure?.code || null,
       actualProviderInvoked: !fixture && (handle !== null || proposal?.preflightStarted === true),
-      modelCallAttempted: !readOnlyProbe && deliveries.some((item) => item.method === "turn/start" && item.delivery.writeAttempted),
+      ...contactFacts(),
       readOnlyProbe,
       transcript: structuredClone(transcript),
       ...(prefixSession ? { prefix: prefixSession.inspect() } : {}),
@@ -1235,6 +1243,7 @@ export async function inspectCodexFreshProposalHostInventory({
     return {
       mcpServerNames: Object.keys(config.config.mcp_servers),
       disabledSkillPaths: [...new Set(skills.data[0].skills.map((skill) => skill.path))],
+      threadStartAttempted: false,
       modelCallAttempted: false,
       accountInspected: false,
       recoveryAuthority: false,
