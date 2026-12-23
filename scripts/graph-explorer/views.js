@@ -203,6 +203,9 @@
     }
     root.append(directionBlock());
     root.append(countsBlock());
+    // Only in a copy that holds a request; without one the view is as it was.
+    if (status.decisions.open.length || status.decisions.unreadable.length) root.append(openDecisionsBlock());
+    if (status.decisions.closed.length) root.append(closedDecisionsBlock());
     if (!status.records.size) root.append(block(t("noRecords"), el("p", { text: t("noRecordsBody") })));
     else {
       root.append(sessionsBlock());
@@ -320,6 +323,105 @@
     children.push(el("p", { className: "hint", text: t("onlyRecorded") }));
     return el("section", { className: "card" }, el("div", { className: "card-head" }, el("h2", { text: t("itemsTitle") }), el("span", { className: "hint", text: t("itemsAcross") })), ...children);
   }
+
+  // ---------- requests for the user's decision ----------
+
+  const waitedText = (minutes) =>
+    minutes === null ? t("waitedUnknown") : minutes < 60 ? t("waitedMinutes", minutes) : minutes < 2880 ? t("waitedHours", Math.floor(minutes / 60)) : t("waitedDays", Math.floor(minutes / 1440));
+  const sessionLink = (id) => {
+    const group = sessionOf(id);
+    return group ? button(sessionTitle(group), () => openSession(id)) : el("span", { text: id || t("sessionUnknown") });
+  };
+  // The user's words as they are: line breaks and spaces kept, no Markdown read.
+  const verbatim = (text) => el("blockquote", { className: "verbatim", text });
+  const labelled = (label, ...children) => [el("h3", { text: t(label) }), ...children];
+  // How the Session of a record was found, when that is not the conversation's own.
+  const routeText = (route) => ({ explicit: t("routeExplicit"), "project-default": t("routeDefault") })[route] || null;
+
+  function waitingTodo(item) {
+    const known = item.task !== null;
+    const row = el("div", { className: "item" }, badge(t(`todo_${item.status.replaceAll("-", "_")}`), known && !["completed", "cancelled"].includes(item.status) ? "pending" : "neutral"));
+    row.append(known ? authored(item.task, "item-text") : el("code", { text: item.todoId }));
+    if (item.recordId) row.append(button(t("showRecord"), () => openRecord(item.recordId)));
+    return row;
+  }
+
+  // One closing record, or one end of a conflict: what it says, then who
+  // wrote it down, when, and through which route.
+  function decisionEnd(end) {
+    const box = el("div", { className: "decision-end" });
+    const text = { answered: end.userWords, "coordinator-answered": end.answer, withdrawn: end.reason }[end.kind];
+    const label = { answered: "closedByUser", "coordinator-answered": "closedByCoordinator", withdrawn: "closedWithdrawn", presented: "endPresented", "waiting-work": "endWaiting" }[end.kind];
+    box.append(el("h3", { text: t(label) }));
+    // A cut text is never shown as the user's own words.
+    if (text !== undefined)
+      box.append(end.partial || text === null ? el("p", { className: "hint", text: t("closingPartial") }) : end.kind === "answered" ? verbatim(text) : authored(text));
+    if (!end.partial && end.kind === "coordinator-answered" && end.reason) box.append(reasonLine(end.reason));
+    if (!end.partial && end.recorderNote) box.append(...labelled("recorderNote", authored(end.recorderNote)));
+    const route = routeText(end.route);
+    box.append(
+      el("div", { className: "hint" }, el("span", { text: t("closedRecordedBy") }), sessionLink(end.sessionId), el("span", { text: ` · ${localTime(end.recordedAt)}${route ? ` · ${route}` : ""}` })),
+    );
+    return box;
+  }
+
+  const raisedLine = (request, ...more) =>
+    el(
+      "div",
+      { className: "hint" },
+      el("span", { text: t("raisedBy") }),
+      sessionLink(request.sessionId),
+      ...(request.to ? [el("span", { text: ` · ${t("raisedTo")}` }), sessionLink(request.to)] : []),
+      ...more.map((text) => el("span", { text: ` · ${text}` })),
+    );
+  const classBadge = (request) => badge(t(request.decisionClass === "protected" ? "classProtected" : "classOrdinary"), "neutral");
+  const questionLine = (request) => el("div", { className: "decision-question" }, request.question === null ? el("span", { text: t("questionUnread") }) : authored(request.question));
+
+  function openDecision(request) {
+    const conflict = request.state === "conflict";
+    const state = conflict ? t("decisionConflict") : request.state === "presented" ? t("decisionPresented", localTime(request.presentedAt)) : t("decisionOpen");
+    const box = el(
+      "div",
+      { className: "decision" },
+      questionLine(request),
+      raisedLine(request, t("raisedAt", localTime(request.recordedAt)), waitedText(request.waitedMinutes)),
+      el("div", { className: "row-marks" }, badge(state, request.state === "open" ? "neutral" : "pending"), classBadge(request)),
+    );
+    if (request.partial) box.append(el("p", { className: "hint", text: t("decisionPartial") }));
+    if (conflict) box.append(el("p", { text: t("conflictNote") }), ...request.ends.map(decisionEnd));
+    if (request.whyNow) box.append(...labelled("whyNow", authored(request.whyNow)));
+    if (request.options.length)
+      box.append(...labelled("options", list(request.options, (option) => el("div", {}, el("strong", { text: option.name }), option.description ? el("div", {}, authored(option.description)) : null))));
+    if (request.recommendation) box.append(...labelled("recommendation", authored(request.recommendation)));
+    if (request.waitingWork.length) box.append(...labelled("decisionWaits", list(request.waitingWork, waitingTodo, "item-list")));
+    if (request.canContinue.length) box.append(...labelled("decisionGoesOn", list(request.canContinue, (text) => authored(text))));
+    return box;
+  }
+
+  function openDecisionsBlock() {
+    const { open, unreadable } = status.decisions;
+    return el(
+      "section",
+      { className: "card" },
+      el("div", { className: "card-head" }, el("h2", { text: t("decisionsTitle") }), el("span", { className: "hint", text: t("decisionsAsOf") })),
+      open.length ? list(open, openDecision, "item-list") : null,
+      unreadable.length ? el("p", { text: t("decisionsUnreadable", unreadable.length) }) : null,
+      el("p", { className: "hint", text: t("decisionsNote") }),
+    );
+  }
+
+  function closedDecision(request) {
+    const box = el("div", { className: "decision" }, questionLine(request));
+    if (request.question !== null) box.append(raisedLine(request, t("raisedAt", localTime(request.recordedAt))), el("div", { className: "row-marks" }, classBadge(request)));
+    if (request.replacedBy) box.append(...labelled("replacedBy", authored(request.replacedBy.question)));
+    if (request.closing) box.append(decisionEnd(request.closing));
+    if (request.ends) box.append(el("p", { text: t("conflictNote") }), ...request.ends.map(decisionEnd));
+    if (request.decisionClass === "protected") box.append(el("p", { text: t("protectedNote") }));
+    return box;
+  }
+
+  const closedDecisionsBlock = () =>
+    el("details", { className: "card" }, el("summary", { text: t("closedDecisions", status.decisions.closed.length) }), list(status.decisions.closed, closedDecision, "item-list"));
 
   function entrancesBlock() {
     const answer = (render) => () => {
