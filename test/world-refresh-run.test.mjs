@@ -7,8 +7,9 @@ import test from "node:test";
 import { pathToFileURL } from "node:url";
 import { initializeProject, inspectProject } from "../scripts/lib/session/lode-core.mjs";
 import { buildWorldModel, readWorldModel } from "../scripts/lib/world/world-model.mjs";
-import { readIncrementalRefreshReceipt, refreshWorldModel } from "../scripts/lib/world/incremental-refresh.mjs";
+import { refreshWorldModel } from "../scripts/lib/world/incremental-refresh.mjs";
 import { boundedRefreshAnswer, inspectWorldRefresh, startWorldRefresh, WORLD_REFRESH_ANSWER_CHARACTERS } from "../scripts/lib/runtime/world-refresh-run.mjs";
+import { dispatch } from "../scripts/mcp-server.mjs";
 
 const pluginRoot = path.resolve(import.meta.dirname, "..");
 const LONG = 600_000;
@@ -157,7 +158,13 @@ test("a finished refresh stays finished and its answer short, however many files
   assert.equal(status.lastRun.status, "finished");
   assert.deepEqual(status.receipt, shown);
   assert.deepEqual(status.leftOut, leftOut);
-  const { receipt } = await readIncrementalRefreshReceipt({ root: f.root, refreshReceiptId: leftOut.refreshReceiptId });
+  // The call it names, made as returned with the Project it leaves to the caller, reads this receipt whole.
+  const { tool, arguments: given } = leftOut.readAloneWith,
+    params = { name: tool, arguments: { ...given, project_root: f.root } },
+    { result } = await dispatch({ jsonrpc: "2.0", id: 1, method: "tools/call", params });
+  assert.equal(result.isError, undefined, JSON.stringify(result.content));
+  const { receipt } = result.structuredContent;
+  assert.equal(receipt.refreshReceiptId, leftOut.refreshReceiptId);
   assert.equal(receipt.observedChanges.added.length, 1_000);
   assert.deepEqual({ ...shown, observedChanges: receipt.observedChanges }, receipt);
   assert.equal(JSON.stringify(receipt).length, leftOut.receiptCharacters);
@@ -175,7 +182,7 @@ test("an answer of 64 Ki characters keeps its paths and one more character leave
   assert.deepEqual(boundedRefreshAnswer(long).receipt, { refreshReceiptId: "one" });
   assert.deepEqual(leftOut, {
     limitCharacters: 65_536,
-    readAloneWith: { name: "lode_incremental_refresh_receipt", argument: "refresh_receipt_id" },
+    readAloneWith: { tool: "lode_projection", arguments: { action: "incremental_refresh_receipt", refresh_receipt_id: "one" } },
     refreshReceiptId: "one",
     receiptCharacters: JSON.stringify(long.receipt).length,
     changedPaths: { added: 1, changed: 0, removed: 0 },
