@@ -642,6 +642,7 @@ function buildCodeLayer(sourceRoot, files, excludes, projectGlobals = null) {
           line: lineOfIndex(analysis.starts, value.startIndex),
           endLine: lineOfIndex(analysis.starts, Math.max(value.startIndex, value.endIndex - 1)),
           file: relative,
+          ...(value.data ? { data: true } : {}),
         });
     valuesOf.set(relative, values);
   }
@@ -651,18 +652,25 @@ function buildCodeLayer(sourceRoot, files, excludes, projectGlobals = null) {
   // fields, class expressions, object literals anywhere, signatures, quoted
   // names, assignments of functions), whether or not it became a declaration.
   const memberNames = new Set(names);
-  for (const values of valuesOf.values()) for (const name of values.keys()) memberNames.add(name);
-  const declaredNames = new Set(memberNames);
+  // What a member held by name can be: a declaration or a value that is not data.
+  const holdable = new Set(names);
+  for (const values of valuesOf.values())
+    for (const [name, value] of values) {
+      memberNames.add(name);
+      if (!value.data) holdable.add(name);
+    }
   for (const [relative, analysis] of analyses) {
     for (const name of analysis.definedNames) memberNames.add(name);
     if (!analysis.heldNames.length) continue;
     // A member of a standard method's name counts when what it holds is
     // declared in this file, imported from a name the product declares, or a
-    // member ("handlers.run") whose name the product declares.
-    const here = new Set([...analysis.symbols.map((symbol) => symbol.name), ...valuesOf.get(relative).keys()]);
+    // member ("handlers.run") whose name the product declares; a const that
+    // is a literal ("const cells = [1, 2]") is data, not such a declaration.
+    const here = new Set(analysis.symbols.map((symbol) => symbol.name));
+    for (const [name, value] of valuesOf.get(relative)) if (!value.data) here.add(name);
     const imported = new Map(analysis.semanticFacts.bindings.map((binding) => [binding.local, binding.imported]));
     for (const { name, value, member } of analysis.heldNames)
-      if (member ? declaredNames.has(value) : here.has(value) || declaredNames.has(imported.get(value))) memberNames.add(name);
+      if (member ? holdable.has(value) : here.has(value) || holdable.has(imported.get(value))) memberNames.add(name);
   }
   const found = (relative, qualifiedName) => declarations.get(relative)?.get(qualifiedName) || [];
   const unique = (relative, qualifiedName) => {
@@ -3171,59 +3179,118 @@ const ENV_PATTERNS = Object.freeze({
   python: [/\bos\.environ\[\s*["']([A-Za-z_]\w*)["']\s*\]/g, /\bos\.environ\.get\(\s*["']([A-Za-z_]\w*)["']/g, /\bos\.getenv\(\s*["']([A-Za-z_]\w*)["']/g],
 });
 const SQL_CREATE = /\bCREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?["`[]?([A-Za-z_]\w*)["`\]]?\s*\(/gi;
-// What can stand after a table's columns: the end, or its options
-// (") ENGINE=InnoDB", ") WITHOUT ROWID", ") PARTITION BY ..."). In a code string
-// other words after ")" are prose, not a statement; a .sql file holds statements,
-// so there anything may follow.
-const SQL_AFTER_COLUMNS =
-  /\s*(?:;|$|(?:WITHOUT|STRICT|WITH|USING|INHERITS|PARTITION|TABLESPACE|ON\s+COMMIT|COMMENT|COLLATE|DEFAULT\s+(?:CHARSET|CHARACTER|COLLATE)|CHARSET|CHARACTER\s+SET|GO|CREATE|INSERT|ALTER|DROP)\b|[A-Z_]+\s*=)/iy;
+// What can stand after a table's columns: the end, its options
+// (") ENGINE=InnoDB", ") WITHOUT ROWID", ") PARTITION BY ...") or the next
+// statement. In a code string other words after ")" can be prose, so there a
+// table followed by none of these needs SQL_TABLE_END too; a .sql file holds
+// statements, so there anything may follow.
+const SQL_AFTER_COLUMNS = new RegExp(
+  "(?:;|$|(?:" +
+    [
+      "(?:WITHOUT|STRICT|TABLESPACE|TEXTIMAGE_ON|TBLPROPERTIES)\\b|GO\\s*(?:\\n|$)",
+      "(?:WITH|INHERITS)\\s*\\(|USING\\s+\\w+\\s*(?:;|$|\\()",
+      '(?:PARTITION|PARTITIONED|CLUSTER|CLUSTERED)\\s+BY\\b|ON\\s+COMMIT\\b|ON\\s+[["]|STORED\\s+AS\\b|ROW\\s+FORMAT\\b',
+      "(?:DEFAULT\\s+)?(?:CHARSET|CHARACTER\\s+SET|COLLATE)\\b|COMMENT\\s*['\"]",
+      "(?:ENGINE|AUTO_INCREMENT|ROW_FORMAT|KEY_BLOCK_SIZE)\\s+\\w+",
+      "(?:AS\\s+)?SELECT\\s|AS\\s+WITH\\s|AS\\s*\\(",
+      "(?:CREATE|ALTER|DROP)\\s+(?:TABLE|UNIQUE|INDEX|VIEW|TRIGGER|TEMP|TEMPORARY)\\b|INSERT\\s+INTO\\b",
+    ].join("|") +
+    ")|[A-Z_]+\\s*=)",
+  "iy",
+);
+// The end of some statement's bracket: without one behind it, "CREATE TABLE a
+// (see above) fails" is prose.
+const SQL_TABLE_END = /\)\s*(?:;|$|WITHOUT\b|STRICT\b)/gi;
 
-// The index of the ")" that closes the "(" at open in SQL text; strings,
-// quoted names and comments are skipped whole. -1 when it does not close.
-// escapes: whether a backslash in a string escapes the next character (MySQL).
+// The index of the last character of the string, quoted name or comment that
+// starts at index in SQL text; index itself when none does, -1 when it does
+// not end. escapes: whether a backslash in a string escapes the next character
+// (MySQL).
+function sqlTokenEnd(text, index, escapes) {
+  const quote = text[index];
+  if (quote === "'" || quote === '"' || quote === "`") {
+    for (index += 1; index < text.length && text[index] !== quote; index += 1) if (escapes && text[index] === "\\") index += 1;
+    return index < text.length ? index : -1;
+  }
+  if (text.startsWith("--", index)) return text.indexOf("\n", index);
+  if (text.startsWith("/*", index)) {
+    const end = text.indexOf("*/", index + 2);
+    return end < 0 ? -1 : end + 1;
+  }
+  return index;
+}
+
+// The index of the ")" that closes the "(" at open in SQL text, or -1.
 function sqlClose(text, open, escapes) {
   let depth = 0;
   for (let index = open; index < text.length; index += 1) {
-    const character = text[index];
-    if (character === "(") depth += 1;
-    else if (character === ")") {
+    if (text[index] === "(") depth += 1;
+    else if (text[index] === ")") {
       depth -= 1;
       if (depth === 0) return index;
-    } else if (character === "'" || character === '"' || character === "`") {
-      for (index += 1; index < text.length && text[index] !== character; index += 1) if (escapes && text[index] === "\\") index += 1;
-      if (index >= text.length) return -1;
-    } else if (text.startsWith("--", index)) {
-      index = text.indexOf("\n", index);
+    } else {
+      index = sqlTokenEnd(text, index, escapes);
       if (index < 0) return -1;
-    } else if (text.startsWith("/*", index)) {
-      index = text.indexOf("*/", index + 2);
-      if (index < 0) return -1;
-      index += 1;
     }
   }
   return -1;
 }
 
+// The first code character after index: blanks and comments are passed over.
+function sqlNext(text, index) {
+  for (; index < text.length; index += 1) {
+    if (/\s/.test(text[index])) continue;
+    if (!text.startsWith("--", index) && !text.startsWith("/*", index)) return index;
+    const end = sqlTokenEnd(text, index, false);
+    if (end < 0) return text.length;
+    index = end;
+  }
+  return text.length;
+}
+
 // Every CREATE TABLE with its columns: { table, body, index }. The columns end
 // at the bracket that closes them, so a table's options never run on into the
 // next statement. Where no bracket closes them (a quote the reader does not
-// understand), they end at the first ")" that ends a statement, if one stands
-// before the next CREATE TABLE.
-function createdTables(text, { statements = false } = {}) {
+// understand), they end at the first ")" that ends a statement, or at the last
+// one, before the next CREATE TABLE. A CREATE TABLE inside a table's own
+// columns or in a comment of its options is none. A code string comes as it is
+// written, so its "\n" is the line end that closes a "--" comment.
+function createdTables(source, { statements = false } = {}) {
   const tables = [];
+  const text = statements ? source : source.replace(/\\(.)/gs, (escape, character) => ({ n: "\n ", r: "  ", t: "  " })[character] ?? escape);
   const matches = [...text.matchAll(SQL_CREATE)];
+  if (!matches.length) return tables;
+  const starts = new Set(matches.map((match) => match.index));
+  const lastEnd = [...text.matchAll(SQL_TABLE_END)].at(-1)?.index ?? -1;
+  // Up to where the text belongs to the table before.
+  let taken = 0;
   for (const [at, match] of matches.entries()) {
+    if (match.index < taken) continue;
     const open = match.index + match[0].length - 1;
-    const add = (close) => tables.push({ table: match[1], body: text.slice(open + 1, close), index: match.index });
+    const add = (close) => {
+      tables.push({ table: match[1], body: text.slice(open + 1, close), index: match.index });
+      taken = close;
+    };
     const closes = [false, true].map((escapes) => sqlClose(text, open, escapes)).filter((close) => close >= 0);
-    const ends = closes.find((close) => {
-      SQL_AFTER_COLUMNS.lastIndex = close + 1;
-      return statements || SQL_AFTER_COLUMNS.test(text);
-    });
-    if (ends !== undefined) add(ends);
-    else if (!closes.length) {
-      const rest = /\)\s*(?:;|$)/.exec(text.slice(open, matches[at + 1]?.index));
-      if (rest) add(open + rest.index);
+    if (closes.length) {
+      const ends = closes.find((close) => {
+        SQL_AFTER_COLUMNS.lastIndex = sqlNext(text, close + 1);
+        return statements || SQL_AFTER_COLUMNS.test(text);
+      });
+      if (ends === undefined && lastEnd < closes[0]) continue;
+      add(ends ?? closes[0]);
+      // The options run to the ";": what a comment there holds is no statement.
+      for (let index = taken + 1; index < text.length && text[index] !== ";" && !starts.has(index); index += 1) {
+        const end = sqlTokenEnd(text, index, false);
+        if (end === index) continue;
+        if (end < 0 && !/[-/]/.test(text[index])) break;
+        taken = end < 0 ? text.length : end;
+        index = taken;
+      }
+    } else if (lastEnd > open) {
+      const rest = text.slice(open, matches[at + 1]?.index);
+      const end = /\)\s*(?:;|$|WITHOUT\b|STRICT\b)/i.exec(rest)?.index ?? rest.lastIndexOf(")");
+      add(end < 0 ? open + rest.length : open + end);
     }
   }
   return tables;

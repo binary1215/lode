@@ -124,6 +124,12 @@ test("a standard method's name is the product's only when the member names somet
   // Data under that name, as in "{ map }" of a list's result.
   assert.deepEqual(reason({ "a.js": lines("export function g(list) {", "  const map = list.join();", "  return { map };", "}") }), ["member-nowhere"]);
   assert.deepEqual(reason({ "a.js": lines("export function g(x, y) {", "  x.map = y.size;", "}") }), ["member-nowhere"]);
+  // A module-level value: data is none, what a call returns can be a function.
+  const held = (value) => reason({ "a.js": lines(`const cells = ${value};`, "export const row = {};", "row.map = cells;") });
+  for (const data of ["[1, 2]", "3", "'x'", "{ a: 1 }", "new Map()"]) assert.deepEqual(held(data), ["member-nowhere"], data);
+  assert.deepEqual(held("pick()"), ["unknown-receiver"]);
+  // A wrapped function is not seen under such a name (a stated limit).
+  assert.deepEqual(reason({ "a.js": declared + "export const api = {};\napi.map = memoize(mapImpl);\n" }), ["member-nowhere"]);
 });
 
 // ---------- tables of a .sql file and of a string ----------
@@ -157,7 +163,49 @@ test("a table in a string is read with its options; prose about one is not", (t)
   const inCode = (text) => tablesOf(build(t, { "a.js": lines(`export const SQL = ${JSON.stringify(text)};`) }));
   assert.deepEqual(inCode("CREATE TABLE a (x INT) ENGINE=InnoDB; CREATE TABLE b (z INT, w INT)"), ["a(x)", "b(w z)"]);
   assert.deepEqual(inCode("CREATE TABLE a (x INT); CREATE TABLE b (z INT, w INT)"), ["a(x)", "b(w z)"]);
-  assert.deepEqual(inCode("CREATE TABLE a (see above) fails when it exists"), []);
+  for (const prose of ["fails when it exists", "with care", "using the tool", "comment on it"])
+    assert.deepEqual(inCode(`CREATE TABLE a (see above) ${prose}`), [], prose);
+});
+
+test("whatever stands after a table's columns in a string, the table main read stays and the next one is read", (t) => {
+  const inCode = (text) => tablesOf(build(t, { "a.js": lines(`export const SQL = ${JSON.stringify(text)};`) }));
+  const second = "CREATE TABLE b (z INT, w INT)";
+  for (const options of [
+    "ENGINE InnoDB",
+    "ENGINE InnoDB DEFAULT CHARSET utf8",
+    "AUTO_INCREMENT 5",
+    "ROW_FORMAT DYNAMIC",
+    "ON [PRIMARY]",
+    "WITH (fillfactor = 70)",
+    "USING heap",
+    "WITHOUT ROWID",
+    "COMMENT 'a (b'",
+    "AS SELECT 1 FROM t WHERE y IN (1)",
+    "-- the old one (see b)\n",
+    "/* the old one */",
+    "\nGO\n",
+  ]) {
+    assert.deepEqual(inCode(`CREATE TABLE a (x INT) ${options}`), ["a(x)"], options);
+    assert.deepEqual(inCode(`CREATE TABLE a (x INT) ${options};${second}`), ["a(x)", "b(w z)"], options);
+  }
+  // A word no list knows: a table while the text still ends a statement.
+  assert.deepEqual(inCode(`CREATE TABLE a (x INT) SOMETHING new; ${second}`), ["a(x)", "b(w z)"]);
+  assert.deepEqual(inCode("CREATE TABLE a (x INT) SOMETHING (new)"), ["a(x)"]);
+  // Columns that never close, with options.
+  assert.deepEqual(inCode(`CREATE TABLE a (x INT # the user's) ENGINE=InnoDB; ${second}`), ["a(x)", "b(w z)"]);
+});
+
+test("a CREATE TABLE in a comment of another table is none", (t) => {
+  const both = (text, expected) => {
+    assert.deepEqual(tablesOf(build(t, { "t.sql": text })), expected, text);
+    assert.deepEqual(tablesOf(build(t, { "a.js": `export const SQL = ${JSON.stringify(text)};\n` })), expected, text);
+  };
+  both(lines("CREATE TABLE a (", "  x INT -- was: CREATE TABLE a_old (x INT)", ");"), ["a(x)"]);
+  both(lines("CREATE TABLE a (", "  x INT /* CREATE TABLE a_old (x INT); */", ");", "CREATE TABLE b (z INT);"), ["a(x)", "b(z)"]);
+  both(lines("CREATE TABLE a (x INT) ENGINE=InnoDB -- was CREATE TABLE a_old (x INT)", ";", "CREATE TABLE b (z INT);"), ["a(x)", "b(z)"]);
+  both("CREATE TABLE a (x INT) ENGINE=InnoDB -- was CREATE TABLE a_old (x INT)", ["a(x)"]);
+  // The next table behind a comment is one.
+  both(lines("CREATE TABLE a (x INT) -- the first", "CREATE TABLE b (z INT);"), ["a(x)", "b(z)"]);
 });
 
 // ---------- 화면 → 기능 ----------

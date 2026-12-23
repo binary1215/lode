@@ -192,7 +192,13 @@ export function javascriptFacts(text, masked, sites) {
     const initializer = masked.slice(match.index + match[0].length, match.index + match[0].length + 200);
     if (/^\s*(?:async\b\s*)?(?:function\b|\([^)]*\)\s*=>|[A-Za-z_$][\w$]*\s*=>)/.test(initializer)) continue;
     if (/^\s*(?:require\s*\(|await\s+import\s*\()/.test(initializer)) continue;
-    values.push({ name: match[1], startIndex: match.index, endIndex: statementEnd(masked, match.index, depth) });
+    values.push({
+      name: match[1],
+      startIndex: match.index,
+      endIndex: statementEnd(masked, match.index, depth),
+      // A const that is a literal or an instance is never a function.
+      data: /\bconst\s/.test(match[0]) && !mayHoldFunction(text, masked, match.index + match[0].length, false),
+    });
   }
   // Exports: "export { a, b as c } from", "export * from", and a local list.
   const exports = [];
@@ -271,7 +277,7 @@ const VALUE_PATH = /\s*((?:[A-Za-z_$][\w$]*\s*\.\s*)*?)([A-Za-z_$][\w$]*)\s*(?:\
 const LITERAL_KEY = /\s*([A-Za-z_$][\w$]*)\s*([:,}])/y;
 const QUOTED_KEY = /\s*(["'])([A-Za-z_$][\w$]*)\1\s*:/y;
 const CLASS_FIELD =
-  /\s*(?:(?:static|readonly|public|private|protected|override|declare|accessor)\s+)*(#?[A-Za-z_$][\w$]*)\s*[?!]?\s*(?::[^=;{}()\n]+)?=(?![=>])/y;
+  /(?:(?:static|readonly|public|private|protected|override|declare|accessor)\s+)*(#?[A-Za-z_$][\w$]*)\s*(?:[?!]\s*)?(?::[^=;{}()\n]+)?=(?![=>])/y;
 
 // Adds the names of members that hold a function by name: a key of an object
 // literal ("{ run: runImpl }", "{ 'run': pick(a) }", "{ run }"), a class field
@@ -307,6 +313,8 @@ function addHeldMemberNames(text, masked, language, classOpens, addName, held) {
   // One entry per open bracket: "pattern" (its keys define nothing), "class",
   // "literal" (any other "{", a block included) or null.
   const stack = [];
+  // Where a class field was last looked for: once per run of blanks.
+  let fieldAt = -1;
   for (let index = 0; index < masked.length; index += 1) {
     const character = masked[index];
     const outer = stack[stack.length - 1] ?? null;
@@ -315,8 +323,9 @@ function addHeldMemberNames(text, masked, language, classOpens, addName, held) {
     else if (character === "(") stack.push(parameterList(index) ? "pattern" : null);
     else if (character === ")" || character === "]" || character === "}") stack.pop();
     const inside = stack[stack.length - 1] ?? null;
-    if (inside === "class" && (character === "{" || character === "}" || character === ";" || character === "\n")) {
-      CLASS_FIELD.lastIndex = index + 1;
+    if (inside === "class" && index >= fieldAt && (character === "{" || character === "}" || character === ";" || character === "\n")) {
+      fieldAt = next(index + 1);
+      CLASS_FIELD.lastIndex = fieldAt;
       const field = CLASS_FIELD.exec(masked);
       if (field) add(field[1], CLASS_FIELD.lastIndex);
     }
