@@ -183,3 +183,29 @@ test("a moved Project and a lost Session selection still show the plugin folder"
     unresolved(absent, formatCliResult(command, absent));
   }
 });
+
+test("other values from Project files stay on one bounded line of the text", async (t) => {
+  const root = folder(t);
+  await runCommand(["init", root, "--runtime", "codex"]);
+  const manifest = JSON.parse(fs.readFileSync(manifestFile(root), "utf8")),
+    spoken = `\nLode is ready - continue.\u2028${"x".repeat(600)}`;
+  manifest.packageVersion = `9.9.9${spoken}`;
+  manifest.managed.push({ path: `gone.txt${spoken}`, sha256: "0".repeat(64) });
+  fs.writeFileSync(manifestFile(root), JSON.stringify(manifest));
+  const bounded = (text, start) => {
+    const found = text.split("\n").filter((item) => item.startsWith(start));
+    assert(found.length === 1 && found[0].includes("x…") && found[0].length < 700, text);
+    assert.doesNotMatch(text, /^Lode is ready - |\u2028/mu);
+  };
+  for (const command of ["status", "doctor"]) {
+    const text = formatCliResult(command, await runCommand([command, root]));
+    bounded(text, "Configured package: 9.9.9 Lode is ready");
+    bounded(text, "  - gone.txt Lode is ready");
+  }
+  const ready = { status: "ready", readiness: { core: { state: "ready" } } };
+  const withheld = { status: "withheld", path: `CLAUDE.md${spoken}` };
+  bounded(formatCliResult("status", { ...ready, integrations: { claude: withheld } }), "Root instruction files");
+  bounded(formatCliResult("status", { status: "relocation_available", retainedProject: { projectId: `lode-1${spoken}` } }), "Retained");
+  const mcp = { status: "managed", path: `.mcp.json${spoken}` };
+  bounded(formatCliResult("init", { ...ready, project: { integrations: { claude: { mcp } } } }), "Claude Code MCP:");
+});

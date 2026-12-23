@@ -40,6 +40,9 @@ function compactText(value, maxLength = 180) {
   return text.length <= maxLength ? text : `${text.slice(0, maxLength - 1)}…`;
 }
 
+// A value from a Project file, which can arrive with a repository: one bounded line.
+const recordedText = (value) => compactText(inertTerminalText(value), 240);
+
 function formatBudget(value) {
   return Number.isFinite(value) ? Number(value).toLocaleString("en-US") : "unknown";
 }
@@ -49,13 +52,13 @@ function formatBudget(value) {
 function integrationNotices(value) {
   const lines = [],
     integrations = value.project?.integrations || value.integrations || value.hostIntegration || {};
-  const display = (text) => compactText(inertTerminalText(text), 240);
+  const display = recordedText;
   const withheld = Object.entries(integrations).flatMap(([client, item]) => {
     // A withheld integration may carry the file path itself (codex) or only on its
     // instruction/mcp parts (claude); never print an undefined path.
     const parts = [item, item?.instruction, item?.mcp].filter((part) => part?.status === "withheld" && typeof part.path === "string");
-    if (parts.length) return [...new Set(parts.map((part) => `${client} ${part.path}`))];
-    return item?.status === "withheld" ? [client] : [];
+    if (parts.length) return [...new Set(parts.map((part) => `${display(client)} ${display(part.path)}`))];
+    return item?.status === "withheld" ? [display(client)] : [];
   });
   if (withheld.length)
     lines.push(
@@ -189,7 +192,7 @@ export function formatProjectStatus(value, { doctor = false } = {}) {
   if (["relocation_available", "relocation_pending"].includes(value?.status))
     return [
       `Lode found an existing Project: ${value.status === "relocation_pending" ? "location publication is pending" : "explicit resume is available at this folder"}.`,
-      `Retained Project identity: ${value.retainedProject.projectId} (not an active Session selection).`,
+      `Retained Project identity: ${recordedText(value.retainedProject.projectId)} (not an active Session selection).`,
       "Session, Run, recovery and Host binding: not inspected or restored.",
       "Resume this existing Project explicitly; do not initialize a replacement. Independent work can continue.",
       ...folder,
@@ -249,13 +252,13 @@ export function formatProjectStatus(value, { doctor = false } = {}) {
   }
   if (doctor || (value.drift?.length || 0) > 0) {
     lines.push(`Executing CLI/library package: ${value.runtime?.loadedPackageVersion || value.runtime?.activePackageVersion || "unknown"}`);
-    lines.push(`Configured package: ${value.runtime?.configuredPackageVersion || "not recorded"}`);
+    lines.push(`Configured package: ${recordedText(value.runtime?.configuredPackageVersion) || "not recorded"}`);
     lines.push("Host tools/loading: not observed by this package inspection.");
     lines.push(
       `Host restart: ${value.runtime?.restartRequired ? "follow the Host update procedure after project integration convergence" : "not determined from project/package version equality"}`,
     );
     lines.push(`Managed projection drift: ${value.drift?.length || 0}`);
-    for (const item of value.drift || []) lines.push(`  - ${item.path || item.kind || "managed artifact"}`);
+    for (const item of value.drift || []) lines.push(`  - ${recordedText(item.path || item.kind || "managed artifact")}`);
     if (recovery?.reasonCode) lines.push(`Recovery diagnostic: ${recovery.reasonCode}`);
     if (recovery?.checkpointDiagnosis) lines.push(`Checkpoint diagnosis: ${recovery.checkpointDiagnosis}`);
     if (recovery?.checkpointUpdate?.status) lines.push(`Checkpoint update: ${recovery.checkpointUpdate.status}`);
@@ -290,7 +293,7 @@ function mcpProjectFileNotice(value) {
   const mcp = value.project?.integrations?.claude?.mcp;
   if (mcp?.status !== "managed" || typeof mcp.path !== "string") return [];
   return [
-    `Claude Code MCP: Lode wrote or keeps ${mcp.path} at the project root. It holds the Lode MCP server entry with absolute paths to this plugin, so Claude Code opening this folder can start Lode's tools; Lode manages the file and reports it if it changes.`,
+    `Claude Code MCP: Lode wrote or keeps ${recordedText(mcp.path)} at the project root. It holds the Lode MCP server entry with absolute paths to this plugin, so Claude Code opening this folder can start Lode's tools; Lode manages the file and reports it if it changes.`,
   ];
 }
 
