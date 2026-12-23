@@ -77,8 +77,11 @@ async function spelledSessionStartContext({ runtime, event, environment }) {
   // Codex takes one output, so memory is a part of it with its own room.
   // Claude Code gets memory from its own command (startMemoryOutput).
   const memory = runtime === "codex" ? codexMemoryPart(event, adapter, environment) : "";
-  const projection = startupProjection(entry, event.cwd, runtime, undefined, { reservedCharacters: memory.length });
-  return { hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: projection + memory } };
+  const { plainStart, startNotices } = require("./lib/session/start-lines.mjs");
+  const notices = startNotices(entry);
+  const projection = startupProjection(entry, event.cwd, runtime, undefined, { reservedCharacters: memory.length + notices.length });
+  const start = await plainStart({ root: event.cwd, runtime, entry, projection, adapter });
+  return { hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: notices + start + memory } };
 }
 
 function codexMemoryPart(event, adapter, environment) {

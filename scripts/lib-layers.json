@@ -264,6 +264,7 @@
     "source-context-workflow.mjs": "world",
     "source-observation.mjs": "world",
     "source-relation-evidence.mjs": "world",
+    "start-lines.mjs": "session",
     "structural-relation-observation-envelope.mjs": "world",
     "subagent-caller-signal.mjs": "session",
     "subagent-write-guard.mjs": "session",
