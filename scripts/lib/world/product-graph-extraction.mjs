@@ -3180,169 +3180,239 @@ const ENV_PATTERNS = Object.freeze({
 });
 const SQL_CREATE = /\bCREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?["`[]?([A-Za-z_]\w*)["`\]]?\s*\(/gi;
 // What can stand after a table's columns: the end, its options
-// (") ENGINE=InnoDB", ") WITHOUT ROWID", ") PARTITION BY RANGE (x)") or the
-// next statement. In a code string the text after ")" can be prose ("CREATE
-// TABLE t (...) AS SELECT is not allowed"), so an option counts there only with
-// the value it takes, and a table followed by none of these needs SQL_TABLE_END
-// behind it; a .sql file holds statements, so there anything may follow.
-const SQL_AFTER_COLUMNS = new RegExp(
-  "(?:;|$|(?:" +
-    [
-      '(?:WITHOUT|STRICT)\\b|GO\\s*(?:\\n|$)|TBLPROPERTIES\\s*\\(|(?:TABLESPACE\\s+|TEXTIMAGE_ON\\s*)[\\["\\w]+\\]?\\s*(?:;|$)',
-      'WITH\\s*\\(\\s*[\\w."]+\\s*=|INHERITS\\s*\\(|USING\\s+\\w+\\s*(?:;|$|\\()',
-      '(?:PARTITION|PARTITIONED|CLUSTER|CLUSTERED)\\s+BY\\s*(?:\\(|\\s(?:LINEAR\\s+)?["\\w]+\\s*(?:COLUMNS\\s*)?(?:[(,;]|$|(?:PARTITION|CLUSTER)\\b))',
-      'ON\\s+COMMIT\\s+(?:DROP|DELETE|PRESERVE)\\b|ON\\s+["[]|STORED\\s+AS\\s+(?:ORC|PARQUET|AVRO|ICEBERG|INPUTFORMAT|[A-Z]+FILE)\\b|ROW\\s+FORMAT\\s+(?:DELIMITED|SERDE)\\b',
-      "(?:DEFAULT\\s+)?(?:CHARSET|CHARACTER\\s+SET|COLLATE)\\s*(?:=|\\s['\"]?(?:\\w*\\d\\w*|\\w+_\\w+|ascii|binary|gbk|sjis)\\b)|COMMENT\\s*['\"]",
-      "ENGINE\\s+(?:InnoDB|MyISAM|MEMORY|HEAP|CSV|ARCHIVE|BLACKHOLE|MERGE|FEDERATED|NDB\\w*|Aria|RocksDB|TokuDB|ColumnStore|\\w*MergeTree)\\b",
-      "ROW_FORMAT\\s+(?:DEFAULT|DYNAMIC|FIXED|COMPRESSED|REDUNDANT|COMPACT)\\b|(?:AUTO_INCREMENT|KEY_BLOCK_SIZE)\\s+\\d",
-      '(?:AS\\s*(?:\\(\\s*)?)?SELECT\\s+(?:[*\\d\'"]|[^;]{1,500}?\\sFROM\\s+[\\w"`[(])|AS\\s*(?:\\(\\s*)?WITH\\s+\\w+\\s+AS\\b',
-      '(?:CREATE|ALTER|DROP)\\s+(?:TABLE|UNIQUE|INDEX|VIEW|TRIGGER|TEMP|TEMPORARY)\\b|INSERT\\s+INTO\\s+[\\w"`[\\].]+\\s*(?:\\(|VALUES\\b|SELECT\\b)',
-    ].join("|") +
-    ")|[A-Z_]+\\s*=)",
-  "iy",
+// (") ENGINE=InnoDB", ") WITHOUT ROWID", ") PARTITION BY ...") or the next
+// statement. In a code string the text after ")" can be prose ("CREATE TABLE t
+// (id) engine fails"), so there an option counts only behind columns with a type
+// ("id INT"), except "=" and a whole SELECT; a table followed by none of these
+// needs SQL_TABLE_END behind it. A .sql file holds statements, so there anything
+// may follow.
+const SQL_AFTER_ANY = [
+  "(?:WITHOUT|STRICT)\\b|GO\\s*(?:\\n|$)",
+  "(?:DEFAULT\\s+)?(?:CHARSET|CHARACTER\\s+SET|COLLATE)\\s*=|[A-Z_]+\\s*=",
+  '(?:AS\\s*(?:\\(\\s*)?)?SELECT\\s+(?:[*\\d\'"]|\\w+\\(|[^;]{1,500}?\\sFROM\\s+[\\w"`[(])|AS\\s*(?:\\(\\s*)?WITH\\s+\\w+\\s+AS\\b',
+];
+const SQL_AFTER_TYPED = [
+  ...SQL_AFTER_ANY,
+  "(?:TABLESPACE|TEXTIMAGE_ON|TBLPROPERTIES)\\b|(?:WITH|INHERITS)\\s*\\(|USING\\s+\\w+\\s*(?:;|$|\\()",
+  '(?:PARTITION|PARTITIONED|CLUSTER|CLUSTERED)\\s+BY\\b|ON\\s+COMMIT\\b|ON\\s+[["]|STORED\\s+AS\\b|ROW\\s+FORMAT\\b',
+  "(?:DEFAULT\\s+)?(?:CHARSET|CHARACTER\\s+SET|COLLATE)\\b|COMMENT\\s*['\"]",
+  "(?:ENGINE|AUTO_INCREMENT|ROW_FORMAT|KEY_BLOCK_SIZE)\\s+\\w+|AS\\s*\\(",
+  "(?:CREATE|ALTER|DROP)\\s+(?:TABLE|UNIQUE|INDEX|VIEW|TRIGGER|TEMP|TEMPORARY)\\b|INSERT\\s+INTO\\b",
+];
+const [SQL_AFTER_NAMES, SQL_AFTER_COLUMNS] = [SQL_AFTER_ANY, SQL_AFTER_TYPED].map((list) => new RegExp(`(?:;|$|${list.join("|")})`, "iy"));
+// A column with a type, or with a constraint.
+const SQL_TYPED_COLUMN = new RegExp(
+  '(?:^|,)\\s*["`[]?\\w+["`\\]]?\\s+(?:U?(?:TINY|SMALL|MEDIUM|BIG)?INT(?:EGER|\\d+)?|(?:SMALL|BIG)?SERIAL|N?(?:VAR)?CHAR2?|CHARACTER|(?:TINY|MEDIUM|LONG|N)?TEXT|STRING|(?:TINY|MEDIUM|LONG)?BLOB|CLOB|' +
+    "BOOL(?:EAN)?|BIT|REAL|FLOAT\\d*|DOUBLE|DECIMAL|NUMERIC|NUMBER|MONEY|DATE(?:TIME\\d*)?|TIME(?:STAMP(?:TZ)?)?|YEAR|UUID|JSONB?|BYTEA|(?:VAR)?BINARY|ENUM|XML)\\b|\\b(?:PRIMARY\\s+KEY|NOT\\s+NULL)\\b",
+  "i",
 );
 // The end of some statement's bracket: without one behind it, "CREATE TABLE a
 // (see above) fails" is prose.
 const SQL_TABLE_END = /\)\s*(?:;|$|WITHOUT\b|STRICT\b)/gi;
-// The most other CREATE TABLEs one table's columns or options are read across,
-// so that a file of many tables is not read from each of them to its end.
-const SQL_READ_ACROSS = 8;
-
-// The index of the last character of the string, quoted name or comment that
-// starts at index in SQL text; index itself when none does, -1 when it does
-// not end. escapes: a backslash in a string escapes the next character; hash:
-// "#" starts a comment (both MySQL).
-function sqlTokenEnd(text, index, { escapes, hash }) {
-  const quote = text[index];
-  if (quote === "'" || quote === '"' || quote === "`") {
-    for (index += 1; index < text.length && text[index] !== quote; index += 1) if (escapes && text[index] === "\\") index += 1;
-    return index < text.length ? index : -1;
-  }
-  if (text.startsWith("--", index) || (hash && quote === "#")) return text.indexOf("\n", index);
-  if (text.startsWith("/*", index)) {
-    const end = text.indexOf("*/", index + 2);
-    return end < 0 ? -1 : end + 1;
-  }
-  return index;
-}
-
-// The index of the ")" that closes the "(" SQL text starts with, or -1.
-function sqlClose(text, reading) {
-  let depth = 0;
-  for (let index = 0; index < text.length; index += 1) {
-    if (text[index] === "(") depth += 1;
-    else if (text[index] === ")") {
-      depth -= 1;
-      if (depth === 0) return index;
-    } else {
-      index = sqlTokenEnd(text, index, reading);
-      if (index < 0) return -1;
-    }
-  }
-  return -1;
-}
-
-// The first code character after index: blanks and comments are passed over.
-function sqlNext(text, index) {
-  for (; index < text.length; index += 1) {
-    if (/\s/.test(text[index])) continue;
-    if (!text.startsWith("--", index) && !text.startsWith("/*", index)) return index;
-    const end = sqlTokenEnd(text, index, {});
-    if (end < 0) return text.length;
-    index = end;
-  }
-  return text.length;
-}
-
-// How far the strings and comments of a table's options reach in SQL text that
-// starts behind its columns: up to the ";" or the next CREATE TABLE.
-function sqlOptionsEnd(text, isStart, reading) {
-  let reached = 0;
-  for (let index = 0; index < text.length && text[index] !== ";" && !isStart(index); index += 1) {
-    const end = sqlTokenEnd(text, index, reading);
-    if (end === index) continue;
-    // A string that does not end, or ends behind a next statement, starts at a
-    // stray quote; a comment runs to the end.
-    if (/['"`]/.test(text[index]) && (end < 0 || /;\s*CREATE\s+TABLE\b/i.test(text.slice(index, end)))) break;
-    reached = end < 0 ? text.length : end;
-    index = reached;
-  }
-  return reached;
-}
+// A statement that starts behind another one's end.
+const SQL_NEXT_CREATE = /;\s*CREATE\s+TABLE\b/i;
+// The most other CREATE TABLEs one table is read across (in its comments and
+// strings), so that a file of many tables is not read from each to its end.
+const SQL_READ_ACROSS = 200;
 
 // The CREATE TABLEs with an end of a statement's bracket somewhere behind them,
-// each looked for behind the end of the one before: the reading without
-// strings, comments or options. What it finds is always a table.
+// each looked for behind the end of the one before, with the index of that
+// bracket: the reading without strings, comments or options. What it finds is
+// always a table.
 function endedTables(text) {
   const ends = [...text.matchAll(SQL_TABLE_END)];
-  const starts = [];
+  const found = [];
   let end = 0;
   let from = 0;
   for (const match of text.matchAll(SQL_CREATE)) {
     if (match.index < from) continue;
     while (end < ends.length && ends[end].index < match.index + match[0].length) end += 1;
     if (end === ends.length) break;
-    starts.push(match.index);
+    found.push([match.index, ends[end].index]);
     from = ends[end].index + ends[end][0].length;
   }
-  return starts;
+  return found;
+}
+
+// Reads SQL text as one dialect does. escapes: a backslash in a string escapes
+// the next character; hash: "#" starts a comment (both MySQL). starts holds the
+// index of every CREATE TABLE, statements (ascending) those that begin a line or
+// stand behind a ";".
+function sqlReader(text, starts, statements, { escapes = false, hash = false }) {
+  // The next mark from index on, looked for once per stretch of text.
+  const finder = (mark) => {
+    let from = 0;
+    let found = -1;
+    return (index) => {
+      if (index < from || index > found) {
+        const at = text.indexOf(mark, index);
+        from = index;
+        found = at < 0 ? text.length : at;
+      }
+      return found;
+    };
+  };
+  const lineEnd = finder("\n");
+  const blockEnd = finder("*/");
+  // The last index of the comment that starts at index, or -1 when none does.
+  const comment = (index) => {
+    if (text.startsWith("--", index) || (hash && text[index] === "#")) return lineEnd(index);
+    return text.startsWith("/*", index) ? blockEnd(index + 2) + 1 : -1;
+  };
+  // The last index of the string or quoted name that starts at index; -1 when it
+  // does not end before the next statement's CREATE TABLE (a stray quote).
+  let next = 0;
+  const string = (index, to) => {
+    while (next > 0 && statements[next - 1] > index) next -= 1;
+    while (next < statements.length && statements[next] <= index) next += 1;
+    const limit = Math.min(statements[next] ?? to, to);
+    const quote = text[index];
+    for (index += 1; index < limit && text[index] !== quote; index += 1) if (escapes && text[index] === "\\") index += 1;
+    return index < limit ? index : -1;
+  };
+  const isQuote = (character) => character === "'" || character === '"' || character === "`";
+  const isStart = (index) => (text[index] === "C" || text[index] === "c") && starts.has(index);
+  // The first code character from index on: blanks and comments are passed over.
+  const code = (index) => {
+    for (; index < text.length; index += 1) {
+      if (/\s/.test(text[index])) continue;
+      const end = comment(index);
+      if (end < 0) return index;
+      index = end;
+    }
+    return text.length;
+  };
+  return {
+    code,
+    // The index of the ")" that closes the "(" at open, or -1.
+    close(open, to) {
+      let depth = 0;
+      for (let index = open; index < to; index += 1) {
+        const character = text[index];
+        if (character === "(") depth += 1;
+        else if (character === ")") {
+          depth -= 1;
+          if (depth === 0) return index;
+        } else if (isQuote(character)) {
+          index = string(index, to);
+          if (index < 0) return -1;
+        } else if (isStart(index)) return -1;
+        else index = Math.max(index, comment(index));
+      }
+      return -1;
+    },
+    // A table's options, from index to the ";" or the next CREATE TABLE. sound:
+    // no bracket closes there that did not open there, no quote is stray, and
+    // what follows the ";" can start a statement;
+    // reached: the index behind their last string or comment, or 0.
+    options(index, to) {
+      let depth = 0;
+      let sound = true;
+      let reached = 0;
+      for (; index < to && text[index] !== ";" && !isStart(index); index += 1) {
+        const character = text[index];
+        let end = -1;
+        if (character === "(") depth += 1;
+        else if (character === ")") {
+          depth -= 1;
+          if (depth < 0) sound = false;
+        } else if (isQuote(character)) {
+          end = string(index, to);
+          if (end < 0) return { sound: false, reached };
+        } else end = comment(index);
+        if (end < 0) continue;
+        reached = end;
+        index = end;
+      }
+      if (text[index] === ";" && /[,)'"`\\]/.test(text[code(index + 1)] ?? "")) sound = false;
+      return { sound, reached };
+    },
+  };
 }
 
 // Every CREATE TABLE with its columns: { table, body, index }. The columns end
 // at the bracket that closes them, so a table's options never run on into the
 // next statement. SQL dialects differ in what a backslash in a string and a "#"
-// mean, so the text is read each way: the columns end at the first closing
-// bracket that something known follows, else a word, else at the first one. Where no bracket
-// closes them (a quote no reading understands), they end at the first ")" that
-// ends a statement, or at the last one, before the next CREATE TABLE. A CREATE
-// TABLE inside a table's own columns, or in a string or comment of its options
-// by every reading, is none, unless endedTables finds it. A code string comes
-// as it is written, so its "\n" is the line end that closes a "--" comment and
-// its "\\" is one backslash.
+// mean, so the text is read each way, and the reading wins whose options are
+// sound and known, then sound; of two alike, the one that fits the whole text
+// better. When none is sound (a quote no reading
+// understands), the columns run on to the first ")" that ends a statement,
+// unless that is the next table's. A CREATE TABLE inside a table's own columns,
+// or in a string or comment of its options by every reading, is none, unless
+// endedTables finds it. A code string comes as it is written, so its "\n" is the
+// line end that closes a "--" comment and its "\\" is one backslash.
 function createdTables(source, { statements = false } = {}) {
   const tables = [];
-  const text = statements ? source : source.replace(/\\(.)/gs, (escape, character) => ({ n: "\n ", r: "  ", t: "  ", "\\": " \\" })[character] ?? escape);
+  const text = statements
+    ? source
+    : source.replace(/((?:\\\\)+)|\\(.)/gs, (escape, pairs, character) =>
+        pairs ? pairs.slice(pairs.length / 2).padStart(pairs.length) : ({ n: "\n ", r: "  ", t: "  " }[character] ?? escape),
+      );
   const matches = [...text.matchAll(SQL_CREATE)];
   if (!matches.length) return tables;
   const starts = new Set(matches.map((match) => match.index));
   // In the text as written too: what is found there stays.
-  const ended = [...new Set([...endedTables(source), ...(text === source ? [] : endedTables(text))])].sort((left, right) => left - right);
-  const always = new Set(ended);
+  const ended = new Map([...(text === source ? [] : endedTables(text)), ...endedTables(source)]);
+  const beginsStatement = (index) => {
+    while (index > 0 && " \t\r".includes(text[index - 1])) index -= 1;
+    return index === 0 || text[index - 1] === "\n" || text[index - 1] === ";";
+  };
+  const begins = matches.map((match) => match.index).filter(beginsStatement);
   const lastEnd = [...text.matchAll(SQL_TABLE_END)].at(-1)?.index ?? -1;
   const readings = [{}];
   if (text.includes("\\")) readings.push({ escapes: true });
   if (text.includes("#")) readings.push(...readings.map((reading) => ({ ...reading, hash: true })));
+  const readers = readings.map((reading) => sqlReader(text, starts, begins, reading));
+  // Where each reading ends each table's columns, and how well that fits: the
+  // lower the rank the better. misfit adds the ranks of a reading up.
+  const misfit = readers.map(() => 0);
+  const endsOf = matches.map((match, at) => {
+    const open = match.index + match[0].length - 1;
+    const to = matches[at + 1 + SQL_READ_ACROSS]?.index ?? text.length;
+    const ends = readers.map((reader, index) => {
+      const close = reader.close(open, to);
+      if (close < 0) return { index, close, rank: 9 };
+      const { sound } = reader.options(close + 1, to);
+      const after = reader.code(close + 1);
+      const options = statements || SQL_TYPED_COLUMN.test(text.slice(open + 1, close)) ? SQL_AFTER_COLUMNS : SQL_AFTER_NAMES;
+      options.lastIndex = after;
+      const known = options.test(text);
+      // Behind a table's bracket no statement goes on with a quote or a comma.
+      return { index, close, sound, known, rank: (sound ? 0 : 4) + (known ? 0 : /\w/.test(text[after] ?? "") ? 1 : 2) };
+    });
+    for (const { index, rank } of ends) misfit[index] += rank;
+    return { open, to, ends: ends.filter((end) => end.close >= 0) };
+  });
   // Up to where the text belongs to the table before.
   let taken = 0;
-  let nextEnded = 0;
   for (const [at, match] of matches.entries()) {
-    if (match.index < taken && !always.has(match.index)) continue;
-    const open = match.index + match[0].length - 1;
-    while (nextEnded < ended.length && ended[nextEnded] <= open) nextEnded += 1;
-    const limit = Math.min(ended[nextEnded] ?? text.length, matches[at + 1 + SQL_READ_ACROSS]?.index ?? text.length);
-    const add = (close) => tables.push({ table: match[1], body: text.slice(open + 1, close), index: match.index });
-    const columns = text.slice(open, limit);
-    const closes = [...new Set(readings.map((reading) => sqlClose(columns, reading)))]
-      .filter((close) => close >= 0)
-      .map((close) => open + close)
-      .sort((left, right) => left - right);
-    if (closes.length) {
-      const known = closes.find((close) => {
-        SQL_AFTER_COLUMNS.lastIndex = sqlNext(text, close + 1);
-        return SQL_AFTER_COLUMNS.test(text);
-      });
-      if (known === undefined && !statements && lastEnd < open) continue;
-      // No statement goes on with a quote or a comma: there a string was cut.
-      const close = known ?? closes.find((end) => /\w/.test(text[sqlNext(text, end + 1)] ?? "")) ?? closes[0];
-      add(close);
-      const options = text.slice(close + 1, limit);
-      const isStart = (index) => starts.has(close + 1 + index);
-      taken = close + 1 + Math.min(...readings.map((reading) => sqlOptionsEnd(options, isStart, reading)));
-    } else if (lastEnd > open) {
+    if (match.index < taken && !ended.has(match.index)) continue;
+    const { open, to, ends } = endsOf[at];
+    // The plain end of the columns, unless it is the next statement's.
+    const endFrom = (from) => {
+      const end = ended.get(match.index) ?? -1;
+      return end > from && !SQL_NEXT_CREATE.test(text.slice(from, end)) ? end : -1;
+    };
+    // Of two readings that fit alike everywhere, the one that knows a "#" outside
+    // strings as a comment: hardly any SQL means something else by it.
+    const [best] = ends.sort(
+      (left, right) =>
+        left.rank - right.rank ||
+        misfit[left.index] - misfit[right.index] ||
+        (readings[right.index].hash ?? 0) - (readings[left.index].hash ?? 0) ||
+        left.close - right.close,
+    );
+    if (best && !best.known && !statements && lastEnd < open) continue;
+    let close = best?.close ?? -1;
+    if (!best?.sound) close = Math.max(close, endFrom(best ? close : open));
+    if (close < 0) {
+      if (lastEnd < open) continue;
       const rest = text.slice(open, matches[at + 1]?.index);
       const end = /\)\s*(?:;|$|WITHOUT\b|STRICT\b)/i.exec(rest)?.index ?? rest.lastIndexOf(")");
-      add(end < 0 ? open + rest.length : open + end);
+      close = open + (end < 0 ? rest.length : end);
     }
+    tables.push({ table: match[1], body: text.slice(open + 1, close), index: match.index });
+    taken = Math.max(close, Math.min(...readers.map((reader) => reader.options(close + 1, to).reached)));
   }
   return tables;
 }
@@ -3386,8 +3456,9 @@ function outsideFacts({ code, root, files, rules }) {
   for (const relative of files.filter((item) => item.toLowerCase().endsWith(".sql"))) {
     const text = readText(root, relative);
     if (text === null) continue;
+    const starts = lineStarts(text);
     for (const { table, body, index } of createdTables(text, { statements: true }))
-      created.push({ table, body, path: relative, line: lineOf(text, index), from: null });
+      created.push({ table, body, path: relative, line: lineOfStarts(starts, index), from: null });
   }
   for (const [relative, analysis] of code.analyses) {
     const python = analysis.language === "python";

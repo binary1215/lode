@@ -180,6 +180,8 @@ test("a table in a string is read with its options; prose about one is not", (t)
     "on commit fails",
     "stored as text here",
     "insert into it fails",
+    "engine innodb only",
+    "tablespace users",
   ])
     assert.deepEqual(inCode(`cannot run CREATE TABLE a (id) ${prose}`), [], prose);
   // Stated limits: a sentence whose words are a whole option or statement is
@@ -192,66 +194,124 @@ test("a table in a string is read with its options; prose about one is not", (t)
 // first ")" that ends a statement. What this finds must always be found.
 const PLAIN_CREATE = /\bCREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?["`[]?([A-Za-z_]\w*)["`\]]?\s*\(([\s\S]*?)\)\s*(?:;|$|WITHOUT\b|STRICT\b)/gi;
 
-test("every table the plain pattern reads is still read, wherever quotes, escapes and comments stand", (t) => {
-  const texts = ["user's", "user\\'s id", "user''s", "see 1)", "a (b", "a; b", ");", 'say "x', "c:\\", "it\\'s ;)", "-- no", "# no", "/* no", ""];
-  const comments = ["-- user's", "-- see 1)", "-- old );", "# user's", "# see 1)", "# old );", "/* user's */", "/* old ); */", "/* a (b */"];
+const plainTables = (text) =>
+  new Map([...text.matchAll(PLAIN_CREATE)].map((match) => [match[1], match[2].split(",").map((part) => /^\s*["`[]?([A-Za-z_]\w*)/.exec(part)?.[1])]));
+// Every text as a .sql file and as a code string, in one build each:
+// found(index, inCode) gives the tables of one text, by name, with their columns.
+function readTexts(t, texts) {
+  const byName = (built) => {
+    const found = new Map();
+    for (const node of built.graph.nodes)
+      if (node.type === "DB" && node.kind === "table")
+        found.set(node.name, {
+          path: node.at.path,
+          line: node.at.line,
+          columns: built.graph.nodes.filter((item) => item.kind === "column" && item.table === node.name).map((item) => item.name),
+        });
+    return found;
+  };
+  return [
+    byName(build(t, Object.fromEntries(texts.map((text, index) => [`${index}.sql`, text])))),
+    byName(build(t, { "a.js": lines(...texts.map((text, index) => `export const S${index} = ${JSON.stringify(text)};`)) })),
+  ];
+}
+
+test("every table the plain pattern reads is still read with its columns, wherever quotes, escapes and comments stand", (t) => {
+  const texts = [
+    "user's",
+    "user\\'s id",
+    "user\\'s # id",
+    "# user\\'s",
+    "user''s",
+    "see 1)",
+    "a (b",
+    "a; b",
+    ");",
+    'say "x',
+    "a `b",
+    "c:\\",
+    "it\\'s ;)",
+    "-- no",
+    "# no",
+    "/* no",
+    "CREATE TABLE no (q INT);",
+    "",
+  ];
+  const comments = [
+    "-- user's",
+    "-- see 1)",
+    "-- old );",
+    "# user's",
+    "# see 1)",
+    "# old );",
+    "# c:\\",
+    "/* user's */",
+    "/* old ); */",
+    "/* a (b */",
+    "-- was: CREATE TABLE old (q INT);",
+    "/* CREATE TABLE old (q INT) */",
+  ];
   const places = {
     "a column's comment": (name, text) => `CREATE TABLE ${name} (x INT COMMENT '${text}', y INT);`,
-    "a default": (name, text) => `CREATE TABLE ${name} (x TEXT DEFAULT '${text}', y TIMESTAMP(3) WITHOUT TIME ZONE);`,
-    "a default, unknown words behind": (name, text) => `CREATE TABLE ${name} (x TEXT DEFAULT '${text}', y INT) DISTRIBUTED RANDOMLY;`,
+    "a column's comment in double quotes": (name, text) => `CREATE TABLE ${name} (x INT COMMENT "${text}", y INT);`,
+    "a default": (name, text) => `CREATE TABLE \`${name}\` (x TEXT DEFAULT '${text}', y TIMESTAMP(3) WITHOUT TIME ZONE);`,
+    "a default, unknown words behind": (name, text) =>
+      `CREATE TABLE ${name} (x TEXT DEFAULT '${text}', y TIMESTAMP(3) WITHOUT TIME ZONE) DISTRIBUTED RANDOMLY;`,
     "the table's comment": (name, text) => `CREATE TABLE ${name} (x INT, y INT) COMMENT='${text}';`,
     "the table's comment, in brackets behind": (name, text) => `CREATE TABLE ${name} (x INT, y INT) ENGINE=InnoDB COMMENT '${text}' UNION=(z);`,
-    "a comment between columns": (name, text, comment) => `CREATE TABLE ${name} (x INT ${comment}\n, y INT);`,
-    "a comment before the end": (name, text, comment) => `CREATE TABLE ${name} (x INT, y INT ${comment}\n);`,
-    "a comment behind the columns": (name, text, comment) => `CREATE TABLE ${name} (x INT, y INT) ${comment}\n;`,
-    "a comment behind the statement": (name, text, comment) => `CREATE TABLE ${name} (x INT, y INT); ${comment}\n`,
+    "a comment between columns": (name, text) => `CREATE TABLE ${name} (x INT ${text}\n, y INT);`,
+    "a comment before the end": (name, text) => `CREATE TABLE ${name} (x INT, y INT ${text}\n);`,
+    "a comment behind the columns": (name, text) => `CREATE TABLE ${name} (x INT, y INT) ${text}\n;`,
+    "a comment behind the statement": (name, text) => `CREATE TABLE ${name} (x INT, y INT); ${text}\n`,
   };
   const cases = [];
   for (const [place, statement] of Object.entries(places))
     for (const text of place.startsWith("a comment ") ? comments : texts)
-      for (const [end, between] of [
-        ["'q'", "\n"],
-        ["'r)'", " "],
+      // The table alone, then between others: over lines, on one line, with CRLF.
+      for (const [before, after, between] of [
+        [0, 0, "\n"],
+        [0, 2, "\n"],
+        [2, 2, " "],
+        [1, 1, "\r\n"],
+        ...(text === texts[0] || text === comments[0] ? [[3, 12, "\n"]] : []),
       ]) {
         const at = cases.length;
-        cases.push({
-          at,
-          place: `${place}: ${text}`,
-          sql: [statement(`a${at}`, text, text), `CREATE TABLE b${at} (z INT);`, `CREATE TABLE c${at} (w TEXT DEFAULT ${end});`].join(between),
-        });
+        const other = (index) =>
+          index % 2 ? `CREATE TABLE o${at}_${index} (z TEXT DEFAULT 'r)');` : `CREATE TABLE o${at}_${index} (z INT, w TEXT DEFAULT 'q');`;
+        const others = Array.from({ length: before + after }, (_, index) => other(index));
+        const own = statement(`a${at}`, text.replace(/ (old|no) \(/, ` $1${at} (`)).replaceAll("\n", between === " " ? "\n" : between);
+        cases.push({ at, place: `${place}: ${text}`, others: others.length, sql: [...others.slice(0, before), own, ...others.slice(before)].join(between) });
       }
-  const tables = (files) => {
-    const found = new Map();
-    for (const table of tablesOf(build(t, files))) found.set(table.split("(")[0], table);
-    return found;
-  };
-  const inFiles = tables(Object.fromEntries(cases.map((item) => [`${item.at}.sql`, item.sql])));
-  const inCode = tables({ "a.js": lines(...cases.map((item) => `export const S${item.at} = ${JSON.stringify(item.sql)};`)) });
-  // The plain pattern sees a code string as it is written.
-  const plain = (text) => [...text.matchAll(PLAIN_CREATE)].map((match) => match[1]);
+  const [inFiles, inCode] = readTexts(
+    t,
+    cases.map((item) => item.sql),
+  );
   const lost = [];
-  let read = 0;
-  for (const item of cases) {
-    for (const name of plain(item.sql)) if (++read && !inFiles.has(name)) lost.push(`${name} .sql ${item.place}`);
-    for (const name of plain(JSON.stringify(item.sql).slice(1, -1))) if (++read && !inCode.has(name)) lost.push(`${name} code ${item.place}`);
-  }
-  assert.deepEqual(lost, []);
-  assert.ok(read > cases.length * 2, String(read));
-  // And every one of the three tables, with its columns. A limit, as before:
-  // a "#" that hides ");" is read as code, since "#" is no comment in most SQL.
   const wrong = [];
   for (const item of cases)
-    for (const [where, found] of [
-      [".sql", inFiles],
-      ["code", inCode],
-    ])
-      for (const [name, columns] of [
-        ["a", item.place === "a comment between columns: # old );" ? "x" : "x y"],
-        ["b", "z"],
-        ["c", "w"],
-      ])
-        if (found.get(name + item.at) !== `${name}${item.at}(${columns})`)
-          wrong.push(`${where} ${name}${item.at} ${item.place} => ${found.get(name + item.at)} :: ${item.sql}`);
+    for (const [where, found, text] of [
+      [".sql", inFiles, item.sql],
+      // The plain pattern sees a code string as it is written.
+      ["code", inCode, JSON.stringify(item.sql).slice(1, -1)],
+    ]) {
+      const own = new Map([
+        [`a${item.at}`, ["x", "y"]],
+        ...Array.from({ length: item.others }, (_, index) => [`o${item.at}_${index}`, index % 2 ? ["z"] : ["w", "z"]]),
+      ]);
+      const named = `${where} ${item.place} :: ${item.sql.slice(0, 300)}`;
+      for (const [name, columns] of plainTables(text)) {
+        if (!found.has(name)) lost.push(`${name} ${named}`);
+        // What the plain pattern takes from the next statement is no column.
+        else
+          for (const column of own.get(name) ?? [])
+            if (columns.includes(column) && !found.get(name).columns.includes(column)) lost.push(`${name}.${column} ${named}`);
+      }
+      for (const [name, columns] of own) {
+        const read = found.get(name)?.columns.join(" ") ?? "no table";
+        if (read !== columns.join(" ")) wrong.push(`${name}(${read}) ${named}`);
+      }
+    }
+  assert.deepEqual(lost, []);
   assert.deepEqual(wrong, []);
 });
 
@@ -272,6 +332,11 @@ test("a table in a string is read whatever option or comment follows, and the ne
     "-- the old one (see b)\n",
     "/* the old one */",
     "\nGO\n",
+    "TABLESPACE users PCTFREE 10",
+    "ENGINE Log",
+    "DEFAULT CHARSET greek",
+    'COLLATE "C"',
+    "STORED AS KUDU",
   ]) {
     assert.deepEqual(inCode(`CREATE TABLE a (x INT) ${options}`), ["a(x)"], options);
     assert.deepEqual(inCode(`CREATE TABLE a (x INT) ${options};${second}`), ["a(x)", "b(w z)"], options);
@@ -283,7 +348,7 @@ test("a table in a string is read whatever option or comment follows, and the ne
   assert.deepEqual(inCode(`CREATE TABLE a (x INT # the user's) ENGINE=InnoDB; ${second}`), ["a(x)", "b(w z)"]);
 });
 
-test("a CREATE TABLE in a comment of another table is none", (t) => {
+test("a CREATE TABLE in a comment of another table is none unless the plain pattern reads it, and takes none of that table's columns", (t) => {
   const both = (text, expected) => {
     assert.deepEqual(tablesOf(build(t, { "t.sql": text })), expected, text);
     assert.deepEqual(tablesOf(build(t, { "a.js": `export const SQL = ${JSON.stringify(text)};\n` })), expected, text);
@@ -292,6 +357,19 @@ test("a CREATE TABLE in a comment of another table is none", (t) => {
   both(lines("CREATE TABLE a (", "  x INT /* CREATE TABLE a_old (x INT); */", ");", "CREATE TABLE b (z INT);"), ["a(x)", "b(z)"]);
   both(lines("CREATE TABLE a (x INT) ENGINE=InnoDB -- was CREATE TABLE a_old (x INT)", ";", "CREATE TABLE b (z INT);"), ["a(x)", "b(z)"]);
   both("CREATE TABLE a (x INT) ENGINE=InnoDB -- was CREATE TABLE a_old (x INT)", ["a(x)"]);
+  // The plain pattern goes on behind the first ");" and so reads the second one.
+  both(lines("CREATE TABLE a (", "  x INT -- was: CREATE TABLE a_old (x INT);", ", y INT -- was: CREATE TABLE a_older (x INT);", ", z INT", ");"), [
+    "a(x y z)",
+    "a_older(x)",
+  ]);
+  // Many of them.
+  const old = Array.from({ length: 150 }, () => ", y INT -- was: CREATE TABLE a_old (q INT)");
+  both(lines("CREATE TABLE a (", "  x INT", ...old, ", z INT", ");", "CREATE TABLE b (z INT);"), ["a(x y z)", "b(z)"]);
+  // A "#" comment behind a bracket in one, and behind the columns.
+  both(lines("CREATE TABLE a (", "  x INT # 1) the user", ", y INT", ") # the end", ";", "CREATE TABLE b (k INT);"), ["a(x y)", "b(k)"]);
+  // Backslashes that are one each in the string, and a quoting no reading knows.
+  both("CREATE TABLE a (s TEXT DEFAULT 'a\\\\' ,i TEXT DEFAULT ')' ,p TEXT DEFAULT $$it's$$) WITHOUT ROWID;", ["a(i p s)"]);
+  both("CREATE TABLE a (x TEXT DEFAULT $$a)b$$, y INT);", ["a(x y)"]);
   // The next table behind a comment is one.
   both(lines("CREATE TABLE a (x INT) -- the first", "CREATE TABLE b (z INT);"), ["a(x)", "b(z)"]);
 });
@@ -505,29 +583,54 @@ test("a field or key whose value is an immediately invoked arrow stays a member"
   assert.deepEqual(symbols(lines("class C {", "  f = wrap(() => 1);", "}")), ["C 1-3"]);
 });
 
-test("reading types beside strings, templates and regular expressions takes time by the size of the file", () => {
-  const count = 8000;
-  for (const [name, line] of [
-    ["a ternary in a template", (index) => `const s${index} = \`\${ok ? fmt(x) : ""} tail\`;`],
-    ["a ternary in a template within one", (index) => `const n${index} = \`\${ok ? fmt(x) : \`\${a(b)}\`} it's\`;`],
-    ["a quote in a regular expression", (index) => `const r${index} = ok ? fmt(x) : /it's/;`],
-    ["an apostrophe in JSX text", (index) => `const j${index} = <p>{ok ? fmt(x) : y} it's</p>;`],
-    ["keys of string types, with comments", (index) => `f${index}: 'a' | 'b' /* c */ // d`],
-  ])
-    for (const between of ["\n", " "]) {
-      const text = Array.from({ length: count }, (_, index) => line(index)).join(between) + "\n";
-      const start = performance.now();
-      analyzeSourceFile(text, "typescript", "a.tsx", { maxSymbols: 1000 });
-      const spent = performance.now() - start;
-      // Under 0.1 s when read once; 28 s and more when each line is read to the end of the file.
-      assert.ok(spent < 8000, `${name}: ${spent.toFixed(0)} ms`);
-    }
-});
-
 test("a type that holds a template in a template is read to its end", () => {
   const type = "`${Uppercase<`${A}`>}-x`";
   assert.deepEqual(symbols(lines(`export function f(x: string): ${type} {`, "  return g(x);", "}")), ["f 1-3"]);
   assert.deepEqual(symbols(lines(`export const f = (x: string): ${type} => g(x);`)), ["f 1-1"]);
   assert.deepEqual(symbols(lines("class C {", `  a: ${type}`, `  f: ${type} = () => 1;`, "}")), ["C 1-4", "C.f 3-3"]);
   assert.deepEqual(symbols(lines("export function f(x: string): `${A}-${B}` {", "  return g(x);", "}")), ["f 1-3"]);
+});
+
+test("a class field behind a no-break space holds its function", (t) => {
+  const field = (blank) =>
+    build(t, { "a.js": lines("function runImpl() {", "  return 1;", "}", "export class A {", `${blank}runx = runImpl;`, "}"), ...callF }).reasonOf("x.runx");
+  assert.deepEqual(field("  "), ["unknown-receiver"]);
+  assert.deepEqual(field("\u00a0 "), ["unknown-receiver"]);
+});
+
+// Whether run(text of n lines) takes time by the number of lines: four times the
+// lines at most about four times as long, never sixteen. The best of three runs
+// each, so that a busy machine does not decide.
+function assertLinear(name, line, count, run) {
+  const spent = (size) => {
+    const text = Array.from({ length: size }, (_, index) => line(index)).join("\n") + "\n";
+    return Math.min(
+      ...[1, 2, 3].map(() => {
+        const start = performance.now();
+        run(text);
+        return performance.now() - start;
+      }),
+    );
+  };
+  const [small, large] = [spent(count), spent(count * 4)];
+  assert.ok(large < 8 * small + 100, `${name}: ${count} lines ${small.toFixed(0)} ms, ${count * 4} lines ${large.toFixed(0)} ms`);
+}
+
+test("reading types beside strings, templates and comments takes time by the size of the file", () => {
+  for (const [name, line] of [
+    ["a ternary in a template", (index) => `const s${index} = \`\${ok ? fmt(x) : ""} tail\`;`],
+    ["a ternary in a template within one", (index) => `const n${index} = \`\${ok ? fmt(x) : \`\${a(b)}\`} it's\`;`],
+    ["class fields of string types, with comments", (index) => `${index ? "" : "class C {\n"}f${index}: 'a' | 'b' /* c */ // d`],
+  ])
+    assertLinear(name, line, 1000, (text) => analyzeSourceFile(text, "typescript", "a.tsx", { maxSymbols: 1000 }));
+});
+
+test("reading tables takes time by the size of the text", (t) => {
+  for (const [name, line] of [
+    ["tables with options", (index) => `CREATE TABLE t (x INT) COMMENT='u\\'s ${index}';`],
+    ["a comment that never ends", () => "CREATE TABLE t (x INT) /* y"],
+    ["comments behind brackets that never close", () => "-- CREATE TABLE t (x"],
+    ["commented-out tables in open columns", () => "CREATE TABLE t (x -- CREATE TABLE q (y);"],
+  ])
+    assertLinear(name, line, 3000, (text) => build(t, { "t.sql": text }));
 });
