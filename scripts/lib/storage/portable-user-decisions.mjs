@@ -188,7 +188,11 @@ function compare({ root, directory, projectId, request }) {
   const here = digests(stored),
     source = digests(request),
     missing = ids.filter((id) => !here.has(id));
-  if (ids.some((id) => here.has(id) && here.get(id) !== source.get(id)) || (missing.length && [...here.keys()].some((id) => !source.has(id))))
+  const differs = ids.some((id) => here.has(id) && here.get(id) !== source.get(id));
+  // The identity covers what was recorded, and not when: every record is here under its own identity.
+  if (differs && !missing.length)
+    return { refused: "the target recorded the same thing at another time; both say the same, and the target's own records stay as they are" };
+  if (differs || (missing.length && [...here.keys()].some((id) => !source.has(id))))
     return { refused: "the target recorded something else for this request, which stays as it is" };
   if (missing.length && request.state === "conflict")
     return { refused: "the bundle's copy of this request is in conflict, and the target's own records stay as they are" };

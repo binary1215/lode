@@ -184,7 +184,10 @@ test("each kind of record is accepted only from the Sessions it belongs to", (t)
   who("USER_DECISION_SUPERSEDES_OPEN", () => p.raise({ question: "Again?", supersedes: own.requestId }));
   const next = p.raise({ question: "Again?", supersedes: closed.requestId }).request;
   assert.equal(next.state, "open");
-  assert.throws(() => p.raise({ question: "And again?", supersedes: closed.requestId }), refused("USER_DECISION_ALREADY_REPLACED", new RegExp(next.requestId)));
+  assert.throws(
+    () => p.raise({ question: "And again?", supersedes: closed.requestId }),
+    refused("USER_DECISION_ALREADY_REPLACED", new RegExp(`${next.requestId}. Continue there; once that one is closed`)),
+  );
   // No refusal of a recorder names a Session.
   assert.throws(
     () => p.revise(p.other, p.one(own.requestId), "answered", words),
