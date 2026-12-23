@@ -68,7 +68,11 @@ test("without a recorded question every start is what it was", async (t) => {
   const f = setup(t);
   for (const runtime of RUNTIMES)
     for (const name of ["member", "unselected"])
-      assert.equal(await f.start(runtime, name), startupProjection(await f.adapter(runtime, name).enter({ root: f.root }), f.root, runtime), `${runtime} ${name}`);
+      assert.equal(
+        await f.start(runtime, name),
+        startupProjection(await f.adapter(runtime, name).enter({ root: f.root }), f.root, runtime),
+        `${runtime} ${name}`,
+      );
   assert.equal(await f.part("member"), null);
 });
 
@@ -99,7 +103,9 @@ test("a start tells each conversation only what concerns it, and writes nothing"
 
 test("a closed question stays in its raiser's start while a to-do it names is open", async (t) => {
   const f = setup(t);
-  const open = f.todo(f.member, { todos: [{ todoId: "todo-ship", status: "waiting", task: "Ship it", nextAction: "Ask", reason: "Waits for the answer", origin: "lode-proposed" }] });
+  const open = f.todo(f.member, {
+    todos: [{ todoId: "todo-ship", status: "waiting", task: "Ship it", nextAction: "Ask", reason: "Waits for the answer", origin: "lode-proposed" }],
+  });
   const waiting = f.raise(f.member, { question: "Ship on Friday?", to: f.lead, waitingWork: [{ todoId: "todo-ship" }] });
   const missing = f.raise(f.member, { question: "Anything else?", to: f.lead, waitingWork: [{ todoId: "todo-never-written" }] });
   assert.equal(await f.part("member"), null, "a question raised to another Session waits there");
@@ -190,7 +196,15 @@ test("the part is there when the rest of the start fills its limit, also when cu
   const f = setup(t);
   for (let index = 0; index < 4; index += 1) f.raise(f.other, { question: `Question ${index}`, to: f.member });
   for (let index = 0; index < 8; index += 1) f.save({ summary: "S".repeat(3500), pending: [`Task ${index} ` + "P".repeat(700)] });
-  f.todo(f.member, { todos: Array.from({ length: 8 }, (_, index) => ({ todoId: `todo-${index}`, status: "pending", task: "T".repeat(900), nextAction: "Go on", origin: "lode-proposed" })) });
+  f.todo(f.member, {
+    todos: Array.from({ length: 8 }, (_, index) => ({
+      todoId: `todo-${index}`,
+      status: "pending",
+      task: "T".repeat(900),
+      nextAction: "Go on",
+      origin: "lode-proposed",
+    })),
+  });
   const memory = (scope) => withSessionRoute(f.root, f.member, () => addMemory({ root: f.root, scope, text: "M".repeat(200), basis: "b", environment: {} }));
   for (const scope of ["project", "session"]) memory(scope);
   const seen = { full: 0, counts: 0 };

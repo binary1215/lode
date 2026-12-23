@@ -5,7 +5,12 @@ import test from "node:test";
 import plugin from "../scripts/opencode-plugin.mjs";
 import { dispatch } from "../scripts/mcp-server.mjs";
 import { sessionStartContext } from "../scripts/session-host-hook.mjs";
-import { hookConversationIdentity, listProjectConversations, registerConversationPresence, registerOpenCodePresence } from "../scripts/lib/session/conversation-messaging.mjs";
+import {
+  hookConversationIdentity,
+  listProjectConversations,
+  registerConversationPresence,
+  registerOpenCodePresence,
+} from "../scripts/lib/session/conversation-messaging.mjs";
 import { createSessionHostAdapter } from "../scripts/lib/session/session-host-adapter.mjs";
 import { createNativeSessionHostBridge } from "../scripts/lib/session/session-native-host.mjs";
 import { fixture, snapshot } from "./helpers/session-work-linkage-fixture.mjs";

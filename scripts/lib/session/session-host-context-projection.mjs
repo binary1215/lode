@@ -39,7 +39,13 @@ export const startSessionId = (entry) =>
 // decisionRequests is what decision-request-start.mjs has to say, or null.
 // reservedCharacters is room another part of the same output already owns
 // (bounded memory); no reduction or addition below ever uses it.
-export function startupProjection(entry, root, runtime = "claude", groupFitter = fitSelectedBodyGroups, { reservedCharacters = 0, decisionRequests = null } = {}) {
+export function startupProjection(
+  entry,
+  root,
+  runtime = "claude",
+  groupFitter = fitSelectedBodyGroups,
+  { reservedCharacters = 0, decisionRequests = null } = {},
+) {
   const limit = MAX_CONTEXT_CHARACTERS[runtime] - reservedCharacters;
   const logicalSessionId = startSessionId(entry);
   const views = [entry.restore?.projection, entry.projectStatus, entry].filter(Boolean);
