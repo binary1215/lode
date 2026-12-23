@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import readline from "node:readline";
+import { jsonLine, readJsonLines } from "./lib/core/json-lines.mjs";
 import { resolveOperation } from "./lib/core/lode-operation-contract.mjs";
 import { callRegistered, registeredOperation, registryCatalog, WORLD_MODEL_STATUS_MCP_MAX_BYTES } from "./lib/session/operation-registry.mjs";
 import { assertDeclaredArguments, assertProjectRootArgument } from "./lib/core/mcp-argument-validation.mjs";
@@ -956,7 +956,7 @@ export function serveMcp({
 } = {}) {
   requireSurface(surface);
   if (nativeSessionBridge === undefined) nativeSessionBridge = createNativeSessionHostBridge({ pluginLaunch, servingModuleUrl: import.meta.url });
-  const input = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
+  const input = readJsonLines(process.stdin);
   const sourceRequests = new Map();
   const abortSources = () => {
     for (const controller of sourceRequests.values()) controller.abort();
@@ -1020,7 +1020,7 @@ export function serveMcp({
       if (ownsSourceRequest) sourceRequests.delete(sourceRequestId);
       cleanupSignals();
     }
-    if (response) process.stdout.write(`${JSON.stringify(response)}\n`);
+    if (response) process.stdout.write(jsonLine(response));
   });
   return input;
 }

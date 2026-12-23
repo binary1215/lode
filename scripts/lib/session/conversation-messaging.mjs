@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { createRequire } from "node:module";
 import { atomicCreateArtifact, atomicWriteArtifact } from "../core/fs-atomic.mjs";
 import {
   conversationMailboxStorage,
@@ -20,6 +21,9 @@ import { deliverOpenCodePrompt, opencodeChannel, opencodeDeliver, opencodeLive, 
 import { sha256Hex, sha256Hex as slot } from "../core/digest.mjs";
 import { renamePath } from "../core/fs-atomic.mjs";
 import { escapesRootByPrefix } from "../core/path-safety.mjs";
+
+// Only a list needs the Session readers; the Hooks that load this module do not.
+const require = createRequire(import.meta.url);
 
 const ADAPTERS = Object.freeze([
   Object.freeze({ runtime: "claude", live: claudeLive, deliver: claudeDeliver }),
@@ -308,6 +312,28 @@ function channelLive(record, environment, now, platform) {
   }
   if (fresh) return { reachable: true, delivery: "next-prompt", evidence: channel.kind || "presence" };
   return { reachable: false, delivery: "unreachable", evidence: "presence-stale" };
+}
+
+// The logical Session a listed conversation has selected, from the stored Host
+// binding under the key its own start and tool calls use. No lock, no write. A
+// Session is named only when that conversation could open it now; a pending or
+// lost selection names none, and a failed read is that row's answer only.
+function conversationSessionReader(root, environment) {
+  const { createSessionHostAdapter } = require("./session-host-adapter.mjs");
+  const { createSessionCallContext } = require("./session-routing.mjs");
+  const openable = new Set();
+  return ({ runtime, nativeSessionId, agentId }) => {
+    try {
+      const binding = createSessionHostAdapter({ runtime, nativeSessionId, agentId: agentId ?? null, environment }).read({ root });
+      if (!["bound", "default"].includes(binding.status)) return { status: binding.status, sessionId: null };
+      if (!openable.has(binding.sessionId)) createSessionCallContext().select(root, binding.sessionId);
+      openable.add(binding.sessionId);
+      return { status: binding.status, sessionId: binding.sessionId };
+    } catch (error) {
+      const known = /^[A-Z][A-Z0-9_]{0,95}$/u.test(error?.code || "");
+      return { status: "unavailable", sessionId: null, reasonCode: known ? error.code : "CONVERSATION_BINDING_UNAVAILABLE" };
+    }
+  };
 }
 
 function publicConversation(record, live) {
@@ -1814,12 +1840,14 @@ export function listProjectConversations({
     .map((record) => ({ record, live: channelLive(record, environment, now, platform) }))
     .filter((item) => item.live.delivery !== "unreachable" && item.record.address !== self?.address)
     .sort((a, b) => a.record.address.localeCompare(b.record.address));
+  const listed = rows.slice(0, CONVERSATION_LIMITS.maxList);
+  const sessionOf = listed.length ? conversationSessionReader(project.root, environment) : null;
   return {
     kind: "ProjectConversationList",
     projectScoped: true,
     persisted: false,
     self: self ? { address: self.address, runtime: self.runtime, subagent: self.subagent === true } : null,
-    conversations: rows.slice(0, CONVERSATION_LIMITS.maxList).map((item) => publicConversation(item.record, item.live)),
+    conversations: listed.map((item) => ({ ...publicConversation(item.record, item.live), session: sessionOf(item.record) })),
     omitted: Math.max(0, rows.length - CONVERSATION_LIMITS.maxList),
     ...(diagnostics.unverified
       ? {

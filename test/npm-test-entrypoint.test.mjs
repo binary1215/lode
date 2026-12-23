@@ -186,6 +186,80 @@ test("the checked-in skip ledger declares its classes and keeps sorted lists per
   assert.deepEqual(ledger.skips.win32["native-fixture"] ?? [], [], "no native-fixture skip is pinned on Windows");
 });
 
+// Tests whose body decides an other-os skip. Loading a file cannot see these, so they are named here with the
+// systems they skip on. Declare the skip in the test's options instead, and no entry is needed.
+const BODY_DECIDED_SKIPS = {
+  "test/native-session-process.test.mjs": {
+    platforms: ["darwin"],
+    tests: [
+      "actual local OS probe uses owned synthetic registry only, returns birth; helper closes and leaves no owned port",
+      "actual owned child birth then normal exit verifies old-instance disappearance, not work completion",
+    ],
+  },
+  "test/runtime-worker-file-effect.test.mjs": {
+    platforms: ["darwin", "linux"],
+    tests: [
+      "real image bridge distinguishes create, edit, mode and delete with exact exit evidence",
+      "real image preflight is nonmutating and a create conflict requires exact no-write retry evidence",
+      "real initial prepublication proof binds the exact native request and never reclassifies an existing intent",
+      "real native no-write evidence permits only an exact linked retry after basis restoration",
+      "real verified native bridge edits and inspects a synthetic file without replay",
+    ],
+  },
+};
+
+test("every test declared as skipped for another operating system is on the ledger's list for that system, and no list names another", () => {
+  const files = fs
+    .readdirSync(path.join(root, "test"))
+    .filter((name) => name.endsWith(".test.mjs"))
+    .sort()
+    .map((name) => `test/${name}`);
+  for (const file of files) {
+    // A skip in a body: an other-os literal, the helper that writes one, or a variable, whose class cannot be read here.
+    const decided =
+      fs.readFileSync(path.join(root, file), "utf8").match(/\.skip\(\s*(?:["'`]other-os: |skipReason\.otherOperatingSystem\(|[\w$]+\s*\))/g) ?? [];
+    assert.equal(decided.length, BODY_DECIDED_SKIPS[file]?.tests.length ?? 0, `${file}: declare an other-os skip in the test's options, not in its body`);
+  }
+  // The files load without the runner's fixtures: a gate asks for the operating system first.
+  const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(?:LODE|HEAD)_AGENT_/i.test(name)));
+  const ledger = readLedger();
+  const moved = [];
+  for (const platform of Object.keys(ledger.skips)) {
+    const child = spawnSync(process.execPath, ["test/helpers/declared-skips.mjs", platform, ...files], {
+      cwd: root,
+      env,
+      encoding: "utf8",
+      windowsHide: true,
+      timeout: 120_000,
+      maxBuffer: 16 * 1024 * 1024,
+    });
+    assert.equal(child.status, 0, child.stderr);
+    const { declared, failed } = JSON.parse(child.stdout.slice(child.stdout.lastIndexOf("\n") + 1));
+    assert.deepEqual(failed, [], `every test file loads as on ${platform}`);
+    const expected = declared.filter(({ skip }) => /^other-os: /.test(skip)).map(({ file, test }) => `${file} > ${test}`);
+    for (const [file, { platforms, tests }] of Object.entries(BODY_DECIDED_SKIPS)) {
+      if (platforms.includes(platform)) expected.push(...tests.map((name) => `${file} > ${name}`));
+    }
+    const { problems } = checkSkips({
+      records: expected.map((name) => ({
+        kind: "skip",
+        file: name.slice(0, name.indexOf(" > ")),
+        test: name.slice(name.indexOf(" > ") + 3),
+        reason: "other-os: declared",
+      })),
+      ledger: { classes: { "other-os": ledger.classes["other-os"] }, skips: ledger.skips },
+      platform,
+      fullRun: true,
+    });
+    moved.push(...problems);
+  }
+  assert.deepEqual(
+    moved,
+    [],
+    `In the "other-os" lists of test/fixtures/skip-ledger.json add what is now skipped and remove what is no longer skipped:\n${moved.join("\n")}`,
+  );
+});
+
 test("skip checks: R1 reason, R2 declared class, R3 Windows native fixture, R4 pinned lists in a full run only, H host-limit in CI", () => {
   const ledger = {
     classes: {
@@ -407,6 +481,77 @@ test("parent", async (t) => { await t.test("child", sleep); });
   assert.match(todo.stderr, /T: test\/todo\.test\.mjs > later: todo test/);
 });
 
+test("the runner fails the test that leaves a LODE_AGENT_ or HEAD_AGENT_ variable changed, names it without a value, and puts the variable back", (t) => {
+  const box = runnerSandbox(t);
+  box.write(
+    "leaky.test.mjs",
+    `import test from "node:test";
+import assert from "node:assert/strict";
+const root = "HEAD_AGENT_OPERATIONAL_STATE_ROOT", probe = "LODE_AGENT_PROBE", supplied = "LODE_AGENT_FILE_EFFECT_FIXTURE_ROOT";
+const fixture = (t, value) => {
+  const before = process.env[root];
+  process.env[root] = value;
+  t.after(() => { if (before === undefined) delete process.env[root]; else process.env[root] = before; });
+};
+test("cleans up in t.after", (t) => fixture(t, "value-one"));
+test("two fixtures restore in the wrong order", (t) => { fixture(t, "value-one"); fixture(t, "value-two"); });
+test("the next test does not see it", () => { assert.equal(process.env[root], undefined); });
+test("removes a supplied variable", () => { delete process.env[supplied]; });
+test("the supplied variable is back", () => { assert.ok(process.env[supplied]); });
+test("skips itself after a change", (t) => { process.env[probe] = "value-three"; t.skip("opt-in: never"); });
+test("a parent cleans up for its subtests", async (t) => {
+  t.after(() => { delete process.env[probe]; });
+  await t.test("sets", () => { process.env[probe] = "value-four"; });
+  await t.test("reads", () => { assert.equal(process.env[probe], "value-four"); });
+});
+test("fails on its own and leaks", () => { process.env[probe] = "value-five"; throw new Error("its own failure"); });
+test("other variables are not compared", () => { process.env.SOMETHING_ELSE = "value-six"; });
+`,
+  );
+  const leaky = box.run(["test/leaky.test.mjs"]);
+  assert.equal(leaky.status, 1, leaky.stderr + leaky.stdout);
+  assert.deepEqual(
+    leaky.stdout.split(/\r?\n/).filter((line) => line.startsWith("not ok")),
+    [
+      "not ok 2 - two fixtures restore in the wrong order",
+      "not ok 4 - removes a supplied variable",
+      "not ok 6 - skips itself after a change # SKIP opt-in: never",
+      "not ok 8 - fails on its own and leaks",
+    ],
+  );
+  const named = (test, change) => `TEST_ENVIRONMENT_CHANGED: test/leaky.test.mjs > ${test} left these variables changed: ${change}.`;
+  for (const line of [
+    named("two fixtures restore in the wrong order", "HEAD_AGENT_OPERATIONAL_STATE_ROOT (set)"),
+    named("removes a supplied variable", "LODE_AGENT_FILE_EFFECT_FIXTURE_ROOT (removed)"),
+    named("skips itself after a change", "LODE_AGENT_PROBE (set)"),
+  ]) {
+    assert.ok(leaky.stdout.includes(line), line);
+    assert.ok(leaky.stderr.includes(line), `named again at the end: ${line}`);
+  }
+  assert.match(leaky.stdout, /error: 'its own failure'/, "the leak does not hide a test's own failure");
+  assert.ok(leaky.stdout.includes(`# ${named("fails on its own and leaks", "LODE_AGENT_PROBE (set)")}`));
+  assert.doesNotMatch(leaky.stdout + leaky.stderr, /value-/, "no value is printed");
+
+  // node does not fail the run for a leaking test that skipped itself; the runner does.
+  box.write("asleep.test.mjs", 'import test from "node:test";\ntest("asleep", (t) => { process.env.LODE_AGENT_PROBE = "1"; t.skip("opt-in: never"); });\n');
+  assert.equal(box.run(["test/asleep.test.mjs"]).status, 1);
+
+  box.write(
+    "late.test.mjs",
+    `import test, { before, describe } from "node:test";
+describe("suite", () => { before(() => { process.env.LODE_AGENT_PROBE = "1"; }); test("inner", () => {}); });
+test("first after the suite", () => { if (process.env.LODE_AGENT_PROBE) throw new Error("sees it"); });
+`,
+  );
+  const late = box.run(["test/late.test.mjs"]);
+  assert.equal(late.status, 1, late.stderr + late.stdout);
+  assert.match(late.stdout, /^ok 2 - first after the suite$/m);
+  assert.match(
+    late.stderr,
+    /TEST_ENVIRONMENT_CHANGED: variables changed outside a test: LODE_AGENT_PROBE \(set\) after .* and before test\/late\.test\.mjs > first after the suite started\./,
+  );
+});
+
 test("in CI the runner fails a run on a host-limit skip and names it; outside CI it only counts it", (t) => {
   const box = runnerSandbox(t);
   box.write("limited.test.mjs", 'import test from "node:test";\ntest("linked", { skip: "host-limit: cannot create a directory link here" }, () => {});\n');
@@ -425,8 +570,8 @@ test("in CI the runner fails a run on a host-limit skip and names it; outside CI
   );
 });
 
-test("without Go on Windows the runner names the test fixtures it cannot supply and excuses only skips that name them", (t) => {
-  if (process.platform !== "win32") return t.skip("other-os: the owner-crash and terminal-hold test fixtures exist only on Windows");
+const windowsFixturesOnly = { skip: process.platform !== "win32" && "other-os: the owner-crash and terminal-hold test fixtures exist only on Windows" };
+test("without Go on Windows the runner names the test fixtures it cannot supply and excuses only skips that name them", windowsFixturesOnly, (t) => {
   const box = runnerSandbox(t);
   box.write(
     "unsupplied.test.mjs",

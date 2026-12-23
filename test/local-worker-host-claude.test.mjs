@@ -109,6 +109,11 @@ const value = (response) => {
   return response.result.structuredContent ?? JSON.parse(response.result.content[0].text);
 };
 
+// Hooks added with t.after run in the order they were added. When one test builds
+// two fixtures, each must therefore put back the value from before the first one,
+// not the value it found.
+const stateRootBeforeTest = new WeakMap();
+
 async function fixture(t, { help = CLAUDE_HELP } = {}) {
   const parent = fs.realpathSync(process.env.HEAD_AGENT_TEST_TMP || os.tmpdir());
   const container = fs.mkdtempSync(path.join(parent, "head-local-worker-claude-"));
@@ -140,10 +145,13 @@ async function fixture(t, { help = CLAUDE_HELP } = {}) {
         surface: isManagedMutation(name) ? "managed-maintenance" : "ordinary",
       }),
     );
-  const previous = process.env.HEAD_AGENT_OPERATIONAL_STATE_ROOT;
+  if (!stateRootBeforeTest.has(t)) stateRootBeforeTest.set(t, process.env.HEAD_AGENT_OPERATIONAL_STATE_ROOT);
+  const previous = stateRootBeforeTest.get(t);
   process.env.HEAD_AGENT_OPERATIONAL_STATE_ROOT = operational;
   const prepared = [];
   t.after(async () => {
+    // This fixture's jobs are recorded under its own state root, whichever fixture was built last.
+    process.env.HEAD_AGENT_OPERATIONAL_STATE_ROOT = operational;
     for (const member of prepared) {
       const input = { root, authorizationId: member.authorizationId };
       try {

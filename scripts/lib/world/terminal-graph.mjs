@@ -1,6 +1,8 @@
 // Presentation only: consumes the already selected graph/A explanation. No
 // readers, traversal, state, model calls, color or effect controls belong here.
 import { organizeSelectedWorkBodies, workBodyTuples } from "../session/session-work-body-organization.mjs";
+import { USER_DECISION_LABELS } from "../storage/user-decision-record.mjs";
+import { isDecisionNode, decisionTextEntries } from "./project-graph-user-decisions.mjs";
 export function terminalColumns(value) {
   const width = Number(value ?? process.stdout.columns ?? process.env.COLUMNS ?? 88);
   return Number.isFinite(width) ? Math.max(16, Math.min(240, Math.floor(width))) : 88;
@@ -237,6 +239,22 @@ export function formatTerminalGraph(value, { columns, diagnostics = false } = {}
       block("Unverified direction-shaped fields (not user direction)", JSON.stringify(node.directionEvidence, null, 2));
     if (node.activeRunId) block("Retained Run reference (not live execution)", ref(node.activeRunId));
     if (node.pendingReview) block("Recorded pending review", ref(node.pendingReview));
+    if (isDecisionNode(node)) {
+      row(
+        node.subtype === "UserDecisionRequest"
+          ? "  A question recorded for the user; not an answer and no permission."
+          : `  Recorded about a request for the user's decision: ${inline(node.decisionKind)}.`,
+      );
+      if (USER_DECISION_LABELS[node.sessionRoute]) row(`  ${USER_DECISION_LABELS[node.sessionRoute]}`);
+      for (const { label, text } of decisionTextEntries(node.decisionContent)) block(label, text);
+      for (const work of node.decisionContent?.waitingWork || []) block("Waits on this request", work.todoId);
+      const left = node.decisionContentCoverage;
+      if (left?.included === false)
+        block(
+          "Record left out of this answer",
+          `${node.nodeId}, ${left.totalCharacters} characters. State of the request: ${left.requestState}. ${left.action}`,
+        );
+    }
     for (const field of ["statement", "description", "rationale", "assessment", "outcome", "purpose"])
       if (typeof node[field] === "string" && node[field]) block(field, node[field]);
     if (!node.workContent && !node.directionEvidence && node.excerpt) block("Selected excerpt", node.excerpt);

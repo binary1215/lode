@@ -30,6 +30,21 @@ The file opens on **Status**. Tabs next to it switch, without loading anything, 
   one (Session work references record none today, so the reader says so and opens
   on the first page). Control characters and bidirectional marks in any shown text
   appear as `\uXXXX` instead of taking effect.
+  When the copy holds requests for the user's decision, a section **Waiting for the
+  user's decision** stands before the Session list. For each open request it shows the
+  question, whether it was put to the user, whether it is an ordinary or a protected
+  decision, why it matters now, the options, the recommendation (marked as advice), the
+  session that raised it and the one it was raised to, how long it has waited as of the
+  copy, the tasks that wait for it and what goes on meanwhile. When its records disagree,
+  as after merging two copies of a Project, all of them are shown and none is taken as
+  the answer.
+  Closed requests are in a folded list below it: the user's words in full as the
+  recording conversation wrote them down, an answer of the coordinating conversation
+  marked as not the user's, the reason a request was withdrawn, or the newer request that
+  replaced it. A closed protected request says that the record decides nothing. Requests
+  that could not be read are counted, and no state is guessed for them. When a work
+  record of a session could not be read, its tasks are marked as possibly older. None of this
+  changes the counts or a pending item. Without a request neither part is there.
 - **Product graph** reads the existing [product graph](product-graph-usage.md)
   build; the export never builds it. The first block says when `graph.json` was
   written (the file's time), whether the build is still the source as it is now, the
