@@ -35,6 +35,8 @@ export function hostNotRecordedText(recorded, host) {
 
 // What a resume that named a Host to add did with the list.
 export function runtimeAdditionText({ runtime, status, runtimes }) {
+  if (status === "not-added")
+    return `Host not added: ${hostNames([runtime])}. This call ended before that step; resolve what it reports, then add the Host again.`;
   return status === "added"
     ? `Host added: ${hostNames([runtime])}. This Project is now set up for ${hostNames(runtimes)}.`
     : `${hostNames([runtime])} was already on this Project's Host list; no Host was added.`;

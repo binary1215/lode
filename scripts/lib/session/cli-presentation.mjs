@@ -141,6 +141,7 @@ export function formatHelp(value) {
 
 function formatUnavailableSession(value, { doctor = false } = {}) {
   const lines = ["Lode Session selection is unavailable; independent work can continue.", "Selected Session, Run and recovery: unavailable (not inspected)."];
+  if (value.runtimeAddition) lines.push(runtimeAdditionText(value.runtimeAddition));
   if (value.project) lines.push(`Project identity: ${compactText(value.project.projectId, 160)} (verified; readiness not assessed)`);
   const direction = value.currentProjectDirection;
   if (direction) {

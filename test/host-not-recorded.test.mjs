@@ -301,6 +301,134 @@ test("what could fail after the Host was added is refused or read before", async
   assert.deepEqual(changed(before, files(root)), []);
 });
 
+// A record that is damaged is known before the write; a read that fails only
+// afterwards leaves the Host added, and the answer says both.
+test("an addition is refused with nothing written, or answers that the Host was added", async (t) => {
+  const root = project(t, ["codex"]),
+    directory = path.join(root, ".lode/project-direction"),
+    before = files(root);
+  fs.mkdirSync(directory);
+  fs.writeFileSync(path.join(directory, "current.json"), "{");
+  const damaged = files(root);
+  for (let turn = 0; turn < 2; turn += 1) await assert.rejects(add(root, "claude"), { code: "INVALID_PROJECT_DIRECTION" });
+  assert.deepEqual(changed(damaged, files(root)), []);
+  fs.rmSync(directory, { recursive: true });
+  // After the first change to the Project's records, the first and the last read of
+  // each file fail once. The run with nothing failing lists those reads.
+  const read = fs.readFileSync,
+    put = fs.renameSync,
+    projectFile = path.join(root, ".lode/project.json"),
+    outcomes = { refused: 0, added: 0, unread: 0 };
+  const turns = [-1];
+  for (const failing of turns) {
+    const seen = [];
+    let written = false;
+    t.mock.method(fs, "renameSync", (from, to) => {
+      put(from, to);
+      if (path.resolve(String(to)) === projectFile) written = true;
+    });
+    t.mock.method(fs, "readFileSync", (file, ...rest) => {
+      if (written && String(file).startsWith(path.join(root, ".lode")) && seen.push(String(file)) - 1 === failing)
+        throw Object.assign(new Error("synthetic"), { code: "EIO" });
+      return read(file, ...rest);
+    });
+    const result = await add(root, "claude").catch((error) => error);
+    t.mock.restoreAll();
+    if (failing < 0) turns.push(...new Set([...new Set(seen)].flatMap((file) => [seen.indexOf(file), seen.lastIndexOf(file)])));
+    if (result instanceof Error) {
+      assert.deepEqual(changed(before, files(root)), [], `read ${failing}: ${result.message}`);
+      outcomes.refused += 1;
+      continue;
+    }
+    assert.deepEqual(result.runtimeAddition, { runtime: "claude", status: "added", runtimes: ["claude", "codex"] });
+    assert.deepEqual(projectJson(root).runtimes, ["claude", "codex"]);
+    assert.equal(inspectProject(root).status, "ready");
+    outcomes.added += 1;
+    if (result.unread) {
+      outcomes.unread += 1;
+      const text = formatCliResult("resume", result);
+      assert.match(text, /^Host added: Claude Code\./m);
+      assert.match(text, /do not add it again\. Read the Project status: it could not be read after the change/);
+    }
+    for (const name of Object.keys(files(root))) if (!Object.hasOwn(before, name)) fs.rmSync(path.join(root, name));
+    for (const [name, bytes] of Object.entries(before)) fs.writeFileSync(path.join(root, name), bytes, "latin1");
+    assert.deepEqual(changed(before, files(root)), []);
+  }
+  for (const [name, count] of Object.entries(outcomes)) assert(count > 0, `${name}: ${JSON.stringify(outcomes)}`);
+});
+
+// By reader: whatever this function reads after the first change cannot be read.
+// A reader with an answer of its own says it there; a missing index is only a cache.
+for (const [reader, expected, named] of [
+  ["convergeProjectInstallation", "refused"],
+  ["noteProjectGraphChange", "complete"],
+  ["readProjectDirectionView", "unread", (result) => result.unread.reasonCode === "INVALID_PROJECT_DIRECTION"],
+  ["inspectStorageReaderCompatibility", "complete", (result) => result.readiness.storage.layers.every((layer) => layer.reasonCode === "EIO")],
+  ["inspectRecoveryCheckpointDiagnosis", "complete", (result) => result.readiness.recovery.reasonCode === "EIO"],
+  ["opencodeConnection", "complete", (result) => result.opencodeConnection.reasonCode === "EIO"],
+])
+  test(`adding a Host when ${reader} cannot read afterwards is ${expected}`, async (t) => {
+    const root = project(t, ["codex"]),
+      direction = { goal: "g", constraints: [], decisions: [], cancelledActions: [] },
+      params = { name: "lode_project_direction_update", arguments: { project_root: root, direction } };
+    assert.equal((await dispatch({ jsonrpc: "2.0", id: 1, method: "tools/call", params })).error, undefined);
+    await runCommand(["checkpoint", root, "--summary", "s", "--next", "n"]);
+    fs.writeFileSync(path.join(root, "opencode.json"), "{}\n");
+    fs.rmSync(path.join(root, ".lode/graph-discovery/index.json"), { force: true });
+    const before = files(root),
+      depth = Error.stackTraceLimit,
+      put = fs.renameSync;
+    let written = false,
+      failed = 0;
+    t.after(() => (Error.stackTraceLimit = depth));
+    Error.stackTraceLimit = 100;
+    t.mock.method(fs, "renameSync", (from, to) => {
+      put(from, to);
+      if (path.resolve(String(to)) === path.join(root, ".lode/project.json")) written = true;
+    });
+    for (const name of ["readFileSync", "lstatSync", "readdirSync", "openSync"]) {
+      const real = fs[name];
+      t.mock.method(fs, name, (file, ...rest) => {
+        // While a refused addition is taken back, the files can be read again.
+        if (written && !(expected === "refused" && failed) && new Error().stack.includes(` ${reader} `)) {
+          failed += 1;
+          throw Object.assign(new Error("synthetic"), { code: "EIO" });
+        }
+        return real(file, ...rest);
+      });
+    }
+    const result = await add(root, "opencode").catch((error) => error);
+    t.mock.restoreAll();
+    Error.stackTraceLimit = depth;
+    assert(failed > 0, "the reader was reached after the first change");
+    if (expected === "refused") {
+      assert(result instanceof Error);
+      assert.deepEqual(changed(before, files(root)), []);
+      return;
+    }
+    assert(!(result instanceof Error), result.stack);
+    assert.deepEqual([result.runtimeAddition.status, projectJson(root).runtimes], ["added", ["codex", "opencode"]]);
+    if (named) assert(named(result), "what could not be read is named");
+    assert.equal(Object.hasOwn(result, "unread"), expected === "unread");
+  });
+
+test("an answer that ends before the addition says that no Host was added", async (t) => {
+  const base = fs.realpathSync(fs.mkdtempSync(path.join(pluginRoot, ".qa-host-session-")));
+  t.after(() => fs.rmSync(base, { recursive: true, force: true }));
+  const [from, root] = [path.join(base, "before"), path.join(base, "moved")];
+  fs.mkdirSync(from);
+  initializeProject({ root: from, pluginRoot, runtimes: ["codex"], writeRootInstructionFiles: false });
+  fs.renameSync(from, root);
+  const resolveContext = async () => {
+      throw Object.assign(new Error("synthetic"), { code: "SESSION_CONTEXT_UNAVAILABLE" });
+    },
+    result = await add(root, "claude", { projectSessionRoute: { resolveContext } });
+  assert.deepEqual([result.status, result.projectLocation.status], ["session_selection_unresolved", "relocated"]);
+  assert.deepEqual(result.runtimeAddition, { runtime: "claude", status: "not-added" });
+  assert.deepEqual(projectJson(root).runtimes, ["codex"]);
+  assert.match(formatCliResult("resume", result), /^Host not added: Claude Code\. .*then add the Host again\.$/m);
+});
+
 test("a refusal after the call adopted a moved folder says that the folder was adopted", async (t) => {
   const base = fs.realpathSync(fs.mkdtempSync(path.join(pluginRoot, ".qa-host-adopted-")));
   t.after(() => fs.rmSync(base, { recursive: true, force: true }));
@@ -313,35 +441,45 @@ test("a refusal after the call adopted a moved folder says that the folder was a
       return to;
     },
     adopted = /Before this, the call adopted this folder for the Project, and that stays\.$/,
-    byCli = async (root, ...rest) => (await runCommand(["resume", root, ...rest]).catch((error) => error)).message,
+    byCli = (root, ...rest) => runCommand(["resume", root, ...rest]).catch((error) => error),
     byTool = async (root, more) => {
       const params = { name: "lode_project_initialize_or_resume", arguments: { project_root: root, ...more } };
-      return (await dispatch({ jsonrpc: "2.0", id: 1, method: "tools/call", params })).error?.message;
+      return (await dispatch({ jsonrpc: "2.0", id: 1, method: "tools/call", params })).error;
     };
   for (const [name, refused] of [
     ["cli", (root) => byCli(root, "--profile", "product")],
     ["tool", (root) => byTool(root, { profile: "product" })],
   ]) {
     const root = move(name),
-      first = await refused(root);
+      first = (await refused(root)).message;
     assert.match(first, adopted);
     assert.equal(projectJson(root).projectRoot, root);
-    const second = await refused(root);
+    const second = (await refused(root)).message;
     assert.doesNotMatch(second, adopted, "nothing was adopted in this call");
     assert(first.startsWith(second), "the reason itself is unchanged");
   }
-  // What the arguments alone decide is refused before the folder is adopted.
+  // What the arguments and the recorded Hosts decide is refused before the folder is adopted.
   const untouched = move("untouched"),
     before = files(untouched);
-  for (const rest of [
-    ["--add-runtime", "claude", "--profile", "product"],
-    ["--add-runtime", "claude", "--instruction-integration", "link"],
-    ["--add-runtime", "cursor"],
-    ["--add-runtime", "claude", "--runtime", "opencode"],
-  ]) {
-    assert.doesNotMatch(await byCli(untouched, ...rest), adopted);
-    assert.deepEqual(changed(before, files(untouched)), [], rest.join(" "));
-  }
+  for (const [code, more, ...rest] of [
+    ["PROJECT_RUNTIME_ADDITION_SEPARATE", { add_runtime: "claude", profile: "product" }, "--add-runtime", "claude", "--profile", "product"],
+    ...["link", "preserve"].map((choice) => [
+      "PROJECT_RUNTIME_ADDITION_SEPARATE",
+      { add_runtime: "claude", instruction_integration: choice },
+      ...["--add-runtime", "claude", "--instruction-integration", choice],
+    ]),
+    ["UNSUPPORTED_RUNTIME", { add_runtime: "cursor" }, "--add-runtime", "cursor"],
+    ["PROJECT_RUNTIME_MISMATCH", { add_runtime: "claude", runtimes: ["opencode"] }, "--add-runtime", "claude", "--runtime", "opencode"],
+  ])
+    for (const refusal of [await byCli(untouched, ...rest), await byTool(untouched, more)]) {
+      assert.equal(
+        refusal.code === code || refusal.data?.reasonCode === code || refusal.data?.code === code,
+        true,
+        `${rest.join(" ")}: ${JSON.stringify(refusal)}`,
+      );
+      assert.doesNotMatch(refusal.message, adopted);
+      assert.deepEqual(changed(before, files(untouched)), [], rest.join(" "));
+    }
 });
 
 test("a refused or failed addition changes nothing", async (t) => {
@@ -358,6 +496,8 @@ test("a refused or failed addition changes nothing", async (t) => {
   await assert.rejects(add(empty, "claude"), { code: "NOT_INITIALIZED" });
   assert.deepEqual(fs.readdirSync(empty), []);
   // The manifest cannot be written: what was written before it is taken back.
+  // Lode's own ignore file is missing: a failed addition does not create it either.
+  fs.rmSync(path.join(root, ".lode/.gitignore"));
   const write = fs.renameSync,
     manifest = path.join(root, ".lode/generated/manifest.json");
   let failed = false;

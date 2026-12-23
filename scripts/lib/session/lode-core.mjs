@@ -554,7 +554,6 @@ export function convergeProjectInstallation({
   // preflight. No existing pure refusal can leave a P5 pending selection.
   if (onValidatedSessionSelection)
     onValidatedSessionSelection({ root: projectRoot, projectId: inspected.project.projectId, sessionId: inspected.state.sessionId });
-  const generatedIgnore = ensureProjectStorageIgnore({ root: projectRoot, storage });
   if (manifest.pluginRoot === canonicalPluginRoot && manifest.packageVersion === packageVersion && !additions.size && !added) {
     return {
       status: "current",
@@ -562,7 +561,7 @@ export function convergeProjectInstallation({
       sessionId: inspected.state.sessionId,
       pluginRootChanged: false,
       updatedManagedFiles: [],
-      generatedIgnore,
+      generatedIgnore: ensureProjectStorageIgnore({ root: projectRoot, storage }),
       ...runtimeAddition,
     };
   }
@@ -601,6 +600,7 @@ export function convergeProjectInstallation({
   const manifestBefore = fs.readFileSync(manifestFile);
   const published = new Map();
   const created = new Map();
+  let converged;
   try {
     for (const [relative, content] of additions) {
       const file = path.join(projectRoot, relative);
@@ -619,12 +619,13 @@ export function convergeProjectInstallation({
         afterBytes = Buffer.from(content);
       const expected = manifest.managed.find((item) => item.path === relative);
       if (sha256(beforeBytes) !== expected.sha256) fail(`Installation projection changed: ${relative}`, "PROJECT_NOT_READY");
+      // Noted first: the write can still fail after the file is in place.
+      published.set(file, { before: beforeBytes, after: afterBytes });
       atomicWriteArtifact(file, afterBytes, {
         beforePublish() {
           if (!fs.readFileSync(file).equals(beforeBytes)) fail(`Installation projection changed: ${relative}`, "PROJECT_NOT_READY");
         },
       });
-      published.set(file, { before: beforeBytes, after: afterBytes });
     }
     for (const [file, change] of published) {
       if (!fs.readFileSync(file).equals(change.after)) fail("Installation projection changed after publication.", "MANAGED_PROJECTION_CHANGED_AFTER_WRITE");
@@ -639,17 +640,21 @@ export function convergeProjectInstallation({
       }
     }
     const manifestAfter = Buffer.from(json({ ...manifest, generatedAt: now(), pluginRoot: canonicalPluginRoot, packageVersion, managed }));
+    published.set(manifestFile, { before: manifestBefore, after: manifestAfter });
     atomicWriteArtifact(manifestFile, manifestAfter, {
       beforePublish() {
         if (!fs.readFileSync(manifestFile).equals(manifestBefore)) fail("Installation manifest changed.", "PROJECT_NOT_READY");
       },
     });
-    published.set(manifestFile, { before: manifestBefore, after: manifestAfter });
+    converged = inspectProject(projectRoot);
+    if (converged.status !== "ready") fail("Installation convergence did not produce a ready project.", "INSTALLATION_CONVERGENCE_FAILED");
   } catch (error) {
     // Roll back only our exact after state. A later user edit is not our stage.
     for (const [file, change] of [...published.entries()].reverse()) {
       try {
-        if (!fs.readFileSync(file).equals(change.after)) {
+        const current = fs.readFileSync(file);
+        if (current.equals(change.before)) continue;
+        if (!current.equals(change.after)) {
           error.projectionCleanup = { code: "MANAGED_PROJECTION_CHANGED_AFTER_WRITE", preservedPath: file };
           continue;
         }
@@ -675,8 +680,6 @@ export function convergeProjectInstallation({
       }
     throw error;
   }
-  const converged = inspectProject(projectRoot);
-  if (converged.status !== "ready") fail("Installation convergence did not produce a ready project.", "INSTALLATION_CONVERGENCE_FAILED");
   return {
     status: "converged",
     projectId: converged.project.projectId,
@@ -684,7 +687,7 @@ export function convergeProjectInstallation({
     pluginRootChanged: manifest.pluginRoot !== canonicalPluginRoot,
     packageVersionChanged,
     updatedManagedFiles: [...new Set([...replacements.keys(), ...additions.keys()])].sort(),
-    generatedIgnore,
+    generatedIgnore: ensureProjectStorageIgnore({ root: projectRoot, storage }),
     ...runtimeAddition,
   };
 }
