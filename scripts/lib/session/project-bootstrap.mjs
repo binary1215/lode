@@ -986,7 +986,44 @@ function bootstrapResponse({ root, profile, before, installation, onboardingActi
   };
 }
 
+// The answer after a Host was added, when what it describes can no longer be read.
+// The write checked the Project itself, so only the rest is not known.
+function additionAnswer({ root, profile, installation, error }) {
+  return withExperienceProjections({
+    kind: "LodeProjectExperienceProjection",
+    protocolVersion: PROJECT_BOOTSTRAP_PROTOCOL_VERSION,
+    status: "core_ready",
+    projectRoot: fs.realpathSync(path.resolve(root)),
+    profile,
+    projectAction: "resumed",
+    installationAction: installation.status,
+    runtimeAddition: installation.runtimeAddition,
+    ...(installation.location ? { projectLocation: installation.location } : {}),
+    ...(installation.byteRepair ? { byteRepair: installation.byteRepair } : {}),
+    unread: { reasonCode: error.code || "PROJECT_STATUS_UNAVAILABLE", message: error.message },
+    readiness: {
+      core: { state: "ready" },
+      product: { state: "not-inspected" },
+      context: { state: "not-inspected" },
+      recovery: { state: "not-inspected", directionRestored: false, headActionRequired: false },
+    },
+    nextAction: {
+      id: "read_project_status",
+      summary: `The Host was added; do not add it again. Read the Project status: it could not be read after the change (${error.message}).`,
+      entrypoint: { cli: "status", tool: "lode_project_status" },
+    },
+    authority: { plane: "P4", advisoryOnly: true, persisted: false, mutatesProject: false, grantsAuthorization: false, writesRecoveryDirection: false },
+  });
+}
+
 export async function initializeOrResumeProject(options = {}) {
+  const runtime = addedRuntimeName(options.addRuntime),
+    answer = await initializeOrResume({ ...options, addRuntime: runtime });
+  // Some answers end the call before a named Host is added, and are no error.
+  return runtime && !answer.runtimeAddition ? { ...answer, runtimeAddition: { runtime, status: "not-added" } } : answer;
+}
+
+async function initializeOrResume(options) {
   const {
     root = ".",
     pluginRoot,
@@ -996,9 +1033,9 @@ export async function initializeOrResumeProject(options = {}) {
     instructionIntegration = null,
     projectSessionRoute = null,
     copiedProject = null,
+    addRuntime,
     writeRootInstructionFiles = false,
   } = options;
-  const addRuntime = addedRuntimeName(options.addRuntime);
   validateInstructionIntegration(instructionIntegration);
   const profile = validateProfile(requestedProfile);
   if (addRuntime && (profile !== "core" || instructionIntegration != null))
@@ -1053,7 +1090,7 @@ export async function initializeOrResumeProject(options = {}) {
   if (location && byteRepair) location.byteRepair = byteRepair;
   const operation = async () => {
     try {
-      return await initializeOrResumeCurrentProject({ ...options, addRuntime, root, profile, onboardingInput, location, byteRepair });
+      return await initializeOrResumeCurrentProject({ ...options, root, profile, onboardingInput, location, byteRepair });
     } catch (error) {
       // What follows the adoption can still be refused; the folder stays adopted.
       if (location) error.message += " Before this, the call adopted this folder for the Project, and that stays.";
@@ -1115,9 +1152,14 @@ async function initializeOrResumeCurrentProject({
       updatedManagedFiles: [],
     };
   } else {
-    // What the answer needs is read once before the Host is added, so that a Project
+    // The answer is put together once before the Host is added, so that a Project
     // that cannot be described is refused with nothing written.
-    if (addRuntime && before.status === "ready") onboardingSummary(await inspectOptionalOnboarding({ root }));
+    if (addRuntime && before.status === "ready") {
+      const inspected = await inspectOptionalOnboarding({ root }),
+        project = { ...before.project, runtimes: [...new Set([...before.project.runtimes, addRuntime])] };
+      onboardingSummary(inspected);
+      projectExperience({ ...before, project }, inspected);
+    }
     initialization = {
       status: "resumed-existing-project",
       project: before.project,
@@ -1143,24 +1185,29 @@ async function initializeOrResumeCurrentProject({
   // inventories are refreshed by actual record writers or explicit indexing;
   // unchanged resume must not create a new derived generation after view loss.
   if (!fs.existsSync(path.join(root, projectGraphIndexPath(initialization.storage ?? before.storage)))) noteProjectGraphChange(root);
-  let current = profile === "core" ? await inspectOptionalOnboarding({ root }) : await inspectOnboarding({ root });
-  if (profile === "core") {
-    const productGovernanceActivated = !WITHOUT_PRODUCT_GOVERNANCE.includes(current.status);
-    return bootstrapResponse({
-      root,
-      profile,
-      onboardingAction:
-        current.status === "not_transferred"
-          ? "optional-state-outside-transfer-scope"
-          : productGovernanceActivated
-            ? "preserved-existing-state"
-            : "not-activated",
-      inputDisposition: "not-applicable",
-      before,
-      installation,
-      inspected: current,
-    });
-  }
+  if (profile === "core")
+    try {
+      const inspected = await inspectOptionalOnboarding({ root });
+      const productGovernanceActivated = !WITHOUT_PRODUCT_GOVERNANCE.includes(inspected.status);
+      return bootstrapResponse({
+        root,
+        profile,
+        onboardingAction:
+          inspected.status === "not_transferred"
+            ? "optional-state-outside-transfer-scope"
+            : productGovernanceActivated
+              ? "preserved-existing-state"
+              : "not-activated",
+        inputDisposition: "not-applicable",
+        before,
+        installation,
+        inspected,
+      });
+    } catch (error) {
+      if (installation.runtimeAddition?.status !== "added") throw error;
+      return additionAnswer({ root, profile, installation, error });
+    }
+  let current = await inspectOnboarding({ root });
 
   let onboardingAction;
   if (
