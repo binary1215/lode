@@ -1622,14 +1622,14 @@ const REFRESH_DRIFT = Object.freeze({
 });
 const refreshDrift = (receipt) => (receipt?.executionDrift?.driftDetected ? REFRESH_DRIFT[receipt.executionDrift.status] : null);
 
-// The structured content holds the receipt; receiptCoverage counts its paths when they are too many to list.
-function formatWorldRefresh({ status, nextStep, files, worldModel, receipt, receiptCoverage, documents }) {
+// The structured content holds the receipt; leftOut counts its paths when they are too many to list.
+function formatWorldRefresh({ status, nextStep, files, worldModel, receipt, leftOut, documents }) {
   const lines = [`World: ${status}. ${nextStep}`];
   if (files) lines.push(`Files analyzed: ${files.analyzed}; reused: ${files.reused}; removed: ${files.removed}.`);
   if (worldModel) lines.push(`World snapshot: ${worldModel.worldModelId}`);
   if (receipt) lines.push(`Refresh receipt: ${receipt.refreshReceiptId}`);
-  if (receiptCoverage) {
-    const { added, changed, removed } = receiptCoverage.changedPaths;
+  if (leftOut) {
+    const { added, changed, removed } = leftOut.changedPaths;
     lines.push(`Paths added: ${added}; changed: ${changed}; removed: ${removed}. They are too many to list here.`);
   }
   if (refreshDrift(receipt)) lines.push(refreshDrift(receipt));
@@ -2006,11 +2006,11 @@ function formatWorldSummary(command, value) {
         }${paths.length > 6 ? `; ${paths.length - 6} more in --json` : ""}`,
       );
     }
-  const coverage = value?.receiptCoverage;
-  if (coverage) {
-    for (const [key, count] of Object.entries(coverage.changedPaths)) fact(`Recorded refresh source ${key}`, count);
+  const leftOut = value?.leftOut;
+  if (leftOut) {
+    for (const [key, count] of Object.entries(leftOut.changedPaths)) fact(`Recorded refresh source ${key}`, count);
     lines.push(
-      `The changed paths are too many for this answer. Read them: lode-agent world-refresh-read "<project>" --receipt "${coverage.refreshReceiptId}" --json`,
+      `The changed paths are too many for this answer. Read them: lode-agent world-refresh-read "<project>" --receipt "${leftOut.refreshReceiptId}" --json`,
     );
   }
   const flags = Object.entries(value?.changes || {})

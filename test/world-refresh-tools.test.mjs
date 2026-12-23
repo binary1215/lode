@@ -78,14 +78,14 @@ test("the command line says in words that a refresh is running", () => {
 });
 
 test("the text answers count the paths a receipt leaves out and name a Run that kept its inputs", () => {
-  const receiptCoverage = { refreshReceiptId: "refresh-receipt-1", changedPaths: { added: 3, changed: 2, removed: 1 } };
+  const leftOut = { refreshReceiptId: "refresh-receipt-1", changedPaths: { added: 3, changed: 2, removed: 1 } };
   const receipt = { refreshReceiptId: "refresh-receipt-1", executionDrift: { status: "active-run-pinned-inputs", driftDetected: true } };
-  const text = formatMcpToolContent("lode_world_refresh", { status: "refreshed", nextStep: "Done.", receipt, receiptCoverage });
+  const text = formatMcpToolContent("lode_world_refresh", { status: "refreshed", nextStep: "Done.", receipt, leftOut });
   assert.equal(
     text,
     "World: refreshed. Done.\nRefresh receipt: refresh-receipt-1\nPaths added: 3; changed: 2; removed: 1. They are too many to list here.\nAt this refresh the active Run kept the World it started with. If it is still active, continue it with that, recompile, revise or cancel it.\n",
   );
-  const shown = formatCliResult("world-refresh-status", { status: "current", receipt, receiptCoverage });
+  const shown = formatCliResult("world-refresh-status", { status: "current", receipt, leftOut });
   for (const line of ["added\n  | 3", "changed\n  | 2", "removed\n  | 1"]) assert(shown.includes(`Recorded refresh source ${line}\n`), shown);
   assert.match(shown, /Unfinished work\n  \| At this refresh the active Run kept the World/);
   assert.match(shown, /Read them: lode-agent world-refresh-read "<project>" --receipt "refresh-receipt-1" --json\n/);
