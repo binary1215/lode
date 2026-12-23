@@ -352,7 +352,7 @@ test("fails closed on stale, misdirected, duplicate, and retired lexical mapping
   assert.throws(() => verifyFeatureMappingCandidateSet(retired, retired.projectId), { code: "INVALID_FEATURE_MAPPING_CANDIDATE_SET" });
 });
 
-test("a proposal for another basis is refused also when the Project has no Feature or Capability", async (t) => {
+test("a malformed proposal or one for another basis is refused also when the Project has no Feature or Capability", async (t) => {
   const empty = { schemaVersion: 1, featureGroups: [], capabilities: [], features: [], requirements: [], constraints: [], decisions: [] };
   for (const model of [productDocument(), empty]) {
     const { root, layout } = initializedProject();
@@ -368,7 +368,20 @@ test("a proposal for another basis is refused also when the Project has no Featu
     };
     for (const wrong of [{ sourceSnapshotId: `source-snapshot-${"0".repeat(24)}` }, { productModelId: `product-model-${"0".repeat(24)}` }])
       await assert.rejects(() => startFeatureMapping({ root, semanticProposal: { ...valid, ...wrong } }), { code: "FEATURE_MAPPING_PROPOSAL_DRIFT" });
-    await assert.rejects(() => startFeatureMapping({ root, semanticProposal: { ...valid, candidates: [] } }), { code: "INVALID_FEATURE_MAPPING_PROPOSAL" });
+    const [candidate] = valid.candidates;
+    for (const [wrong, code = "INVALID_FEATURE_MAPPING_PROPOSAL"] of [
+      [{ candidates: [] }],
+      [{ candidates: Array(501).fill(candidate) }],
+      [{ schemaVersion: 2 }],
+      [{ note: "not a field" }],
+      [{ candidates: [{}] }, "INVALID_FEATURE_MAPPING_INPUT"],
+      [{ candidates: [{ ...candidate, note: "not a field" }] }],
+      [{ candidates: [{ ...candidate, relationshipType: "USES" }] }],
+      [{ candidates: [{ ...candidate, explanation: " " }] }, "INVALID_FEATURE_MAPPING_INPUT"],
+      [{ candidates: [{ ...candidate, explanation: "x".repeat(2001) }] }],
+      [{ candidates: [{ ...candidate, confidence: 2 }] }, "INVALID_FEATURE_MAPPING_CONFIDENCE"],
+    ])
+      await assert.rejects(() => startFeatureMapping({ root, semanticProposal: { ...valid, ...wrong } }), { code }, JSON.stringify(wrong).slice(0, 200));
     if (model === empty) {
       const started = await startFeatureMapping({ root, semanticProposal: valid });
       assert.equal(started.status, "awaiting_feature_mapping_evidence");
