@@ -181,7 +181,7 @@ function pluginFolderLines(folder) {
     lines.push(
       folder.recordedPath === null
         ? "This Project's record of the plugin folder is missing or cannot be shown. A resume records the folder above."
-        : `This Project records the plugin folder as ${compactText(inertTerminalText(folder.recordedPath), 240)}. A resume records the folder above instead; where each Host has its own copy of Lode, one of them always differs.`,
+        : `This Project records the plugin folder as ${recordedText(folder.recordedPath)}. A resume records the folder above instead; where each Host has its own copy of Lode, one of them always differs.`,
     );
   return lines;
 }
@@ -1644,7 +1644,7 @@ const REFRESH_DRIFT = Object.freeze({
   "active-run-pinned-inputs":
     "At this refresh the active Run kept the World it started with. If it is still active, continue it with that, recompile, revise or cancel it.",
   "pending-review-result-frozen":
-    "At this refresh a result waited for review. If it still does, review it against its recorded contract and what the refresh changed.",
+    "At this refresh a result waited for review. If it still does, review it against its recorded contract, and against what the refresh changed, if anything.",
 });
 function refreshDrift(receipt) {
   const drift = receipt?.executionDrift;
