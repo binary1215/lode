@@ -40,6 +40,7 @@ import { coreEntryGuidance } from "./lode-entry-guidance.mjs";
 import { safeSnapshotPath } from "../world/snapshot-storage-codec.mjs";
 import { fail } from "../core/errors.mjs";
 import { hostNotRecordedText } from "../core/refusal-text.mjs";
+import { sameExceptDriveCase } from "../storage/project-root-spelling.mjs";
 import { captureEntryBasis } from "./entry-basis-capture.mjs";
 
 export const PROJECT_BOOTSTRAP_PROTOCOL_VERSION = "0.6.0";
@@ -261,10 +262,27 @@ function contextReadiness({ coreState, productState, onboardingInspection = null
   };
 }
 
+const recordedPluginRoot = (projectInspection) => projectInspection?.installation?.pluginRoot || null;
+const matchesActivePluginRoot = (recorded) => {
+  if (recorded == null) return null;
+  const resolved = path.resolve(recorded);
+  return resolved === activePluginRoot || sameExceptDriveCase(resolved, activePluginRoot);
+};
+
+// Only status and doctor show it: the folder of the program that answers, and the
+// one the Project records, which stays behind after an update until a resume.
+// Without an inspection the recorded folder was not read, and the answer omits it.
+export function withPluginFolder(value, projectInspection) {
+  const recordedPath = recordedPluginRoot(projectInspection);
+  return {
+    ...value,
+    pluginFolder: { path: activePluginRoot, ...(projectInspection ? { recordedPath, recordedMatches: matchesActivePluginRoot(recordedPath) } : {}) },
+  };
+}
+
 function runtimeProjection(projectInspection = null) {
   const configuredPackageVersion = projectInspection?.installation?.packageVersion || null;
-  const configuredRoot = projectInspection?.installation?.pluginRoot || null;
-  const configuredRootMatchesLoaded = configuredRoot == null ? null : path.resolve(configuredRoot) === activePluginRoot;
+  const configuredRootMatchesLoaded = matchesActivePluginRoot(recordedPluginRoot(projectInspection));
   const state =
     configuredPackageVersion == null
       ? "version-unrecorded"
@@ -905,16 +923,17 @@ function missingDefaultSessionProjection(root, error) {
 // Host the Project was not set up for changes the answer, by one more field.
 export async function inspectProjectExperience({ root = ".", recoveryOverride = null, hostRuntime = null } = {}) {
   const location = inspectProjectLocationExperience({ root });
-  if (location) return location;
+  if (location) return withPluginFolder(location);
   let project;
   try {
     project = inspectProject(root);
   } catch (error) {
     const projection = missingDefaultSessionProjection(root, error);
-    if (projection) return projection;
+    if (projection) return withPluginFolder(projection);
     throw error;
   }
-  const experience = projectExperience(project, project.status === "ready" ? await inspectOptionalOnboarding({ root }) : null, recoveryOverride);
+  const onboarding = project.status === "ready" ? await inspectOptionalOnboarding({ root }) : null;
+  const experience = withPluginFolder(projectExperience(project, onboarding, recoveryOverride), project);
   const summary = hostNotRecordedText(project.project?.runtimes, hostRuntime);
   return summary
     ? {

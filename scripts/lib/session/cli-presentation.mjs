@@ -169,14 +169,26 @@ function formatUnavailableSession(value, { doctor = false } = {}) {
   return `${lines.join("\n")}\n`;
 }
 
+function pluginFolderLines(folder) {
+  if (!folder) return [];
+  const lines = [`Plugin folder: ${inertTerminalText(folder.path)}`];
+  if (folder.recordedMatches === false)
+    lines.push(
+      `This Project records another plugin folder: ${inertTerminalText(folder.recordedPath)}. After a plugin update, resume the Project to record the new one.`,
+    );
+  return lines;
+}
+
 export function formatProjectStatus(value, { doctor = false } = {}) {
-  if (value?.status === "session_selection_unresolved") return formatUnavailableSession(value, { doctor });
+  const folder = pluginFolderLines(value?.pluginFolder);
+  if (value?.status === "session_selection_unresolved") return [formatUnavailableSession(value, { doctor }).trimEnd(), ...folder, ""].join("\n");
   if (["relocation_available", "relocation_pending"].includes(value?.status))
     return [
       `Lode found an existing Project: ${value.status === "relocation_pending" ? "location publication is pending" : "explicit resume is available at this folder"}.`,
       `Retained Project identity: ${value.retainedProject.projectId} (not an active Session selection).`,
       "Session, Run, recovery and Host binding: not inspected or restored.",
       "Resume this existing Project explicitly; do not initialize a replacement. Independent work can continue.",
+      ...folder,
       "This read changed no files, replayed no execution and granted no authorization.",
       "",
     ].join("\n");
@@ -191,20 +203,25 @@ export function formatProjectStatus(value, { doctor = false } = {}) {
     return [
       "Lode Session context remains available; current common direction is unavailable. Continue independent work; only direction-dependent effects or publication need Lode follow-up.",
       ...notices,
+      ...folder,
       "",
     ].join("\n");
   }
   const next =
     value.nextAction?.id === "work_directly" ? "Continue the user's original task." : compactText(value.nextAction?.summary || "Continue with the task.");
   if (!doctor && value.presentation?.mode === "quiet") {
-    return [core?.state === "ready" ? "Lode is ready — continue the task." : "Lode is not initialized; ordinary work remains available.", ...notices, ""].join(
-      "\n",
-    );
+    return [
+      core?.state === "ready" ? "Lode is ready — continue the task." : "Lode is not initialized; ordinary work remains available.",
+      ...notices,
+      ...folder,
+      "",
+    ].join("\n");
   }
   if (!doctor && value.presentation?.mode === "notice") {
     return [
       `Lode is ready — ordinary work continues; ${value.attention?.items?.length || 0} optional item(s) are available when relevant.`,
       ...notices,
+      ...folder,
       "",
     ].join("\n");
   }
@@ -217,6 +234,7 @@ export function formatProjectStatus(value, { doctor = false } = {}) {
     `Context: ${CONTEXT_LABELS[context?.state] || context?.state || "unknown"}`,
     `User decision: ${value.attention?.userDecisionRequired ? "required for the listed protected decision" : productDecision}`,
     ...notices,
+    ...folder,
   ];
   if (integrityAttention) {
     lines.push(

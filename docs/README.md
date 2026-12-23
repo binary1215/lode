@@ -124,9 +124,12 @@ node <plugin-root>/scripts/lode.mjs status C:\path\to\project
 ```
 
 Successful human-readable status starts with one line ("Lode is ready — continue the
-task.") and adds one line for each notice that applies, such as root instruction files
-that were not written or a managed file that differs; it is usually two to five lines.
-A moved Project prints five lines that name resume. Exceptions name
+task."), adds one line for each notice that applies, such as root instruction files
+that were not written or a managed file that differs, and ends with the folder of the
+plugin that answered; it is usually two to six lines. That folder is the
+`<plugin-root>` of the examples here. After a plugin update, status also names the
+folder the Project still records, until you resume the Project; `--json` holds both
+in `pluginFolder`. A moved Project prints six lines that name resume. Exceptions name
 the owner, reason, affected operation, and next action; `doctor` or `--json`
 shows Core, optional Product governance, Context readiness, executing CLI/library
 and configured package versions, and technical details. Host tool loading is not

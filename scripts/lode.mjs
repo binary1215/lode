@@ -9,7 +9,7 @@ import { removedCommandError } from "./lib/core/removed-names.mjs";
 import { nearName } from "./lib/core/mcp-argument-validation.mjs";
 import { commandEntry, isManagedMutation, requireOperationSurface, requireSurface } from "./lib/session/managed-maintenance-surface.mjs";
 import { withSessionCallContext, sessionCallRequiresBinding, sessionSelectionUnresolved } from "./lib/session/session-routing.mjs";
-import { inspectProjectLocationExperience } from "./lib/session/project-bootstrap.mjs";
+import { inspectProjectLocationExperience, withPluginFolder } from "./lib/session/project-bootstrap.mjs";
 import { formatCliError, formatCliResult } from "./lib/session/cli-presentation.mjs";
 import { readSessionWorkList } from "./lib/session/session-work-context.mjs";
 import { readBoundedWorkerDispatch } from "./lib/worker/bounded-worker-dispatch.mjs";
@@ -127,12 +127,16 @@ export function usage({ all = false, surface = "ordinary" } = {}) {
     `${cliDisplay} product-graph-build <source-root> --documents <folder> --rules <entry-rules.json> --out <folder> [--include-estimates]  # stand-alone; writes only under --out`,
     `${cliDisplay} product-graph-check <project> [--include-estimates]`,
     `${cliDisplay} product-graph-check <source-root> --documents <folder> --rules <entry-rules.json> [--include-estimates]  # stand-alone, read-only`,
-    `${cliDisplay} product-graph-query <project> [overview | node <id> | down <id> | up <id> | reach <id-or-file> | find <text> | gaps | changes | impact] [--list <key>] [--limit <n>] [--cursor <n>] [--depth <n>] [--node-types <types>] [--related-to <ID>] [--edge-types <types>] [--basis-states <states>] [--proposal-base-build <folder>] [--candidate-build <folder>] [--expected-basis-sha256 <hash>]  # read-only; the page's text board`,
+    `${cliDisplay} product-graph-query <project> [overview | node <id> | down <id> | up <id> | reach <id-or-file> | tree <기능> | user <유저 활동> | find <text> | gaps | changes | impact] [--list <key>] [--limit <n>] [--cursor <n>] [--depth <n>] [--node-types <types>] [--related-to <ID>] [--edge-types <types>] [--basis-states <states>] [--proposal-base-build <folder>] [--candidate-build <folder>] [--expected-basis-sha256 <hash>]  # read-only; the page's text board`,
     `${cliDisplay} product-graph-query <source-root> <question> [<id>] --build <folder> [--documents <folder>] [--rules <entry-rules.json>]  # a stand-alone output folder; what is not given stays unknown`,
+    `${cliDisplay} product-graph-sample <project> [--seed <n>] [--count <1-500>] [--types <types>]  # read-only; edges for a person to check against the source; with <source-root> also --build <folder>`,
+    `${cliDisplay} product-graph-coverage <project> --feature <id> --v8 <NODE_V8_COVERAGE-folder>  # read-only; compares what a run executed with what the graph says it reaches; with <source-root> also --build <folder>`,
     `${cliDisplay} tools-read-chain <project> --input <chain.json>  # read-only; several read-only tool calls as one step list, the same as lode_tools_read_chain`,
     `${cliDisplay} product-graph-baseline <project>  # the only way the comparison baseline moves; refused when the build is stale`,
     `${cliDisplay} product-graph-baseline <source-root> --documents <folder> --rules <entry-rules.json> --out <folder>  # stand-alone`,
     `${cliDisplay} product-graph-approve <project> --input <approval.json>  # the user's approval of one document's current content`,
+    `${cliDisplay} product-graph-confirm <project> --input <confirm.json>  # records an agent's check after re-reading the code, not the user's approval. JSON keys: features[], documents[], rationale`,
+    `${cliDisplay} product-graph-runs-add <project> --input <runs.json>  # records what the project ran itself; Lode runs nothing. JSON keys: runs[{기능,실행,상태,출력,종료}], rationale`,
     `${cliDisplay} change-set-record <project> --input <change-set.json>`,
     `${cliDisplay} change-set-status <project>`,
     `${cliDisplay} change-set-read <project> --change-set <change-set-id>`,
@@ -473,7 +477,7 @@ async function runSpelledCommand(
     if (argv.lastIndexOf("--session") !== index) throw new Error("Only one logical Session route may be selected.");
     requireOperationSurface(parsed.command, entry.surface);
     const location = inspectProjectLocationExperience({ root: parsed.root, sessionId: index >= 0 ? parsed.options.session : undefined });
-    if (location) return location;
+    if (location) return withPluginFolder(location);
   }
   if (index >= 0 || sessionContext) {
     if (argv.lastIndexOf("--session") !== index) throw new Error("Only one logical Session route may be selected.");
@@ -509,7 +513,8 @@ async function runSpelledCommand(
       return withSessionCallContext({ root: parsed.root, sessionId: index >= 0 ? parsed.options.session : undefined, context: sessionContext }, operation);
     } catch (error) {
       if (error.code !== "SESSION_SELECTION_LOST") throw error;
-      return sessionSelectionUnresolved(parsed.root, { includeProjectFacts: ["status", "doctor", "conversation-enter"].includes(parsed.command) });
+      const unresolved = sessionSelectionUnresolved(parsed.root, { includeProjectFacts: ["status", "doctor", "conversation-enter"].includes(parsed.command) });
+      return ["status", "doctor"].includes(parsed.command) ? withPluginFolder(unresolved) : unresolved;
     }
   }
   return await runRoutedCommand(argv, {
