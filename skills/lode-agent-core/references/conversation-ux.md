@@ -156,8 +156,9 @@ semantic sufficiency; worker or wave success and whole-task completion; a
 ResultPacket and acceptance; a commit and a push; a deployment observation and
 product success.
 
-- **Entry and status** are quiet: one line unless the user asks or a real
-  exception exists, which names its owner, reason, operation and next action.
+- **Entry and status** are quiet: one line, and in status the plugin folder,
+  unless the user asks or a real exception exists, which names its owner, reason,
+  operation and next action.
   `userDecisionRequired` means a real protected decision; `headActionRequired`
   means Lode acts. Neither blocks ordinary work, and the Attention and
   presentation projections create no queue, authority or decision. A

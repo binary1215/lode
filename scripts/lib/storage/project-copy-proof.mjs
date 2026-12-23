@@ -11,7 +11,7 @@ const sha = (value) => typeof value === "string" && /^[a-f0-9]{64}$/.test(value)
 const shape = (value, keys) =>
   value && typeof value === "object" && !Array.isArray(value) && Object.keys(value).sort().join(",") === [...keys].sort().join(",");
 const invariant = (value) => {
-  const { projectRoot, location, ...rest } = value;
+  const { projectRoot, location, runtimes, integrations, ...rest } = value; // see project-location-proof.mjs
   return JSON.stringify(rest);
 };
 

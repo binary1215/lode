@@ -135,7 +135,8 @@ test("copied and interrupted status is project-only P4, readonly even with expli
       assert.equal(result.selectedSession.selectionClaimed, false);
       assert.equal(result.ordinaryWorkBlocked, false);
       assert.equal(result.authority.writesRecoveryDirection, false);
-      const text = formatProjectStatus(result);
+      // The folder of this checkout can hold any word.
+      const text = formatProjectStatus(result).replace(/^Plugin folder: .*$/m, "");
       assert.doesNotMatch(text, /Initialize|Lode is ready|No recovery checkpoint|\bHEAD\b/);
       assert.match(text, /not inspected or restored/);
     }

@@ -60,9 +60,13 @@ answer before anyone noted that the question was put to you.
 **Asking again.** If you change your mind, or the same question comes up on a new
 occasion, that is a new request which names the earlier one. The earlier one is
 then shown as replaced, with the question that replaced it, and counts as closed.
-Lode refuses to record a question a second time when the earlier one is no longer
-open, so an old answer is never taken for a new one. Only while it is still open
-does recording it again return the same request.
+
+Lode itself recognises only the same request: the same Session raises it again and
+every part of it is the same, word for word. While the earlier one is still open,
+that returns the request already recorded. Once it is no longer open, Lode refuses,
+so its old answer is never taken for a new one. The same question with another "why
+now" or other options is recorded as a new request, and Lode does not connect the
+two unless the new one names the earlier one.
 
 **Two copies of a Project.** The records are files that Git merges like any others.
 If two copies each added something to one request, both records arrive and the
@@ -108,7 +112,7 @@ that you answered in the conversation that asked:
 Your answer is stored exactly as it was given: no trimming, no changed line ends,
 nothing shortened. An answer that is too long, or that is not valid text, is
 refused instead of being changed. Views show your words in full; only when Lode
-refuses to record a question again does it quote just the start and say so. A note
+refuses to record the same request again does it quote just the start and say so. A note
 by the conversation that recorded them is kept apart and labelled as a note.
 
 Lode cannot know that the words are yours. The record says that a conversation
