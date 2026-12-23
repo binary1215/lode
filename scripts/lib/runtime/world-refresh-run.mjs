@@ -18,8 +18,11 @@ import { resolveRuntimeOperationalStateRoot } from "./runtime-execution-lease.mj
 // unless it is set otherwise; Claude Code and OpenCode allow hours.
 export const WORLD_REFRESH_WAIT_MS = 45_000;
 
+// The most characters an answer with a receipt holds, here and in the status. A receipt
+// names every changed path; one that does not fit is left out whole, never cut.
+export const WORLD_REFRESH_ANSWER_CHARACTERS = 64 * 1024;
+
 const ENTRY = fileURLToPath(import.meta.url);
-const REPLY_BYTES = 1024 * 1024;
 const RUN_KIND = "WorldRefreshRun";
 // The states in which `status` calls the World absent and names a rebuild.
 const ABSENT = new Set(["WORLD_MODEL_NOT_BUILT", "WORLD_MODEL_SNAPSHOT_MISSING", "WORLD_MODEL_SNAPSHOT_RELEASED"]);
@@ -158,6 +161,24 @@ const nextStep = {
   rebuilt: "The World was built again and is current. A rebuild writes no refresh receipt.",
 };
 
+function boundedAnswer(answer) {
+  if (!answer.receipt || JSON.stringify(answer).length <= WORLD_REFRESH_ANSWER_CHARACTERS) return answer;
+  const { refreshReceiptId, observedChanges } = answer.receipt,
+    action = `Read it with ${publicHintText("lode_incremental_refresh_receipt")}, receipt ${refreshReceiptId}.`;
+  return {
+    ...answer,
+    receipt: null,
+    receiptCoverage: {
+      included: false,
+      refreshReceiptId,
+      totalCharacters: JSON.stringify(answer.receipt).length,
+      changedPaths: Object.fromEntries(["added", "changed", "removed"].map((kind) => [kind, observedChanges[kind].length])),
+      action,
+    },
+    ...(answer.nextStep ? { nextStep: `${answer.nextStep} The receipt names too many paths for this answer. ${action}` } : {}),
+  };
+}
+
 // Starts the work and waits for it up to `waitMs`. The process is not detached: it
 // goes on after the answer for as long as the platform lets it outlive the server.
 export async function startWorldRefresh({ root = ".", waitMs = WORLD_REFRESH_WAIT_MS, onProcess = null, ...input } = {}) {
@@ -166,10 +187,9 @@ export async function startWorldRefresh({ root = ".", waitMs = WORLD_REFRESH_WAI
     child = spawn(process.execPath, [ENTRY], { cwd: projectRoot, shell: false, windowsHide: true, stdio: ["pipe", "pipe", "ignore"] });
   const observe = (event) => onProcess?.({ phase: "world-refresh", pid: child.pid ?? null, parentPid: process.pid, ports: [], ...event });
   const ended = new Promise((resolve) => {
+    // Read whole, however long: a refresh that is done must not read as one that failed.
     let reply = "";
-    child.stdout.setEncoding("utf8").on("data", (chunk) => {
-      if (reply.length <= REPLY_BYTES) reply += chunk;
-    });
+    child.stdout.setEncoding("utf8").on("data", (chunk) => (reply += chunk));
     child.once("error", (error) => resolve({ error }));
     child.once("close", (exitCode, signal) => {
       observe({ type: "exit", exitCode, signal });
@@ -205,8 +225,11 @@ export async function startWorldRefresh({ root = ".", waitMs = WORLD_REFRESH_WAI
       "WORLD_REFRESH_PROCESS_ENDED",
     );
   }
-  if (reply.error) throw Object.assign(new Error(reply.error.message), { code: reply.error.code });
-  return { ...reply.result, startedAt, nextStep: nextStep[reply.result.status] };
+  if (reply.error) {
+    const { code, message } = reply.error;
+    throw Object.assign(new Error(code === "REFRESH_WRITER_BUSY" ? `${message} ${statusHint()} says whether it is still running.` : message), { code });
+  }
+  return boundedAnswer({ ...reply.result, startedAt, nextStep: nextStep[reply.result.status] });
 }
 
 // The state of the refresh: running, what the last run left, and otherwise what the
@@ -227,7 +250,7 @@ export async function inspectWorldRefresh({ root = "." } = {}) {
     { inspectIncrementalRefresh } = await import("../world/incremental-refresh.mjs");
   let answer, failure;
   try {
-    answer = { ...(await inspectIncrementalRefresh({ root: project.projectRoot })), ...(run ? { lastRun: run } : {}) };
+    answer = boundedAnswer({ ...(await inspectIncrementalRefresh({ root: project.projectRoot })), ...(run ? { lastRun: run } : {}) });
   } catch (error) {
     if (run && ABSENT.has(error.code)) answer = { status: "not-built", reasonCode: error.code, lastRun: run };
     else failure = error;

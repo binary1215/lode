@@ -152,7 +152,7 @@ MCP exposes only verification:
 - `lode_projection` (`refresh_trigger_status`);
 - `lode_projection` (`refresh_trigger_delivery`).
 
-MCP cannot start a watcher, ingest CI events, acquire mutation authority, or initiate refresh.
+MCP cannot start a watcher or ingest CI events. A conversation refreshes the World with `lode_world` (`refresh`), which uses neither; see [incremental refresh](incremental-refresh.md).
 
 ## Authority and execution boundaries
 

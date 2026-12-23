@@ -7,8 +7,8 @@ import test from "node:test";
 import { pathToFileURL } from "node:url";
 import { initializeProject, inspectProject } from "../scripts/lib/session/lode-core.mjs";
 import { buildWorldModel, readWorldModel } from "../scripts/lib/world/world-model.mjs";
-import { refreshWorldModel } from "../scripts/lib/world/incremental-refresh.mjs";
-import { inspectWorldRefresh, startWorldRefresh } from "../scripts/lib/runtime/world-refresh-run.mjs";
+import { readIncrementalRefreshReceipt, refreshWorldModel } from "../scripts/lib/world/incremental-refresh.mjs";
+import { inspectWorldRefresh, startWorldRefresh, WORLD_REFRESH_ANSWER_CHARACTERS } from "../scripts/lib/runtime/world-refresh-run.mjs";
 
 const pluginRoot = path.resolve(import.meta.dirname, "..");
 const LONG = 600_000;
@@ -103,6 +103,36 @@ test("a refresh from a conversation gives the receipt of the command, and builds
   assert.equal((await inspectWorldRefresh({ root: f.root })).lastRun, undefined);
 });
 
+test("a finished refresh stays finished and its answer short, however many files changed", async (t) => {
+  const f = project(t);
+  await buildWorldModel({ root: f.root });
+  const folder = path.join(f.root, "a-folder-with-a-long-name-for-many-files");
+  fs.mkdirSync(folder);
+  let total = 0;
+  const refreshWith = async (added) => {
+    for (const end = total + added; total < end; total += 1)
+      fs.writeFileSync(path.join(folder, `a-document-whose-name-makes-a-long-path-${String(total).padStart(40, "0")}.md`), "x\n");
+    const answer = await startWorldRefresh({ root: f.root, waitMs: LONG });
+    assert.equal(answer.status, "refreshed");
+    assert.equal(answer.receipt, null);
+    assert.deepEqual(answer.receiptCoverage.changedPaths, { added, changed: 0, removed: 0 });
+    assert.match(answer.nextStep, new RegExp(`incremental_refresh_receipt.*${answer.receiptCoverage.refreshReceiptId}`));
+    assert.ok(JSON.stringify(answer).length <= WORLD_REFRESH_ANSWER_CHARACTERS);
+    return answer.receiptCoverage;
+  };
+  const coverage = await refreshWith(1_000);
+  const status = await inspectWorldRefresh({ root: f.root });
+  assert.equal(status.status, "current");
+  assert.equal(status.lastRun.status, "finished");
+  assert.equal(status.receipt, null);
+  assert.deepEqual(status.receiptCoverage, coverage);
+  const { receipt } = await readIncrementalRefreshReceipt({ root: f.root, refreshReceiptId: coverage.refreshReceiptId });
+  assert.equal(receipt.observedChanges.added.length, 1_000);
+  assert.equal(JSON.stringify(receipt).length, coverage.totalCharacters);
+  // Its receipt is longer than one megabyte.
+  assert.ok((await refreshWith(10_000)).totalCharacters > 1024 * 1024);
+});
+
 test("a refresh that takes longer than the wait is running, never done, and its end can be read afterwards", async (t) => {
   const f = project(t);
   await buildWorldModel({ root: f.root });
@@ -114,7 +144,10 @@ test("a refresh that takes longer than the wait is running, never done, and its 
   assert.match(started.nextStep, /not done.*incremental_refresh_status/);
   const pid = await until(() => lockOwner(f), "the writer lock");
   assert.equal((await inspectWorldRefresh({ root: f.root })).status, "running");
-  await assert.rejects(startWorldRefresh({ root: f.root, waitMs: LONG }), { code: "REFRESH_WRITER_BUSY" });
+  await assert.rejects(startWorldRefresh({ root: f.root, waitMs: LONG }), {
+    code: "REFRESH_WRITER_BUSY",
+    message: /incremental_refresh_status/,
+  });
   await until(() => !alive(pid), "the end of the refresh");
   const ended = await inspectWorldRefresh({ root: f.root });
   assert.equal(ended.status, "current");
