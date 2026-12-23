@@ -626,11 +626,30 @@ function publishInventory(root, payload, storage) {
   return { status: "indexed", indexPath, recordsDigest: payload.recordsDigest, recordCount: payload.entries.length, ordinaryWorkBlocked: false };
 }
 
+// Listed work records that may have changed since the index was written. The index
+// written next is newer than they are, so its readers could no longer tell. One the
+// index has as unavailable has no size there and is always looked at again.
+function changedWorkRecords(root, index, indexedAt) {
+  return [...index.entries, ...index.unavailable]
+    .filter(({ path: relative, bytes }) => {
+      if (!sessionWorkPath(relative)) return false;
+      try {
+        const stat = fs.lstatSync(path.join(root, relative));
+        return !stat.isFile() || stat.size !== bytes || stat.mtimeMs >= indexedAt;
+      } catch {
+        return true;
+      }
+    })
+    .map((entry) => entry.path);
+}
+
 function updateProjectGraphIndex(root, changedPaths) {
   const { projectRoot, project, storage } = readGraphProject(root);
   if (!project) return { status: "not-initialized", ordinaryWorkBlocked: false };
   const indexFile = safeGraphFile(projectRoot, projectGraphIndexPath(storage));
   if (!fs.existsSync(indexFile)) return refreshProjectGraphIndex({ root });
+  // Before the read: an index replaced in between then only costs a second look.
+  const indexedAt = fs.lstatSync(indexFile).mtimeMs;
   const previous = JSON.parse(fs.readFileSync(indexFile, "utf8"));
   if (
     (previous.readerDependencies?.onboarding?.projectLocation ?? null) !== projectLocationBasis(storage) ||
@@ -664,18 +683,25 @@ function updateProjectGraphIndex(root, changedPaths) {
     )
   )
     return refreshProjectGraphIndex({ root });
-  // A work record that is gone or was written since that index: its old row is not
-  // carried over unread, or this newer index would vouch for it.
-  const indexedAt = fs.statSync(indexFile).mtimeMs;
-  const writtenSince = previous.entries.filter(
-    ({ path: relative }) => sessionWorkPath(relative) && !(fs.lstatSync(path.join(projectRoot, relative), { throwIfNoEntry: false })?.mtimeMs < indexedAt),
-  );
-  changedPaths = [...new Set([...changedPaths, ...writtenSince.map((entry) => entry.path)])];
+  const changed = new Set([...changedPaths, ...changedWorkRecords(projectRoot, previous, indexedAt)]);
   const entries = new Map(previous.entries.map((entry) => [entry.path, entry]));
   const changedBytes = new Map(),
     workContext = createSessionWorkReadContext(projectRoot, storage);
-  const unavailable = previous.unavailable.filter((entry) => !changedPaths.includes(entry.path));
-  for (const relative of changedPaths) {
+  const unavailable = previous.unavailable.filter((entry) => !changed.has(entry.path));
+  for (const relative of changed) {
+    if (sessionWorkPath(relative)) {
+      // Read as a full refresh reads it: one that cannot be read loses its entry, and the save goes on.
+      entries.delete(relative);
+      try {
+        if (!fs.existsSync(safeGraphFile(projectRoot, relative))) continue;
+        const bytes = workContext.read(relative, MAX_RECORD_BYTES);
+        entries.set(relative, { path: relative, sha256: hash(bytes), bytes: bytes.length });
+        changedBytes.set(relative, bytes);
+      } catch (error) {
+        unavailable.push({ path: relative, reasonCode: error.code || "PROJECT_GRAPH_RECORD_UNAVAILABLE" });
+      }
+      continue;
+    }
     const target = safeGraphFile(projectRoot, relative);
     if (!fs.existsSync(target)) {
       entries.delete(relative);
@@ -689,13 +715,12 @@ function updateProjectGraphIndex(root, changedPaths) {
     }
     const bytes = fs.readFileSync(target);
     entries.set(relative, { path: relative, sha256: hash(bytes), bytes: stat.size });
-    if (sessionWorkPath(relative)) changedBytes.set(relative, bytes);
   }
   const allEntries = [...entries.values()].sort((a, b) => a.path.localeCompare(b.path));
   const complete = previous.complete && allEntries.length <= MAX_RECORDS;
   const boundedEntries = allEntries.slice(0, MAX_RECORDS);
   const readerDependencies = { ...previous.readerDependencies };
-  const changedWork = boundedEntries.filter((entry) => changedPaths.includes(entry.path) && sessionWorkPath(entry.path));
+  const changedWork = boundedEntries.filter((entry) => changed.has(entry.path) && sessionWorkPath(entry.path));
   if (changedWork.length) {
     const added = sessionWorkDependencies(projectRoot, changedWork, workContext, storage);
     const retained = previous.readerDependencies.sessionWork;
@@ -716,14 +741,14 @@ function updateProjectGraphIndex(root, changedPaths) {
   const sessionWorkNavigation = {
     version: 1,
     rows: [...retainedRows]
-      .filter((row) => !changedPaths.includes(row.path))
+      .filter((row) => !changed.has(row.path))
       .concat(addedNavigation.rows)
       .sort((a, b) => a.path.localeCompare(b.path)),
   };
   const sessionTodoNavigation = {
     version: 1,
     rows: [...todoNavigationRows({ ...previous, entries: boundedEntries }).values()]
-      .filter((row) => !changedPaths.includes(row.path))
+      .filter((row) => !changed.has(row.path))
       .concat(addedNavigation.todoRows)
       .sort((a, b) => a.path.localeCompare(b.path)),
   };
