@@ -179,16 +179,20 @@ node scripts/lode.mjs world-docs-refresh-read <project> --receipt post-refresh-p
 
 | 상태 | 뜻 |
 | --- | --- |
-| `refreshed` | 바뀐 것이 있었고 이제 World가 최신입니다. 답에 영수증이 있습니다. |
+| `refreshed` | 바뀐 것이 있었고 이제 World가 최신입니다. 답에 영수증이 있습니다. 너무 길면 빠집니다(표 아래 설명). |
 | `unchanged` | 바뀐 것이 없었습니다. 답에 영수증이 있습니다. |
 | `rebuilt` | World가 없어서 새로 만들었습니다. |
 | `running` | 아직 끝나지 않았습니다. 대화를 계속하다가 나중에 `lode_projection` (`incremental_refresh_status`)로 어떻게 끝났는지 확인하세요. |
+
+영수증에는 바뀐 경로가 모두 들어 있습니다. 답이 64 Ki자(65,536자)보다 길어지면 영수증을 답에서 뺍니다. 이때 `receipt`는 `null`이고, `receiptCoverage`에 영수증 id와 추가·변경·삭제된 경로의 개수가 있습니다. 영수증 전체는 `lode_projection` (`incremental_refresh_receipt`)이나 `world-refresh-read`로 읽습니다. 상태 답도 같은 방식으로 줄입니다. 새로 고침은 끝까지 마친 것이며, 저장된 영수증에는 빠진 것이 없습니다.
 
 이 상태 작업과 명령줄의 `world-refresh-status`는 세 경우를 구분합니다.
 
 - `running`: 누가 시작했든 새로 고침이나 새로 만들기가 진행 중입니다. 결과는 아직 모르며, 두 번째 요청은 `REFRESH_WRITER_BUSY`로 거절됩니다.
 - 저장된 영수증과 함께 `lastRun`이 `finished` 또는 `failed`: 대화에서 시작한 마지막 새로 고침이 어떻게 끝났는지입니다. 이후 다른 새로 고침이나 새로 만들기가 끝나면 더는 나오지 않습니다.
 - `lastRun`이 `ended-without-receipt`: 일을 마치기 전에 프로세스가 끝났습니다. 복구할 것은 없으며 새로 고침을 다시 시작하면 됩니다.
+
+`lastRun`은 새로 고침을 실행한 컴퓨터에서만 알 수 있습니다. 다른 컴퓨터에서 보면, 실패했거나 영수증 없이 끝난 새로 고침과 시작한 적이 없는 경우를 구분할 수 없습니다. `finished`와 `failed`는 프로젝트 밖에 있는 Lode의 로컬 상태 폴더에 기록하므로 그 폴더를 비우면 사라집니다. 중단된 새로 고침은 프로젝트에 남긴 잠금으로 알기 때문에 그 뒤에도 알려 줍니다. World와 저장된 영수증에는 영향이 없습니다.
 
 Windows에서는 대화의 서버가 끝나면 새로 고침도 끝납니다. 예를 들어 앱을 닫을 때입니다. Linux와 macOS에서는 앱이 서버가 시작한 프로세스를 모두 끝내지 않는 한 계속됩니다. 중단된 새로 고침은 중단된 명령과 같은 상태를 남기고, 다음 새로 고침이 그 잠금을 이어받습니다.
 

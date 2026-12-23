@@ -177,16 +177,20 @@ A refresh can take minutes in a large repository, so it runs in a process of its
 
 | Status | Meaning |
 | --- | --- |
-| `refreshed` | Something had changed and the World is current now. The receipt is in the answer. |
+| `refreshed` | Something had changed and the World is current now. The receipt is in the answer, unless it is too long (see below the table). |
 | `unchanged` | Nothing had changed. The receipt is in the answer. |
 | `rebuilt` | There was no World and it was built. |
 | `running` | The work is not done. The conversation can go on; ask `lode_projection` (`incremental_refresh_status`) later how it ended. |
+
+A receipt names every changed path. When the answer would be longer than 64 Ki characters (65,536), it leaves the receipt out: `receipt` is `null`, and `receiptCoverage` gives the receipt's id and how many paths were added, changed and removed. Read the whole receipt with `lode_projection` (`incremental_refresh_receipt`) or `world-refresh-read`. The status is shortened in the same way. The refresh itself is complete, and the stored receipt is whole.
 
 The same status operation, and `world-refresh-status` on the command line, tell three situations apart:
 
 - `running`: a refresh or a rebuild is at work, whoever started it. Its result is not known yet, and a second one is refused with `REFRESH_WRITER_BUSY`.
 - a stored receipt with `lastRun` `finished` or `failed`: how the last refresh started from a conversation ended. It is left out once a later refresh or build has replaced it.
 - `lastRun` `ended-without-receipt`: the process ended before the work was done. Nothing needs repair; start the refresh again.
+
+`lastRun` is known only on the computer where the refresh ran. On another computer the status cannot tell a refresh that failed or ended without a receipt from one that was never started. `finished` and `failed` are kept in Lode's local state folder, outside the Project, and are lost when that folder is cleared; an interrupted refresh is still told afterwards, by the lock it left in the Project. The World and the stored receipts are not affected.
 
 On Windows the refresh ends when the server of the conversation ends, for example when the application is closed. On Linux and macOS it goes on, unless the application ends every process the server started. An interrupted refresh leaves what an interrupted command leaves, and the next one takes over its lock.
 
