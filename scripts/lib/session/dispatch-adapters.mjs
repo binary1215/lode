@@ -334,6 +334,7 @@ export async function initializeProjectFromMcp(args, { projectSessionRoute, onVa
       pluginRoot,
       projectSessionRoute,
       runtimes: args.runtimes || null,
+      addRuntime: args.add_runtime ?? null,
       profile: args.profile || "core",
       copiedProject: args.copied_project ?? null,
       instructionIntegration: args.instruction_integration ?? null,

@@ -368,7 +368,7 @@ export const OPERATIONS = Object.freeze([
     cli: {
       command: "init",
       aliases: ["resume"],
-      flags: ["copied-project", "input", "instruction-integration", "profile", "runtime", "write-root-instructions"],
+      flags: ["add-runtime", "copied-project", "input", "instruction-integration", "profile", "runtime", "write-root-instructions"],
       handle: async (context) => {
         const { root, options, projectSessionRoute, pluginRoot, inputJson, command } = context;
         // CLI resume resumes a Project; it does not create one (user decision
@@ -403,6 +403,7 @@ export const OPERATIONS = Object.freeze([
           projectSessionRoute,
           pluginRoot,
           runtimes: options.runtime?.split(","),
+          addRuntime: options["add-runtime"] ?? null,
           profile: options.profile || "core",
           copiedProject: options["copied-project"] ?? null,
           instructionIntegration: options["instruction-integration"] ?? null,
@@ -444,6 +445,13 @@ export const OPERATIONS = Object.freeze([
             maxItems: 3,
             uniqueItems: true,
             items: { type: "string", enum: ["claude", "codex", "opencode"] },
+            description: "The Hosts a new Project is set up for. On resume leave it out or repeat the recorded list; add_runtime adds one.",
+          },
+          add_runtime: {
+            type: "string",
+            enum: ["claude", "codex", "opencode"],
+            description:
+              "Resume only: add this one Host to the Hosts the Project is set up for, when the user wants it. Writes the Project's own record and creates only files that are missing; never changes an existing root file. No step removes a Host.",
           },
           mode: {
             type: "string",

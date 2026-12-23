@@ -147,6 +147,9 @@ Project with that Host:
 node <plugin-root>/scripts/lode.mjs resume C:\path\to\project --add-runtime claude
 ```
 
+In a conversation, ask for it; the tool `lode_project_initialize_or_resume` takes the
+same Host as `add_runtime`.
+
 This adds one Host to the list and creates only files that are missing: `.mcp.json`
 for Claude Code when the plugin does not already serve the Project, and the root
 instruction files when you also pass `--write-root-instructions`. It changes no root

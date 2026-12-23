@@ -142,6 +142,9 @@ Project를 resume합니다.
 node <plugin-root>/scripts/lode.mjs resume C:\path\to\project --add-runtime claude
 ```
 
+대화에서는 추가해 달라고 말하면 됩니다. 도구 `lode_project_initialize_or_resume`에
+같은 Host를 `add_runtime`으로 넘깁니다.
+
 목록에 Host 하나를 더하고, 없는 파일만 만듭니다. 플러그인이 이미 Project에 연결되어 있지
 않으면 Claude Code용 `.mcp.json`을 만들고, `--write-root-instructions`를 함께 쓰면 루트
 지시 파일도 만듭니다. 이미 있는 루트 파일과 Project 밖의 설정은 바꾸지 않습니다. 이미 목록에
