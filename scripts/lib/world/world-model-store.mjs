@@ -7,6 +7,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { formatForVerifiedOwner, projectOwnsRecordedRoot } from "../storage/project-storage-format.mjs";
 import { failWith } from "../core/errors.mjs";
+import { sha256Hex } from "../core/digest.mjs";
 import { atomicWriteText as atomicWrite } from "../core/fs-atomic.mjs";
 
 export const WORLD_MODEL_STORE_ADAPTER_VERSION = "0.1.0";
@@ -25,9 +26,12 @@ function snapshotId(value) {
   return value;
 }
 
-function parseDocument(file, label) {
+function parseDocument(file, label, onBytes = null) {
   try {
-    return file.endsWith(".json.gz") ? readSnapshotFile(file).document : JSON.parse(fs.readFileSync(file, "utf8"));
+    const read = file.endsWith(".json.gz") ? readSnapshotFile(file) : { bytes: fs.readFileSync(file) },
+      document = read.document ?? JSON.parse(read.bytes.toString("utf8"));
+    onBytes?.(read.bytes);
+    return document;
   } catch (error) {
     // Corrupt encoding is a document error; operational failures keep their code.
     if (file.endsWith(".json.gz") && error.code && error.code !== "INVALID_SNAPSHOT_ENCODING") throw error;
@@ -105,14 +109,19 @@ export class LocalJsonWorldModelStoreAdapter {
     return { location, document: parseDocument(location, "World Model pointer") };
   }
 
-  async readSnapshot(worldModelId) {
+  // onStoredBytes is told the path and digest of every file this read used. A read
+  // from the Git store names none.
+  async readSnapshot(worldModelId, { onStoredBytes = null } = {}) {
     const location = this.snapshotLocation(worldModelId);
+    const onBytes = onStoredBytes
+      ? (bytes) => onStoredBytes({ path: path.relative(this.projectRoot, location).replaceAll("\\", "/"), digest: sha256Hex(bytes) })
+      : null;
     const entry = fs.existsSync(location)
-      ? { location, document: parseDocument(location, "World Model snapshot") }
+      ? { location, document: parseDocument(location, "World Model snapshot", onBytes) }
       : this.storage?.projectFile
         ? await this.gitStore().read(worldModelId)
         : null;
-    return hydrateSnapshotEntry({ root: this.projectRoot, storage: this.storage, entry });
+    return hydrateSnapshotEntry({ root: this.projectRoot, storage: this.storage, entry, onStoredBytes });
   }
 
   async writeSnapshot(worldModelId, document) {

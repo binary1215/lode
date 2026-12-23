@@ -169,6 +169,18 @@ Read-only MCP exposes:
 
 MCP does not expose refresh mutation.
 
+## How often the stored World is checked
+
+A refresh needs the stored World at several steps. It reads and verifies that World in full once. At each later step it reads the stored files again and compares their digests with what it verified; file sizes and times are not trusted. If anything differs, or the refresh no longer holds its lock, the step reads and verifies in full and refuses what is damaged. The new World is always read back and verified after it was written.
+
+This holds for one refresh. The next refresh, and every other operation, verifies again. Reading the refresh status works the same way within that one read. A World in the Git snapshot store, one that was recorded under another folder, and one from a custom store adapter are verified in full every time.
+
+Three changes made by something else than Lode in the middle of a refresh go unnoticed by that refresh:
+
+- **The previous World is damaged after its last use.** The refresh succeeds and the new World is complete. The next operation that reads the previous World reports the damage.
+- **The snapshot file of the previous World is removed before its last use.** The refresh succeeds here too, and the previous World is missing afterwards.
+- **The pointer to the current World is changed while nothing else has changed.** The refresh still answers `unchanged` for the World it began with, although the pointer names another one. Asking for the status afterwards gives `stale`.
+
 ## Failure policy
 
 Refresh fails closed on:

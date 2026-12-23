@@ -3,6 +3,7 @@ import path from "node:path";
 import zlib from "node:zlib";
 import { atomicCreateArtifact } from "../core/fs-atomic.mjs";
 import { failWith } from "../core/errors.mjs";
+import { sha256Hex } from "../core/digest.mjs";
 
 // Physical snapshot encoding only. IDs and semantic hashes are still verified
 // by the existing World/Graph readers. These are storage bounds, not MCP output
@@ -88,11 +89,10 @@ export function readBoundedSnapshotDescriptor(fd, expectedBytes, maximumBytes) {
   return bytes;
 }
 
-export function readSnapshotFile(file, limits = {}) {
+// The bounded, link-refusing byte read of readSnapshotFile without decoding.
+function readStoredBytes(file, maximum) {
   const stat = fs.lstatSync(file);
   if (!stat.isFile() || stat.isSymbolicLink() || stat.nlink !== 1) fail("Snapshot is not a single regular file.", "UNSAFE_SNAPSHOT_PATH");
-  const compressed = file.endsWith(".json.gz");
-  const maximum = compressed ? (limits.compressedBytes ?? SNAPSHOT_STORAGE_LIMITS.compressedBytes) : (limits.decodedBytes ?? Number.MAX_SAFE_INTEGER);
   if (stat.size > maximum) fail("Snapshot exceeds its storage bound.", "SNAPSHOT_STORAGE_LIMIT");
   const fd = fs.openSync(file, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0));
   try {
@@ -101,12 +101,28 @@ export function readSnapshotFile(file, limits = {}) {
       fail("Snapshot changed before read.", "SNAPSHOT_STORAGE_DRIFT");
     const bytes = readBoundedSnapshotDescriptor(fd, stat.size, maximum);
     if (bytes.length !== stat.size || fs.fstatSync(fd).size !== stat.size) fail("Snapshot changed during read.", "SNAPSHOT_STORAGE_DRIFT");
-    return {
-      bytes,
-      document: !compressed && limits.decodedBytes === undefined ? JSON.parse(bytes.toString("utf8")) : decodeSnapshotBytes(bytes, { ...limits, compressed }),
-    };
+    return bytes;
   } finally {
     fs.closeSync(fd);
+  }
+}
+export function readSnapshotFile(file, limits = {}) {
+  const compressed = file.endsWith(".json.gz");
+  const maximum = compressed ? (limits.compressedBytes ?? SNAPSHOT_STORAGE_LIMITS.compressedBytes) : (limits.decodedBytes ?? Number.MAX_SAFE_INTEGER);
+  const bytes = readStoredBytes(file, maximum);
+  return {
+    bytes,
+    document: !compressed && limits.decodedBytes === undefined ? JSON.parse(bytes.toString("utf8")) : decodeSnapshotBytes(bytes, { ...limits, compressed }),
+  };
+}
+// Every file is read again and compared by digest: its size and time prove nothing.
+export function storedBytesUnchanged(root, records) {
+  try {
+    return records.every(
+      (record) => sha256Hex(readStoredBytes(safeSnapshotPath(root, path.join(root, record.path)), SNAPSHOT_STORAGE_LIMITS.compressedBytes)) === record.digest,
+    );
+  } catch {
+    return false;
   }
 }
 export function writeStoredSnapshot({ root, jsonFile, document, encoding = "gzip", readDocument = (file) => readSnapshotFile(file).document }) {
