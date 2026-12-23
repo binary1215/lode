@@ -11,7 +11,8 @@ const LODE_MESSAGE = /^Same-project conversation (?:message\.\nid: |notice\.\nno
 
 // Claude Code. The two message tags are named in the Agent SDK reference
 // (peer messages), the reminder tag in the glossary. The task tag and the lines
-// before the tags are not documented; they are what Claude Code delivers.
+// before the tags are observed in deliveries, not documented; when Claude Code
+// changes them, such a delivery is kept again with an unverified origin.
 const REMINDER = /^\s*<system-reminder( id="[^"]*")?>/;
 const PEER_MESSAGE = /^\s*(?:Another Claude session sent a message(?: while you were working)?:\s*)?<(cross-session-message|agent-message)(?:\s[^>]*)?>[\s\S]*<\/\1>/;
 const TASK_NOTIFICATION = /^\s*(?:\[SYSTEM NOTIFICATION - NOT USER INPUT\]\n(?:[^\n]*\n)*?)?<task-notification>[\s\S]*<\/task-notification>/;
