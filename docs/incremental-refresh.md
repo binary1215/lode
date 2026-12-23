@@ -185,11 +185,17 @@ Some Worlds are verified in full at every step:
 - **A World recorded under a folder that is not known as this Project's own**, as in an adopted copy. After a move that Lode recorded, the earlier folder is known as the Project's own.
 - **A World from a custom store adapter.** That is every adapter object other than Lode's own file store, including one of a class that extends it and one of its class with a method replaced.
 
-Three changes made by something else than Lode in the middle of a refresh that does not take the fast path go unnoticed by it:
+Right before a refresh moves the pointers to the new World, it compares two things once more:
 
-- **The previous World is damaged after its last use.** The refresh succeeds and the new World is complete. The next operation that reads the previous World reports the damage.
-- **The snapshot file of the previous World is removed before its last use.** The refresh succeeds here too, and the previous World is missing afterwards.
-- **The pointer to the current World is changed while nothing else has changed.** The refresh still answers `unchanged` for the World it began with, although the pointer names another one. Asking for the status afterwards gives `stale`.
+- **The pointer to the current World.** If it no longer names the World the refresh began with, the refresh ends with `REFRESH_POINTER_CONFLICT`. A refresh that found no changes compares it too, before it writes its receipt.
+- **The stored files of the previous World.** If they differ, that World is read and verified in full again. If it is damaged or missing, the refresh is refused. If it still verifies, the refresh goes on. This comparison is not made for a World in the Git snapshot store or from a custom store adapter.
+
+A refresh refused here has moved no pointer and written no receipt. The files of the new World may already be stored.
+
+A short moment remains between this comparison and the end of the refresh. What something else than Lode does to these files in it can go unnoticed:
+
+- **The previous World is damaged or removed.** The refresh succeeds and the new World is complete. The next operation that reads the previous World reports it.
+- **The pointer to the current World is changed.** A refresh with changes may replace it with its own. A refresh without changes may still answer `unchanged`; asking for the status afterwards gives `stale`.
 
 ## Failure policy
 

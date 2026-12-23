@@ -67,7 +67,7 @@ import {
   verifyExternalRuntimeState,
 } from "../runtime/runtime-state.mjs";
 import { createWorldModelStoreAdapter, WORLD_MODEL_STORAGE_CONTRACT } from "./world-model-store.mjs";
-import { ownGraph, readVerifiedWorld } from "./verified-worlds.mjs";
+import { ownGraph, readVerifiedWorld, storedAsRead } from "./verified-worlds.mjs";
 import {
   createGraphProjectionAdapter,
   GRAPH_PROJECTION_ADAPTER_VERSION,
@@ -2111,7 +2111,8 @@ async function buildWorldModelLocked({
       // Only an explicitly requested rebuild may replace this missing P4 view.
       // readWorldModel already verified the pointer's Project/type/hash identity;
       // no prior snapshot content or canonical authority is inferred from it.
-      if (error.code !== "WORLD_MODEL_SNAPSHOT_MISSING") throw error;
+      // A caller that names the World it began with has read it: it went missing since.
+      if (error.code !== "WORLD_MODEL_SNAPSHOT_MISSING" || expectedCurrentWorldModelId) throw error;
     }
   }
   const existingSnapshot = await adapter.readSnapshot(worldModelId);
@@ -2203,7 +2204,9 @@ async function buildWorldModelLocked({
   let publishedGraph;
   let graphPointerAttempted = false,
     worldPointerAttempted = false;
-  try {
+  // Moves the pointers, or gives false, with none moved, when the previous World is no
+  // longer stored as it was read.
+  const publish = () =>
     withProjectMutation({ root: project.projectRoot, storage, scope: "session-recovery" }, () => {
       const currentOwner = readyProject(project.projectRoot);
       if (currentOwner.project.projectId !== project.projectId) fail("World publication Project identity changed.", "WORLD_MODEL_IDENTITY_MISMATCH");
@@ -2211,6 +2214,7 @@ async function buildWorldModelLocked({
       if (canonicalJson(adapter.readPointer()?.document || null) !== initialPointerBasis) {
         fail("World Model current pointer changed during preparation.", "REFRESH_POINTER_CONFLICT");
       }
+      if (previous && !storedAsRead(storage, previous)) return false;
       graphPointerAttempted = true;
       publishedGraph = publishPreparedGraphProjection(preparedGraph);
       assertCanonBasis(project.projectRoot, storage, productCanonBasis);
@@ -2222,7 +2226,14 @@ async function buildWorldModelLocked({
         fail("World Model store adapter changed the pointer during persistence.", "WORLD_MODEL_STORE_WRITE_MISMATCH");
       }
       assertCanonBasis(project.projectRoot, storage, productCanonBasis);
+      return true;
     });
+  try {
+    // The full read refuses a previous World that is damaged or gone. One that is stored
+    // in other bytes and still verifies is compared again with those.
+    while (!publish())
+      previous = (await readWorldModelSnapshot({ root: project.projectRoot, worldModelId: previous.worldModelId, storeAdapter: adapter, verifiedWorlds }))
+        .snapshot;
   } catch (error) {
     if (graphPointerAttempted) {
       error.worldPublication = {

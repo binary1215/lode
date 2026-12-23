@@ -21,13 +21,16 @@ const runner = path.join(pluginRoot, "test/helpers/verified-worlds-run.mjs");
 const MARKED = [
   "after publication",
   "after the first read",
+  "after the last comparison",
   "after the last read",
+  "after the receipt",
   "before the last read",
   "before the last status read",
   "before the receipt",
   "before the scan",
   "before the storing build",
   "full reads",
+  "in the fast path",
 ];
 
 function temporaryFolder(t) {
@@ -101,7 +104,7 @@ const DURING_A_CHANGE = [
   ["bundle damaged", "before the receipt", BUNDLE],
   ["bundle damaged", "before the storing build", BUNDLE],
   ["bundle damaged", "before the last read", BUNDLE],
-  ["bundle damaged", "after the last read", "refreshed"], // Of the World before; nothing reads it again.
+  ["bundle damaged", "after the last read", BUNDLE], // Of the World before: compared once more before the pointers move.
   ["bundle damaged, size and time kept", "before the last read", BUNDLE],
   ["bundle removed", "before the last read", "ENOENT"],
   ["snapshot damaged", "after the first read", SNAPSHOT],
@@ -110,8 +113,11 @@ const DURING_A_CHANGE = [
   ["snapshot damaged", "before the storing build", SNAPSHOT],
   ["snapshot damaged", "before the last read", SNAPSHOT],
   ["snapshot damaged", "after the last read", SNAPSHOT],
-  ["snapshot removed", "before the last read", "refreshed"],
+  ["snapshot removed", "before the scan", MISSING],
+  ["snapshot removed", "before the last read", MISSING],
+  ["snapshot removed", "after the last read", MISSING],
   ["snapshot packed again", "before the last read", "refreshed"], // Other bytes, the same World: read in full.
+  ["snapshot packed again", "after the last read", "refreshed"],
   ["snapshot holds null", "before the last read", "INVALID_WORLD_MODEL"],
   ["lock taken over", "after the first read", LEASE],
   ["lock taken over", "before the storing build", LEASE],
@@ -122,9 +128,9 @@ const WITH_NOTHING_CHANGED = [
   ["bundle damaged", "before the receipt", BUNDLE],
   ["bundle damaged", "after publication", BUNDLE],
   ["pointer changed", "after the first read", "refreshed"],
-  ["pointer changed", "before the scan", "unchanged"],
-  ["pointer changed", "before the receipt", "unchanged"],
-  ["pointer changed", "after publication", "unchanged"],
+  ["pointer changed", "before the scan", POINTER],
+  ["pointer changed", "before the receipt", POINTER],
+  ["pointer changed", "after publication", POINTER],
 ];
 for (const [when, change, cases] of [
   ["a refresh of an edited file", "edited", DURING_A_CHANGE],
@@ -141,11 +147,36 @@ for (const [when, change, cases] of [
     );
   });
 
-test("what a refresh does not notice is what it did not notice before, and the next status read tells it", (t) => {
+test("a World that is damaged or gone, or another current one, is refused before a pointer moves or a receipt is written", (t) => {
+  const cases = [
+      ["edited", "bundle damaged", "after the last read"],
+      ["edited", "snapshot removed", "before the last read"],
+      ["edited", "pointer changed", "after the last read"],
+      ["caches dropped", "pointer changed", "after publication"],
+    ],
+    results = alike(
+      t,
+      cases.map(([change, event, point]) => ({ change, event, point })),
+    );
+  assert.deepEqual(
+    results.map((ended) => [ended.code, ended.pointer, ended.published]),
+    [
+      [BUNDLE, "as before", false],
+      [MISSING, "as before", false],
+      [POINTER, "the other World", false],
+      [POINTER, "the other World", false],
+    ],
+  );
+  // The fast path sees it too, and leaves the refresh to the full path.
+  const [ended] = alike(t, [{ second: true, event: "pointer changed", point: "in the fast path" }]);
+  assert.deepEqual([ended.status, ended.published, ended.passed.includes("before the scan")], ["refreshed", true, true]);
+});
+
+test("what a refresh does not notice, the next status read tells", (t) => {
   const results = alike(t, [
-    { event: "bundle damaged", point: "after the last read", change: "edited", afterwards: true },
-    { event: "snapshot removed", point: "before the last read", change: "edited", afterwards: true },
-    { event: "pointer changed", point: "before the scan", change: "caches dropped", afterwards: true },
+    // Between the last comparison and the move of the pointers.
+    { event: "bundle damaged", point: "after the last comparison", change: "edited", afterwards: true },
+    { event: "pointer changed", point: "after the receipt", change: "caches dropped", afterwards: true },
     // The fast path compares names, sizes and times only.
     { event: "bundle damaged, size and time kept", second: true, afterwards: true },
   ]);
@@ -153,12 +184,11 @@ test("what a refresh does not notice is what it did not notice before, and the n
     results.map((ended) => [ended.status, ended.afterwards]),
     [
       ["refreshed", BUNDLE],
-      ["refreshed", MISSING],
       ["unchanged", "stale"],
       ["unchanged", BUNDLE],
     ],
   );
-  assert.equal(results[3].reads, 0);
+  assert.equal(results[2].reads, 0);
 });
 
 test("a status read gives the same answer, and reports a stored World that is damaged before or during it", (t) => {

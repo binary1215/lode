@@ -656,6 +656,8 @@ collectionTest("a drive that is not named in time is no unsupported file system,
     assert.equal(stopped.code, "SNAPSHOT_GC_CANCELLED");
     assert.equal(stopped.message, undefined);
     assert.deepEqual(tree(f.root), before);
+    // With the usual wait the answer comes. Like every deletion in this file, this needs
+    // the temporary folder on a fixed drive.
     assert.equal((await qualifySnapshotFileSystem({ root: f.root })).driveType, 3);
   }
   // Only Windows asks another program; elsewhere the short wait changes nothing.

@@ -16,16 +16,19 @@ import { sha256Hex } from "../../scripts/lib/core/digest.mjs";
 // Where something is made to happen in the middle of a refresh or a status read.
 const POINTS = {
   "incremental-refresh.mjs": {
+    "in the fast path": "const covered = sourceTreeMatchesPublishedFiles({",
     "after the first read": "const preflight = preparePostRefreshProjection({",
     "before the scan": "const repositoryScanExecution = await executeIncrementalRepositoryScan({",
     "before the receipt": "const receipt = buildReceipt({\n    request,\n    previousSnapshot,",
     "before the storing build": "let world = stored;",
-    "after publication": "const receiptEntry = persistImmutable(\n    receiptFile(projectRoot, receipt.refreshReceiptId, inspected.storage),",
+    "after publication": "if (!requiresRefresh) {",
+    "after the receipt": "const pointer = buildPointer(receipt);\n  atomicWrite(currentFile(projectRoot, inspected.storage),",
     "before the last status read": "const freshness = await inspectWorldModel(",
   },
   "world-model.mjs": {
     "before the last read": "const currentPointerEntry = adapter.readPointer();",
     "after the last read": "const existingSnapshot = await adapter.readSnapshot(worldModelId);",
+    "after the last comparison": "graphPointerAttempted = true;",
   },
 };
 const base = process.argv[2];
@@ -195,6 +198,8 @@ function filesNow() {
   }
   return files;
 }
+// What a refresh publishes: the graph pointer, its own pointer and the receipts.
+const published = () => Object.entries(filesNow()).filter(([name]) => /\/(graph-projection|refresh)\/current\.json$|\/incremental-refresh-receipt-/.test(name));
 const flip = (file) => {
   const bytes = fs.readFileSync(file);
   bytes[bytes.length >> 1] ^= 255;
@@ -300,6 +305,7 @@ async function run({ start = "plain", change = "nothing", options = {}, worldSto
     handed = [];
   CHANGES[change]();
   if (event && !point) act();
+  const earlier = JSON.stringify(published());
   const given = { root, ...options, ...(worldStore ? { storeAdapter: STORES[worldStore](handed) } : {}) };
   let acted = 0;
   reach = (name) => {
@@ -330,6 +336,7 @@ async function run({ start = "plain", change = "nothing", options = {}, worldSto
       ({ status }) => status,
       ({ code }) => code,
     );
+  ended.published = JSON.stringify(published()) !== earlier;
   const now = currentWorld();
   ended.pointer = now === before ? "as before" : now === firstWorld ? "the other World" : "new World";
   return { ended: { ...ended, passed, files: filesNow() }, reads };

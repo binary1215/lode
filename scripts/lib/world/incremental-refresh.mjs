@@ -28,6 +28,7 @@ import { failWith } from "../core/errors.mjs";
 import { atomicWriteText as atomicWrite } from "../core/fs-atomic.mjs";
 import { readProductModelCanon } from "./product-model.mjs";
 import { openVerifiedWorlds } from "./verified-worlds.mjs";
+import { createWorldModelStoreAdapter } from "./world-model-store.mjs";
 
 export const INCREMENTAL_REFRESH_VERSION = "0.2.0";
 const LEGACY_INCREMENTAL_REFRESH_VERSION = "0.1.0";
@@ -843,6 +844,12 @@ async function refreshWorldModelLocked({
       fail("Persisted World Model does not match the verified refresh receipt.", "REFRESH_PERSISTENCE_MISMATCH");
     }
   }
+  // With changes, the build above compares the pointer before it moves it.
+  if (!requiresRefresh) {
+    const { document } = createWorldModelStoreAdapter({ storage: inspected.storage, projectRoot, adapter: storeAdapter }).readPointer() ?? {};
+    if (canonicalJson(document ?? null) !== canonicalJson(stored.pointer))
+      fail("World Model current pointer changed during refresh; no receipt was recorded.", "REFRESH_POINTER_CONFLICT");
+  }
   const receiptEntry = persistImmutable(
     receiptFile(projectRoot, receipt.refreshReceiptId, inspected.storage),
     receipt,
@@ -979,6 +986,8 @@ async function fastUnchangedRefresh(options, inspected) {
     skipped: generation.skipped,
   });
   if (!covered) return null;
+  // Changed while the tree was compared: the full path begins with the World it names now.
+  if (canonicalJson(readJson(worldFile, "World Model pointer")) !== canonicalJson(worldPointer)) return null;
   const light = {
     worldModelId: generation.worldModelId,
     files: [],

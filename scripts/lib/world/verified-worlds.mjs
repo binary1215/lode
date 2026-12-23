@@ -10,6 +10,9 @@ import { LocalJsonWorldModelStoreAdapter } from "./world-model-store.mjs";
 // out. Whatever differs, a lost writer lease included, takes the full read, which
 // accepts or refuses as it always did. Nothing outlives the operation or its process.
 const operations = new WeakMap();
+// The stored files that each World was read from, as path and digest. Kept with the
+// World itself, for one more comparison before another takes its place as the current one.
+const filesReadFrom = new WeakMap();
 
 // `writerLease`: a refresh gives its own, and then a graph is verified once per
 // object as well. A status read has no lease and trusts the bytes alone.
@@ -53,17 +56,25 @@ export async function readVerifiedWorld({ verifiedWorlds, adapter, storage, worl
   if (known && known.entry.location === adapter.snapshotLocation(worldModelId) && storedBytesUnchanged(storage.projectRoot, known.records)) return known;
   state?.worlds.delete(worldModelId);
   const records = [],
-    entry = await adapter.readSnapshot(worldModelId, state ? { onStoredBytes: (record) => records.push(record) } : undefined);
+    entry = await adapter.readSnapshot(worldModelId, isLodeStore(adapter) ? { onStoredBytes: (record) => records.push(record) } : undefined);
   if (!entry) return null;
   // Not for a World from the Git store, which names no files, nor for one that was
   // recorded under another folder: who owns that one is judged at every read.
-  const keep = records.length > 0 && projectOwnsRecordedRoot(storage, entry.document?.projectRoot),
+  const keep = state && records.length > 0 && projectOwnsRecordedRoot(storage, entry.document?.projectRoot),
     document = keep && state.scope ? ownWorldSnapshotForTemporalScope(state.scope, entry.document, { detached: true }) : entry.document,
     snapshot = verify({ document, worldModelId, storage });
+  if (records.length > 0) filesReadFrom.set(snapshot, records);
   if (!keep || !freezeOwnedJsonGraph(snapshot)) return { entry, snapshot };
   const verified = { entry: { ...entry, document: snapshot }, snapshot, records };
   state.worlds.set(worldModelId, verified);
   return verified;
+}
+
+// Whether the files this World was read from still hold the same bytes. True as well when
+// the store named no files: a World from the Git store or from a custom store adapter.
+export function storedAsRead(storage, snapshot) {
+  const records = filesReadFrom.get(snapshot);
+  return !records || storedBytesUnchanged(storage.projectRoot, records);
 }
 
 // The graph as a frozen object this operation owns, so that it is verified in full once.
