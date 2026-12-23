@@ -717,6 +717,27 @@ test("host-c: a first missing/failed clear-start witness cannot acquire ordering
   }
 });
 
+test("host-c: a process query that uses its whole second does not take the start's own row with it", async (t) => {
+  const f = fixture(t),
+    chosen = createHeadSession({ root: f.root, purpose: "Cut query after clear" }),
+    store = createNativeObservationStore({ environment: f.environment }),
+    // The real query gives up when its deadline has passed, and answers nothing.
+    cut = async ({ deadlineAt }) => {
+      await new Promise((resolve) => setTimeout(resolve, Math.max(0, deadlineAt - Date.now()) + 5));
+      return null;
+    };
+  select(clearAdapter(f, "old-native"), f.root, chosen.sessionId);
+  await runSessionHostHook(clearOptions(f, "old-native", true));
+  await runSessionHostHook({ ...clearOptions(f, "new-native"), processObserver: cut, deadlineAt: Date.now() + 10_000 });
+  const { rows } = store.read({ root: f.root, caller: { runtime: "claude", nativeSessionId: "new-native", agentId: null } });
+  assert.deepEqual(
+    rows.map(({ observation }) => [observation.event, observation.source, observation.instance]),
+    [["SessionStart", "clear", undefined]],
+  );
+  // The row shows that the start came. Without a witness it still links nothing.
+  assert.equal(clearAdapter(f, "new-native").read({ root: f.root }).status, "absent");
+});
+
 test("host-c: bounded hints preserve 64 live instances and refuse overflow without a lookup scan", async (t) => {
   const f = fixture(t),
     chosen = createHeadSession({ root: f.root, purpose: "Bounded instance lookup" });

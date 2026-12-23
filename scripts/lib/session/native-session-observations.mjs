@@ -379,7 +379,12 @@ export async function observeNativeHook({ runtime, event, environment = process.
   const clearTransition =
     runtime === "claude" &&
     ((event.hook_event_name === "SessionEnd" && event.reason === "clear") || (event.hook_event_name === "SessionStart" && event.source === "clear"));
+  // The process query and the link after /clear share at most one second. The
+  // start's own row keeps the Hook's time: a query that uses the whole second
+  // must not take the row with it. An end Hook has no more than that second.
+  const hookDeadlineAt = deadlineAt;
   if (clearTransition) deadlineAt = Math.min(deadlineAt ?? Infinity, Date.now() + 1000);
+  const rowDeadlineAt = event.hook_event_name === "SessionStart" ? hookDeadlineAt : deadlineAt;
   if (deadlineAt !== null && (!Number.isSafeInteger(deadlineAt) || Date.now() >= deadlineAt)) return { retained: false };
   // Do not initialize an untouched project or inspect user registry/transcripts
   // for a Hook whose Project is absent or invalid.
@@ -430,7 +435,7 @@ export async function observeNativeHook({ runtime, event, environment = process.
   // One own-caller publication containing the event and up to two direct edges,
   // plus at most one independent reported-root membership publication.
   try {
-    ({ retained, replay } = await store.observe({ root, caller, observation, additionalObservations, deadlineAt }));
+    ({ retained, replay } = await store.observe({ root, caller, observation, additionalObservations, deadlineAt: rowDeadlineAt }));
   } catch {
     /* Optional only. */
   }
