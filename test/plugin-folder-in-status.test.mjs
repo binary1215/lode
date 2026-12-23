@@ -53,7 +53,10 @@ test("after a plugin update both folders are shown until the Project is resumed"
     old = path.join(path.dirname(pluginRoot), "earlier-version");
   fs.writeFileSync(file, `${JSON.stringify({ ...JSON.parse(fs.readFileSync(file, "utf8")), pluginRoot: old }, null, 2)}\n`);
   for (const text of await everywhere(root, { path: pluginRoot, recordedPath: old, recordedMatches: false }))
-    assert(text.includes(`${line}\nThis Project records another plugin folder: ${old}. Resuming the Project records the one above.\n`), text);
+    assert(
+      text.includes(`${line}\nThis Project records another plugin folder: ${old}. After a plugin update, resume the Project to record the new one.\n`),
+      text,
+    );
   await runCommand(["resume", root]);
   await everywhere(root, { path: pluginRoot, recordedPath: pluginRoot, recordedMatches: true });
 });

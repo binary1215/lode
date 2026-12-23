@@ -171,7 +171,9 @@ function pluginFolderLines(folder) {
   if (!folder) return [];
   const lines = [`Plugin folder: ${inertTerminalText(folder.path)}`];
   if (folder.recordedMatches === false)
-    lines.push(`This Project records another plugin folder: ${inertTerminalText(folder.recordedPath)}. Resuming the Project records the one above.`);
+    lines.push(
+      `This Project records another plugin folder: ${inertTerminalText(folder.recordedPath)}. After a plugin update, resume the Project to record the new one.`,
+    );
   return lines;
 }
 
