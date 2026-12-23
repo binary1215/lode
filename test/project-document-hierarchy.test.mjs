@@ -14,7 +14,7 @@ import { prepareProjectDocuments, publishProjectDocuments, projectDocumentStatus
 import { recordSessionWorkAndProjectDocuments } from "../scripts/lib/session/session-work-document-workflow.mjs";
 import { createDocumentEffectWriter } from "../scripts/lib/world/work-document-effect-writer.mjs";
 import { documentTreeKey } from "../scripts/lib/world/work-document-tree.mjs";
-import { raiseUserDecisionRequest } from "../scripts/lib/session/user-decision-requests.mjs";
+import { raiseUserDecisionRequest, reviseUserDecisionRequest } from "../scripts/lib/session/user-decision-requests.mjs";
 import { workDocumentHash } from "../scripts/lib/world/work-document-source.mjs";
 import { createSourceObservation, retainSourceObservation } from "../scripts/lib/world/source-observation.mjs";
 import { dispatch } from "../scripts/mcp-server.mjs";
@@ -530,7 +530,7 @@ const vaultText = (f, vault) => {
   return files.map((file) => file + "\n" + fs.readFileSync(file, "utf8")).join("\n");
 };
 // Saves one record as a conversation does and finishes the publication it starts.
-async function saveWork(f, tasks, { sessionId = f.a, summary = "Result of " + tasks.join(" and ") } = {}) {
+async function saveWork(f, tasks, { sessionId = f.a, summary = "Result of " + tasks.join(" and "), again = false } = {}) {
   const todos = tasks.map((todoId) => ({
     todoId,
     task: "Work on " + todoId,
@@ -541,7 +541,7 @@ async function saveWork(f, tasks, { sessionId = f.a, summary = "Result of " + ta
   }));
   const input = { summary, ...(todos.length ? { todos } : {}) };
   const saved = await withSessionRoute(f.root, sessionId, () => recordSessionWorkAndProjectDocuments({ root: f.root, input }));
-  assert.match(saved.status, /^session_work_evidence_(recorded|reused)$/, "the record is saved whatever is published");
+  assert.equal(saved.status, "session_work_evidence_" + (again ? "reused" : "recorded"), "the record is saved whatever is published");
   const projection = saved.documentProjection,
     project = projection.projectDocuments;
   if (project) {
@@ -569,12 +569,12 @@ test("an automatic Project connection publishes only the chosen to-dos, says wha
     [["todo-e", "todo-x"], notChosen("listed", "todo-x")],
     [[], { targetId: "listed", reason: "record-names-no-todo", notChosenTodoIds: [] }],
   ]) {
-    assert.deepEqual(await saveWork(f, tasks), { status: "outside-automatic-scope", externalEffects: 0, notPublishedTo: [left] });
+    assert.deepEqual(await saveWork(f, tasks), { status: "outside-automatic-scope", externalEffects: 0, notPublishedBy: [left] });
     assert.equal(vaultFiles(path.join(f.area, "listed")).length, 0, "nothing is written for work that was not chosen");
   }
   for (const tasks of [["todo-a"], ["todo-c", "todo-d"]]) {
     const projection = await saveWork(f, tasks);
-    assert.equal(projection.notPublishedTo, undefined);
+    assert.equal(projection.notPublishedBy, undefined);
     assert.equal(projection.taskDocuments, undefined);
     assert.ok(vaultText(f, "listed").includes("Result of " + tasks.join(" and ")));
   }
@@ -591,19 +591,20 @@ test("an automatic Project connection publishes only the chosen to-dos, says wha
 test("a listed connection stays within its list beside a connection that publishes everything", async (t) => {
   const f = fixture(t);
   automatic(f, { listed: { todoIds: ["todo-a", "todo-c"] }, all: {} });
-  for (const [tasks, ...ids] of [
-    [["todo-b"], "todo-b"],
-    [["todo-c", "todo-x"], "todo-x"],
-  ])
-    assert.deepEqual((await saveWork(f, tasks)).notPublishedTo, [notChosen("listed", ...ids)]);
+  const answers = [];
+  for (const tasks of [["todo-b"], ["todo-c", "todo-x"]]) answers.push(await saveWork(f, tasks));
   assert.equal(vaultFiles(path.join(f.area, "listed")).length, 0);
-  assert.equal((await saveWork(f, ["todo-a"])).notPublishedTo, undefined);
+  answers.push(await saveWork(f, ["todo-a"]));
   const listed = vaultText(f, "listed"),
     all = vaultText(f, "all");
   assert.match(listed, /Result of todo-a/);
-  assert.ok(!/todo-[bx]/.test(listed), "what the other connection put into the shared selection does not come along");
+  assert.ok(!/todo-[bcx]/.test(listed), "what the other connection put into the shared selection does not come along");
   assert.match(all, /Result of todo-b/);
   assert.match(all, /Result of todo-c and todo-x/);
+  assert.deepEqual(
+    answers.map((answer) => answer.notPublishedBy),
+    [[notChosen("listed", "todo-b")], [notChosen("listed", "todo-x")], undefined],
+  );
 });
 
 test("a list names the to-dos of its own Session, also where two Sessions share the Project or the vault", async (t) => {
@@ -625,12 +626,23 @@ test("a list names the to-dos of its own Session, also where two Sessions share 
   assert.match(list, /### Published within the list/);
 });
 
-test("connections of one Session to the same vault count together", async (t) => {
+test("connections to the same vault each go by their own list, never by what the lists name together", async (t) => {
   const f = fixture(t);
-  automatic(f, { first: { vault: "one", todoIds: ["todo-a"] }, second: { vault: "one", todoIds: ["todo-a", "todo-c"] }, all: {} });
-  for (const task of ["todo-b", "todo-c", "todo-a"]) await saveWork(f, [task]);
-  assert.match(vaultText(f, "one"), /Result of todo-a[^]*Result of todo-c|Result of todo-c[^]*Result of todo-a/);
-  assert.ok(!vaultText(f, "one").includes("todo-b"));
+  automatic(f, { first: { vault: "one", todoIds: ["todo-a", "todo-c"] }, second: { vault: "one", todoIds: ["todo-b", "todo-c"] }, all: {} });
+  const mixed = await saveWork(f, ["todo-a", "todo-b"]);
+  assert.equal(vaultFiles(path.join(f.area, "one")).length, 0);
+  await saveWork(f, ["todo-c"]);
+  assert.match(vaultText(f, "one"), /### Result of todo-c/);
+  assert.ok(!/todo-[ab]/.test(vaultText(f, "one")), "no list there takes the mixed record whole");
+  assert.deepEqual(mixed.notPublishedBy, [notChosen("first", "todo-b"), notChosen("second", "todo-a")]);
+
+  // A record that one of them takes is published by it; the other says that it did not.
+  const other = fixture(t);
+  automatic(other, { first: { vault: "one", todoIds: ["todo-a"] }, second: { vault: "one", todoIds: ["todo-b"] } });
+  assert.deepEqual((await saveWork(other, ["todo-b"])).notPublishedBy, [notChosen("first", "todo-b")]);
+  await saveWork(other, ["todo-a"]);
+  assert.match(vaultText(other, "one"), /### Result of todo-a/);
+  assert.match(vaultText(other, "one"), /### Result of todo-b/);
 });
 
 test("the list is read at each save: an added to-do is published then, a removed one keeps its documents", async (t) => {
@@ -639,12 +651,12 @@ test("the list is read at each save: an added to-do is published then, a removed
   assert.equal((await saveWork(f, ["todo-b"])).status, "outside-automatic-scope");
   automatic(f, { listed: { todoIds: ["todo-a", "todo-b"] } });
   assert.equal(vaultFiles(path.join(f.area, "listed")).length, 0, "changing the list publishes nothing by itself");
-  await saveWork(f, ["todo-b"]);
+  await saveWork(f, ["todo-b"], { again: true });
   assert.match(vaultText(f, "listed"), /### Result of todo-b/, "the same record saved again follows the present list");
 
   automatic(f, { listed: { todoIds: ["todo-a"] } });
   const before = vaultText(f, "listed");
-  assert.deepEqual((await saveWork(f, ["todo-b"], { summary: "Later work on todo-b" })).notPublishedTo, [notChosen("listed", "todo-b")]);
+  assert.deepEqual((await saveWork(f, ["todo-b"], { summary: "Later work on todo-b" })).notPublishedBy, [notChosen("listed", "todo-b")]);
   assert.equal(vaultText(f, "listed"), before);
   await saveWork(f, ["todo-a"]);
   const after = vaultText(f, "listed");
@@ -653,20 +665,43 @@ test("the list is read at each save: an added to-do is published then, a removed
   assert.ok(!after.includes("Later work on todo-b"));
 });
 
-test("a publication under way is refused once its connection's list changed", async (t) => {
+test("a publication under way is refused once its connection's list changed, and saving again is the way out", async (t) => {
   const f = fixture(t);
-  automatic(f, { listed: { todoIds: ["todo-a"] } });
+  automatic(f, { listed: { todoIds: ["todo-a", "todo-c"] }, other: { todoIds: ["todo-a"] } });
   const input = {
     summary: "Result",
     todos: [{ todoId: "todo-a", task: "Work", origin: "user-directed", status: "partial", progress: "Half", nextAction: "Go on" }],
   };
   const saved = await withSessionRoute(f.root, f.a, () => recordSessionWorkAndProjectDocuments({ root: f.root, input })),
-    { followUp } = saved.documentProjection.projectDocuments;
-  automatic(f, { listed: { todoIds: ["todo-c"] } });
-  const before = vaultText(f, "listed"),
-    refused = await publishProjectDocuments({ root: f.root, sessionId: f.a, projectionId: followUp.projectionId, targetIds: followUp.targetIds });
-  assert.equal(refused.destinations[0].reasonCode, "WORK_DOCUMENT_CONFIGURATION_CHANGED");
-  assert.equal(vaultText(f, "listed"), before);
+    { followUp } = saved.documentProjection.projectDocuments,
+    call = () => publishProjectDocuments({ root: f.root, sessionId: f.a, projectionId: followUp.projectionId, targetIds: followUp.targetIds });
+  assert.match(vaultText(f, "listed"), /문서를 갱신하는 중입니다/);
+  automatic(f, { listed: { todoIds: ["todo-c", "todo-a"] }, other: { todoIds: ["todo-b"] } });
+  const [listed, other] = (await call()).destinations;
+  assert.ok(["current", "continuation-required"].includes(listed.status), "the order of a list and another place's list change nothing: " + listed.status);
+  assert.deepEqual([other.status, other.reasonCode], ["refused", "WORK_DOCUMENT_CONFIGURATION_CHANGED"]);
+  assert.match(other.guidance, /^Save the same work record again/);
+  assert.ok(!/문서를 갱신하는 중입니다/.test(vaultText(f, "other")), "nothing says any more that an update is running");
+
+  automatic(f, { listed: { todoIds: ["todo-a"] }, other: { todoIds: ["todo-a", "todo-b"] } });
+  const again = await withSessionRoute(f.root, f.a, () => recordSessionWorkAndProjectDocuments({ root: f.root, input }));
+  await finishAll(f, again.documentProjection.projectDocuments.followUp);
+  assert.match(vaultText(f, "other"), /### Result/);
+});
+
+test("an automatic preparation is not published to a connection it was not made for", async (t) => {
+  const f = fixture(t);
+  automatic(f, { listed: { todoIds: ["todo-a"] }, all: {} });
+  const { projectionId } = (await saveWork(f, ["todo-b"])).projectDocuments;
+  automatic(f, { listed: { todoIds: ["todo-a"] } }, f.b);
+  for (const sessionId of [f.a, f.b]) {
+    const [refused] = (await publishProjectDocuments({ root: f.root, sessionId, projectionId, targetIds: ["listed"] })).destinations;
+    assert.deepEqual([refused.status, refused.reasonCode], ["refused", "PROJECT_DOCUMENT_TARGET_NOT_PREPARED"]);
+  }
+  assert.equal(vaultFiles(path.join(f.area, "listed")).length, 0);
+  // An input file cannot make an explicit preparation an automatic one.
+  const explicit = await prepareProjectDocuments({ root: f.root, sessionId: f.a, automaticTargetIds: [] });
+  assert.equal(explicit.projectionId, (await prepareProjectDocuments({ root: f.root, sessionId: f.a })).projectionId);
 });
 
 test("the list bounds automatic publication only: an explicit Project publication holds everything, and stays", async (t) => {
@@ -694,7 +729,7 @@ test("a task-only connection beside a Project connection keeps its report or is 
   automatic(f, { all: {}, tasks: { todoIds: ["todo-a"], projectDocuments: false } });
   const chosen = await saveWork(f, ["todo-a"]);
   assert.equal(chosen.taskDocuments.status, "published");
-  assert.equal(chosen.notPublishedTo, undefined);
+  assert.equal(chosen.notPublishedBy, undefined);
   for (const [tasks, left] of [
     [["todo-b"], notChosen("tasks", "todo-b")],
     [["todo-a", "todo-c"], notChosen("tasks", "todo-c")],
@@ -702,13 +737,13 @@ test("a task-only connection beside a Project connection keeps its report or is 
   ]) {
     const projection = await saveWork(f, tasks);
     assert.equal(projection.taskDocuments, undefined);
-    assert.deepEqual(projection.notPublishedTo, [left]);
+    assert.deepEqual(projection.notPublishedBy, [left]);
   }
 });
 
 test("an explanation that cites work left out does not reach a listed connection", async (t) => {
   const f = fixture(t);
-  automatic(f, { listed: { todoIds: ["todo-a"] }, all: {} });
+  automatic(f, { listed: { todoIds: ["todo-a", "todo-c"] }, all: {} });
   await saveWork(f, ["todo-b"]);
   const store = projectDocumentStore({ root: f.root, sessionId: f.a }),
     [work] = readDocumentValue(store, store.read("selection.json").valueDigest).workEvidence;
@@ -724,26 +759,55 @@ test("an explanation that cites work left out does not reach a listed connection
   assert.ok(!vaultText(f, "listed").includes("Explained from work left out."));
   assert.match(vaultText(f, "listed"), /Explained from the Product model\./);
   assert.match(vaultText(f, "all"), /Explained from work left out\./);
+
+  // One it had before stays, and is marked once the Product model is another.
+  await prepareProjectDocuments({
+    root: f.root,
+    sessionId: f.a,
+    narratives: [
+      { kind: "Feature", key: "fb", sourceKeys: ["Feature:fb", `work:${work.sessionId}/${work.evidenceId}`], purpose: "Rewritten from work left out." },
+    ],
+  });
+  f.model.features[0].name = "renamed";
+  f.write();
+  await saveWork(f, ["todo-c"]);
+  const text = vaultText(f, "listed");
+  assert.match(text, /현재 원문과 달라졌으며[^]{0,80}## 목적\n\nExplained from the Product model\./);
+  assert.ok(!text.includes("Rewritten from work left out."));
 });
 
 test("the page of questions of a listed connection holds the questions its to-dos wait on and counts the others", async (t) => {
   const f = fixture(t);
   automatic(f, { listed: { todoIds: ["todo-a", "todo-c"] }, all: {} });
-  const ask = (question, ...waiting) =>
-    withSessionRoute(f.root, f.a, () =>
-      raiseUserDecisionRequest({ root: f.root, input: { question, decisionClass: "ordinary", waitingWork: waiting.map((todoId) => ({ todoId })) } }),
-    );
+  const as = (run) => withSessionRoute(f.root, f.a, run);
+  const ask = (question, waiting, supersedes) =>
+    as(() =>
+      raiseUserDecisionRequest({
+        root: f.root,
+        input: { question, decisionClass: "ordinary", waitingWork: waiting.map((todoId) => ({ todoId })), ...(supersedes ? { supersedes } : {}) },
+      }),
+    ).request;
+  const askAgain = ({ requestId, chainEnd }, question, waiting) => {
+    as(() => reviseUserDecisionRequest({ root: f.root, requestId, follows: chainEnd, kind: "withdrawn", input: { reason: "To ask it better" } }));
+    return ask(question, waiting, requestId);
+  };
   await saveWork(f, ["todo-b"]);
-  ask("Question about b?", "todo-b");
+  const b = ask("Question about b?", ["todo-b"]);
   await saveWork(f, ["todo-a"]);
   assert.ok(!vaultFiles(path.join(f.area, "listed")).some((file) => file.includes("질문과 답")), "no page only to say that there is nothing");
-  ask("Question about a?", "todo-a");
-  ask("Question about both?", "todo-a", "todo-b");
+  askAgain(ask("Question about a?", ["todo-a"]), "Asked again about b?", ["todo-b"]);
+  askAgain(b, "Asked again about a?", ["todo-a"]);
+  ask("Question about both?", ["todo-a", "todo-b"]);
   await saveWork(f, ["todo-c"]);
   const listed = vaultText(f, "listed");
   assert.match(listed, /### Question about a\?/);
-  assert.ok(!listed.includes("Question about b") && !listed.includes("todo-b") && !listed.includes("Question about both"));
+  assert.ok(
+    !listed.includes("Question about b") && !listed.includes("todo-b") && !listed.includes("Question about both") && !listed.includes("Asked again about b"),
+  );
+  assert.match(listed, /다음 질문으로 바뀌었습니다: 이 문서에 싣지 않은 질문/);
   assert.match(listed, /싣지 않은 질문이 2개 있으며/);
+  assert.match(listed, /이전 질문을 다시 묻습니다: 이 문서에 싣지 않은 질문/);
+  assert.match(vaultText(f, "all"), /이전 질문을 다시 묻습니다: Question about b\\?\?/);
   assert.match(vaultText(f, "all"), /Question about both\?/);
 });
 

@@ -2,7 +2,7 @@ import { recordSessionWorkEvidence } from "./session-work-context.mjs";
 import { workDocumentStore } from "../world/work-document-store.mjs";
 import { prepareWorkDocuments, publishWorkDocuments, readWorkDocumentSelections } from "../world/work-document-publication.mjs";
 import { workDocumentHash } from "../world/work-document-source.mjs";
-import { chosenByList, prepareProjectDocuments, publishProjectDocuments } from "../world/project-document-publication.mjs";
+import { chosenByList, prepareAutomaticProjectDocuments, publishProjectDocuments } from "../world/project-document-publication.mjs";
 
 function authoredSelection(selection, record) {
   const allowed = ["title", "evidenceIds", "related", "diffs", "excerpts", "graphAnchors", "featureKeys"];
@@ -24,9 +24,10 @@ const rich = (selection) =>
   selection && (selection.evidenceIds.length > 1 || ["related", "diffs", "excerpts", "graphAnchors"].some((key) => selection[key]?.length));
 const exact = (a, b) => a?.evidenceId === b?.evidenceId && a?.evidenceDigest === b?.evidenceDigest;
 
-// The automatic connections that this record was not published to, each with the
-// to-dos that were not chosen for it. A task-only connection takes one to-do.
-const notPublishedTo = (targets, todos) =>
+// The automatic connections that did not publish this record, each with the to-dos
+// that were not chosen for it. Another connection may have published it, also to the
+// same place. A task-only connection takes one to-do.
+const notPublishedBy = (targets, todos) =>
   targets
     .filter(
       (target) =>
@@ -137,9 +138,9 @@ export async function recordSessionWorkAndProjectDocuments({ root, input, docume
     const automatic = (store.read("configuration.json")?.targets || []).filter((target) => target.automatic),
       ofProject = automatic.filter((target) => target.projectDocuments === true);
     projectTargets = ofProject.filter((target) => chosenByList(target.todoIds, todos));
-    const missed = notPublishedTo(automatic, todos);
+    const missed = notPublishedBy(automatic, todos);
     // Task-only connections alone keep their own answer.
-    left = ofProject.length && missed.length ? { notPublishedTo: missed } : {};
+    left = ofProject.length && missed.length ? { notPublishedBy: missed } : {};
     // "Prepare it by hand" answers a task-only connection. A Project connection
     // did not need that: its list left the record out.
     if (ofProject.length && ofProject.length === automatic.length && documentProjection.status === "manual-exact-document-available")
@@ -196,15 +197,17 @@ export async function recordSessionWorkAndProjectDocuments({ root, input, docume
           targetIds: projectTargets.map((target) => target.id),
           adapters,
         });
-        const prepared = await prepareProjectDocuments({
-          root,
-          sessionId: record.sessionId,
-          workEvidence: [
-            { sessionId: record.sessionId, evidenceId: record.evidenceId, evidenceDigest: record.evidenceDigest, featureKeys: selected.featureKeys || [] },
-          ],
-          readings: [{ sessionId: record.sessionId, projectionId: pair.projectionId }],
-          automaticTargetIds: projectTargets.map((target) => target.id),
-        });
+        const prepared = await prepareAutomaticProjectDocuments(
+          {
+            root,
+            sessionId: record.sessionId,
+            workEvidence: [
+              { sessionId: record.sessionId, evidenceId: record.evidenceId, evidenceDigest: record.evidenceDigest, featureKeys: selected.featureKeys || [] },
+            ],
+            readings: [{ sessionId: record.sessionId, projectionId: pair.projectionId }],
+          },
+          projectTargets.map((target) => target.id),
+        );
         projectDocuments = await publishProjectDocuments({
           root,
           sessionId: record.sessionId,
@@ -232,7 +235,7 @@ export async function recordSessionWorkAndProjectDocuments({ root, input, docume
       };
     }
     // "Outside the scope" never sits beside a result that was published. A task-only
-    // connection that got nothing is named in notPublishedTo instead.
+    // connection that got nothing is named in notPublishedBy instead.
     const taskDocuments = ["outside-automatic-scope", "manual-exact-document-available"].includes(documentProjection.status)
       ? {}
       : { taskDocuments: documentProjection };

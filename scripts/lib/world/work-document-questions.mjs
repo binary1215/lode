@@ -171,8 +171,8 @@ function outcome(record) {
   if (record.kind === "presented") return [`사용자에게 물었습니다 (${madeBy(record)}).`];
   return [`답을 기다리는 일을 고쳤습니다 (${madeBy(record)}).`];
 }
-const replacing = (item) => (item.replacedBy ?? []).map((later) => `다음 질문으로 바뀌었습니다: ${named(later.question)}`);
-const named = (question) => (question ? title(question) : "읽지 못한 질문");
+const replacing = (item) => (item.replacedBy ?? []).map((later) => `다음 질문으로 바뀌었습니다: ${named(later)}`);
+const named = ({ question, leftOut }) => (leftOut ? "이 문서에 싣지 않은 질문" : question ? title(question) : "읽지 못한 질문");
 const stateWords = (item) =>
   item.state === "conflict" ? "기록이 두 갈래로 갈림" : item.state === "presented" ? `${day(item.stateSince)}에 사용자에게 물음` : "아직 사용자에게 묻지 않음";
 function openQuestion(item, preparedOn) {
@@ -183,7 +183,7 @@ function openQuestion(item, preparedOn) {
     `${raiser(item)}${item.to ? ` · 질문을 모으는 대화: ${conversation(item.to)}` : ""}`,
     `${waited(item.raisedAt, preparedOn)} · ${stateWords(item)}`,
     asked.decisionClass === "protected" ? "보호된 결정입니다. 질문한 대화에서 직접 답해 주세요. 다른 대화가 전해 준 답은 쓰지 않습니다." : "일반 결정입니다.",
-    ...(item.supersedes ? [`이전 질문을 다시 묻습니다: ${named(item.supersedes.question)}`] : []),
+    ...(item.supersedes ? [`이전 질문을 다시 묻습니다: ${named(item.supersedes)}`] : []),
     ...(item.state === "conflict"
       ? [
           "두 곳에서 따로 기록한 내용이 합쳐져 어느 쪽이 맞는지 알 수 없습니다. 아래에 모두 적었고 하나를 고르지 않았습니다. 새 질문으로 다시 물으면 정리됩니다.",
