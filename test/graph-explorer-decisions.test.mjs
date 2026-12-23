@@ -231,6 +231,29 @@ test("the last waiting-work list counts, two latest to-do versions are a conflic
   assert.equal(partial.decisions.open[0].waitingWork[0].status, "unreadable");
 });
 
+test("a long closed list is drawn 50 entries at a time, each answer whole, none lost", () => {
+  const words = (index) => `${index} ${"긴 답 ".repeat(4000)}`.slice(0, 16000);
+  const nodes = Array.from({ length: 120 }, (_, index) => [
+    request(`r-${index}`, "2026-12-20T08:00:00.000Z", {}),
+    revision(`v-${index}`, `r-${index}`, `r-${index}`, "answered", new Date(Date.UTC(2026, 11, 21, 0, 0, index)).toISOString(), { userWords: words(index) }),
+  ]).flat();
+  const ui = explorerDom(snapshotOf(nodes));
+  const root = ui.ids.get("view-status");
+  const details = descendants(root).find((element) => element.tagName === "details" && /Closed decision requests: 120/.test(element.children[0].textContent));
+  const shown = () => descendants(details).filter((element) => element.className === "verbatim");
+  const more = descendants(details).find((element) => element.className === "fold-button");
+  assert.deepEqual([shown().length, more.textContent, more.hidden], [50, "Show more (70 left)", false]);
+  ui.event(more);
+  assert.deepEqual([shown().length, more.textContent], [100, "Show more (20 left)"]);
+  ui.event(more);
+  assert.equal(more.hidden, true);
+  assert.deepEqual(
+    shown().map((element) => element.textContent),
+    Array.from({ length: 120 }, (_, index) => words(119 - index)),
+    "last closed first, every answer whole",
+  );
+});
+
 test("a folder that cannot be read is said; a stray file in it is not a request and shows nothing", () => {
   const withExcluded = (excluded) => {
     const snap = snapshotOf([]);

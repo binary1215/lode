@@ -422,7 +422,7 @@
   }
 
   const closedDecisionsBlock = () =>
-    el("details", { className: "card" }, el("summary", { text: t("closedDecisions", status.decisions.closed.length) }), list(status.decisions.closed, closedDecision, "item-list"));
+    el("details", { className: "card" }, el("summary", { text: t("closedDecisions", status.decisions.closed.length) }), ...pagedList(status.decisions.closed, closedDecision));
 
   function entrancesBlock() {
     const answer = (render) => () => {
@@ -452,7 +452,8 @@
     );
   }
 
-  const answerBlock = (title, items, render) => {
+  // A long list, PAGE entries at a time: the list and the button for more.
+  const pagedList = (items, render) => {
     const shown = el("ul", { className: "item-list" });
     let count = 0;
     const more = button("", () => page(), "fold-button");
@@ -463,6 +464,10 @@
       hide(more, count >= items.length);
     };
     page();
+    return [shown, more];
+  };
+  const answerBlock = (title, items, render) => {
+    const [shown, more] = pagedList(items, render);
     return el("section", { className: "card answer" }, el("h2", { text: title }), items.length ? shown : el("p", { text: t("nothingFound") }), more);
   };
   const recordLink = (recordId, recordedAt, sessionId) => button(t("fromRecord", sessionTitle(sessionOf(sessionId)), localTime(recordedAt)), () => openRecord(recordId));
