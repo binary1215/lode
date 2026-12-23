@@ -81,23 +81,37 @@ function schemaSpawn(_command, args) {
 // one, not the value it found.
 const stateRootBeforeTest = new WeakMap();
 
-// No test here asserts how fast a run is, and the budget also pays for policy and
-// executable verification. It is therefore far above any real duration; a test
-// about running out of time moves the clock past it.
-const RUN_BUDGET_MS = 300_000;
+// The longest limit an authorization takes, and longer than the test runner lets
+// one test last. So a run's time ends only when a test moves the clock.
+const RUN_BUDGET_MS = 3_600_000;
 // Acts once the fixture says that it hangs, however long the start took.
 async function whenHanging(f, running, act) {
   let settled = false;
   const done = running.finally(() => (settled = true));
   done.catch(() => {});
   while (!settled && !fs.existsSync(path.join(f.codexHome, "fixture-hanging"))) await new Promise((resolve) => setTimeout(resolve, 20));
-  if (!settled) act();
+  if (!settled) await act(() => settled);
   return done;
 }
+// Moves the clock to just before the authorization's own limit, where the run must
+// still wait, and then to it.
+async function passLimit(clock, { earliest, latest }, isSettled) {
+  clock.moveTo(earliest - 60_000);
+  await new Promise((resolve) => setTimeout(resolve, 3000));
+  assert.equal(isSettled(), false, "the run waits until its authorization's limit");
+  clock.moveTo(latest);
+}
 
-async function fixture(t, { taskKey = "fresh-proposal", nativePrefix = false, effort = undefined, authorizedEffort = effort } = {}) {
+async function fixture(t, { taskKey = "fresh-proposal", nativePrefix = false, effort = undefined, authorizedEffort = effort, maxEvents = undefined } = {}) {
   const parent = fs.realpathSync(process.env.LODE_AGENT_TEST_TMP || process.env.HEAD_AGENT_TEST_TMP || os.tmpdir());
   const directory = fs.mkdtempSync(path.join(parent, "head-fresh-proposal-"));
+  // A run that a failed test left behind ends with the test, not with its budget.
+  const ended = new AbortController();
+  let lastRun;
+  t.after(async () => {
+    ended.abort();
+    await lastRun;
+  });
   const root = path.join(directory, "project"),
     bin = path.join(directory, "bin"),
     codexHome = path.join(directory, "codex-home"),
@@ -166,7 +180,7 @@ async function fixture(t, { taskKey = "fresh-proposal", nativePrefix = false, ef
       proposalPaths: ["selected.txt"],
       executionBoundary,
     },
-    limits: { timeoutMs: RUN_BUDGET_MS },
+    limits: { timeoutMs: RUN_BUDGET_MS, ...(maxEvents ? { maxEvents } : {}) },
     persist: true,
   }).authorization;
   const processEvents = [];
@@ -185,14 +199,19 @@ async function fixture(t, { taskKey = "fresh-proposal", nativePrefix = false, ef
     workspaceBinding,
     executablePath: policy.executablePath,
     supervisorSelection: selection(),
+    signal: ended.signal,
     onProcessEvent,
     persist: true,
   });
-  const execute = (scenario = nativePrefix ? "prefix-normal" : "normal", overrides = {}, executionControl = null) =>
-    (nativePrefix ? executeCodexNativePrefixProposalInvocation : executeCodexFreshProposalInvocation)(
-      { ...options(), ...overrides },
+  const execute = (scenario = nativePrefix ? "prefix-normal" : "normal", overrides = {}, executionControl = null) => {
+    const signal = overrides.signal ? AbortSignal.any([overrides.signal, ended.signal]) : ended.signal;
+    const running = (nativePrefix ? executeCodexNativePrefixProposalInvocation : executeCodexFreshProposalInvocation)(
+      { ...options(), ...overrides, signal },
       { protocolFixtureCapability: createCodexFreshProposalFixtureCapability({ scenario }), executionControl },
     );
+    lastRun = running.catch(() => {});
+    return running;
+  };
   const lease = () =>
     inspectRuntimeExecutionLease({ projectRoot: root, storage, projectId: authorization.projectId, authorizationId: authorization.authorizationId });
   const p2 = [path.join(root, storage.directory, "project.json"), path.join(root, storage.directory, "sessions", "current.json")];
@@ -238,7 +257,7 @@ test("Host pre-write failure prevents physical turn and still closes product-own
   let cleanup = null;
   const control = createCodexProposalExecutionControl({
     authorizationHash: f.authorization.authorizationHash,
-    deadlineAt: Date.now() + 60000,
+    deadlineAt: Date.now() + RUN_BUDGET_MS,
     beforeTurn() {
       throw Object.assign(new Error("Host storage unavailable"), { code: "HOST_DEBIT_FAILED" });
     },
@@ -264,7 +283,7 @@ test("Host diagnostic and settlement failures cannot corrupt owned cleanup attes
     cleanup = null;
   const control = createCodexProposalExecutionControl({
     authorizationHash: f.authorization.authorizationHash,
-    deadlineAt: Date.now() + 60000,
+    deadlineAt: Date.now() + RUN_BUDGET_MS,
     onEvent(event) {
       if (event.event === "request-returned" && event.method === "turn/start") postSend = true;
       if (postSend) throw Object.assign(new Error("diagnostic storage"), { code: "HOST_DIAGNOSTIC_FAILED" });
@@ -536,16 +555,29 @@ for (const nativePrefix of [false, true])
     }
   });
 
-for (const mode of ["cancel", "timeout"]) {
+for (const [mode, status, modelCallAttempted = true] of [
+  ["cancel", "cancelled"],
+  ["cancel before the turn", "cancelled", false],
+  ["timeout", "timed-out"],
+  ["deadline of the Host", "timed-out"],
+]) {
   test(`fresh ${mode} holds the consumed lease until owned-tree cleanup`, async (t) => {
     const f = await fixture(t);
     const clock = movableClock(t);
     const leaseCheckpoints = [];
     const controller = new AbortController();
-    const deadlineAt = Date.now() + RUN_BUDGET_MS / 2;
-    const control = createCodexProposalExecutionControl({ authorizationHash: f.authorization.authorizationHash, deadlineAt });
+    const limit = { earliest: Date.now() + RUN_BUDGET_MS };
+    const hostDeadline = Date.now() + (mode === "deadline of the Host" ? RUN_BUDGET_MS / 2 : RUN_BUDGET_MS * 2);
+    let turnDeadline;
+    const control = createCodexProposalExecutionControl({
+      authorizationHash: f.authorization.authorizationHash,
+      deadlineAt: hostDeadline,
+      beforeTurn(value) {
+        turnDeadline = value.deadlineAt;
+      },
+    });
     const running = f.execute(
-      "hang-turn",
+      modelCallAttempted ? "hang-turn" : "hang-start",
       {
         signal: controller.signal,
         onProcessEvent: (event) => {
@@ -559,9 +591,16 @@ for (const mode of ["cancel", "timeout"]) {
       },
       control,
     );
-    const result = await whenHanging(f, running, () => (mode === "cancel" ? controller.abort() : clock.moveTo(deadlineAt)));
-    assert.equal(result.receipt.status, mode === "cancel" ? "cancelled" : "timed-out");
-    assert.equal(result.modelCallAttempted, true);
+    limit.latest = Date.now() + RUN_BUDGET_MS;
+    const result = await whenHanging(f, running, (isSettled) => {
+      if (mode === "timeout") return passLimit(clock, limit, isSettled);
+      return status === "cancelled" ? controller.abort() : clock.moveTo(hostDeadline);
+    });
+    assert.equal(result.receipt.status, status);
+    assert.equal(result.threadStartAttempted, true);
+    assert.equal(result.modelCallAttempted, modelCallAttempted);
+    if (mode === "deadline of the Host") assert.equal(turnDeadline, hostDeadline);
+    else if (modelCallAttempted) assert.ok(turnDeadline >= limit.earliest && turnDeadline <= limit.latest, "the turn gets the authorization's limit");
     assert.deepEqual(leaseCheckpoints, [
       { phase: "spawn", status: "consumed-active", release: null },
       { phase: "exit", status: "consumed-active", release: null },
@@ -598,7 +637,9 @@ for (const nativePrefix of [false, true])
 for (const [scenario, notification] of [
   ["unexamined-early", "fixture/unexamined"],
   ["remote-control-on", "remoteControl/status/changed"],
+  ["remote-control-malformed", "remoteControl/status/changed"],
   ["remote-control-on-in-turn", "remoteControl/status/changed"],
+  ["prefix-remote-control-on-in-turn", "remoteControl/status/changed"],
   ["unexamined-in-turn", "fixture/unexamined"],
   ["unexamined-hook", "hook/started"],
   ["unexamined-process", "process/outputDelta"],
@@ -614,12 +655,19 @@ for (const [scenario, notification] of [
     assert.equal(result.stopReason.code, "CODEX_RPC_PROPOSAL_NOTIFICATION_UNEXAMINED");
     assert.equal(result.stopReason.notification, notification);
     assert.match(result.stopReason.text, /refusal to continue, not a failure of the task/);
-    assert.equal(result.modelCallAttempted, !["unexamined-early", "remote-control-on"].includes(scenario));
+    assert.equal(result.modelCallAttempted, !["unexamined-early", "remote-control-on", "remote-control-malformed"].includes(scenario));
     const { terminal } = readRuntimeOutputSpool({ operationalRoot: f.operational, authorization: f.authorization });
     assert.deepEqual(terminal.result.stopReason, result.stopReason);
     assert.equal(JSON.stringify(result.stopReason).includes("private fixture content"), false);
     f.assertP2();
   });
+
+test("accepted remote control notices take no place among the notifications a run may keep", async (t) => {
+  // The fixture sends one more than this limit before it answers the thread start.
+  const f = await fixture(t, { maxEvents: 64 });
+  const result = await f.execute("remote-control-many");
+  assert.equal(result.receipt.status, "completed", JSON.stringify(result.operationalErrors));
+});
 
 test("a listed item notification without this run's ids is still refused", async (t) => {
   const f = await fixture(t);
@@ -637,7 +685,7 @@ for (const [scenario, threadStartAttempted] of [
     let cleanup;
     const control = createCodexProposalExecutionControl({
       authorizationHash: f.authorization.authorizationHash,
-      deadlineAt: Date.now() + 60000,
+      deadlineAt: Date.now() + RUN_BUDGET_MS,
       onCleanup(value) {
         cleanup = value;
       },
@@ -660,9 +708,10 @@ for (const scenario of ["preflight-normal", "preflight-enabled", "preflight-hang
   test(`fresh ${scenario} preserves exact preflight cleanup and observed stderr`, async (t) => {
     const f = await fixture(t);
     const clock = movableClock(t);
-    const deadlineAt = Date.now() + RUN_BUDGET_MS / 2;
-    const control = createCodexProposalExecutionControl({ authorizationHash: f.authorization.authorizationHash, deadlineAt });
-    const result = await whenHanging(f, f.execute(scenario, {}, control), () => clock.moveTo(deadlineAt));
+    const limit = { earliest: Date.now() + RUN_BUDGET_MS };
+    const running = f.execute(scenario);
+    limit.latest = Date.now() + RUN_BUDGET_MS;
+    const result = await whenHanging(f, running, (isSettled) => passLimit(clock, limit, isSettled));
     assert.equal(result.receipt.status, scenario === "preflight-normal" ? "completed" : scenario === "preflight-hang" ? "timed-out" : "failed");
     assert.equal(result.actualProviderInvoked, false);
     assert.equal(result.modelCallAttempted, scenario === "preflight-normal");

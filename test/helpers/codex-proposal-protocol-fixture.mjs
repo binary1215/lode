@@ -26,7 +26,7 @@ if (scenario.startsWith("features-")) {
 const lines = readline.createInterface({ input: process.stdin });
 const write = value => process.stdout.write(`${JSON.stringify(value)}\n`);
 const reply = (id, result) => write({ id, result });
-const remoteControl = status => write({ method: CODEX_REMOTE_CONTROL_STATUS, params: { status, serverName: "private fixture content", installationId: "private fixture content" } });
+const remoteControl = status => write({ method: CODEX_REMOTE_CONTROL_STATUS, params: { ...(status ? { status } : {}), serverName: "private fixture content", installationId: "private fixture content" } });
 let threadId = "synthetic-fresh-proposal-thread";
 let turnId = "synthetic-fresh-proposal-turn";
 const prefixMode = scenario.startsWith("prefix-");
@@ -53,7 +53,7 @@ function emitTurn(turn, eventThreadId = threadId, seed = false) {
     else if (!["turn/started", "turn/completed", "item/started", "item/completed"].includes(method))
       write({ method, params: { threadId: eventThreadId, turnId: turn.id, ...(method.startsWith("item/") ? { itemId: "synthetic-reasoning", delta: "x" } : {}) } });
   }
-  if (fault === "remote-control-on-in-turn") remoteControl("connected");
+  if (fault === "remote-control-on-in-turn") remoteControl(prefixMode ? "errored" : "connected");
   if (fault === "unowned-delta") write({ method: "item/agentMessage/delta", params: { itemId: "synthetic-reasoning", delta: "x" } });
   for (const item of turn.items) {
     if (fault === "summary-without-direct" && item.type === "agentMessage") continue;
@@ -185,7 +185,10 @@ lines.on("line", line => {
     started = true;
     if (scenario === "lost-start") { lines.close(); process.stdin.destroy(); return; }
     if (scenario === "unexamined-early") write({ method: "fixture/unexamined", params: { content: "private fixture content" } });
+    if (scenario === "hang-start") { sayHanging(); return; }
     if (scenario === "remote-control-on") remoteControl("connecting");
+    if (scenario === "remote-control-malformed") remoteControl();
+    if (scenario === "remote-control-many") for (let count = 0; count < 65; count += 1) remoteControl("disabled");
     // Notices that name no turn may come before one exists.
     if (/^(prefix-)?every-allowed$/.test(scenario)) for (const method of CODEX_PROPOSAL_NOTIFICATIONS.keys())
       if (method === CODEX_REMOTE_CONTROL_STATUS) remoteControl("disabled");

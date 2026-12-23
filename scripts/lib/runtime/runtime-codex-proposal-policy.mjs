@@ -34,8 +34,14 @@ const fail = (message) => {
 // item-type rule applies in addition.
 const NOT_READ = "content not read";
 export const CODEX_REMOTE_CONTROL_STATUS = "remoteControl/status/changed";
-// Its parameters at the pinned commit. None of them names a thread or a turn.
-const REMOTE_CONTROL_FIELDS = new Set(["status", "serverName", "installationId", "environmentId"]);
+// Its parameters at the pinned commit. None of them names a thread or a turn, and
+// all are texts; only the environment may be absent as null.
+const REMOTE_CONTROL_FIELDS = {
+  status: (value) => value === "disabled",
+  serverName: (value) => typeof value === "string",
+  installationId: (value) => typeof value === "string",
+  environmentId: (value) => value === null || typeof value === "string",
+};
 export const CODEX_PROPOSAL_NOTIFICATIONS = new Map([
   ["thread/started", NOT_READ],
   ["thread/status/changed", NOT_READ],
@@ -72,8 +78,8 @@ const remoteControlIsOff = (params) =>
   params !== null &&
   typeof params === "object" &&
   !Array.isArray(params) &&
-  params.status === "disabled" &&
-  Object.keys(params).every((key) => REMOTE_CONTROL_FIELDS.has(key));
+  Object.hasOwn(params, "status") &&
+  Object.entries(params).every(([key, value]) => Object.hasOwn(REMOTE_CONTROL_FIELDS, key) && REMOTE_CONTROL_FIELDS[key](value));
 // Names the notification, never its content. A name that is not a plain
 // protocol name is not repeated either.
 export function assertCodexProposalNotification(method, params) {

@@ -671,8 +671,8 @@ it:
 
 | Code | When | `stopReason` |
 | --- | --- | --- |
-| `CODEX_RPC_PROPOSAL_EFFECT_REJECTED`, or `CODEX_NATIVE_PREFIX_EFFECT_REJECTED` in `native-prefix` mode | During a turn, the name speaks of a tool or an effect (such as `item/commandExecution/...`, `item/fileChange/...`, `item/mcpToolCall/progress`), or the notification carries an item of another type than the three allowed ones, whatever its name. This rule is applied first. | no |
-| `CODEX_RPC_PROPOSAL_NOTIFICATION_UNEXAMINED` | Any other name that is not on the list, and before the turn every name that is not on it. | yes |
+| `CODEX_RPC_PROPOSAL_EFFECT_REJECTED`, or `CODEX_NATIVE_PREFIX_EFFECT_REJECTED` in `native-prefix` mode | From the answer to `turn/start` until the process has closed, and for what was waiting when that answer came: the name speaks of a tool or an effect (such as `item/commandExecution/...`, `item/fileChange/...`, `item/mcpToolCall/progress`), or the notification carries an item of another type than the three allowed ones, whatever its name. In fresh mode also a `turn/completed` without a list of such items. This rule is applied first. | no |
+| `CODEX_RPC_PROPOSAL_NOTIFICATION_UNEXAMINED` | Any other name that is not on the list, and before that answer every name that is not on it. | yes |
 
 `stopReason` gives the name of the notification, never its content. The name is the
 one Codex sent, up to 128 letters, digits and `_ . / -`; anything else is shown as
@@ -683,10 +683,14 @@ what `stopReason` says.
 One accepted name depends on its content. `remoteControl/status/changed` is
 accepted only while its `status` is exactly `disabled` and it holds no field other
 than the four the pinned source defines (`status`, `serverName`, `installationId`
-and the optional `environmentId`; none names a thread or a turn). Lode then drops
-it, and neither stores nor shows the other three. With any other content it ends
-the run like an unknown name. It was seen in the records of a 0.160.0 build and
-not observed on the pinned one.
+and the optional `environmentId`; none names a thread or a turn), each of them a
+text. Lode then drops the notification and neither stores nor shows the other
+three. A dropped one does not count against the run's limit of notifications; only
+the limit of output bytes bounds them. With any other content it ends the run like
+an unknown name. It was seen in the records of a 0.160.0 build and not observed on
+the pinned one, so a further field there would end every real run. Lode keeps what
+Codex writes to its error output in the Host-local record of the run, unfiltered;
+whether Codex writes these values there is not known.
 
 The names come from the protocol definitions of the pinned source, not from a run.
 For seven refused names it is not known whether the pinned build sends them on
@@ -704,7 +708,7 @@ version pins another one. Preparing or starting it is refused with
 preparation stays as it is, so its task key keeps giving this answer. Prepare the
 task again under another key: `task_key` in MCP, `--task-key` on the command line,
 or the field `taskKey` in the file given to `worker-prepare --input`. The answer of
-the built-in Host names the old key, also when Lode had derived it because none was
+the built-in Host names the first two and the old key, also when Lode had derived it because none was
 given; other entries give the same code without it. A task whose job already exists
 is not refused: starting it again only reads that job.
 

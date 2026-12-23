@@ -586,8 +586,8 @@ Lode의 판단은 두 사실 가운데 어느 것도 읽지 않습니다.
 
 | 코드 | 언제 | `stopReason` |
 | --- | --- | --- |
-| `CODEX_RPC_PROPOSAL_EFFECT_REJECTED`. `native-prefix` 모드에서는 `CODEX_NATIVE_PREFIX_EFFECT_REJECTED` | Turn 중에 온 알림의 이름이 도구나 효과를 가리킬 때(`item/commandExecution/...`, `item/fileChange/...`, `item/mcpToolCall/progress` 등), 또는 이름과 관계없이 허용한 세 유형이 아닌 항목을 담고 있을 때. 이 규칙을 먼저 적용합니다. | 없음 |
-| `CODEX_RPC_PROPOSAL_NOTIFICATION_UNEXAMINED` | 목록에 없는 그 밖의 모든 이름. Turn 전에는 목록에 없는 이름 전부 | 있음 |
+| `CODEX_RPC_PROPOSAL_EFFECT_REJECTED`. `native-prefix` 모드에서는 `CODEX_NATIVE_PREFIX_EFFECT_REJECTED` | `turn/start`의 응답이 온 때부터 프로세스가 닫힐 때까지, 그리고 그 응답이 왔을 때 기다리고 있던 알림에 적용합니다. 이름이 도구나 효과를 가리킬 때(`item/commandExecution/...`, `item/fileChange/...`, `item/mcpToolCall/progress` 등), 또는 이름과 관계없이 허용한 세 유형이 아닌 항목을 담고 있을 때. 새 실행 모드에서는 그런 항목의 목록이 없는 `turn/completed`도 포함합니다. 이 규칙을 먼저 적용합니다. | 없음 |
+| `CODEX_RPC_PROPOSAL_NOTIFICATION_UNEXAMINED` | 목록에 없는 그 밖의 모든 이름. 그 응답이 오기 전에는 목록에 없는 이름 전부 | 있음 |
 
 `stopReason`은 알림의 이름만 알려 주고 내용은 보여 주지 않습니다. 이름은 Codex가 보낸 그대로이며,
 영문자·숫자와 `_ . / -`로 된 128자까지입니다. 그 밖의 이름은 `(name not shown)`으로 보여 줍니다.
@@ -596,10 +596,13 @@ Lode의 판단은 두 사실 가운데 어느 것도 읽지 않습니다.
 
 허용하는 이름 가운데 하나는 내용에 따라 달라집니다. `remoteControl/status/changed`는 `status`가
 정확히 `disabled`이고, 고정한 소스가 정의한 네 필드(`status`, `serverName`, `installationId`,
-선택 항목 `environmentId`. Thread나 turn을 가리키는 필드는 없습니다) 말고 다른 필드가 없을 때만
-허용합니다. 허용한 알림은 버리며, 나머지 세 필드는 저장하지도 보여 주지도 않습니다. 내용이
-다르면 모르는 이름과 똑같이 실행을 끝냅니다. 이 알림은 0.160.0 빌드의 기록에서 보았고, 고정한
-빌드에서는 관측하지 못했습니다.
+선택 항목 `environmentId`. Thread나 turn을 가리키는 필드는 없습니다) 말고 다른 필드가 없으며, 그
+값이 모두 글일 때만 허용합니다. 허용한 알림은 버리며, 나머지 세 필드는 저장하지도 보여 주지도
+않습니다. 버린 알림은 실행의 알림 수 한도에 세지 않고, 출력 바이트 한도만 적용됩니다. 내용이
+다르면 모르는 이름과 똑같이 실행을 끝냅니다. 이 알림은 0.160.0 빌드의 기록에서 보았고 고정한
+빌드에서는 관측하지 못했으므로, 그 빌드가 다른 필드를 더 보낸다면 실제 실행은 모두 끝납니다.
+Codex가 오류 출력에 쓰는 내용은 거르지 않고 실행의 Host 로컬 기록에 남습니다. Codex가 이 값들을
+거기에 쓰는지는 알려져 있지 않습니다.
 
 이 이름들은 실행이 아니라 고정한 소스의 프로토콜 정의에서 왔습니다. 거부하는 이름 가운데
 일곱 개는 고정한 빌드가 실행마다 보내는지 알려져 있지 않습니다.
@@ -615,7 +618,7 @@ Lode의 판단은 두 사실 가운데 어느 것도 읽지 않습니다.
 거부됩니다. 그 호출은 아무것도 시작하지 않으며, 이전 준비는 그대로 남으므로 그 task key는 계속
 같은 답을 줍니다. 다른 key로 업무를 다시 준비하세요. MCP에서는 `task_key`, 명령줄에서는
 `--task-key`, `worker-prepare --input`에 주는 파일에서는 `taskKey` 필드입니다. 내장 Host의 답은
-이전 key를 알려 주며, key를 주지 않아 Lode가 만든 경우에도 그렇습니다. 다른 진입점은 같은
+앞의 두 방법과 이전 key를 알려 주며, key를 주지 않아 Lode가 만든 경우에도 그렇습니다. 다른 진입점은 같은
 코드를 key 없이 돌려줍니다. 작업이 이미 만들어진 업무는 거부하지 않으며, 다시 시작하면 그
 작업을 읽기만 합니다.
 

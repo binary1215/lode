@@ -44,9 +44,9 @@ import { buildCodexProposalResultSchema } from "../scripts/lib/runtime/runtime-c
 import { skipReason, supervisorFixtureRoot } from "./helpers/native-fixtures.mjs";
 import { holdLoopAfterInputEnded } from "./helpers/late-close.mjs";
 
-// No test here is about running out of time, so a loaded machine must not decide
-// one: the budget is far above any real duration.
-const RUN_BUDGET_MS = 300_000;
+// No test here is about running out of time. This is the longest limit an
+// authorization takes, and longer than the test runner lets one test last.
+const RUN_BUDGET_MS = 3_600_000;
 const pluginRoot = path.resolve(import.meta.dirname, "..");
 const installedExecutable = process.env.LODE_AGENT_PREFIX_CAPTURE_EXECUTABLE || process.env.HEAD_AGENT_PREFIX_CAPTURE_EXECUTABLE;
 const hash = (value) => crypto.createHash("sha256").update(value).digest("hex");
