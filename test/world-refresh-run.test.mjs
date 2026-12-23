@@ -64,20 +64,22 @@ const lockOwner = (f) => {
 
 // Starts what `start` starts so that its refresh stops right after it took the writer lock,
 // where it loads the code of the refresh. It goes on when the file is removed, or when the
-// process that started it is gone, so a test that fails leaves nothing waiting.
+// process that started it is gone, so a test that fails leaves nothing waiting. The refresh
+// gets this through NODE_OPTIONS: startWorldRefresh hands its own environment on unchanged.
 function held(f, start) {
   const file = path.join(f.base, "hold"),
     before = process.env.NODE_OPTIONS,
     code = `import fs from "node:fs";
       import { registerHooks } from "node:module";
       const parent = process.ppid, pause = new Int32Array(new SharedArrayBuffer(4));
+      const wanted = () => { try { return process.kill(parent, 0); } catch { return false; } };
       registerHooks({ resolve(name, context, next) {
         if (name === "../world/incremental-refresh.mjs" && context.parentURL.endsWith("/world-refresh-run.mjs"))
-          while (fs.existsSync(${JSON.stringify(file)}) && process.ppid === parent) Atomics.wait(pause, 0, 0, 20);
+          while (fs.existsSync(${JSON.stringify(file)}) && wanted()) Atomics.wait(pause, 0, 0, 20);
         return next(name, context);
       } });`;
   fs.writeFileSync(file, "");
-  process.env.NODE_OPTIONS = `--import data:text/javascript,${encodeURIComponent(code)}`;
+  process.env.NODE_OPTIONS = `${before ?? ""} --import data:text/javascript,${encodeURIComponent(code)}`;
   try {
     return { started: start(), release: () => fs.rmSync(file) };
   } finally {
@@ -241,7 +243,7 @@ test("a refresh whose process ended says so, leaves the World as it was, and the
     assert.match(elsewhere.lastRun.summary, /another computer took it, or this one was renamed.*cannot be seen from here/);
     await assert.rejects(startWorldRefresh({ root: f.root, waitMs: LONG }), {
       code: "REFRESH_WRITER_BUSY",
-      message: /another or unverified Host\. .*incremental_refresh_status\) says what is known about it\.$/,
+      message: /another or unverified computer\. .*incremental_refresh_status\) says what is known about it\.$/,
     });
   }
   // What the document tells a user to do with such a lock.
