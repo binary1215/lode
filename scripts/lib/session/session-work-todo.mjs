@@ -254,10 +254,13 @@ function indexedTodoRecords(owner, folder, names, recordLimit) {
 // record cannot be read, a to-do keeps the state the others show, with
 // `mayBeOlder`, and one that no other names is "unreadable", never "not-found".
 // The index answers when it covers the Session; the records that decide the answer
-// are read and verified all the same, and if one of them fails, all are read.
+// are read and verified all the same, and if one of them fails, all are read;
+// `onFallback` then says that answers given before may lack what that shows.
+// Not seen through the index: a record that names no asked to-do and was damaged
+// without a change of its size or a file time later than the index.
 // Past `recordLimit` records nothing is read without the index: "not-read".
 // Never throws.
-export function sessionTodoReader(owner, { recordLimit = Infinity } = {}) {
+export function sessionTodoReader(owner, { recordLimit = Infinity, onFallback = () => {} } = {}) {
   let folder,
     names = [],
     indexed = null,
@@ -293,6 +296,7 @@ export function sessionTodoReader(owner, { recordLimit = Infinity } = {}) {
       const found = from(indexed, todoId);
       if (found.status !== "unreadable") return found;
       indexed = null;
+      onFallback();
     }
     if (!read && names.length > recordLimit)
       return answer("not-read", { reason: `This Session has ${names.length} work records and the record index does not cover them.` });

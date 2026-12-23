@@ -457,6 +457,18 @@ test("the record index answers what reading every work record answers, and only 
   const [older_] = look().waitingWork;
   assert.deepEqual([older_.task, older_.mayBeOlder], ["Do todo-a", true]);
   assert.deepEqual(older_, readAll().waitingWork[0]);
+  // The to-dos asked before that one get the answer of the same reading, in one request or over several.
+  p.raise({ question: "First?", waitingWork: [{ todoId: "todo-b" }, { todoId: "todo-a" }] });
+  p.raise({ question: "Last?", waitingWork: [{ todoId: "todo-b" }] });
+  const every = () => p.list().requests.map(({ waitingWork }) => waitingWork);
+  const orders = every();
+  assert.equal(orders.length, 3);
+  assert.deepEqual(
+    orders.flat().filter(({ todoId, mayBeOlder }) => todoId !== "todo-none" && !mayBeOlder),
+    [],
+  );
+  fs.renameSync(index, `${index}.aside`);
+  assert.deepEqual(orders, every());
   assert.throws(() => p.list({ todoRecordLimit: -1 }), { code: "USER_DECISION_INPUT_INVALID" });
 });
 
