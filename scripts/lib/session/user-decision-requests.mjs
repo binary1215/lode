@@ -22,7 +22,7 @@ import {
 } from "../storage/user-decision-record.mjs";
 import { noteProjectGraphChange, readSessionWorkNavigationHints } from "../world/discovery-index.mjs";
 import { safeSessionPath } from "./session-paths.mjs";
-import { sessionStatePath, withSessionRoute } from "./session-routing.mjs";
+import { routedSessionSelection, sessionStatePath, withSessionRoute } from "./session-routing.mjs";
 import { readSessionWorkEvidenceOwner } from "./session-work-context.mjs";
 import {
   DEFAULT_SCAN,
@@ -45,14 +45,15 @@ function projectOf(root) {
   if (!storage) fail("Lode Agent Core is not initialized.", "NOT_INITIALIZED");
   return { storage, root: storage.projectRoot, directory: storage.directory, projectId: storage.projectId };
 }
-// The Session this call selected: the verified Host selection or an explicit route.
+// The Session of this call and how the call came to it.
 function selectedSession({ storage, root }) {
-  return verifySessionWorkEvidenceOwner({
+  const { sessionId } = verifySessionWorkEvidenceOwner({
     root,
     storage,
     projectBytes: fs.readFileSync(storage.projectFile),
     stateBytes: fs.readFileSync(sessionStatePath(root, storage)),
-  }).sessionId;
+  });
+  return { sessionId, sessionRoute: routedSessionSelection(root) };
 }
 const chainOf = (project, requestId, checkedFolder) => readUserDecisionChain({ ...project, requestId, checkedFolder });
 function readableChain(project, requestId, label = "The decision request") {
@@ -130,6 +131,7 @@ function answerOf({ state, revisions }) {
     label: USER_DECISION_LABELS[state === "answered" ? "userWords" : state],
     ...content,
     recordedBy: record.sessionId,
+    recordedThrough: record.sessionRoute,
     recordedAt: record.recordedAt,
   };
 }
@@ -140,6 +142,7 @@ function present(chain, lookup) {
   return {
     requestId,
     raisedBy: request.sessionId,
+    raisedThrough: request.sessionRoute,
     to: request.content.to ?? null,
     recordedAt: request.recordedAt,
     state,
@@ -236,9 +239,16 @@ export function raiseUserDecisionRequest({ root = ".", input, conversation = nul
   requireConversation(conversation);
   const project = projectOf(root);
   return withProjectMutation({ root: project.root, storage: project.storage, scope: LOCK }, () => {
-    const sessionId = selectedSession(project),
+    const { sessionId, sessionRoute } = selectedSession(project),
       content = normalizeUserDecisionRequest(input, sessionId),
-      created = createUserDecisionRequest({ projectId: project.projectId, sessionId, conversation, content, recordedAt: new Date().toISOString() });
+      created = createUserDecisionRequest({
+        projectId: project.projectId,
+        sessionId,
+        sessionRoute,
+        conversation,
+        content,
+        recordedAt: new Date().toISOString(),
+      });
     if (chainOf(project, created.id).status !== "absent") {
       const { request } = readableChain(project, created.id);
       return result(project, created.id, { record: request, persisted: false });
@@ -263,7 +273,7 @@ export function reviseUserDecisionRequest({ root = ".", requestId, follows, kind
   requireConversation(conversation);
   const project = projectOf(root);
   return withProjectMutation({ root: project.root, storage: project.storage, scope: LOCK }, () => {
-    const sessionId = selectedSession(project),
+    const { sessionId, sessionRoute } = selectedSession(project),
       { request, revisions, chainEnd } = readableChain(project, requestId),
       content = normalizeUserDecisionRevision(kind, input, { raisedBy: request.sessionId, requestId });
     if (typeof follows !== "string" || !follows)
@@ -277,13 +287,14 @@ export function reviseUserDecisionRequest({ root = ".", requestId, follows, kind
         `This request changed since you read it: its last record is ${chainEnd}, not ${follows}. Read it again before you add to it.`,
         "USER_DECISION_CHAIN_MOVED",
       );
-    assertUserDecisionRevisionAllowed({ request, revisions, kind, sessionId });
+    assertUserDecisionRevisionAllowed({ request, revisions, kind, sessionId, sessionRoute });
     for (const other of content.together ?? []) readableChain(project, other, "The request presented together");
     if (revisions.length >= USER_DECISION_LIMITS.revisions) fail("This request has too many revisions; raise a new one.", "USER_DECISION_TOO_LARGE");
     const created = createUserDecisionRevision({
       request,
       follows: userDecisionLink(revisions.at(-1) ?? request),
       sessionId,
+      sessionRoute,
       conversation,
       content,
       recordedAt: new Date().toISOString(),
