@@ -286,7 +286,10 @@ export default {
             const memory = session.parentID ? "" : memoryPart(callerMemoryText({ root: lodeRoot(), adapter, environment }));
             const decisionRequests = startDecisionRequests({ root: lodeRoot(), sessionId: startSessionId(entry) });
             const notices = startNotices(entry);
-            const projection = startupProjection(entry, lodeRoot(), "opencode", undefined, { reservedCharacters: memory.length + notices.length, decisionRequests });
+            const projection = startupProjection(entry, lodeRoot(), "opencode", undefined, {
+              reservedCharacters: memory.length + notices.length,
+              decisionRequests,
+            });
             text = notices + plainStart({ root: lodeRoot(), entry, projection, adapter }) + memory;
             if (text.length > MAX_CONTEXT_CHARACTERS.opencode) throw new Error("Context exceeds its delivery bound.");
             prepared = prepareUserPromptReference({
