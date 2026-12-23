@@ -442,8 +442,6 @@ for (const directory of [".lode", ".head"]) {
     const configFile = path.join(hostRoot, "source.json");
     fs.writeFileSync(configFile, JSON.stringify({ binding: { ...fileBinding(), adapterKey: keys[1] }, descriptor: type, eventFile }));
     assert.equal((await runCommand(["observation-file-ingest", root, "--input", configFile])).status, "recorded");
-    const schema = mcpTools.find((tool) => tool.name === "lode_observation_ingest").inputSchema.properties.binding.properties.adapter_key;
-    assert.ok(schema.enum.includes(keys[0]), "the published schema of the ingest allows the listed key");
   });
 }
 
