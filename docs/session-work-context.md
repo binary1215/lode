@@ -587,7 +587,10 @@ small `decisionRequests` part. It is there only when it concerns the conversatio
   what it was.
 - OpenCode builds its system text for every request, so the questions are read again
   each time. Measured on one busy Windows 11 machine, that takes under 10 ms with one
-  question and about 0.7 seconds with 200.
+  waiting question and about 0.5 seconds with 200.
+- Once a Session has a closed question that names a to-do, every work record of the
+  to-do's Session is read as well, also after that to-do is done. On the same machine
+  this took about 0.3 seconds with 50 work records, 0.8 with 200 and 2 with 500.
 
 These rules are tested with synthetic Host events. Whether a real Host passes the
 text on to its model is a separate check.
