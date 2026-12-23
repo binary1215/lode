@@ -159,7 +159,7 @@ node <plugin-root>/scripts/lode.mjs resume C:\path\to\project --add-runtime clau
 거절하고 아무것도 바꾸지 않습니다. Host를 빼는 단계는 없습니다.
 
 옮기거나 복사하거나 가져온 Project에 Lode가 그 뒤 Host나 루트 파일을 더했다면
-0.3.0-beta.145 이하 버전은 그 Project를 읽지 못합니다. 거절할 뿐 아무것도 바꾸지 않습니다.
+0.3.0-beta.146 이하 버전은 그 Project를 읽지 못합니다. 거절할 뿐 아무것도 바꾸지 않습니다.
 한 PC에서 두 Host의 플러그인 버전이 다르면 둘 다 먼저 업데이트하세요.
 
 목록에 없는 Host에서도 Project 작업은 계속할 수 있습니다. Claude Code나 Codex가 그런

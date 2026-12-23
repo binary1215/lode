@@ -167,7 +167,7 @@ in the list adds nothing and says so. Run it as its own step, without
 refused and nothing is changed. Lode has no step that removes a Host.
 
 If a Project was moved, copied or imported and Lode added a Host or a root file to it
-afterwards, 0.3.0-beta.145 and older cannot read it: they refuse and change nothing.
+afterwards, 0.3.0-beta.146 and older cannot read it: they refuse and change nothing.
 When two Hosts on one PC run different plugin versions, update both first.
 
 You can work in the Project from a Host that is not in the list. When Claude Code or
