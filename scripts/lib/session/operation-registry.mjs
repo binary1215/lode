@@ -2841,7 +2841,7 @@ export const OPERATIONS = Object.freeze([
           request_id: { ...decisionRequestIdSchema, description: "Every action but raise: the request." },
           follows: {
             type: "string",
-            minLength: 1,
+            pattern: "^user-decision-(revision-)?[a-f0-9]{24}$",
             description: "Every action but raise: the chainEnd you read last. If another record came in between, the call is refused; read again.",
           },
           question: { type: "string", minLength: 1, description: "raise: what has to be decided." },

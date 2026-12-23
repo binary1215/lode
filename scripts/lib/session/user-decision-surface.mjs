@@ -212,6 +212,9 @@ export function updateUserDecision({ root, action, ...given }, { caller = null, 
   const fields = Object.fromEntries(Object.entries(given).filter(([, value]) => value !== undefined));
   checkArguments(action, Object.keys(fields));
   const { request_id: requestId, follows, ...authored } = fields;
+  // Said without the value: a later refusal would repeat it, however long it is.
+  if (action !== "raise" && !/^user-decision-(revision-)?[a-f0-9]{24}$/.test(follows))
+    fail(`${names.follows ?? "follows"} must be the chainEnd of the request as you read it. Nothing was recorded.`, "USER_DECISION_INPUT_INVALID");
   const from = { root, conversation: identityFromCaller(caller)?.address ?? null };
   const input = recordInput(authored);
   const result = named(names, () =>
@@ -275,5 +278,8 @@ export async function updateUserDecisionFromCli({ root, action, options }) {
   checkArguments(action, [...Object.keys(fields), ...(wordsFile === undefined ? [] : ["user_words"])], CLI_NAMES);
   if (wordsFile !== undefined) fields.user_words = await exactText(wordsFile);
   // Fields of an --input file keep their own names.
-  return updateUserDecision({ ...fields, root, action }, { names: { user_words: CLI_NAMES.user_words, recorder_note: CLI_NAMES.recorder_note } });
+  return updateUserDecision(
+    { ...fields, root, action },
+    { names: { follows: CLI_NAMES.follows, user_words: CLI_NAMES.user_words, recorder_note: CLI_NAMES.recorder_note } },
+  );
 }

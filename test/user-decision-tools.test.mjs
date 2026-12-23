@@ -190,6 +190,10 @@ test("an argument of another action is refused by name and nothing is written", 
     await p.refused(UPDATE, { action: "answered", ...named, user_words: "half \ud83d" }, "USER_DECISION_INPUT_INVALID"),
     /^user_words holds half of a character pair[^.]*\. Nothing was recorded\.$/,
   );
+  assert.equal(
+    await p.refused(UPDATE, { action: "presented", ...named, follows: "x".repeat(50000) }, "USER_DECISION_INPUT_INVALID"),
+    "follows must be the chainEnd of the request as you read it. Nothing was recorded.",
+  );
   await p.refused(LIST, { request_id: `user-decision-${"0".repeat(24)}` }, "USER_DECISION_NOT_FOUND");
   assert.deepEqual(snapshot(p.root), before);
 });
