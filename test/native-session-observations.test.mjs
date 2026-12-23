@@ -144,7 +144,8 @@ test("last seen: a repeated event moves the time and the count, adds no row and 
 
 test("last seen: the observation file keeps exactly the version and fields that older readers require", async (t) => {
   // A reader up to 0.3.0-beta.146 refuses the whole file for another version or
-  // one unknown field. This checks the file; it does not run an old reader.
+  // one unknown field. This checks the file; it does not run an old reader. The
+  // code of 0.3.0-beta.145 was run by hand on such a file when this was added.
   const f = fixture(t);
   for (const id of ["one", "two", "one"]) await f.store.observe({ root: f.root, caller, observation: observed(f.root, id) });
   const { snapshotDigest, ...body } = JSON.parse(fs.readFileSync(observationFiles(f).snapshot, "utf8"));
@@ -205,22 +206,28 @@ test("last seen: an event with an id replaces its row and goes on counting; anot
 });
 
 test("last seen: a side file of a newer version is left as it is", async (t) => {
-  const f = fixture(t),
-    see = (id) => f.store.observe({ root: f.root, caller, observation: observed(f.root, id) });
-  await see("one");
-  const { lastSeen } = observationFiles(f),
-    newer = JSON.stringify({ kind: "NativeObservationLastSeen", version: 2, times: ["not known here"] });
-  fs.writeFileSync(lastSeen, newer);
-  assert.deepEqual(await see("one"), { retained: true, replay: true });
-  assert.deepEqual(await see("two"), { retained: true, replay: false });
-  assert.equal(fs.readFileSync(lastSeen, "utf8"), newer);
-  assert.deepEqual(
-    (await shown(f)).map((row) => [row.requestId, row.lastSeenAt, row.seenCount]),
-    [
-      ["one", "unknown", "unknown"],
-      ["two", "unknown", "unknown"],
-    ],
-  );
+  const kind = "NativeObservationLastSeen";
+  for (const newer of [
+    { kind, version: 2, times: ["not known here"] },
+    { kind, version: "2" },
+    { kind, version: 2, times: "x".repeat(128 * 1024) },
+  ].map((value) => JSON.stringify(value))) {
+    const f = fixture(t),
+      see = (id) => f.store.observe({ root: f.root, caller, observation: observed(f.root, id) });
+    await see("one");
+    const { lastSeen } = observationFiles(f);
+    fs.writeFileSync(lastSeen, newer);
+    assert.deepEqual(await see("one"), { retained: true, replay: true });
+    assert.deepEqual(await see("two"), { retained: true, replay: false });
+    assert.equal(fs.readFileSync(lastSeen, "utf8"), newer);
+    assert.deepEqual(
+      (await shown(f)).map((row) => [row.requestId, row.lastSeenAt, row.seenCount]),
+      [
+        ["one", "unknown", "unknown"],
+        ["two", "unknown", "unknown"],
+      ],
+    );
+  }
 });
 
 test("last seen: an entry without an observation shows nothing, and a side file that cannot be written costs only the time", async (t) => {
@@ -769,7 +776,8 @@ test("host-c: a clear that found no link leaves none for a later conversation of
   // recorded, but the start after it gets no link. W is the last to start. Each
   // step between them is also run alone, as if every other Hook had been stopped.
   const none = async () => null,
-    slow = ({ deadlineAt }) => new Promise((resolve) => setTimeout(resolve, Math.max(0, deadlineAt - Date.now()) + 20, null));
+    slow = ({ deadlineAt }) => new Promise((resolve) => setTimeout(resolve, Math.max(0, deadlineAt - Date.now()) + 20, null)),
+    late = async (query) => (await slow(query)) ?? clearInstance();
   const sequences = {
     "Y starts, Z is resumed and cleared, none with a process identity": async (run) => {
       await run("y", "start", none);
@@ -777,9 +785,11 @@ test("host-c: a clear that found no link leaves none for a later conversation of
       await run("z", "end", none);
     },
     "only the start of Y": async (run) => await run("y", "start", none),
+    "only the start of Y, with its process but too late for the link": async (run) => await run("y", "start", late),
     "only the resume of Z": async (run) => await run("z", "resume", none),
     "only the resume of Z, with its process": async (run) => await run("z", "resume"),
     "only the clear of Z, its query takes the whole second": async (run) => await run("z", "end", slow),
+    "only the clear of Z, with its process": async (run) => await run("z", "end"),
     "only the clear of Y, which has no Session, with its process": async (run) => await run("y", "end"),
     "only the end of Y, without a clear": async (run) => await run("y", "leave", none),
   };
@@ -816,6 +826,8 @@ test("host-c: a start seen in another process keeps the waiting clear; what else
       ["a new conversation elsewhere", "SessionStart", { source: "startup" }, elsewhere, true],
       ["a start after a clear elsewhere", "SessionStart", { source: "clear" }, elsewhere, true],
       ["a start without a process identity", "SessionStart", { source: "startup" }, async () => null, false],
+      ["a resume without a process identity", "SessionStart", { source: "resume" }, async () => null, false],
+      ["a start after a clear without a process identity", "SessionStart", { source: "clear" }, async () => null, false],
       ["an end elsewhere", "SessionEnd", { reason: "other" }, elsewhere, false],
       ["the new conversation ends before its start Hook has linked it", "SessionEnd", { reason: "clear", session_id: "new-native" }, elsewhere, false],
     ];
@@ -831,6 +843,20 @@ test("host-c: a start seen in another process keeps the waiting clear; what else
   }
 });
 
+test("host-c: after a link lost to another window, the next clear in the same process gets none either", async (t) => {
+  const f = fixture(t),
+    chosen = createHeadSession({ root: f.root, purpose: "Lost and chosen again" });
+  select(clearAdapter(f, "one"), f.root, chosen.sessionId);
+  await runSessionHostHook(clearOptions(f, "one", true));
+  const end = { hook_event_name: "SessionEnd", reason: "other", cwd: f.root, session_id: "elsewhere" };
+  await runSessionHostHook({ runtime: "claude", event: end, environment: f.environment, processObserver: async () => null });
+  await runSessionHostHook(clearOptions(f, "two"));
+  assert.equal(clearAdapter(f, "two").read({ root: f.root }).status, "absent");
+  select(clearAdapter(f, "two"), f.root, chosen.sessionId);
+  await runSessionHostHook(clearOptions(f, "two", true));
+  await runSessionHostHook(clearOptions(f, "three"));
+  assert.equal(clearAdapter(f, "three").read({ root: f.root }).status, "absent");
+});
 test("host-c: a record whose file is locked by another Hook stays as it is after a short wait", async (t) => {
   const f = fixture(t),
     chosen = createHeadSession({ root: f.root, purpose: "The locked record" });

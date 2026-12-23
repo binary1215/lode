@@ -48,6 +48,8 @@ function setup(t) {
   // The Session that a start resolved, whatever form the start has: with nothing
   // saved it is one plain sentence that names none. It comes from the entry that
   // the start is made from, and a start that does name a Session has to agree.
+  // For the plain sentence this proves little by itself: a wrong key would show
+  // here only because exactly one Session of this fixture has nothing saved.
   const resolved = async (text, ...caller) => {
     const sessionId = startSessionId(await adapter(...caller).enter({ root: f.root }));
     if (text === nothingSavedLine()) assert.notEqual(sessionId, null, "only a selected Session can have nothing saved here");

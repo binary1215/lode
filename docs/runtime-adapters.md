@@ -75,7 +75,8 @@ event last reached Lode, or `"unknown"`. It says when a Hook last ran, not when
 work was last done: a Hook that does not run leaves the time as it was.
 `seenCount` is how often the event was received, counted from the first time that
 `last-seen.json` records it. Earlier receipts are not counted, and neither are
-those that only an older version received.
+those that only an older version received, a repeated delivery with the same event
+id, or an event whose time or count could not be written.
 
 Last-seen times and counts are in `last-seen.json` beside the snapshot, so
 0.3.0-beta.146 and older, which refuse a snapshot with a field they do not know,
@@ -86,6 +87,11 @@ example for observations recorded before this file existed. They are also unknow
 when the entry's time is earlier than `receivedAt`. The observation itself is
 always shown. A damaged side file is replaced at the next event, and the times and
 counts in it are lost. One that a newer version wrote is left as it is. Lode does not export either file with a Project.
+
+Both files are written under the writer lock of that conversation. A Hook that the
+Host stops while it holds the lock leaves it behind, and later observations of the
+conversation are then not recorded. This was so before the side file; writing it
+makes the time in which it can happen a little longer.
 
 Every recorded event writes the side file once. Measured on one busy Windows PC
 with 64 observations, a repeated event takes about 31–35 ms instead of 14–16 ms,

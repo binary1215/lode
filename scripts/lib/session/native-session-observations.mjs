@@ -219,10 +219,14 @@ function readLastSeen(loc) {
     fail();
   return body.rows;
 }
+// A file over the limit was not written here either. This tells a newer file only
+// if every change of the format, a new field too, gives it another version.
 function anotherLastSeenVersion(loc) {
   try {
-    const value = JSON.parse(safeFile(lastSeenFile(loc), NATIVE_OBSERVATION_LIMITS.bytes));
-    return value.kind === "NativeObservationLastSeen" && Number.isSafeInteger(value.version) && value.version !== 1;
+    const file = lastSeenFile(loc);
+    if (fs.lstatSync(file).size > NATIVE_OBSERVATION_LIMITS.bytes) return true;
+    const value = JSON.parse(safeFile(file, NATIVE_OBSERVATION_LIMITS.bytes));
+    return value.kind === "NativeObservationLastSeen" && value.version !== undefined && value.version !== 1;
   } catch {
     return false;
   }
@@ -467,7 +471,9 @@ function ownCodexEdges(event, caller, root) {
 }
 // Whether a record of session-clear-handoff.mjs may still wait here: it lives
 // ten minutes from a time before its file was written. Read from the file times
-// alone, so that a start or end without one does not load that module.
+// alone, so that a start or end without one does not load that module. It looks
+// at every Project of the state folder, and each write of a record starts the ten
+// minutes again: both cost time only, the module checks owner and expiry itself.
 const CLEAR_RECORD_MS = 600_000;
 function clearMayWait(root, caller, environment) {
   try {
