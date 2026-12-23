@@ -160,6 +160,14 @@ export function routedSessionId(root) {
   return read(defaultSessionStatePath(base, resolveProjectStorage(base)))?.sessionId ?? null;
 }
 
+// How the current call came to its Session: "explicit" (a named Session),
+// "verified-host-selection" (the retained selection of a caller the Host
+// verified) or "project-default" (nobody selected one). An observation about the
+// route for records that keep it, never a proof of who called.
+export function routedSessionSelection(root) {
+  return selectedRoute(root)?.selectedBy ?? "project-default";
+}
+
 // True when the Project's default Session is its only Session: the default
 // state record exists and `sessions/by-id` is absent or empty. The check is
 // bounded (one directory entry at most is read), never enumerates Sessions and
@@ -229,7 +237,8 @@ export function withSessionCallContext({ root, sessionId, context = null }, oper
   if (!callContexts.has(context)) fail("Expected a trusted caller-scoped Host context.", "INVALID_SESSION_CALL_CONTEXT");
   const binding = sessionId !== undefined ? context.select(root, sessionId) : context.read(root);
   if (binding.status === "lost") fail("Selected logical Session was lost; do not silently substitute default.", "SESSION_SELECTION_LOST");
-  return withSessionRoute(root, binding.sessionId, operation);
+  const selectedBy = sessionId === undefined ? "verified-host-selection" : sessionId === null || sessionId === "" ? "project-default" : "explicit";
+  return withSessionRoute(root, binding.sessionId, operation, selectedBy);
 }
 
 export function sessionSelectionUnresolved(root, { includeProjectFacts = false, reasonCode = "SESSION_SELECTION_LOST", singleSessionEntry = false } = {}) {
@@ -397,12 +406,12 @@ export function validateRelocationSessionSelection({ root, storage, project }, {
   } else return resolveSessionRoute(canonicalRoot(root), selected, { storage, project });
 }
 
-export function withSessionRoute(root, sessionId, operation) {
+export function withSessionRoute(root, sessionId, operation, selectedBy = "explicit") {
   const base = canonicalRoot(root);
   if (sessionId == null || sessionId === "") return operation();
   const route = resolveSessionRoute(base, sessionId);
   const active = new Map(routes.getStore() || []);
-  active.set(base, route);
+  active.set(base, { ...route, selectedBy });
   return routes.run(active, operation);
 }
 
