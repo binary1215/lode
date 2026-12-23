@@ -39,6 +39,7 @@ import {
 import { coreEntryGuidance } from "./lode-entry-guidance.mjs";
 import { safeSnapshotPath } from "../world/snapshot-storage-codec.mjs";
 import { fail } from "../core/errors.mjs";
+import { sameExceptDriveCase } from "../storage/project-root-spelling.mjs";
 import { captureEntryBasis } from "./entry-basis-capture.mjs";
 
 export const PROJECT_BOOTSTRAP_PROTOCOL_VERSION = "0.6.0";
@@ -256,7 +257,11 @@ function contextReadiness({ coreState, productState, onboardingInspection = null
 }
 
 const recordedPluginRoot = (projectInspection) => projectInspection?.installation?.pluginRoot || null;
-const matchesActivePluginRoot = (recorded) => (recorded == null ? null : path.resolve(recorded) === activePluginRoot);
+const matchesActivePluginRoot = (recorded) => {
+  if (recorded == null) return null;
+  const resolved = path.resolve(recorded);
+  return resolved === activePluginRoot || sameExceptDriveCase(resolved, activePluginRoot);
+};
 
 // Only status and doctor show it: the folder of the program that answers, and the
 // one the Project records, which stays behind after an update until a resume.

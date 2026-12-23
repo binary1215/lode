@@ -51,7 +51,8 @@ test("after a plugin update both folders are shown until the Project is resumed"
   await runCommand(["init", root, "--runtime", "codex"]);
   const file = path.join(root, ".lode/generated/manifest.json"),
     old = path.join(path.dirname(pluginRoot), "earlier-version");
-  fs.writeFileSync(file, `${JSON.stringify({ ...JSON.parse(fs.readFileSync(file, "utf8")), pluginRoot: old }, null, 2)}\n`);
+  const record = (folder) => fs.writeFileSync(file, `${JSON.stringify({ ...JSON.parse(fs.readFileSync(file, "utf8")), pluginRoot: folder }, null, 2)}\n`);
+  record(old);
   for (const text of await everywhere(root, { path: pluginRoot, recordedPath: old, recordedMatches: false }))
     assert(
       text.includes(`${line}\nThis Project records another plugin folder: ${old}. After a plugin update, resume the Project to record the new one.\n`),
@@ -59,6 +60,12 @@ test("after a plugin update both folders are shown until the Project is resumed"
     );
   await runCommand(["resume", root]);
   await everywhere(root, { path: pluginRoot, recordedPath: pluginRoot, recordedMatches: true });
+  if (process.platform !== "win32") return;
+  // The same folder with the drive letter in the other case is not another folder.
+  const letter = pluginRoot[0],
+    otherCase = (letter === letter.toUpperCase() ? letter.toLowerCase() : letter.toUpperCase()) + pluginRoot.slice(1);
+  record(otherCase);
+  await everywhere(root, { path: pluginRoot, recordedPath: otherCase, recordedMatches: true });
 });
 
 test("a moved Project and a lost Session selection still show the plugin folder", async (t) => {
