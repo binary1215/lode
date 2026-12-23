@@ -582,6 +582,8 @@ small `decisionRequests` part. It is there only when it concerns the conversatio
   even when the current direction alone fills the limit. The time, ids and
   explanation come after direction, purpose and checkpoint, and before to-dos and
   work records.
+- **Two forms.** With room, `waiting` and `closedWithOpenTodo` are objects with a
+  `count`. When only the bare counts fit, each is the number itself.
 - Reading takes no lock and writes nothing. If it fails, the part is left out and
   the conversation starts as usual. Without recorded questions, the start is exactly
   what it was.
