@@ -171,10 +171,13 @@ function formatUnavailableSession(value, { doctor = false } = {}) {
 
 function pluginFolderLines(folder) {
   if (!folder) return [];
-  const lines = [`Plugin folder: ${inertTerminalText(folder.path)}`];
+  // The program's own folder is shown whole; the recorded one comes from a Project file.
+  const lines = [`Plugin folder: ${inertTerminalText(folder.path).replaceAll("\n", "\\n")}`];
   if (folder.recordedMatches === false)
     lines.push(
-      `This Project records another plugin folder: ${inertTerminalText(folder.recordedPath)}. After a plugin update, resume the Project to record the new one.`,
+      folder.recordedPath === null
+        ? "This Project's record of the plugin folder is not a folder path. A resume records the folder above."
+        : `This Project records the plugin folder of another version or copy of Lode: ${compactText(inertTerminalText(folder.recordedPath), 240)}. A resume records the folder above instead; where each Host has its own copy, one of them always differs.`,
     );
   return lines;
 }

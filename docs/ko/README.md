@@ -122,10 +122,12 @@ node <plugin-root>/scripts/lode.mjs status C:\path\to\project
 ```
 
 정상 상태는 한 줄("Lode is ready — continue the task.")로 시작하고, 해당하는 알림마다
-한 줄씩 더한 뒤, 답한 플러그인의 폴더로 끝납니다. 쓰지 않은 루트 지시 파일이나 달라진 관리
-파일 같은 알림이라 보통 두 줄에서 여섯 줄입니다. 이 폴더가 여기 예시의 `<plugin-root>`입니다.
-플러그인을 업데이트한 뒤 Project를 resume하기 전까지는 Project에 기록된 폴더도 함께
-보여 주며, `--json`에서는 두 폴더가 `pluginFolder`에 있습니다.
+한 줄씩 더한 뒤, 답한 플러그인의 폴더를 보여 줍니다. 쓰지 않은 루트 지시 파일이나 달라진 관리
+파일 같은 알림이라 보통 두 줄에서 일곱 줄입니다. 이 폴더가 여기 예시의 `<plugin-root>`입니다.
+Project에 다른 폴더가 기록되어 있으면 한 줄을 더해 그 폴더도 보여 주며, `--json`에서는 두 폴더가
+`pluginFolder`에 있습니다. 플러그인을 업데이트한 뒤 Project를 resume하기 전까지 그렇습니다.
+두 Host가 플러그인 복사본을 따로 가지고 있을 때도 한쪽에서는 계속 그렇습니다. Project는 폴더를
+하나만 기록하며, 다른 Host에서 resume하면 그 기록과 Lode가 Project에 쓴 MCP 파일이 바뀝니다.
 옮긴 Project는 resume을 적은 여섯 줄을 보여 줍니다. 예외가 있으면 담당 주체, 이유, 영향을 받는
 작업과 다음 행동을 표시합니다. `doctor` 또는 `--json`에서는 Core, 선택적 Product
 관리, Context 준비도, 실행 중인 CLI·라이브러리와 구성된 패키지의 버전, 기술

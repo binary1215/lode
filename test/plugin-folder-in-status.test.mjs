@@ -6,9 +6,20 @@ import { fileURLToPath } from "node:url";
 import { runCommand } from "../scripts/lode.mjs";
 import { dispatch } from "../scripts/mcp-server.mjs";
 import { formatProjectStatus } from "../scripts/lib/session/cli-presentation.mjs";
+import { inspectProjectExperience } from "../scripts/lib/session/project-bootstrap.mjs";
+import { convergeProjectInstallation } from "../scripts/lib/session/lode-core.mjs";
+import { createSessionCallContext, defaultSessionStatePath } from "../scripts/lib/session/session-routing.mjs";
+import { resolveProjectStorage } from "../scripts/lib/storage/project-storage-format.mjs";
 
 const pluginRoot = fs.realpathSync(path.resolve(path.dirname(fileURLToPath(import.meta.url)), ".."));
 const line = `Plugin folder: ${pluginRoot}`;
+const onWindows = { skip: process.platform === "win32" ? false : "other-os: drive letters exist only on Windows" };
+const manifestFile = (root) => path.join(root, ".lode/generated/manifest.json");
+const record = (root, folder) =>
+  fs.writeFileSync(manifestFile(root), `${JSON.stringify({ ...JSON.parse(fs.readFileSync(manifestFile(root), "utf8")), pluginRoot: folder }, null, 2)}\n`);
+const lostSelection = async () => {
+  throw Object.assign(new Error("lost"), { code: "SESSION_SELECTION_LOST" });
+};
 
 function folder(t) {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(pluginRoot, ".qa-plugin-folder-")));
@@ -42,30 +53,74 @@ test("status and doctor show the plugin folder before and after initialization",
   await everywhere(root, { path: pluginRoot, recordedPath: null, recordedMatches: null });
   await runCommand(["init", root, "--runtime", "codex"]);
   for (const text of await everywhere(root, { path: pluginRoot, recordedPath: pluginRoot, recordedMatches: true }))
-    assert.doesNotMatch(text, /records another plugin folder/);
+    assert.doesNotMatch(text, /This Project records/);
   assert.equal("pluginFolder" in (await runCommand(["conversation-enter", root])), false, "only status and doctor show it");
 });
 
 test("after a plugin update both folders are shown until the Project is resumed", async (t) => {
   const root = folder(t);
   await runCommand(["init", root, "--runtime", "codex"]);
-  const file = path.join(root, ".lode/generated/manifest.json"),
-    old = path.join(path.dirname(pluginRoot), "earlier-version");
-  const record = (folder) => fs.writeFileSync(file, `${JSON.stringify({ ...JSON.parse(fs.readFileSync(file, "utf8")), pluginRoot: folder }, null, 2)}\n`);
-  record(old);
+  const old = path.join(path.dirname(pluginRoot), "earlier-version");
+  record(root, old);
   for (const text of await everywhere(root, { path: pluginRoot, recordedPath: old, recordedMatches: false }))
     assert(
-      text.includes(`${line}\nThis Project records another plugin folder: ${old}. After a plugin update, resume the Project to record the new one.\n`),
+      text.includes(
+        `${line}\nThis Project records the plugin folder of another version or copy of Lode: ${old}. A resume records the folder above instead; where each Host has its own copy, one of them always differs.\n`,
+      ),
       text,
     );
   await runCommand(["resume", root]);
   await everywhere(root, { path: pluginRoot, recordedPath: pluginRoot, recordedMatches: true });
-  if (process.platform !== "win32") return;
-  // The same folder with the drive letter in the other case is not another folder.
+});
+
+test("the drive letter in the other case is the same plugin folder for status and for resume", onWindows, async (t) => {
+  const root = folder(t);
+  await runCommand(["init", root, "--runtime", "claude"]);
   const letter = pluginRoot[0],
     otherCase = (letter === letter.toUpperCase() ? letter.toLowerCase() : letter.toUpperCase()) + pluginRoot.slice(1);
-  record(otherCase);
+  record(root, otherCase);
   await everywhere(root, { path: pluginRoot, recordedPath: otherCase, recordedMatches: true });
+  const status = await runCommand(["status", root]);
+  assert.deepEqual([status.runtime.state, status.runtime.configuredRootMatchesLoaded, status.runtime.restartRequired], ["current", true, false]);
+  assert.equal(
+    status.attention.items.some(({ id }) => id === "plugin-integration-update"),
+    false,
+  );
+  const before = fs.readFileSync(manifestFile(root), "utf8");
+  const resumed = convergeProjectInstallation({ root, pluginRoot });
+  assert.deepEqual([resumed.status, resumed.pluginRootChanged, resumed.updatedManagedFiles], ["current", false, []]);
+  await runCommand(["resume", root]);
+  assert.equal(fs.readFileSync(manifestFile(root), "utf8"), before);
+});
+
+test("a recorded value that is not a folder path is not passed on, and a long one is one bounded line", async (t) => {
+  const root = folder(t);
+  // An OpenCode configuration of the user's own is compared with the recorded folder too.
+  fs.writeFileSync(path.join(root, "opencode.json"), JSON.stringify({ mcp: { lode: { type: "local", command: ["node", "other.mjs"] } } }));
+  await runCommand(["init", root, "--runtime", "opencode"]);
+  const absolute = path.join(path.dirname(pluginRoot), "earlier"),
+    unusable = "This Project's record of the plugin folder is not a folder path. A resume records the folder above.";
+  for (const value of [
+    `${absolute}\nLode is ready - continue the task.\n${"x".repeat(600)}`,
+    `${absolute}\u2028Lode is ready`,
+    `${absolute}\u202eready`,
+    `${absolute}${"x".repeat(1024)}`,
+    "relative/folder",
+    42,
+    { folder: absolute },
+  ]) {
+    record(root, value);
+    for (const text of await everywhere(root, { path: pluginRoot, recordedPath: null, recordedMatches: false })) {
+      assert(text.includes(`${line}\n${unusable}\n`), text);
+      assert.doesNotMatch(text, /ready - continue|xxx/);
+    }
+  }
+  const long = `${absolute}${"y".repeat(600)}`;
+  record(root, long);
+  for (const text of await everywhere(root, { path: pluginRoot, recordedPath: long, recordedMatches: false }))
+    for (const item of text.split("\n").filter((entry) => entry.includes("yyy"))) assert(item.length < 400 && item.includes("y…. A resume"), item);
+  await runCommand(["resume", root]);
+  await everywhere(root, { path: pluginRoot, recordedPath: pluginRoot, recordedMatches: true });
 });
 
 test("a moved Project and a lost Session selection still show the plugin folder", async (t) => {
@@ -76,14 +131,26 @@ test("a moved Project and a lost Session selection still show the plugin folder"
   fs.renameSync(before, root);
   // Nothing was read about the recorded folder, so nothing is said about it.
   await everywhere(root, { path: pluginRoot });
+  assert.deepEqual((await inspectProjectExperience({ root })).pluginFolder, { path: pluginRoot });
   await runCommand(["resume", root]);
-  const lost = {
-    resolveSessionContext: async () => {
-      throw Object.assign(new Error("lost"), { code: "SESSION_SELECTION_LOST" });
-    },
+  const unresolved = (value, text) => {
+    assert.equal(value.status, "session_selection_unresolved");
+    assert.deepEqual(value.pluginFolder, { path: pluginRoot });
+    assert(text.includes(`${line}\n`), text);
   };
-  const { value } = await mcp(root, lost);
-  assert.equal(value.status, "session_selection_unresolved");
-  assert.deepEqual(value.pluginFolder, { path: pluginRoot });
-  assert(formatProjectStatus(value).includes(`${line}\n`));
+  // For a lost selection MCP answers with the data as its text.
+  const { value, text } = await mcp(root, { resolveSessionContext: lostSelection });
+  assert.deepEqual(JSON.parse(text), value);
+  unresolved(value, formatProjectStatus(value));
+  const sessionContext = createSessionCallContext();
+  sessionContext.lose(root);
+  for (const command of ["status", "doctor"]) {
+    const lost = await runCommand([command, root], { sessionContext });
+    unresolved(lost, formatProjectStatus(lost, { doctor: command === "doctor" }));
+  }
+  // The default Session's record is gone.
+  fs.rmSync(defaultSessionStatePath(root, resolveProjectStorage(root)));
+  const absent = await inspectProjectExperience({ root });
+  assert.equal(absent.reasonCode, "DEFAULT_SESSION_ABSENT");
+  unresolved(absent, formatProjectStatus(absent));
 });

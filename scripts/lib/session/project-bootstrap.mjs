@@ -265,19 +265,25 @@ function contextReadiness({ coreState, productState, onboardingInspection = null
 const recordedPluginRoot = (projectInspection) => projectInspection?.installation?.pluginRoot || null;
 const matchesActivePluginRoot = (recorded) => {
   if (recorded == null) return null;
+  if (typeof recorded !== "string") return false;
   const resolved = path.resolve(recorded);
   return resolved === activePluginRoot || sameExceptDriveCase(resolved, activePluginRoot);
 };
+// The record is a Project file and can arrive with a repository. Only one line
+// that is an absolute path, on this or another system, is passed on as a folder.
+const RECORDED_FOLDER_MAX_LENGTH = 1024;
+const plausibleFolder = (value) =>
+  typeof value === "string" && value.length <= RECORDED_FOLDER_MAX_LENGTH && !/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(value) && path.win32.isAbsolute(value);
 
 // Only status and doctor show it: the folder of the program that answers, and the
 // one the Project records, which stays behind after an update until a resume.
 // Without an inspection the recorded folder was not read, and the answer omits it.
+// A record that is not a folder gives `recordedPath: null, recordedMatches: false`.
 export function withPluginFolder(value, projectInspection) {
-  const recordedPath = recordedPluginRoot(projectInspection);
-  return {
-    ...value,
-    pluginFolder: { path: activePluginRoot, ...(projectInspection ? { recordedPath, recordedMatches: matchesActivePluginRoot(recordedPath) } : {}) },
-  };
+  if (!projectInspection) return { ...value, pluginFolder: { path: activePluginRoot } };
+  const recorded = recordedPluginRoot(projectInspection),
+    recordedMatches = matchesActivePluginRoot(recorded);
+  return { ...value, pluginFolder: { path: activePluginRoot, recordedPath: recordedMatches || plausibleFolder(recorded) ? recorded : null, recordedMatches } };
 }
 
 function runtimeProjection(projectInspection = null) {
@@ -645,7 +651,6 @@ function opencodeConnection(projectInspection) {
           "Inspect only the existing instruction configuration in place; do not rewrite or duplicate it. The independently observed MCP entry remains available.",
       };
     const invalidMcp = config.mcp !== undefined && (!config.mcp || typeof config.mcp !== "object" || Array.isArray(config.mcp));
-    const script = path.join(projectInspection.installation.pluginRoot, "scripts/mcp-server.mjs");
     const entries = [];
     for (const [key, item] of Object.entries(invalidMcp ? {} : config.mcp || {})) {
       const conventional = ["lode", "head"].includes(key),
@@ -668,12 +673,13 @@ function opencodeConnection(projectInspection) {
           reason = "host-variable-unresolved";
         } else {
           try {
+            const script = path.join(projectInspection.installation.pluginRoot, "scripts/mcp-server.mjs");
             if (fs.realpathSync(path.resolve(root, command[1])) === fs.realpathSync(script)) {
               status = "configured";
               reason = "exact-local-script";
             }
           } catch {
-            /* Unresolved files are not evidence of a working launch. */
+            /* Unresolved files, or a recorded folder that is no path, are not evidence of a working launch. */
           }
         }
       }
