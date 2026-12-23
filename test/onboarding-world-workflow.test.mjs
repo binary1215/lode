@@ -71,6 +71,11 @@ async function approvedFixture(t, prepare = () => {}) {
 }
 
 // What a graph search for the one function answers, for the status sentence about it.
+async function callTool(name, args) {
+  const { result, error } = await dispatch({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } });
+  assert.equal(error, undefined);
+  return result.structuredContent;
+}
 async function search(root, query) {
   const { result, error } = await dispatch({
     jsonrpc: "2.0",
@@ -153,7 +158,10 @@ test("accepted and refreshed Worlds support mapping and exact Context without ch
       assert(found.includes("src/delivery.mjs") && found.includes("domain-not-current"), "a file that did not change is found and marked");
       assert(!(await search(root, "addedLater")).includes("src/added.mjs"));
       fs.rmSync(path.join(root, "src/added.mjs"));
-      assert.equal((await runCommand(["world-refresh", root])).status, "refreshed");
+      // The call that status names, as it stands, makes the World current.
+      const { mcpTool, mcpArguments, note } = stale.nextAction.entrypoint;
+      assert.match(note, /^It can take minutes in a large repository\. .*if it answers "running", lode_projection .* says later how it ended\.$/);
+      assert.equal((await callTool(mcpTool, { project_root: root, ...mcpArguments })).status, "refreshed");
     }
     const current = await inspectWorldModel({ root });
     const beforeRead = bytes(root);
@@ -247,6 +255,27 @@ test("missing World guidance executes a rebuild and converges without reapproval
     assert.equal((await refreshWorldModel({ root })).status, "unchanged");
     assert.equal((await statusParity(root)).status, "product_ready");
   }
+});
+
+test("an imported Project that came with a Product model says that Product governance was left out", async (t) => {
+  const { root } = await approvedFixture(t),
+    target = fs.realpathSync(fs.mkdtempSync(path.join(pluginRoot, ".qa-onboarding-import-")));
+  t.after(() => fs.rmSync(target, { recursive: true, force: true }));
+  const { bundleRoot } = await runCommand(["project-export", root, "--destination", path.join(target, "bundle")]),
+    imported = path.join(target, "imported");
+  fs.mkdirSync(imported);
+  await runCommand(["project-import", imported, "--bundle", bundleRoot]);
+  for (const { status, readiness, nextAction } of [
+    await statusParity(imported),
+    await runCommand(["resume", imported]),
+    await callTool("lode_project_initialize_or_resume", { project_root: imported, add_runtime: "claude" }),
+  ]) {
+    assert.deepEqual([status, readiness.product.onboardingStatus, readiness.product.governanceActivated], ["core_ready", "not_transferred", false]);
+    assert.match(nextAction.summary, /Optional Product governance and World data were outside this bundle/);
+  }
+  const conversation = await inspectConversationalOnboarding({ root: imported });
+  assert.deepEqual([conversation.status, conversation.nextAction, conversation.storage.mode], ["not_transferred", "initialize_or_resume", "not-transferred"]);
+  assert.notEqual((await runCommand(["resume", imported, "--profile", "product"])).status, "core_ready", "Product work can start here");
 });
 
 test("mapping preserves real source drift and digest failures without preliminary indexing", async (t) => {

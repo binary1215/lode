@@ -148,16 +148,21 @@ export async function inspectConversationalOnboarding({ root = ".", candidateLim
       readiness: { world: "unverified", graph: "unverified", documents: "unverified" },
       authority: { conversationProjection: "non-authoritative-guidance" },
     };
-  if (onboarding.status === "migration_required")
+  if (["migration_required", "not_transferred"].includes(onboarding.status))
     return {
       schemaVersion: 1,
       kind: "ConversationalOnboardingProjection",
       protocolVersion: ONBOARDING_CONVERSATION_PROTOCOL_VERSION,
       status: onboarding.status,
+      ...(onboarding.reasonCode ? { reasonCode: onboarding.reasonCode } : {}),
       nextAction: "initialize_or_resume",
       materialChoicesRequired: [],
       project: { projectId: onboarding.projectId, sessionId: onboarding.sessionId },
-      storage: { mode: "migration-required", graphdbConfigured: false, credentialValuesPersisted: false },
+      storage: {
+        mode: onboarding.status === "not_transferred" ? "not-transferred" : "migration-required",
+        graphdbConfigured: false,
+        credentialValuesPersisted: false,
+      },
       review: compactCandidateSet(null, limit),
       readiness: { world: "missing", graph: "missing", documents: "missing" },
       authority: {

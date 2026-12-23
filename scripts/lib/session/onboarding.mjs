@@ -2226,33 +2226,42 @@ export async function inspectOptionalOnboardingForEntry({ root = "." } = {}) {
   return await inspectOptionalOnboardingRecords(root, false);
 }
 
+// A bundle leaves the onboarding state out. Until Product onboarding starts here, an
+// imported Project whose Product model is empty reads like any Project without
+// Product; one that came with a Product model says what the bundle left out.
+function importedWithoutOnboarding(inspected) {
+  const { storage, project } = inspected,
+    folder = relativeProjectArtifact(storage, "onboarding");
+  if (!projectBundleOmittedOriginal(storage, `${folder}/current.json`) || fs.existsSync(path.join(project.projectRoot, folder))) return null;
+  const { product, state, sessionRecord, storageSelection } = migrationPreview(inspected);
+  if (!productModelHasEntities(product.model))
+    return {
+      status: "initialized",
+      state,
+      sessionRecord,
+      storageSelection,
+      candidateSet: null,
+      reviewDecision: null,
+      productModel: product.model,
+      worldModel: null,
+    };
+  return {
+    status: "not_transferred",
+    reasonCode: "OPTIONAL_GOVERNANCE_NOT_IN_SELECTED_BUNDLE",
+    projectId: project.projectId,
+    sessionId: inspected.state.sessionId,
+    ordinaryWorkBlocked: false,
+    userReviewRequired: false,
+    verification: "outside-selected-transfer-scope",
+    authority: "originals-not-promoted-or-recreated",
+  };
+}
+
 async function inspectOptionalOnboardingRecords(root, inspectWorld) {
   const inspected = readyProject(root, "optional Product inspection", "selected");
   try {
-    return await inspectOnboardingRecords(root, inspectWorld);
+    return importedWithoutOnboarding(inspected) ?? (await inspectOnboardingRecords(root, inspectWorld));
   } catch (error) {
-    const directory = inspected.storage.directory;
-    let missingDefault = false;
-    if (error.headSessionRecordPath === defaultSessionStatePath(root, inspected.storage)) {
-      try {
-        fs.lstatSync(defaultSessionStatePath(root, inspected.storage));
-      } catch (observed) {
-        missingDefault = observed.code === "ENOENT";
-      }
-    }
-    if (error.code === "ENOENT" || missingDefault) {
-      const omitted = projectBundleOmittedOriginal(inspected.storage, directory + "/onboarding/current.json");
-      const onboardingDirectory = path.join(root, directory, "onboarding");
-      if (omitted && !fs.existsSync(onboardingDirectory))
-        return {
-          status: "not_transferred",
-          reasonCode: "OPTIONAL_GOVERNANCE_NOT_IN_SELECTED_BUNDLE",
-          ordinaryWorkBlocked: false,
-          userReviewRequired: false,
-          verification: "outside-selected-transfer-scope",
-          authority: "originals-not-promoted-or-recreated",
-        };
-    }
     const unrelatedDefaultFailure =
       error.headSessionRecordPath === defaultSessionStatePath(root, inspected.storage) &&
       sessionStatePath(root, inspected.storage) !== defaultSessionStatePath(root, inspected.storage);

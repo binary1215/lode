@@ -10,6 +10,7 @@ import { hostNotRecordedText } from "../scripts/lib/core/refusal-text.mjs";
 import { buildRuntimeInvocationAuthorization } from "../scripts/lib/runtime/runtime-invocation-lifecycle.mjs";
 import { convergeProjectInstallation, initializeProject, inspectProject } from "../scripts/lib/session/lode-core.mjs";
 import { formatCliResult } from "../scripts/lib/session/cli-presentation.mjs";
+import { inspectConversationalOnboarding } from "../scripts/lib/session/onboarding-conversation.mjs";
 import { initializeOrResumeProject, inspectProjectExperience } from "../scripts/lib/session/project-bootstrap.mjs";
 import { createNativeSessionHostBridge } from "../scripts/lib/session/session-native-host.mjs";
 import { runCommand } from "../scripts/lode.mjs";
@@ -230,16 +231,6 @@ test("a moved, copied or imported Project takes a Host and stays readable", asyn
     await ready(imported, ["claude", "codex"]);
   });
 
-  // Without a route: the bundle carries the default Session and no Product onboarding state.
-  const plain = at("plain"),
-    carried = exportProjectBundle({ root: start("plain-origin"), destination: at("plain-bundle"), environment: {} });
-  fs.mkdirSync(plain);
-  importProjectBundle({ root: plain, bundleRoot: carried.bundleRoot, pluginRoot, environment: {} });
-  assert.equal((await initializeOrResumeProject({ root: plain, pluginRoot })).installationAction, "current");
-  assert.equal((await add(plain, "claude")).runtimeAddition.status, "added");
-  assert.equal((await add(plain, "claude")).runtimeAddition.status, "already-listed");
-  assert(!fs.existsSync(path.join(plain, ".lode/onboarding")), "resume starts no Product onboarding");
-
   for (const [root, code] of [
     [again, "PROJECT_LOCATION_IDENTITY_MISMATCH"],
     [copied, "PROJECT_COPY_ADMISSION_INVALID"],
@@ -252,6 +243,62 @@ test("a moved, copied or imported Project takes a Host and stays readable", asyn
       rewrite(root, { another: undefined, ...kept });
       assert.doesNotThrow(() => resolveProjectStorage(root));
     }
+});
+
+test("an imported Project without Product resumes and takes a Host like any other", async (t) => {
+  const base = fs.realpathSync(fs.mkdtempSync(path.join(pluginRoot, ".qa-host-import-")));
+  t.after(() => fs.rmSync(base, { recursive: true, force: true }));
+  const [origin, imported] = ["origin", "imported"].map((name) => path.join(base, name));
+  for (const folder of [origin, imported]) fs.mkdirSync(folder);
+  await runCommand(["init", origin, "--runtime", "codex"]);
+  const { bundleRoot } = await runCommand(["project-export", origin, "--destination", path.join(base, "bundle")]);
+  await runCommand(["project-import", imported, "--bundle", bundleRoot]);
+  const about = ({ status, readiness, nextAction }) => ({ status, product: readiness.product, nextAction }),
+    never = about(await runCommand(["status", origin])),
+    tool = async (more = {}) => {
+      const params = { name: "lode_project_initialize_or_resume", arguments: { project_root: imported, ...more } },
+        { result, error } = await dispatch({ jsonrpc: "2.0", id: 1, method: "tools/call", params });
+      assert.equal(error, undefined);
+      return result.structuredContent;
+    };
+  assert.equal(never.status, "core_ready");
+  const answers = {
+    status: await runCommand(["status", imported]),
+    resume: await runCommand(["resume", imported]),
+    "resume by the tool": await tool(),
+    added: await runCommand(["resume", imported, "--add-runtime", "claude"]),
+    "added by the tool": await tool({ add_runtime: "opencode" }),
+    again: await runCommand(["resume", imported, "--add-runtime", "claude"]),
+  };
+  for (const [name, answer] of Object.entries(answers)) assert.deepEqual(about(answer), never, name);
+  assert.deepEqual(
+    ["added", "added by the tool", "again"].map((name) => answers[name].runtimeAddition.status),
+    ["added", "added", "already-listed"],
+  );
+  assert.deepEqual(projectJson(imported).runtimes, ["claude", "codex", "opencode"]);
+  assert(!fs.existsSync(path.join(imported, ".lode/onboarding")), "resume starts no Product onboarding");
+  assert.equal((await inspectConversationalOnboarding({ root: imported })).nextAction, (await inspectConversationalOnboarding({ root: origin })).nextAction);
+});
+
+test("what could fail after the Host was added is refused or read before", async (t) => {
+  const root = project(t, ["codex"]),
+    before = files(root),
+    refused = async (options, code) => {
+      await assert.rejects(add(root, "claude", options), { code });
+      assert.deepEqual(changed(before, files(root)), []);
+    };
+  await refused({ profile: "product" }, "PROJECT_RUNTIME_ADDITION_SEPARATE");
+  await refused({ instructionIntegration: "link" }, "PROJECT_RUNTIME_ADDITION_SEPARATE");
+  // The files for the answer cannot be read.
+  const model = path.join(root, ".lode/context/product-model.json"),
+    read = fs.readFileSync;
+  t.mock.method(fs, "readFileSync", (file, ...rest) => {
+    if (path.resolve(String(file)) === model) throw Object.assign(new Error("synthetic"), { code: "EIO" });
+    return read(file, ...rest);
+  });
+  await assert.rejects(add(root, "claude"), { code: "EIO" });
+  t.mock.restoreAll();
+  assert.deepEqual(changed(before, files(root)), []);
 });
 
 test("a refused or failed addition changes nothing", async (t) => {

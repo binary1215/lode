@@ -70,6 +70,8 @@ function validateProfile(value) {
   return profile;
 }
 
+const WITHOUT_PRODUCT_GOVERNANCE = ["initialized", "migration_required", "not_transferred"];
+
 function onboardingSummary(inspected) {
   if (inspected.status === "not_transferred")
     return {
@@ -87,7 +89,7 @@ function onboardingSummary(inspected) {
       candidateCount: null,
       verification: "unverified",
     };
-  // No onboarding state is recorded: a legacy or an imported Project.
+  // A legacy Project: no onboarding state is recorded.
   if (inspected.status === "migration_required")
     return { status: inspected.status, phase: inspected.migration.phase, candidateSetId: null, candidateCount: null };
   const latestReviewDecisionId = inspected.state.latestReviewDecisionId ?? inspected.state.reviewDecisionId ?? null;
@@ -439,11 +441,7 @@ function entrypoint(action, onboardingInspection = null) {
       cli: worldAbsent ? `${CLI_DISPLAY} world-index <project>` : `${CLI_DISPLAY} world-refresh <project>`,
       worldOperation: worldAbsent ? "rebuild" : "incremental-refresh",
       ...hintEntrypoint("lode_world_refresh"),
-      note: `${
-        worldAbsent
-          ? "The derived World is absent. The tool builds it from the files, retained Canon and evidence, as the command does; no Product reapproval is needed."
-          : "The tool and the command do the same refresh."
-      } It can take minutes in a large repository. Called as a tool it runs in its own process, so other Lode tools stay usable; an answer of running means it is not done.`,
+      note: `${worldAbsent ? "The derived World is absent; it is built from the files, retained Canon and evidence, and no Product reapproval is needed. " : ""}It can take minutes in a large repository. The MCP tool works in a process of its own and waits up to 45 seconds; if it answers "running", ${publicHintText("lode_incremental_refresh_status")} says later how it ended.`,
     },
     work_with_product_context: {
       cli: null,
@@ -775,7 +773,7 @@ function projectExperience(projectInspection, onboardingInspection = null, recov
           state: product.state,
           governanceActivated:
             onboardingInspection && onboardingInspection.status !== "integrity_attention"
-              ? !["initialized", "migration_required"].includes(onboardingInspection.status)
+              ? !WITHOUT_PRODUCT_GOVERNANCE.includes(onboardingInspection.status)
               : null,
           onboardingStatus: onboardingInspection?.status || null,
           ...(onboardingInspection?.reasonCode ? { reasonCode: onboardingInspection.reasonCode } : {}),
@@ -1003,6 +1001,11 @@ export async function initializeOrResumeProject(options = {}) {
   const addRuntime = addedRuntimeName(options.addRuntime);
   validateInstructionIntegration(instructionIntegration);
   const profile = validateProfile(requestedProfile);
+  if (addRuntime && (profile !== "core" || instructionIntegration != null))
+    fail(
+      "Add the Host in a call of its own, without the product profile or an instruction integration: those steps can fail after the Host was added. Nothing was changed.",
+      "PROJECT_RUNTIME_ADDITION_SEPARATE",
+    );
   const onboardingInput = validateOnboardingInput(onboarding);
   if (profile === "core" && Object.keys(onboardingInput).length) {
     const fields = Object.keys(onboardingInput).sort().join(", ");
@@ -1104,6 +1107,9 @@ async function initializeOrResumeCurrentProject({
       updatedManagedFiles: [],
     };
   } else {
+    // What the answer needs is read once before the Host is added, so that a Project
+    // that cannot be described is refused with nothing written.
+    if (addRuntime && before.status === "ready") onboardingSummary(await inspectOptionalOnboarding({ root }));
     initialization = {
       status: "resumed-existing-project",
       project: before.project,
@@ -1131,7 +1137,7 @@ async function initializeOrResumeCurrentProject({
   if (!fs.existsSync(path.join(root, projectGraphIndexPath(initialization.storage ?? before.storage)))) noteProjectGraphChange(root);
   let current = profile === "core" ? await inspectOptionalOnboarding({ root }) : await inspectOnboarding({ root });
   if (profile === "core") {
-    const productGovernanceActivated = !["initialized", "migration_required", "not_transferred"].includes(current.status);
+    const productGovernanceActivated = !WITHOUT_PRODUCT_GOVERNANCE.includes(current.status);
     return bootstrapResponse({
       root,
       profile,
