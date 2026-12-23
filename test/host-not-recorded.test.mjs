@@ -359,10 +359,12 @@ test("an addition is refused with nothing written, or answers that the Host was 
 
 // By reader: whatever this function reads after the first change cannot be read.
 // A reader with an answer of its own says it there; a missing index is only a cache.
-for (const [reader, expected, named] of [
+for (const [reader, expected, named, code = "EIO"] of [
   ["convergeProjectInstallation", "refused"],
   ["noteProjectGraphChange", "complete"],
   ["readProjectDirectionView", "unread", (result) => result.unread.reasonCode === "INVALID_PROJECT_DIRECTION"],
+  // An error without a code of its own.
+  ["inspectOptionalOnboarding", "unread", (result) => result.unread.reasonCode === "PROJECT_STATUS_UNAVAILABLE", null],
   ["inspectStorageReaderCompatibility", "complete", (result) => result.readiness.storage.layers.every((layer) => layer.reasonCode === "EIO")],
   ["inspectRecoveryCheckpointDiagnosis", "complete", (result) => result.readiness.recovery.reasonCode === "EIO"],
   ["opencodeConnection", "complete", (result) => result.opencodeConnection.reasonCode === "EIO"],
@@ -392,7 +394,7 @@ for (const [reader, expected, named] of [
         // While a refused addition is taken back, the files can be read again.
         if (written && !(expected === "refused" && failed) && new Error().stack.includes(` ${reader} `)) {
           failed += 1;
-          throw Object.assign(new Error("synthetic"), { code: "EIO" });
+          throw Object.assign(new Error("synthetic"), code && { code });
         }
         return real(file, ...rest);
       });
