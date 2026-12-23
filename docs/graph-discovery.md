@@ -213,6 +213,26 @@ missing context. A sufficient previous result or known same-basis adapter failur
 may be reused without another adapter request. Requery when its relevant basis
 changes. Current-effect checks remain independent.
 
+### Questions that wait for the user
+
+A question a conversation recorded for the user, and everything recorded about it
+since, is found by any word in it: the question, the options, the user's answer.
+Each file under `.lode/user-decisions` is one node (`UserDecisionRequest` or
+`UserDecisionRequestRevision`). It is linked to the request it belongs to, to the
+record before it, and to the Session that raised the question and the one it is
+addressed to.
+
+The node carries the stored record. The graph does not work out whether a request
+is still open or what waits on it; the list of decision requests and the Graph
+Explorer do. A compact result shows the beginning of the text and says that it is
+partial. With `details: true` the text is never cut. When one answer would hold
+more than 512 Ki characters of requests, whole records are left out instead, and
+each says so and can be read alone by its ID.
+
+A request that cannot be read is named in `integrity.excluded` with its path and
+the reason. The other requests and the rest of the graph stay usable. A Project
+without requests gives the same result as before.
+
 ### Scoped repeat reads
 
 For an exact local anchor with no text/path search and no World/custom store or
