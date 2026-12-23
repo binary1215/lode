@@ -2,8 +2,6 @@ import fs from "node:fs";
 import path from "node:path";
 import { publicToolName } from "../lode-artifact-composition.mjs";
 import { listMemory } from "./bounded-memory.mjs";
-import { enterConversationRecovery } from "./compaction-lifecycle.mjs";
-import { startupProjection } from "./session-host-context-projection.mjs";
 import { createSessionCallContext, projectHasSingleSession, withSessionCallContext } from "./session-routing.mjs";
 import { readSessionWorkEvidenceOwner } from "./session-work-context.mjs";
 
@@ -40,7 +38,7 @@ const FRAME = [
   "expansion",
   "coreGuidance",
 ];
-const empty = (value) => value === null || value === 0 || (Array.isArray(value) && !value.length);
+const empty = (value) => value === null || value === 0 || value === "" || (Array.isArray(value) && !value.length);
 function carriesNothing(context, frame = FRAME) {
   return Object.entries(context).every(([key, value]) => {
     if (frame.includes(key) || empty(value)) return true;
@@ -52,11 +50,12 @@ function carriesNothing(context, frame = FRAME) {
 // written by an earlier package, does not count: nobody would read it there.
 // A Run, a plan or a pending review without a checkpoint is in no start context
 // either, but the Session state names it.
-const STATE_FRAME = ["schemaVersion", "sessionId", "mode", "updatedAt"];
+const STATE_FRAME = ["schemaVersion", "projectId", "sessionId", "mode", "updatedAt"];
+const emptyState = (state) => Object.entries(state).every(([key, value]) => STATE_FRAME.includes(key) || empty(value));
 const readyAndEmpty = (entry, context) =>
   entry.status === "conversation_ready" &&
   entry.recoveryDependentWorkBlocked === false &&
-  Object.entries(entry.projectStatus.state).every(([key, value]) => STATE_FRAME.includes(key) || empty(value)) &&
+  emptyState(entry.projectStatus.state) &&
   carriesNothing(context);
 
 // The layers as they are on disk, also when their delivery is switched off.
@@ -72,7 +71,7 @@ function holdsMemory(root) {
 // conversation would have been given. A conversation that never selected a
 // Session gets the sentence only if the Project has one Session and that one is
 // empty too; it stays unselected. Any doubt or failure keeps the context.
-export async function plainStart({ root, runtime, entry, projection, adapter }) {
+export function plainStart({ root, entry, projection, adapter }) {
   try {
     const context = JSON.parse(projection),
       call = createSessionCallContext();
@@ -82,18 +81,18 @@ export async function plainStart({ root, runtime, entry, projection, adapter }) 
         entry.status !== "session_selection_unresolved" ||
         !["SINGLE_SESSION_ENTRY_AVAILABLE", "SESSION_SELECTION_LOST"].includes(entry.reasonCode) ||
         !carriesNothing(context, [...FRAME, "reasonCode", "sessionDiscovery"]) ||
-        adapter.read({ root }).status !== "absent" ||
         !projectHasSingleSession(root)
       )
         return projection;
       const { sessionId } = call.select(root, "");
-      // Most Sessions that hold something hold a work record: look for one
-      // before the whole Session is read.
+      // Its own state and the names in its work folder say whether it is empty.
+      // A whole entry read would say the same for the price of a selected start,
+      // and OpenCode would pay it on every request.
       const owner = readSessionWorkEvidenceOwner({ root, sessionId }),
         folder = path.join(owner.root, owner.workDirectory);
-      if (fs.existsSync(folder) && fs.readdirSync(folder).length) return projection;
-      const only = await withSessionCallContext({ root, context: call }, async () => await enterConversationRecovery({ root }));
-      if (!readyAndEmpty(only, JSON.parse(startupProjection(only, root, runtime)))) return projection;
+      if (!emptyState(owner.state) || (fs.existsSync(folder) && fs.readdirSync(folder).length)) return projection;
+      // A selection that was lost has the same reason code; it keeps its context.
+      if (adapter.read({ root }).status !== "absent") return projection;
     }
     return withSessionCallContext({ root, context: call }, () => holdsMemory(root)) ? projection : nothingSavedLine();
   } catch {

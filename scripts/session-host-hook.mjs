@@ -80,7 +80,7 @@ async function spelledSessionStartContext({ runtime, event, environment }) {
   const { plainStart, startNotices } = require("./lib/session/start-lines.mjs");
   const notices = startNotices(entry);
   const projection = startupProjection(entry, event.cwd, runtime, undefined, { reservedCharacters: memory.length + notices.length });
-  const start = await plainStart({ root: event.cwd, runtime, entry, projection, adapter });
+  const start = plainStart({ root: event.cwd, entry, projection, adapter });
   return { hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: notices + start + memory } };
 }
 
