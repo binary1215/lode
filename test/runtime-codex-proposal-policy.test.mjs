@@ -17,6 +17,7 @@ import {
   codexProviderContact,
   CODEX_FRESH_PROPOSAL_EXECUTABLE_DIGEST,
   CODEX_PROPOSAL_NOTIFICATIONS,
+  CODEX_REMOTE_CONTROL_STATUS,
   assertCodexProposalNotification,
 } from "../scripts/lib/runtime/runtime-codex-proposal-policy.mjs";
 import { buildCodexNativePrefixPolicyPlan, verifyCodexNativePrefixPolicyPlan } from "../scripts/lib/runtime/runtime-codex-prefix-policy.mjs";
@@ -84,14 +85,14 @@ const REFUSED_NOTIFICATIONS = `guardianWarning thread/archived thread/deleted th
   item/mcpToolCall/progress rawResponseItem/completed rawResponse/completed hook/started hook/completed command/exec/outputDelta process/outputDelta
   process/exited autoApprovalReview/strictReviewRequired serverRequest/resolved mcpServer/oauthLogin/completed mcpServer/startupStatus/updated
   mcpServer/event/stream/notification app/list/updated account/login/completed model/rerouted modelProvider/authRecoveryStarted
-  modelProvider/authRecoveryCompleted skills/changed project/changed remoteControl/status/changed externalAgentConfig/import/progress
+  modelProvider/authRecoveryCompleted skills/changed project/changed externalAgentConfig/import/progress
   externalAgentConfig/import/completed fs/changed fuzzyFileSearch/sessionUpdated fuzzyFileSearch/sessionCompleted windowsSandbox/setupCompleted`.split(/\s+/u);
-test("of the 83 notifications defined at the pinned commit 22 are accepted, and any other name stops the run by name only", () => {
-  assert.equal(CODEX_PROPOSAL_NOTIFICATIONS.size, 22);
+test("of the 83 notifications defined at the pinned commit 23 are accepted, and any other name stops the run by name only", () => {
+  assert.equal(CODEX_PROPOSAL_NOTIFICATIONS.size, 23);
   assert.equal(new Set([...CODEX_PROPOSAL_NOTIFICATIONS.keys(), ...REFUSED_NOTIFICATIONS]).size, 83);
   for (const [name, use] of CODEX_PROPOSAL_NOTIFICATIONS) {
     assert.ok(use);
-    assertCodexProposalNotification(name);
+    if (name !== CODEX_REMOTE_CONTROL_STATUS) assertCodexProposalNotification(name);
   }
   for (const name of [...REFUSED_NOTIFICATIONS, "future/unknown", "Turn/started"])
     assert.throws(
@@ -107,6 +108,31 @@ test("of the 83 notifications defined at the pinned commit 22 are accepted, and 
     assert.throws(
       () => assertCodexProposalNotification(name),
       (error) => error.notification === "(name not shown)" && !error.message.includes(name),
+    );
+});
+
+test("the remote control notice is accepted only while it says disabled, and nothing else of it is repeated", () => {
+  const defined = { serverName: "a private server", installationId: "a private id" };
+  for (const params of [{ status: "disabled" }, { status: "disabled", ...defined }, { status: "disabled", ...defined, environmentId: null }])
+    assertCodexProposalNotification(CODEX_REMOTE_CONTROL_STATUS, params);
+  for (const params of [
+    ...["connecting", "connected", "errored", "Disabled", "", ["disabled"], null, false].map((status) => ({ status, ...defined })),
+    defined,
+    { status: "disabled", ...defined, threadId: "thread" },
+    { status: "disabled", ...defined, turnId: "turn" },
+    { status: "disabled", ...defined, thread: { id: "thread" } },
+    undefined,
+    null,
+    "disabled",
+    ["disabled"],
+  ])
+    assert.throws(
+      () => assertCodexProposalNotification(CODEX_REMOTE_CONTROL_STATUS, params),
+      (error) =>
+        error.code === "CODEX_RPC_PROPOSAL_NOTIFICATION_UNEXAMINED" &&
+        error.notification === CODEX_REMOTE_CONTROL_STATUS &&
+        /did not say plainly that remote control is off/.test(error.message) &&
+        !/private|connect|errored/.test(error.message),
     );
 });
 

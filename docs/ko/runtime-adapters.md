@@ -480,11 +480,12 @@ Session 결과는 일반 Lode 근거로 남으며 Run이 필수로 바뀌지 않
 Codex-home 지시 digest를 동결합니다. 기존 home 지시는 승인된 입력 범위에서만
 정확한 바이트와 provider의 첫 비어 있지 않은 파일 우선순위에 따라 포함하며,
 몰래 제외하거나 자동 승인하지 않습니다. 활성 지시가 바뀌면 기저를 새로 선택해야
-합니다. 이 구성은 정해진 목록의 Codex 기능을 끕니다. shell 도구, 이미지 도구, 위임,
-hook, plugin, app, memory, goals가 여기에 들어갑니다. Web 검색은 `disabled`로
-설정하고, skill과 상속된 MCP 등록은 이름마다 끕니다. Lode는 turn을 시작하기 전에 실효
+합니다. 이 구성은 정해진 목록의 Codex 기능을 끔으로 설정합니다. shell 도구, 이미지 도구,
+위임, hook, plugin, app, memory, goals가 여기에 들어갑니다. Web 검색은 `disabled`로,
+`notify` 명령은 빈 목록으로 설정하고, skill과 상속된 MCP 등록은 이름마다 끕니다. Lode는 turn을 시작하기 전에 실효
 설정을 다시 읽어, 다른 점이 있거나 미선택 지시나 custom provider endpoint가 있으면
-거부합니다.
+거부합니다. 이것은 빌드가 자기 설정이라고 알리는 값을 보여 줄 뿐입니다. 그 빌드에서 hook과
+`notify` 명령, 원격 제어가 실제로 아무 일도 하지 않는다는 것까지 확인하지는 않습니다.
 
 **이것으로 모델에 어떤 도구가 제공되는지까지 확인되지는 않습니다.** 그것은 Codex와
 provider가 정하며, 이 구성뿐 아니라 provider가 보내는 모델 정보에 따라서도 달라질 수
@@ -513,7 +514,7 @@ actual-provider 연결로 승격될 수 없습니다.
 이는 **소스에 고정된 backend 후보**이며 설치 환경의 E2E 지원 검증 완료가 아닙니다.
 2026-09-23 개발 검증에서는 승인된 모델 호출 네 번 중 하나도 사용하지 않았습니다.
 이는 해당 시험의 허용량이지 제품 제한이 아닙니다. 로컬 계약 시험과 한정 범위 검토는
-backend 전체의 수용 판정이 아닙니다. 고정한 설치 실행 파일의 모델 없는 검사는
+backend 전체의 수용 판정이 아닙니다. 고정한 실행 파일을 모델 없이 살펴본 이전 검사는
 고정 feature flag와 격리된 합성 Codex home의 config·skill 조회만 확인했으며 계정·
 thread·turn·모델 호출은 하지 않았습니다. 내장 로컬 Host의 준비·시작은
 명시적인 managed CLI/MCP 라우트에 연결됩니다. Runtime cache를 설치·업데이트하지는 않습니다.
@@ -563,33 +564,60 @@ P2 방향의 출처가 아닙니다.
 Thread를 요청한 때부터 Codex는 turn이 없어도 공급자에 연결할 수 있습니다. 이는 네트워크
 연결을 막아 둔 더 새로운 빌드 하나에서 보았고, 고정한 빌드에서는 관측한 적이 없습니다.
 그래서 첫째 사실은 그 지점에 이르렀다는 뜻이지 연결이 일어났다는 뜻이 아닙니다. "생성을
-요청하지 않았다"도 공급자에 아무것도 가지 않았다는 뜻이 아닙니다. 각 사실의 값은 `true`,
-`false`, `"not recorded"` 중 하나입니다. 첫째 사실이 생기기 전에 쓴 기록은 이를
-`"not recorded"`로 보여 주며, 이는 아니라는 뜻이 아닙니다. 실행의 출력 기록을 읽을 수 없으면
-둘 다 `"unreadable"`입니다. 재실행과 재시도에 관한 Lode의 판단은 두 사실을 모두 읽지 않습니다.
+요청하지 않았다"도 공급자에 아무것도 가지 않았다는 뜻이 아닙니다. 재실행과 재시도에 관한
+Lode의 판단은 두 사실 가운데 어느 것도 읽지 않습니다.
 
-**알림.** 제안 실행에서 Lode는 알림 이름 22개를 받습니다. 자기 thread와 turn의 시작과 진행,
-그 글과 추론, 그리고 경고·토큰 사용량·사용 한도 같은 단순 통지입니다. 각 알림에서 Lode가 무엇을
-읽는지를 적은 목록은 `CODEX_PROPOSAL_NOTIFICATIONS`입니다. 다른 이름이 오면 turn을 요청하기
-전이라도 `CODEX_RPC_PROPOSAL_NOTIFICATION_UNEXAMINED`로 실행을 끝내고 그 실행에서 제안을 받지
-않습니다. 이때 작업 상태의 `stopReason`은 알림의 이름만 보여 주고 내용은 보여 주지 않습니다.
-이는 Lode가 계속하기를 거부한 것이지 업무의 실패가 아닙니다. 항목 종류에 관한 규칙은 여기에
-더해 적용됩니다.
+각 사실의 값은 `true`, `false`이거나, "아니다"를 뜻하지 않는 다음 두 낱말 중 하나입니다.
+
+- `"not recorded"`: 실행의 출력 기록이 없거나, 최종 결과가 없거나, 그 사실이 생기기 전에 쓴
+  기록입니다.
+- `"unreadable"`: 기록은 있지만 읽을 수 없습니다.
+
+작업 상태는 실행의 정산된 결과를 읽은 뒤에만, 곧 상태가 `completed`나 `failed`일 때만
+`providerContact`를 보여 줍니다. `not-started`, `unknown`, `running`, `settling`, `cancelled`,
+`timed-out`, `incomplete`일 때와, 정산된 결과가 없는 `failed`일 때는 두 사실을 보여 주지
+않습니다. 그런 실행에서도 thread를 이미 요청했을 수 있습니다.
+
+**알림.** 제안 실행에서 Lode가 허용하는 알림 이름은 23개입니다. 자기 thread와 turn의 시작과
+진행, 그 글과 추론, 그리고 경고·토큰 사용량·사용 한도 같은 단순 통지입니다. 각 알림에서 Lode가
+무엇을 읽는지를 적은 목록은 `CODEX_PROPOSAL_NOTIFICATIONS`입니다. 다른 이름은 언제 오든 실행을
+끝냅니다. Turn을 요청하기 전에 와도, turn이 완료된 뒤 프로세스가 닫히기 전에 와도 같으며, 그
+실행에서 제안을 받지 않습니다. 어느 규칙으로 끝났는지는 코드가 알려 줍니다.
+
+| 코드 | 언제 | `stopReason` |
+| --- | --- | --- |
+| `CODEX_RPC_PROPOSAL_EFFECT_REJECTED`. `native-prefix` 모드에서는 `CODEX_NATIVE_PREFIX_EFFECT_REJECTED` | Turn 중에 온 알림의 이름이 도구나 효과를 가리킬 때(`item/commandExecution/...`, `item/fileChange/...`, `item/mcpToolCall/progress` 등), 또는 이름과 관계없이 허용한 세 유형이 아닌 항목을 담고 있을 때. 이 규칙을 먼저 적용합니다. | 없음 |
+| `CODEX_RPC_PROPOSAL_NOTIFICATION_UNEXAMINED` | 목록에 없는 그 밖의 모든 이름. Turn 전에는 목록에 없는 이름 전부 | 있음 |
+
+`stopReason`은 알림의 이름만 알려 주고 내용은 보여 주지 않습니다. 이름은 Codex가 보낸 그대로이며,
+영문자·숫자와 `_ . / -`로 된 128자까지입니다. 그 밖의 이름은 `(name not shown)`으로 보여 줍니다.
+이런 작업의 상태는 제안이 없는 다른 실행과 마찬가지로 `failed`입니다. Lode가 계속하기를 거부한
+것이고 업무 자체가 실패한 것은 아니라는 점은 `stopReason`이 말해 줍니다.
+
+허용하는 이름 가운데 하나는 내용에 따라 달라집니다. `remoteControl/status/changed`는 `status`가
+정확히 `disabled`이고, 고정한 소스가 정의한 네 필드(`status`, `serverName`, `installationId`,
+선택 항목 `environmentId`. Thread나 turn을 가리키는 필드는 없습니다) 말고 다른 필드가 없을 때만
+허용합니다. 허용한 알림은 버리며, 나머지 세 필드는 저장하지도 보여 주지도 않습니다. 내용이
+다르면 모르는 이름과 똑같이 실행을 끝냅니다. 이 알림은 0.160.0 빌드의 기록에서 보았고, 고정한
+빌드에서는 관측하지 못했습니다.
 
 이 이름들은 실행이 아니라 고정한 소스의 프로토콜 정의에서 왔습니다. 거부하는 이름 가운데
-여덟 개는 고정한 빌드가 실행마다 보내는지 알려져 있지 않습니다. `remoteControl/status/changed`,
+일곱 개는 고정한 빌드가 실행마다 보내는지 알려져 있지 않습니다.
 `mcpServer/startupStatus/updated`, `skills/changed`, `thread/closed`,
 `windowsSandbox/setupCompleted`, `serverRequest/resolved`,
 `modelProvider/authRecoveryStarted`, `modelProvider/authRecoveryCompleted`입니다. 만약 보낸다면
-실제 실행은 모두 이 거부로 끝납니다. Worker는 정확한 모델 하나로만 권한을 받으므로
+실제 실행은 모두 이 거부로 끝납니다. `thread/closed`라는 이름이 말해 주듯 종료하면서 보낸다면,
+결과를 이미 읽은 뒤에 그렇게 됩니다. Worker는 정확한 모델 하나로만 권한을 받으므로
 `model/rerouted`도 거부합니다.
 
 **고정한 빌드가 바뀐 때.** 어떤 고정 빌드로 준비한 업무는 Lode의 새 버전이 다른 빌드를 고정한
 뒤에는 시작할 수 없습니다. 준비나 시작은 `CODEX_FRESH_PROPOSAL_PINNED_BUILD_CHANGED`로
 거부됩니다. 그 호출은 아무것도 시작하지 않으며, 이전 준비는 그대로 남으므로 그 task key는 계속
 같은 답을 줍니다. 다른 key로 업무를 다시 준비하세요. MCP에서는 `task_key`, 명령줄에서는
-`--task-key`입니다. 메시지는 이전 key를 알려 주며, key를 주지 않아 Lode가 만든 경우에도
-그렇습니다.
+`--task-key`, `worker-prepare --input`에 주는 파일에서는 `taskKey` 필드입니다. 내장 Host의 답은
+이전 key를 알려 주며, key를 주지 않아 Lode가 만든 경우에도 그렇습니다. 다른 진입점은 같은
+코드를 key 없이 돌려줍니다. 작업이 이미 만들어진 업무는 거부하지 않으며, 다시 시작하면 그
+작업을 읽기만 합니다.
 
 ## Claude 새 patch 제안 backend
 

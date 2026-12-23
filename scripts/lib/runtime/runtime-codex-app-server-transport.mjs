@@ -21,6 +21,7 @@ import {
   codexFreshProposalEnvironment,
   assertCodexFreshProposalInstructionSources,
   assertCodexProposalNotification,
+  CODEX_REMOTE_CONTROL_STATUS,
 } from "./runtime-codex-proposal-policy.mjs";
 import { createHasher, sha256Hex as hash } from "../core/digest.mjs";
 import { failCode as fail } from "../core/errors.mjs";
@@ -294,7 +295,7 @@ function makeTransport(options, fixture, readOnlyProbe = false, proposal = null,
         (!Array.isArray(frame.params?.turn?.items) || frame.params.turn.items.some((item) => !allowedItems.has(item?.type))))
     )
       fail("CODEX_RPC_PROPOSAL_EFFECT_REJECTED");
-    assertCodexProposalNotification(frame.method);
+    assertCodexProposalNotification(frame.method, frame.params);
     if (
       (turnEvent || itemEvent) &&
       (!freshTurnId || frame.params?.threadId !== freshThreadId || (turnEvent ? frame.params?.turn?.id : frame.params?.turnId) !== freshTurnId)
@@ -325,7 +326,8 @@ function makeTransport(options, fixture, readOnlyProbe = false, proposal = null,
       if (proposal && freshTurnId) checkProposalNotification(frame, true);
       // Before the turn the rest is checked when its response arrives; an
       // unexamined name already ends the run, before generation is requested.
-      else if (proposal) assertCodexProposalNotification(frame.method);
+      else if (proposal) assertCodexProposalNotification(frame.method, frame.params);
+      if (proposal && frame.method === CODEX_REMOTE_CONTROL_STATUS) return;
       const waiter = [...waiters].find((item) => frame.params?.threadId === item.childThreadId);
       if (waiter) waiter.resolve(frame);
       else notifications.push(frame);
@@ -1392,6 +1394,9 @@ export function createCodexFreshProposalFixtureCapability({ scenario = "normal" 
       "unexamined-in-turn",
       "unexamined-hook",
       "unexamined-process",
+      "unexamined-at-shutdown",
+      "remote-control-on",
+      "remote-control-on-in-turn",
       "every-allowed",
       "unowned-delta",
       "prefix-unexamined-in-turn",

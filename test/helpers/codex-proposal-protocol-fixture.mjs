@@ -2,7 +2,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import readline from "node:readline";
-import { buildCodexFreshProposalPolicyPlan, CODEX_PROPOSAL_NOTIFICATIONS } from "../../scripts/lib/runtime/runtime-codex-proposal-policy.mjs";
+import { buildCodexFreshProposalPolicyPlan, CODEX_PROPOSAL_NOTIFICATIONS, CODEX_REMOTE_CONTROL_STATUS } from "../../scripts/lib/runtime/runtime-codex-proposal-policy.mjs";
 const scenario = process.argv[2] || "normal";
 const policy = buildCodexFreshProposalPolicyPlan({ executablePath: fs.realpathSync(process.execPath), codexHome: process.env.CODEX_HOME, evidenceMode: "protocol-fixture" });
 // Present only when an effort was requested: the real startup arguments follow
@@ -13,8 +13,10 @@ if (scenario === "environment-check") {
   if (["NODE_OPTIONS", "OPENAI_API_KEY", "OPENAI_BASE_URL", "CODEX_CONFIG", "CODEX_RS_LOG"].some(key => process.env[key] !== undefined)
     || process.env.CODEX_INTERNAL_APP_SERVER_REMOTE_CONTROL_DISABLED !== "1") process.exit(12);
 }
+// Tells a test that this peer has reached the point where it answers no more.
+const sayHanging = () => fs.writeFileSync(path.join(process.env.CODEX_HOME, "fixture-hanging"), "");
 if (scenario.startsWith("features-")) {
-  if (scenario === "features-hang") setInterval(() => {}, 1000);
+  if (scenario === "features-hang") { setInterval(() => {}, 1000); sayHanging(); }
   else {
     const output = Object.keys(policy.startupConfig.features).map(name => `${name}\texperimental\t${scenario === "features-enabled" && name === "plugins" ? "true" : "false"}`).join("\n") + "\n";
     process.stderr.write("synthetic preflight stderr\n");
@@ -24,6 +26,7 @@ if (scenario.startsWith("features-")) {
 const lines = readline.createInterface({ input: process.stdin });
 const write = value => process.stdout.write(`${JSON.stringify(value)}\n`);
 const reply = (id, result) => write({ id, result });
+const remoteControl = status => write({ method: CODEX_REMOTE_CONTROL_STATUS, params: { status, serverName: "private fixture content", installationId: "private fixture content" } });
 let threadId = "synthetic-fresh-proposal-thread";
 let turnId = "synthetic-fresh-proposal-turn";
 const prefixMode = scenario.startsWith("prefix-");
@@ -46,9 +49,11 @@ function emitTurn(turn, eventThreadId = threadId, seed = false) {
     item: { type: "reasoning", id: "synthetic-allowed", summary: [], content: [] } } });
   // Every accepted name that a turn does not send anyway, with a run's ids.
   if (fault === "every-allowed") for (const method of CODEX_PROPOSAL_NOTIFICATIONS.keys()) {
-    if (!["turn/started", "turn/completed", "item/started", "item/completed"].includes(method))
+    if (method === CODEX_REMOTE_CONTROL_STATUS) remoteControl("disabled");
+    else if (!["turn/started", "turn/completed", "item/started", "item/completed"].includes(method))
       write({ method, params: { threadId: eventThreadId, turnId: turn.id, ...(method.startsWith("item/") ? { itemId: "synthetic-reasoning", delta: "x" } : {}) } });
   }
+  if (fault === "remote-control-on-in-turn") remoteControl("connected");
   if (fault === "unowned-delta") write({ method: "item/agentMessage/delta", params: { itemId: "synthetic-reasoning", delta: "x" } });
   for (const item of turn.items) {
     if (fault === "summary-without-direct" && item.type === "agentMessage") continue;
@@ -107,6 +112,8 @@ function complete(frame) {
 lines.on("close", () => {
   if (overlapTimer) clearInterval(overlapTimer);
   if (scenario === "trailing-partial" && completed) process.stdout.write('{"id":');
+  // After the completed turn was read and Lode closed the input.
+  if (scenario === "unexamined-at-shutdown" && completed) write({ method: "thread/closed", params: { threadId, content: "private fixture content" } });
   // Fixed synthetic-only switch in this fixture's disposable home: mark that
   // input ended, then stay alive the given time before exiting by itself with 0.
   // The production policy/transport gets no such option.
@@ -178,9 +185,11 @@ lines.on("line", line => {
     started = true;
     if (scenario === "lost-start") { lines.close(); process.stdin.destroy(); return; }
     if (scenario === "unexamined-early") write({ method: "fixture/unexamined", params: { content: "private fixture content" } });
+    if (scenario === "remote-control-on") remoteControl("connecting");
     // Notices that name no turn may come before one exists.
     if (/^(prefix-)?every-allowed$/.test(scenario)) for (const method of CODEX_PROPOSAL_NOTIFICATIONS.keys())
-      if (!/^(turn|item)\//.test(method)) write({ method, params: {} });
+      if (method === CODEX_REMOTE_CONTROL_STATUS) remoteControl("disabled");
+      else if (!/^(turn|item)\//.test(method)) write({ method, params: {} });
     if (scenario === "early-notification") write({ method: "thread/started", params: { thread: { id: "unowned-notification-thread" } } });
     const params = frame.params;
     const thread = { id: threadId, sessionId: "synthetic-proposal-session", preview: "", cliVersion: "synthetic",
@@ -203,7 +212,7 @@ lines.on("line", line => {
   if (frame.method === "turn/start") {
     if (!started || frame.params.threadId !== threadId) { process.exitCode = 11; lines.close(); return; }
     if (scenario === "lost-turn") { lines.close(); process.stdin.destroy(); return; }
-    if (scenario === "hang-turn") return;
+    if (scenario === "hang-turn") { sayHanging(); return; }
     reply(frame.id, { turn: { id: turnId, status: "inProgress", items: scenario === "start-effect-item"
       ? [{ type: "commandExecution", id: "forbidden-in-start-response" }] : [] } });
     if (prefixMode && threadId === "synthetic-fresh-proposal-thread") {
@@ -226,6 +235,9 @@ lines.on("line", line => {
       process.stderr.write(JSON.stringify({ fixtureEvent: "held-turn-started", pid: process.pid, parentPid: process.ppid, ports: [] }) + "\n");
       return;
     }
+    // The same way, one unexamined notice inside a public job's turn.
+    if (scenario === "normal" && taskKey === "fixture-unexamined-notice")
+      write({ method: "fixture/unexamined", params: { threadId, turnId, content: "private fixture content" } });
     if (scenario === "normal" && /^fixture-overlap-(left|right)$/.test(taskKey || "")) {
       // Fixed synthetic-only barrier in this fixture's disposable home. The
       // production policy/transport gets no timer, concurrency or fault option.

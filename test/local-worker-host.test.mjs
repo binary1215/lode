@@ -534,6 +534,7 @@ test("a prepared worker of an earlier pinned build is refused with one next step
   const start = () => f.host.startLocalBoundedWorker({ root: f.root, taskKey: f.input.taskKey });
   const again = () => f.host.prepareLocalBoundedWorker(f.input, options);
   preparedFor("a".repeat(64));
+  const recordBytes = fs.readFileSync(files[0]);
   for (const work of [start, again]) {
     const error = await outcome(work);
     assert.equal(error.code, "CODEX_FRESH_PROPOSAL_PINNED_BUILD_CHANGED");
@@ -543,6 +544,7 @@ test("a prepared worker of an earlier pinned build is refused with one next step
     assert.ok(error.message.endsWith(`this one is "${first.taskKey}"; name another with task_key, or --task-key on the command line.`));
   }
   assert.equal(fs.existsSync(path.join(f.operational, "worker-jobs")), false);
+  assert.deepEqual(fs.readFileSync(files[0]), recordBytes);
   // The same change with the pinned digest is refused as before, by its own rule.
   preparedFor(pin);
   assert.equal((await outcome(start)).code, "LOCAL_WORKER_PREPARATION_CONFLICT");
@@ -602,6 +604,31 @@ test("a finished worker's status shows both provider facts, and an older record 
   assert.equal(f.jobs.readBoundedWorkerJob(input, { onProcess }).providerContact.threadStartAttempted, "unreadable");
   fs.unlinkSync(file);
   assert.equal(f.jobs.readBoundedWorkerJob(input, { onProcess }).providerContact.threadStartAttempted, "not recorded");
+});
+
+test("a run stopped at an unexamined notification shows why in the job's own status", { skip }, async (t) => {
+  const f = await fixture(t);
+  const member = await f.host.prepareLocalBoundedWorker(
+    { ...f.input, taskKey: "fixture-unexamined-notice" },
+    { root: f.root, protocolFixtureBackend: f.backend },
+  );
+  f.prepared.push(member);
+  await f.host.startLocalBoundedWorker({ root: f.root, taskKey: "fixture-unexamined-notice" });
+  const input = { root: f.root, authorizationId: member.authorizationId },
+    end = Date.now() + 60000;
+  let state = f.jobs.readBoundedWorkerJob(input, { onProcess });
+  while (!state.ownerExitObserved && Date.now() < end) {
+    await pause();
+    state = f.jobs.readBoundedWorkerJob(input, { onProcess });
+  }
+  state = f.jobs.reconcileBoundedWorkerJob(input, { onProcess });
+  assert.equal(state.status, "failed", workerJobEvidence(f, member, state));
+  assert.equal(state.stopReason.code, "CODEX_RPC_PROPOSAL_NOTIFICATION_UNEXAMINED");
+  assert.equal(state.stopReason.notification, "fixture/unexamined");
+  assert.match(state.stopReason.text, /refusal to continue, not a failure of the task/);
+  assert.equal(state.providerContact.modelCallAttempted, true);
+  assert.equal(Object.hasOwn(state, "workspacePatch"), false);
+  assert.equal(JSON.stringify(state).includes("private fixture content"), false);
 });
 
 test("reviewer source-change regression: same member safely reprepares and concurrent requests converge", { skip }, async (t) => {

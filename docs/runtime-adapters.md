@@ -549,11 +549,13 @@ startup configuration and selected Codex-home instruction digests. Existing home
 instructions are included only within the approved input scope, using their exact
 bytes and the provider's first-nonempty precedence; they are not silently dropped
 or automatically approved. Changed active instructions require a newly selected
-basis. The recipe switches off a fixed list of Codex features, among them the shell
+basis. The recipe sets a fixed list of Codex features to off, among them the shell
 tool, image tools, delegation, hooks, plugins, apps, memories and goals; it sets
-web search to `disabled` and turns off skills and every inherited MCP
-registration by name. Lode reads the effective configuration back before any turn
+web search to `disabled` and the `notify` command to an empty list, and turns off
+skills and every inherited MCP registration by name. Lode reads the effective configuration back before any turn
 and refuses a difference, unselected instructions or a custom provider endpoint.
+That shows what the build reports as its settings. It does not establish that hooks,
+the `notify` command and remote control do nothing in that build.
 
 **This does not establish which tools the model is offered.** Codex and the
 provider decide that, and it can depend on model information the provider sends,
@@ -585,8 +587,8 @@ synthetic transport cannot become an actual-provider connection.
 This is a **source-pinned backend candidate**, not verified installed end-to-end
 support. The 2026-09-23 development validation had used none of its four approved
 model calls; that test allowance is not a product quota. Local contract tests and
-fixed-scope reviews do not constitute whole-backend acceptance. Model-free checks
-of the pinned installed executable confirmed fixed feature flags and config/skill
+fixed-scope reviews do not constitute whole-backend acceptance. An earlier
+model-free check of the pinned executable confirmed fixed feature flags and config/skill
 readbacks in an isolated synthetic Codex home only; that probe made no account,
 thread, turn or model call. The built-in local Host connects preparation and
 start through the explicit managed CLI/MCP route; it does not
@@ -644,35 +646,67 @@ From the thread request on, Codex may contact the provider before any turn. That
 was seen on one newer build whose network connections were blocked. It was never
 observed on the pinned build. So the first fact says that the point was reached,
 not that a contact happened, and "no generation was requested" does not mean that
-nothing went to the provider. Each fact is `true`, `false` or `"not recorded"`.
-Records written before the first fact existed show it as `"not recorded"`, which
-does not mean no. When the run's own output record cannot be read, both are
-`"unreadable"`. No decision of Lode's about replay or retry reads either fact.
+nothing went to the provider. No decision of Lode's about replay or retry reads
+either fact.
 
-**Notifications.** In a proposal run Lode accepts 22 notification names: the start
+Each fact is `true`, `false` or one of two words that do not mean no:
+
+- `"not recorded"`: the run's output record is missing, has no final result, or was
+  written before the fact existed.
+- `"unreadable"`: the record is there but cannot be read.
+
+Job status shows `providerContact` only once it has read the settled result of the
+run, with the status `completed` or `failed`. With `not-started`, `unknown`,
+`running`, `settling`, `cancelled`, `timed-out` or `incomplete`, and with a `failed`
+that has no settled result, it shows neither fact. A thread may have been requested
+in such a run all the same.
+
+**Notifications.** In a proposal run Lode accepts 23 notification names: the start
 and progress of its own thread and turn, their text and reasoning, and passive
 notices such as warnings, token use and rate limits. The list with what Lode reads
-from each is `CODEX_PROPOSAL_NOTIFICATIONS`. Any other name ends the run with
-`CODEX_RPC_PROPOSAL_NOTIFICATION_UNEXAMINED`, also before the turn is requested,
-and no proposal is taken from it. Job status then shows `stopReason` with the
-name, never the notification's content. This is Lode's refusal to continue, not a
-failure of the task. The rule on item types applies in addition.
+from each is `CODEX_PROPOSAL_NOTIFICATIONS`. Any other name ends the run whenever it
+comes, before the turn is requested or after the turn has completed and until the
+process has closed, and no proposal is taken from it. The code says which rule ended
+it:
+
+| Code | When | `stopReason` |
+| --- | --- | --- |
+| `CODEX_RPC_PROPOSAL_EFFECT_REJECTED`, or `CODEX_NATIVE_PREFIX_EFFECT_REJECTED` in `native-prefix` mode | During a turn, the name speaks of a tool or an effect (such as `item/commandExecution/...`, `item/fileChange/...`, `item/mcpToolCall/progress`), or the notification carries an item of another type than the three allowed ones, whatever its name. This rule is applied first. | no |
+| `CODEX_RPC_PROPOSAL_NOTIFICATION_UNEXAMINED` | Any other name that is not on the list, and before the turn every name that is not on it. | yes |
+
+`stopReason` gives the name of the notification, never its content. The name is the
+one Codex sent, up to 128 letters, digits and `_ . / -`; anything else is shown as
+`(name not shown)`. The status of such a job is `failed`, as for every run without
+a proposal. That Lode refused to go on, and that the task itself did not fail, is
+what `stopReason` says.
+
+One accepted name depends on its content. `remoteControl/status/changed` is
+accepted only while its `status` is exactly `disabled` and it holds no field other
+than the four the pinned source defines (`status`, `serverName`, `installationId`
+and the optional `environmentId`; none names a thread or a turn). Lode then drops
+it, and neither stores nor shows the other three. With any other content it ends
+the run like an unknown name. It was seen in the records of a 0.160.0 build and
+not observed on the pinned one.
 
 The names come from the protocol definitions of the pinned source, not from a run.
-For eight refused names it is not known whether the pinned build sends them on
-every run: `remoteControl/status/changed`, `mcpServer/startupStatus/updated`,
-`skills/changed`, `thread/closed`, `windowsSandbox/setupCompleted`,
-`serverRequest/resolved`, `modelProvider/authRecoveryStarted` and
-`modelProvider/authRecoveryCompleted`. If it does, every real run ends with this
-refusal. `model/rerouted` is refused as well, because a worker is authorized for
-one exact model.
+For seven refused names it is not known whether the pinned build sends them on
+every run: `mcpServer/startupStatus/updated`, `skills/changed`, `thread/closed`,
+`windowsSandbox/setupCompleted`, `serverRequest/resolved`,
+`modelProvider/authRecoveryStarted` and `modelProvider/authRecoveryCompleted`. If
+it does, every real run ends with this refusal; if it sends one while it shuts down,
+which `thread/closed` suggests, that happens after the result was already read.
+`model/rerouted` is refused as
+well, because a worker is authorized for one exact model.
 
 **A changed pin.** A task prepared for one pinned build cannot start after a Lode
 version pins another one. Preparing or starting it is refused with
 `CODEX_FRESH_PROPOSAL_PINNED_BUILD_CHANGED`. That call starts nothing, and the old
 preparation stays as it is, so its task key keeps giving this answer. Prepare the
-task again under another key: `task_key` in MCP, `--task-key` on the command line.
-The message names the old key, also when Lode had derived it because none was given.
+task again under another key: `task_key` in MCP, `--task-key` on the command line,
+or the field `taskKey` in the file given to `worker-prepare --input`. The answer of
+the built-in Host names the old key, also when Lode had derived it because none was
+given; other entries give the same code without it. A task whose job already exists
+is not refused: starting it again only reads that job.
 
 ## Claude fresh patch-proposal backend
 

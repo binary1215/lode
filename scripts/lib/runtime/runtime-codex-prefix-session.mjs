@@ -156,7 +156,7 @@ export function createCodexNativePrefixSession({ policy, executionRoot, inputDig
       (frame.params?.item && !allowedItems.has(frame.params.item.type))
     )
       fail("CODEX_NATIVE_PREFIX_EFFECT_REJECTED");
-    assertCodexProposalNotification(frame.method);
+    assertCodexProposalNotification(frame.method, frame.params);
     if (turnEvent || itemEvent) {
       if (
         !turnId ||

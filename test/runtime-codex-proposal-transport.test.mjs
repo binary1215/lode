@@ -43,13 +43,17 @@ import {
 import { buildCodexProposalResultSchema } from "../scripts/lib/runtime/runtime-codex-proposal.mjs";
 import { skipReason, supervisorFixtureRoot } from "./helpers/native-fixtures.mjs";
 import { holdLoopAfterInputEnded } from "./helpers/late-close.mjs";
+
+// No test here is about running out of time, so a loaded machine must not decide
+// one: the budget is far above any real duration.
+const RUN_BUDGET_MS = 300_000;
 const pluginRoot = path.resolve(import.meta.dirname, "..");
 const installedExecutable = process.env.LODE_AGENT_PREFIX_CAPTURE_EXECUTABLE || process.env.HEAD_AGENT_PREFIX_CAPTURE_EXECUTABLE;
 const hash = (value) => crypto.createHash("sha256").update(value).digest("hex");
 async function terminal(transport, childThreadId) {
   let event;
   do {
-    event = await transport.nextNotification({ childThreadId, deadlineAt: Date.now() + 2000 });
+    event = await transport.nextNotification({ childThreadId, deadlineAt: Date.now() + RUN_BUDGET_MS });
   } while (event.method !== "turn/completed");
   return event;
 }
@@ -166,7 +170,7 @@ async function fixture(t, scenario = "normal", options = {}) {
       proposalPaths: ["selected.txt"],
       executionBoundary: boundary,
     },
-    limits: { timeoutMs: 7000, terminationGraceMs: 600 },
+    limits: { timeoutMs: RUN_BUDGET_MS, terminationGraceMs: 600 },
   }).authorization;
   createBoundedWorkerDispatch({ root, authorizationId: authorization.authorizationId, role: "coder" });
   const input = prepareRuntimeInvocationExecution({ root, authorization }).input;
@@ -307,7 +311,7 @@ test("fresh exact flow has one owned thread and turn, no inherited methods or to
     assert.deepEqual(facts(), { threadStartAttempted: true, modelCallAttempted: false }, "a started thread is not a generation request");
     assert.equal(f.journal.at(-1).threadStartAttempted, true);
     assert.equal(f.journal.at(-1).modelCallAttempted, false);
-    await assert.rejects(f.transport.nextNotification({ childThreadId: response.thread.id, deadlineAt: Date.now() + 1000 }), {
+    await assert.rejects(f.transport.nextNotification({ childThreadId: response.thread.id, deadlineAt: Date.now() + RUN_BUDGET_MS }), {
       code: "CODEX_RPC_PROPOSAL_TURN_NOT_STARTED",
     });
     await assert.rejects(f.request("turn/start", f.turnParams("unowned-thread")), { code: "CODEX_RPC_PROPOSAL_PARAMS_MISMATCH" });
@@ -315,7 +319,7 @@ test("fresh exact flow has one owned thread and turn, no inherited methods or to
     wrongInput.input[0].text += "changed";
     await assert.rejects(f.request("turn/start", wrongInput), { code: "CODEX_RPC_PROPOSAL_PARAMS_MISMATCH" });
     const turn = await f.request("turn/start", f.turnParams(response.thread.id));
-    const event = await f.transport.nextNotification({ childThreadId: response.thread.id, deadlineAt: Date.now() + 1000 });
+    const event = await f.transport.nextNotification({ childThreadId: response.thread.id, deadlineAt: Date.now() + RUN_BUDGET_MS });
     assert.equal(event.params.turn.id, turn.turn.id);
     await assert.rejects(f.request("turn/start", f.turnParams(response.thread.id)), { code: "CODEX_RPC_PROPOSAL_REQUEST_REPLAYED" });
   });
@@ -370,7 +374,7 @@ for (const scenario of ["wrong-event-thread", "wrong-event-turn"])
       await f.ready();
       const response = await f.request("thread/start", f.startParams);
       await f.request("turn/start", f.turnParams(response.thread.id));
-      await assert.rejects(f.transport.nextNotification({ childThreadId: response.thread.id, deadlineAt: Date.now() + 1000 }), {
+      await assert.rejects(f.transport.nextNotification({ childThreadId: response.thread.id, deadlineAt: Date.now() + RUN_BUDGET_MS }), {
         code: "CODEX_RPC_PROPOSAL_EVENT_MISMATCH",
       });
     });
@@ -548,6 +552,9 @@ test("fresh second transport cannot reuse an already reserved consumption", asyn
       await f.launch(context);
       await assert.rejects(f.launch(context, { ownedTransport: other.ownedTransport }), { code: "CODEX_RPC_PROPOSAL_CONSUMPTION_REPLAYED" });
       assert.equal(other.inspect().started, false);
+      // The first one is untouched and answers. Closing it before its process is
+      // up is another case, whose cleanup cannot be verified.
+      await f.ready();
     });
   } finally {
     await other.close();
@@ -616,7 +623,7 @@ for (const [scenario, code] of [
       if (scenario === "start-effect-item") assert.equal(f.transport.inspect().freshTurnId, null);
       else
         await f.transport
-          .nextNotification({ childThreadId: response.thread.id, deadlineAt: Date.now() + 1000 })
+          .nextNotification({ childThreadId: response.thread.id, deadlineAt: Date.now() + RUN_BUDGET_MS })
           .catch((cause) => assert.equal(cause.code, code));
       await f.transport.close().catch(() => {});
       assert.equal(f.transport.inspect().failureCode, code);

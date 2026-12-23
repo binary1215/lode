@@ -33,6 +33,9 @@ const fail = (message) => {
 // one without a thread id is not read. Every item/ name needs both ids. The
 // item-type rule applies in addition.
 const NOT_READ = "content not read";
+export const CODEX_REMOTE_CONTROL_STATUS = "remoteControl/status/changed";
+// Its parameters at the pinned commit. None of them names a thread or a turn.
+const REMOTE_CONTROL_FIELDS = new Set(["status", "serverName", "installationId", "environmentId"]);
 export const CODEX_PROPOSAL_NOTIFICATIONS = new Map([
   ["thread/started", NOT_READ],
   ["thread/status/changed", NOT_READ],
@@ -59,16 +62,29 @@ export const CODEX_PROPOSAL_NOTIFICATIONS = new Map([
   ["model/safetyBuffering/updated", NOT_READ],
   ["turn/moderationMetadata", NOT_READ],
   ["windows/worldWritableWarning", NOT_READ],
+  [
+    CODEX_REMOTE_CONTROL_STATUS,
+    'accepted only while its status is "disabled" and it has no other than its defined fields; then dropped, nothing kept or shown',
+  ],
 ]);
 export const CODEX_PROPOSAL_NOTIFICATION_UNEXAMINED = "CODEX_RPC_PROPOSAL_NOTIFICATION_UNEXAMINED";
+const remoteControlIsOff = (params) =>
+  params !== null &&
+  typeof params === "object" &&
+  !Array.isArray(params) &&
+  params.status === "disabled" &&
+  Object.keys(params).every((key) => REMOTE_CONTROL_FIELDS.has(key));
 // Names the notification, never its content. A name that is not a plain
 // protocol name is not repeated either.
-export function assertCodexProposalNotification(method) {
-  if (CODEX_PROPOSAL_NOTIFICATIONS.has(method)) return;
+export function assertCodexProposalNotification(method, params) {
+  const remoteControl = method === CODEX_REMOTE_CONTROL_STATUS;
+  if (remoteControl ? remoteControlIsOff(params) : CODEX_PROPOSAL_NOTIFICATIONS.has(method)) return;
   const notification = typeof method === "string" && /^[A-Za-z0-9_./-]{1,128}$/u.test(method) ? method : "(name not shown)";
   throw Object.assign(
     new Error(
-      `Codex sent the notification ${notification}, which is not one Lode has examined and accepts in a proposal run, so Lode did not continue. This is a refusal to continue, not a failure of the task.`,
+      `Codex sent the notification ${notification}, ${
+        remoteControl ? "and it did not say plainly that remote control is off" : "which is not one Lode has examined and accepts in a proposal run"
+      }, so Lode did not continue. This is a refusal to continue, not a failure of the task.`,
     ),
     { code: CODEX_PROPOSAL_NOTIFICATION_UNEXAMINED, notification },
   );
