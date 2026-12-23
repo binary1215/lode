@@ -659,7 +659,9 @@ Job status shows `providerContact` only once it has read the settled result of t
 run, with the status `completed` or `failed`. With `not-started`, `unknown`,
 `running`, `settling`, `cancelled`, `timed-out` or `incomplete`, and with a `failed`
 that has no settled result, it shows neither fact. A thread may have been requested
-in such a run all the same.
+in such a run all the same. `incomplete` is also the status of a run whose processes
+Lode started but could not verify as closed: it gets no receipt, because a receipt
+would state that they were.
 
 **Notifications.** In a proposal run Lode accepts 23 notification names: the start
 and progress of its own thread and turn, their text and reasoning, and passive
@@ -683,10 +685,12 @@ what `stopReason` says.
 One accepted name depends on its content. `remoteControl/status/changed` is
 accepted only while its `status` is exactly `disabled` and it holds no field other
 than the four the pinned source defines (`status`, `serverName`, `installationId`
-and the optional `environmentId`; none names a thread or a turn), each of them a
-text. Lode then drops the notification and neither stores nor shows the other
+and the optional `environmentId`; none names a thread or a turn). Each field that
+is there must be a text; `environmentId` may also be `null`, and only `status` must
+be there. Lode then drops the notification and neither stores nor shows the other
 three. A dropped one does not count against the run's limit of notifications; only
-the limit of output bytes bounds them. With any other content it ends the run like
+the limit of output bytes bounds them. Once a run already holds its limit, the next
+notification ends it, this one too. With any other content it ends the run like
 an unknown name. It was seen in the records of a 0.160.0 build and not observed on
 the pinned one, so a further field there would end every real run. Lode keeps what
 Codex writes to its error output in the Host-local record of the run, unfiltered;
@@ -708,9 +712,9 @@ version pins another one. Preparing or starting it is refused with
 preparation stays as it is, so its task key keeps giving this answer. Prepare the
 task again under another key: `task_key` in MCP, `--task-key` on the command line,
 or the field `taskKey` in the file given to `worker-prepare --input`. The answer of
-the built-in Host names the first two and the old key, also when Lode had derived it because none was
-given; other entries give the same code without it. A task whose job already exists
-is not refused: starting it again only reads that job.
+the built-in Host names the first two and the old key, also when Lode had derived
+it because none was given; other entries give the same code without the key. A task
+whose job already exists is not refused: starting it again only reads that job.
 
 ## Claude fresh patch-proposal backend
 

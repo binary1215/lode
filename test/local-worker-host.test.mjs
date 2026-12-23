@@ -609,15 +609,15 @@ test("a finished worker's status shows both provider facts, and an older record 
 test("a run stopped at an unexamined notification shows why in the job's own status", { skip }, async (t) => {
   const f = await fixture(t);
   const member = await f.host.prepareLocalBoundedWorker(
-    { ...f.input, taskKey: "fixture-unexamined-notice" },
+    { ...f.input, taskKey: "fixture-unexamined-notice", timeoutMs: 300_000 },
     { root: f.root, protocolFixtureBackend: f.backend },
   );
   f.prepared.push(member);
   await f.host.startLocalBoundedWorker({ root: f.root, taskKey: "fixture-unexamined-notice" });
-  const input = { root: f.root, authorizationId: member.authorizationId },
-    end = Date.now() + 60000;
+  // The job's own five minutes bound this wait, not the machine's speed.
+  const input = { root: f.root, authorizationId: member.authorizationId };
   let state = f.jobs.readBoundedWorkerJob(input, { onProcess });
-  while (!state.ownerExitObserved && Date.now() < end) {
+  while (!state.ownerExitObserved) {
     await pause();
     state = f.jobs.readBoundedWorkerJob(input, { onProcess });
   }

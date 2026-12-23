@@ -1,10 +1,10 @@
 // A clock a test moves by hand, for run deadlines that are read from Date and
 // waited for with setTimeout. Real time keeps flowing, so owned child processes
-// and the short cleanup phases behave as they do in a run. Only waits of a minute
-// or more follow the moved clock. It replaces the globals of the whole test
+// and the short cleanup phases behave as they do in a run. Only waits of ten
+// seconds or more follow the moved clock. It replaces the globals of the whole test
 // process: records written after a move carry the moved time, and a long wait is
 // a plain object without unref().
-const LONG_WAIT_MS = 60_000;
+const LONG_WAIT_MS = 10_000;
 
 export function movableClock(t) {
   const RealDate = globalThis.Date,

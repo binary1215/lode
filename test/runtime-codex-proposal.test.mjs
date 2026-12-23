@@ -93,11 +93,18 @@ async function whenHanging(f, running, act) {
   if (!settled) await act(() => settled);
   return done;
 }
-// Moves the clock to just before the authorization's own limit, where the run must
-// still wait, and then to it.
-async function passLimit(clock, { earliest, latest }, isSettled) {
-  clock.moveTo(earliest - 60_000);
+// The peer reports every remote control notice it sent on its error output.
+const remoteControlSent = (outputs) => outputs.stderr.toString("utf8").split('"fixtureEvent":"remote-control-sent"').length - 1;
+// Moves the clock to just before the authorization's own limit, where no process
+// may have been closed yet, and then to it.
+async function passLimit(f, clock, { earliest, latest }, isSettled) {
+  clock.moveTo(earliest - 10_000);
   await new Promise((resolve) => setTimeout(resolve, 3000));
+  assert.equal(
+    f.processEvents.some((event) => event.type === "exit"),
+    false,
+    "the process runs until its authorization's limit",
+  );
   assert.equal(isSettled(), false, "the run waits until its authorization's limit");
   clock.moveTo(latest);
 }
@@ -107,10 +114,10 @@ async function fixture(t, { taskKey = "fresh-proposal", nativePrefix = false, ef
   const directory = fs.mkdtempSync(path.join(parent, "head-fresh-proposal-"));
   // A run that a failed test left behind ends with the test, not with its budget.
   const ended = new AbortController();
-  let lastRun;
+  const runs = [];
   t.after(async () => {
     ended.abort();
-    await lastRun;
+    await Promise.allSettled(runs);
   });
   const root = path.join(directory, "project"),
     bin = path.join(directory, "bin"),
@@ -203,15 +210,17 @@ async function fixture(t, { taskKey = "fresh-proposal", nativePrefix = false, ef
     onProcessEvent,
     persist: true,
   });
-  const execute = (scenario = nativePrefix ? "prefix-normal" : "normal", overrides = {}, executionControl = null) => {
-    const signal = overrides.signal ? AbortSignal.any([overrides.signal, ended.signal]) : ended.signal;
-    const running = (nativePrefix ? executeCodexNativePrefixProposalInvocation : executeCodexFreshProposalInvocation)(
-      { ...options(), ...overrides, signal },
-      { protocolFixtureCapability: createCodexFreshProposalFixtureCapability({ scenario }), executionControl },
-    );
-    lastRun = running.catch(() => {});
+  const invoke = (host, overrides = {}) => {
+    const running = (nativePrefix ? executeCodexNativePrefixProposalInvocation : executeCodexFreshProposalInvocation)({ ...options(), ...overrides }, host);
+    runs.push(running);
     return running;
   };
+  const execute = (scenario = nativePrefix ? "prefix-normal" : "normal", overrides = {}, executionControl = null) =>
+    invoke(
+      { protocolFixtureCapability: createCodexFreshProposalFixtureCapability({ scenario }), executionControl },
+      // null stands for a caller without a signal.
+      overrides.signal ? { ...overrides, signal: AbortSignal.any([overrides.signal, ended.signal]) } : overrides,
+    );
   const lease = () =>
     inspectRuntimeExecutionLease({ projectRoot: root, storage, projectId: authorization.projectId, authorizationId: authorization.authorizationId });
   const p2 = [path.join(root, storage.directory, "project.json"), path.join(root, storage.directory, "sessions", "current.json")];
@@ -228,6 +237,7 @@ async function fixture(t, { taskKey = "fresh-proposal", nativePrefix = false, ef
     workspaceBinding,
     proposalBasis,
     execute,
+    invoke,
     options,
     processEvents,
     lease,
@@ -239,12 +249,12 @@ test("Host execution control rejects wire objects, cross authorization and expir
   const f = await fixture(t);
   const fixtureCapability = createCodexFreshProposalFixtureCapability();
   for (const control of [{}, createCodexProposalExecutionControl({ authorizationHash: "0".repeat(64), deadlineAt: Date.now() + 60000 })]) {
-    await assert.rejects(executeCodexFreshProposalInvocation(f.options(), { protocolFixtureCapability: fixtureCapability, executionControl: control }), {
+    await assert.rejects(f.invoke({ protocolFixtureCapability: fixtureCapability, executionControl: control }), {
       code: "CODEX_PROPOSAL_CONTROL_INVALID",
     });
   }
   const expired = createCodexProposalExecutionControl({ authorizationHash: f.authorization.authorizationHash, deadlineAt: Date.now() - 1 });
-  await assert.rejects(executeCodexFreshProposalInvocation(f.options(), { protocolFixtureCapability: fixtureCapability, executionControl: expired }), {
+  await assert.rejects(f.invoke({ protocolFixtureCapability: fixtureCapability, executionControl: expired }), {
     code: "CODEX_FRESH_PROPOSAL_DEADLINE",
   });
   assert.equal(f.processEvents.length, 0);
@@ -265,7 +275,7 @@ test("Host pre-write failure prevents physical turn and still closes product-own
       cleanup = value;
     },
   });
-  const result = await executeCodexFreshProposalInvocation(f.options(), {
+  const result = await f.invoke({
     protocolFixtureCapability: createCodexFreshProposalFixtureCapability(),
     executionControl: control,
   });
@@ -293,7 +303,7 @@ test("Host diagnostic and settlement failures cannot corrupt owned cleanup attes
       throw Object.assign(new Error("settlement storage"), { code: "HOST_SETTLEMENT_FAILED" });
     },
   });
-  const result = await executeCodexFreshProposalInvocation(f.options(), {
+  const result = await f.invoke({
     protocolFixtureCapability: createCodexFreshProposalFixtureCapability(),
     executionControl: control,
   });
@@ -401,7 +411,8 @@ test("normal fresh fixture consumes/releases once and persists exact proposal wi
   const f = await fixture(t),
     before = fs.readFileSync(path.join(f.root, "selected.txt"));
   const snapshotBefore = fs.readFileSync(path.join(f.workspaceBinding.executionRoot, "selected.txt"));
-  const result = await f.execute();
+  // A caller may leave the signal out.
+  const result = await f.execute("normal", { signal: null });
   assert.equal(result.status, "provider_invocation_completed");
   assert.equal(result.actualProviderInvoked, false);
   assert.equal(result.modelCallAttempted, true); // Fixed Node protocol attempted a turn, never a real model.
@@ -478,7 +489,7 @@ test("fresh proposal whose provider had to be stopped at close stays failed with
 test("missing/forged fixture capability, oldpolicy and selected source drift never consume", async (t) => {
   const f = await fixture(t);
   for (const capability of [null, {}, JSON.parse(JSON.stringify(createCodexFreshProposalFixtureCapability()))]) {
-    await assert.rejects(executeCodexFreshProposalInvocation(f.options(), { protocolFixtureCapability: capability }), {
+    await assert.rejects(f.invoke({ protocolFixtureCapability: capability }), {
       code: "CODEX_RPC_PROPOSAL_FIXTURE_CAPABILITY",
     });
   }
@@ -593,7 +604,7 @@ for (const [mode, status, modelCallAttempted = true] of [
     );
     limit.latest = Date.now() + RUN_BUDGET_MS;
     const result = await whenHanging(f, running, (isSettled) => {
-      if (mode === "timeout") return passLimit(clock, limit, isSettled);
+      if (mode === "timeout") return passLimit(f, clock, limit, isSettled);
       return status === "cancelled" ? controller.abort() : clock.moveTo(hostDeadline);
     });
     assert.equal(result.receipt.status, status);
@@ -616,17 +627,27 @@ for (const [mode, status, modelCallAttempted = true] of [
 for (const nativePrefix of [false, true])
   test(`${nativePrefix ? "native prefix" : "fresh"} accepts every listed notification and still reads the result from completed items only`, async (t) => {
     const f = await fixture(t, { nativePrefix });
-    const result = await f.execute(nativePrefix ? "prefix-every-allowed" : "every-allowed");
+    const events = [];
+    const control = createCodexProposalExecutionControl({
+      authorizationHash: f.authorization.authorizationHash,
+      deadlineAt: Date.now() + RUN_BUDGET_MS,
+      onEvent: (event) => void events.push(event),
+    });
+    const result = await f.execute(nativePrefix ? "prefix-every-allowed" : "every-allowed", {}, control);
     assert.equal(result.receipt.status, "completed", JSON.stringify(result.operationalErrors));
     assert.equal(result.stopReason, undefined);
+    const { outputs } = readRuntimeOutputSpool({ operationalRoot: f.operational, authorization: f.authorization });
     const sent = new Set(
-      readRuntimeOutputSpool({ operationalRoot: f.operational, authorization: f.authorization })
-        .outputs.stdout.toString("utf8")
+      outputs.stdout
+        .toString("utf8")
         .trim()
         .split("\n")
         .map((line) => JSON.parse(line).method),
     );
     // The remote control notice was sent too, and nothing of it is kept.
+    assert.ok(remoteControlSent(outputs) >= 1);
+    assert.ok(events.length > 0);
+    assert.equal(JSON.stringify(events).includes("private fixture content"), false);
     assert.deepEqual([...sent].sort(), [...CODEX_PROPOSAL_NOTIFICATIONS.keys()].filter((name) => name !== CODEX_REMOTE_CONTROL_STATUS).sort());
     assert.equal(JSON.stringify(result).includes("private fixture content"), false);
     for (const entry of fs.readdirSync(f.operational, { recursive: true, withFileTypes: true }))
@@ -667,6 +688,7 @@ test("accepted remote control notices take no place among the notifications a ru
   const f = await fixture(t, { maxEvents: 64 });
   const result = await f.execute("remote-control-many");
   assert.equal(result.receipt.status, "completed", JSON.stringify(result.operationalErrors));
+  assert.equal(remoteControlSent(readRuntimeOutputSpool({ operationalRoot: f.operational, authorization: f.authorization }).outputs), 65);
 });
 
 test("a listed item notification without this run's ids is still refused", async (t) => {
@@ -690,7 +712,7 @@ for (const [scenario, threadStartAttempted] of [
         cleanup = value;
       },
     });
-    const result = await executeCodexFreshProposalInvocation(f.options(), {
+    const result = await f.invoke({
       protocolFixtureCapability: createCodexFreshProposalFixtureCapability({ scenario }),
       executionControl: control,
     });
@@ -711,7 +733,7 @@ for (const scenario of ["preflight-normal", "preflight-enabled", "preflight-hang
     const limit = { earliest: Date.now() + RUN_BUDGET_MS };
     const running = f.execute(scenario);
     limit.latest = Date.now() + RUN_BUDGET_MS;
-    const result = await whenHanging(f, running, (isSettled) => passLimit(clock, limit, isSettled));
+    const result = await whenHanging(f, running, (isSettled) => passLimit(f, clock, limit, isSettled));
     assert.equal(result.receipt.status, scenario === "preflight-normal" ? "completed" : scenario === "preflight-hang" ? "timed-out" : "failed");
     assert.equal(result.actualProviderInvoked, false);
     assert.equal(result.modelCallAttempted, scenario === "preflight-normal");
@@ -725,6 +747,45 @@ for (const scenario of ["preflight-normal", "preflight-enabled", "preflight-hang
     f.assertP2();
   });
 }
+
+for (const scenario of ["preflight-normal", "normal"])
+  test(`fresh ${scenario} claims no cleanup when the app-server's own was not verified`, async (t) => {
+    const f = await fixture(t);
+    const controller = new AbortController();
+    let cleanup;
+    const control = createCodexProposalExecutionControl({
+      authorizationHash: f.authorization.authorizationHash,
+      deadlineAt: Date.now() + RUN_BUDGET_MS,
+      onCleanup(value) {
+        cleanup = value;
+      },
+    });
+    const running = f.execute(
+      scenario,
+      {
+        signal: controller.signal,
+        onProcessEvent: (event) => {
+          f.processEvents.push(event);
+          // The owned supervisor goes before it can report a start or a cleanup.
+          if (event.phase !== "provider" || event.type !== "spawn") return;
+          controller.abort();
+          process.kill(event.pid, "SIGKILL");
+        },
+      },
+      control,
+    );
+    await assert.rejects(running, { code: "CODEX_FRESH_PROPOSAL_CLEANUP_UNCERTAIN" });
+    assert.equal(f.processEvents.filter((event) => event.type === "exit" && event.phase === "preflight").length, scenario === "normal" ? 0 : 1);
+    assert.equal(cleanup.started, true);
+    assert.equal(cleanup.cleanup, null);
+    assert.equal(f.lease().status, "consumed-released");
+    assert.equal(f.lease().release.operationStatus, "threw");
+    assert.equal(f.lease().release.lifecycleReceiptId, null);
+    assert.throws(() => readRuntimeInvocationRecord({ root: f.root, storage: f.storage, authorizationId: f.authorization.authorizationId }), {
+      code: "RUNTIME_INVOCATION_RESULT_NOT_FOUND",
+    });
+    f.assertP2();
+  });
 
 test("typed result rejects stale/crossauth proposal basis, ambiguous output and legacy result", async (t) => {
   const f = await fixture(t);

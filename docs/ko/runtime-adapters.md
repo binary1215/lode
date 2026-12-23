@@ -576,7 +576,9 @@ Lode의 판단은 두 사실 가운데 어느 것도 읽지 않습니다.
 작업 상태는 실행의 정산된 결과를 읽은 뒤에만, 곧 상태가 `completed`나 `failed`일 때만
 `providerContact`를 보여 줍니다. `not-started`, `unknown`, `running`, `settling`, `cancelled`,
 `timed-out`, `incomplete`일 때와, 정산된 결과가 없는 `failed`일 때는 두 사실을 보여 주지
-않습니다. 그런 실행에서도 thread를 이미 요청했을 수 있습니다.
+않습니다. 그런 실행에서도 thread를 이미 요청했을 수 있습니다. Lode가 시작한 프로세스가 모두
+닫혔는지 확인하지 못한 실행도 `incomplete`입니다. 영수증은 닫혔다고 말하는 기록이므로, 그런
+실행에는 영수증을 만들지 않습니다.
 
 **알림.** 제안 실행에서 Lode가 허용하는 알림 이름은 23개입니다. 자기 thread와 turn의 시작과
 진행, 그 글과 추론, 그리고 경고·토큰 사용량·사용 한도 같은 단순 통지입니다. 각 알림에서 Lode가
@@ -596,16 +598,18 @@ Lode의 판단은 두 사실 가운데 어느 것도 읽지 않습니다.
 
 허용하는 이름 가운데 하나는 내용에 따라 달라집니다. `remoteControl/status/changed`는 `status`가
 정확히 `disabled`이고, 고정한 소스가 정의한 네 필드(`status`, `serverName`, `installationId`,
-선택 항목 `environmentId`. Thread나 turn을 가리키는 필드는 없습니다) 말고 다른 필드가 없으며, 그
-값이 모두 글일 때만 허용합니다. 허용한 알림은 버리며, 나머지 세 필드는 저장하지도 보여 주지도
-않습니다. 버린 알림은 실행의 알림 수 한도에 세지 않고, 출력 바이트 한도만 적용됩니다. 내용이
+선택 항목 `environmentId`. Thread나 turn을 가리키는 필드는 없습니다) 말고 다른 필드가 없을 때만
+허용합니다. 들어 있는 필드의 값은 글이어야 하며, `environmentId`는 `null`이어도 됩니다. 반드시
+있어야 하는 필드는 `status`뿐입니다. 허용한 알림은 버리며, 나머지 세 필드는 저장하지도 보여 주지도
+않습니다. 버린 알림은 실행의 알림 수 한도에 세지 않고, 출력 바이트 한도만 적용됩니다. 다만
+실행이 이미 한도만큼 알림을 들고 있으면 다음 알림은 이것이라도 실행을 끝냅니다. 내용이
 다르면 모르는 이름과 똑같이 실행을 끝냅니다. 이 알림은 0.160.0 빌드의 기록에서 보았고 고정한
 빌드에서는 관측하지 못했으므로, 그 빌드가 다른 필드를 더 보낸다면 실제 실행은 모두 끝납니다.
 Codex가 오류 출력에 쓰는 내용은 거르지 않고 실행의 Host 로컬 기록에 남습니다. Codex가 이 값들을
 거기에 쓰는지는 알려져 있지 않습니다.
 
 이 이름들은 실행이 아니라 고정한 소스의 프로토콜 정의에서 왔습니다. 거부하는 이름 가운데
-일곱 개는 고정한 빌드가 실행마다 보내는지 알려져 있지 않습니다.
+다음 일곱 개는 고정한 빌드가 실행마다 보내는지 알려져 있지 않습니다.
 `mcpServer/startupStatus/updated`, `skills/changed`, `thread/closed`,
 `windowsSandbox/setupCompleted`, `serverRequest/resolved`,
 `modelProvider/authRecoveryStarted`, `modelProvider/authRecoveryCompleted`입니다. 만약 보낸다면

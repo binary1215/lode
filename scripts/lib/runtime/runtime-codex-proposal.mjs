@@ -603,11 +603,13 @@ async function executeProposalInvocation(
           failure = Object.assign(new Error("Fresh transport failed after its last result"), { code: observed.failureCode });
           providerResult = null;
         }
-        const cleanup = observed?.cleanup?.started ? observed.cleanup : observed?.preflight?.cleanup;
+        // The preflight's cleanup speaks for the run only when nothing was started
+        // after it. It says nothing about an app-server whose own is not verified.
+        const cleanup = observed?.cleanup?.started ? observed.cleanup : observed?.appServerStarted ? null : observed?.preflight?.cleanup;
         // Owned close precedes any optional ledger persistence. The callback
         // cannot assert ownership: it only receives the product's observation.
         observe("onCleanup", {
-          started: cleanup?.started === true,
+          started: observed?.started === true,
           cleanup: cleanup || null,
           threadStartAttempted: observed?.threadStartAttempted === true,
           modelCallAttempted: observed?.modelCallAttempted === true,
@@ -622,6 +624,10 @@ async function executeProposalInvocation(
               lease,
               consumption,
               errorCode: failure?.code || "CODEX_FRESH_PROPOSAL_NEVER_STARTED",
+            });
+          if (observed?.appServerStarted)
+            throw Object.assign(new Error("Fresh proposal process cleanup was not verified", { cause: failure }), {
+              code: "CODEX_FRESH_PROPOSAL_CLEANUP_UNCERTAIN",
             });
           throw failure || Object.assign(new Error("Fresh proposal process never started"), { code: "CODEX_FRESH_PROPOSAL_NEVER_STARTED" });
         }

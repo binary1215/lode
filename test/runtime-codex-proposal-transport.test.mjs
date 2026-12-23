@@ -278,17 +278,22 @@ test("fresh launch rejects missing consumption, copied capability and wrong root
   const f = await fixture(t);
   await assert.rejects(startCodexFreshProposalTransport({ ownedTransport: f.transport.ownedTransport }), { code: "CODEX_RPC_PROPOSAL_BINDING_MISMATCH" });
   await f.run(async (context) => {
+    // The authorization's own limit, counted from its consumption, is the latest.
+    const limit = Date.parse(context.consumption.consumedAt) + f.authorization.limits.timeoutMs;
     for (const mismatch of [
       { ownedTransport: {} },
       { consumption: null },
       { policyDigest: "0".repeat(64) },
       { executionRoot: f.root },
       { inputDigest: "1".repeat(64) },
+      { deadlineAt: limit + 1 },
     ]) {
       await assert.rejects(f.launch(context, mismatch), { code: "CODEX_RPC_PROPOSAL_BINDING_MISMATCH" });
     }
     assert.equal(f.transport.inspect().started, false);
     assert.equal(f.journal.length, 0);
+    await f.launch(context, { deadlineAt: limit });
+    assert.equal(f.transport.inspect().started, true);
   });
 });
 

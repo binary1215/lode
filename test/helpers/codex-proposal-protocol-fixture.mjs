@@ -26,7 +26,10 @@ if (scenario.startsWith("features-")) {
 const lines = readline.createInterface({ input: process.stdin });
 const write = value => process.stdout.write(`${JSON.stringify(value)}\n`);
 const reply = (id, result) => write({ id, result });
-const remoteControl = status => write({ method: CODEX_REMOTE_CONTROL_STATUS, params: { ...(status ? { status } : {}), serverName: "private fixture content", installationId: "private fixture content" } });
+const remoteControl = status => {
+  write({ method: CODEX_REMOTE_CONTROL_STATUS, params: { ...(status ? { status } : {}), serverName: "private fixture content", installationId: "private fixture content" } });
+  process.stderr.write(JSON.stringify({ fixtureEvent: "remote-control-sent", status, ports: [] }) + "\n");
+};
 let threadId = "synthetic-fresh-proposal-thread";
 let turnId = "synthetic-fresh-proposal-turn";
 const prefixMode = scenario.startsWith("prefix-");

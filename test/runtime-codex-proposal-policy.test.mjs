@@ -113,7 +113,12 @@ test("of the 83 notifications defined at the pinned commit 23 are accepted, and 
 
 test("the remote control notice is accepted only while it says disabled, and nothing else of it is repeated", () => {
   const defined = { serverName: "a private server", installationId: "a private id" };
-  for (const params of [{ status: "disabled" }, { status: "disabled", ...defined }, { status: "disabled", ...defined, environmentId: null }])
+  for (const params of [
+    { status: "disabled" },
+    { status: "disabled", ...defined },
+    { status: "disabled", ...defined, environmentId: null },
+    { status: "disabled", ...defined, environmentId: "a private environment" },
+  ])
     assertCodexProposalNotification(CODEX_REMOTE_CONTROL_STATUS, params);
   for (const params of [
     ...["connecting", "connected", "errored", "Disabled", "", ["disabled"], null, false].map((status) => ({ status, ...defined })),
