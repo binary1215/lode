@@ -228,7 +228,8 @@ waits on it; the list of decision requests and the Graph Explorer show that. A
 compact result shows the beginning of the text and says that it is partial. With
 `details: true` the text is never cut. One answer holds at most 64 Ki characters
 of requests. A record that no longer fits is left out whole and named with its ID
-and the state of its request; read alone by that ID, it is complete.
+and the state of its request; read alone by that ID, it is complete. A Host may
+hand a long answer to the model as a file.
 
 A request that cannot be read is named in `integrity.excluded` with its path and
 the reason. The graph takes in at most 10,000 record files and reaches requests

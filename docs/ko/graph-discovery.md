@@ -208,7 +208,7 @@ node <plugin-root>/scripts/lode.mjs session-create <project> --new-session sessi
 compact 결과는 글의 앞부분만 보여 주고 일부라고 알립니다. `details: true`에서는
 글을 자르지 않습니다. 한 응답은 요청을 64 Ki 글자까지 담습니다. 더 들어가지 않는
 기록은 통째로 빼고, ID와 그 요청의 상태를 적습니다. 그 ID로 하나만 읽으면 전체가
-나옵니다.
+나옵니다. Host가 긴 응답을 파일로 만들어 모델에 넘길 수도 있습니다.
 
 읽을 수 없는 요청은 경로와 이유를 `integrity.excluded`에 적습니다. 그래프는 기록
 파일을 10,000개까지만 담고, 요청은 맨 마지막에 읽습니다. 기록이 더 많은 Project에서
