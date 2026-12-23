@@ -8,6 +8,10 @@ import { withLocalMutation, withLocalMutationAsync } from "../storage/project-mu
 
 const HEX = /^[a-f0-9]{64}$/;
 const workKey = (value) => value.sessionId + "/" + value.evidenceId;
+// What an automatic connection was asked to publish: every record while its list is
+// empty, otherwise only a record that names to-dos and names no other than the chosen ones.
+export const chosenByList = (list, todos) => !list.length || (todos.length > 0 && todos.every((todo) => list.includes(todo.todoId)));
+const projectionKey = (basisId, automatic) => hash([basisId, "readable-document-tree", DOCUMENT_LAYOUT_VERSION, ...(automatic ? [automatic] : [])]);
 const readSelection = (store) => {
   const latest = store.read("selection.json");
   return latest ? { ...latest, selection: readDocumentValue(store, latest.valueDigest) } : null;
@@ -53,7 +57,8 @@ function mergeSelection(root, previous, supplied, caller) {
 async function currentBasis(root, selection, { caller, preparedOn }) {
   const { sessionId } = caller;
   const basis = readProjectDocumentBasis({ root, ...selection, sessionId });
-  const byId = new Map(basis.nodes.map((node) => [node.id, node]));
+  const byId = new Map(basis.nodes.map((node) => [node.id, node])),
+    readingTodos = new Map();
   for (const ref of selection.readings || []) {
     const original = readingOriginal(root, ref, basis.projectId);
     const source = await readWorkDocumentBasis({ root, ...original.basis.selection });
@@ -84,6 +89,8 @@ async function currentBasis(root, selection, { caller, preparedOn }) {
     };
     basis.nodes.push(node);
     byId.set(id, node);
+    const { todoId, taskEvidenceId } = source.selection;
+    readingTodos.set(id, todoId ? [{ todoId }] : (source.records.find((record) => record.evidenceId === taskEvidenceId)?.content.todos ?? []));
     for (const record of source.records) {
       const work = byId.get(projectDocumentNodeId(basis.projectId, "Work", record.sessionId + "/" + record.evidenceId));
       if (work) {
@@ -98,10 +105,19 @@ async function currentBasis(root, selection, { caller, preparedOn }) {
   // Present only in a Project that holds such records.
   const questions = readDocumentQuestions({ root: caller.root, storage: caller.storage, projectId: caller.projectId, preparedOn });
   if (questions) payload.questions = questions;
-  return { ...payload, basisId: hash(payload), selection };
+  return { ...payload, basisId: hash(payload), selection, readingTodos };
 }
 
+// Prepared because someone asked: holds all the selected work.
 export async function prepareProjectDocuments(options = {}) {
+  return prepare(options);
+}
+// Prepared by a save for the connections that take the record (targetIds). It keeps
+// each one's list, so that every call that continues it writes within the same lists.
+export async function prepareAutomaticProjectDocuments(options, targetIds) {
+  return prepare(options, targetIds);
+}
+async function prepare(options, automaticTargetIds = null) {
   const store = projectDocumentStore(options),
     previous = readSelection(store);
   const selection = mergeSelection(options.root, previous?.selection, options, store.caller);
@@ -119,7 +135,8 @@ export async function prepareProjectDocuments(options = {}) {
     }
   }
   const basis = await currentBasis(options.root, selection, { caller: store.caller, preparedOn: new Date().toISOString().slice(0, 10) });
-  const projectionId = hash([basis.basisId, "readable-document-tree", DOCUMENT_LAYOUT_VERSION]);
+  const automatic = automaticTargetIds && automaticScope(store, automaticTargetIds);
+  const projectionId = projectionKey(basis.basisId, automatic);
   const selectionDigest = storeDocumentValue(store, selection);
   store.write(["prepared", projectionId + ".json"], {
     kind: "ProjectDocumentPreparation",
@@ -129,6 +146,7 @@ export async function prepareProjectDocuments(options = {}) {
     selectionDigest,
     layoutVersion: DOCUMENT_LAYOUT_VERSION,
     nodeCount: basis.nodes.length,
+    ...(automatic ? { automatic } : {}),
     // The day the waiting time on the page of questions is counted to.
     ...(basis.questions?.preparedOn ? { questionsPreparedOn: basis.questions.preparedOn } : {}),
   });
@@ -159,7 +177,7 @@ function loadPreparation(store, projectionId) {
     prepared.projectId !== store.owner.projectId ||
     prepared.projectionId !== projectionId ||
     prepared.layoutVersion !== DOCUMENT_LAYOUT_VERSION ||
-    hash([prepared.basisId, "readable-document-tree", DOCUMENT_LAYOUT_VERSION]) !== projectionId
+    projectionKey(prepared.basisId, prepared.automatic) !== projectionId
   )
     fail("Preparation owner differs.", "WORK_DOCUMENT_RECORD_TAMPER");
   return { ...prepared, selection: readDocumentValue(store, prepared.selectionDigest) };
@@ -227,6 +245,133 @@ function recordsInput(basis) {
       .sort((a, b) => a.title.localeCompare(b.title)),
   };
 }
+// Where a connection publishes, or null while its place cannot be read.
+function placeOf(target) {
+  try {
+    return documentDestinationIdentity(target);
+  } catch {
+    return null;
+  }
+}
+const publishesByItself = (target) => target.automatic && target.projectDocuments === true;
+// The connections an automatic preparation is for, and the Session's other automatic
+// ones to the same places: work that one of those takes belongs there too, also when
+// its own publication was overtaken before it finished.
+function automaticScope(store, targetIds) {
+  const connections = (workDocumentStore(store.caller).read("configuration.json")?.targets ?? [])
+      .filter(publishesByItself)
+      .map((target) => [target.id, { place: placeOf(target), todoIds: [...target.todoIds].sort(), publishes: targetIds.includes(target.id) }]),
+    places = new Set(connections.filter(([, { place, publishes }]) => publishes && place).map(([, { place }]) => place));
+  return {
+    sessionId: store.caller.sessionId,
+    connections: Object.fromEntries(connections.filter(([, { place, publishes }]) => publishes || places.has(place))),
+  };
+}
+const SAVE_AGAIN =
+  "Save the same work record again, with exactly the same content: that publishes within the present lists, or names the to-dos that are not chosen. An explicit preparation is not the way out here, because it holds all the selected work.";
+const PREPARE_FOR_IT =
+  "A save prepares only for the connections that take its record, and only its own Session can publish that. To publish to another connection, prepare Project documents explicitly in the Session of that connection; they hold all the selected work.";
+const CALL_AGAIN =
+  "A connection changed while this call was writing. Publish the same preparation again: it goes by the connections as they are now, and finished steps are kept.";
+// The lists an automatic preparation writes this destination within, or null for
+// everything. Connections of one Session to the same place share one tree; each
+// admits work by its own list, never by what the lists name together.
+function automaticLists({ prepared, configuration, targetId, identity, sessionId }) {
+  const { automatic } = prepared;
+  if (!automatic) return null;
+  if (automatic.sessionId !== sessionId || !Object.hasOwn(automatic.connections, targetId) || !automatic.connections[targetId].publishes)
+    throw Object.assign(new Error("This automatic preparation was not made for that connection."), {
+      code: "PROJECT_DOCUMENT_TARGET_NOT_PREPARED",
+      guidance: PREPARE_FOR_IT,
+      refused: true,
+    });
+  const here = [];
+  for (const [id, { place, todoIds }] of Object.entries(automatic.connections)) {
+    if (id !== targetId && place !== identity) continue;
+    const target = configuration.targets.find((item) => item.id === id);
+    if (
+      !target ||
+      !(id === targetId || publishesByItself(target)) ||
+      (place ?? identity) !== placeOf(target) ||
+      hash([...target.todoIds].sort()) !== hash(todoIds)
+    )
+      throw Object.assign(new Error("A connection to this place changed after the preparation."), {
+        code: "WORK_DOCUMENT_CONFIGURATION_CHANGED",
+        guidance: SAVE_AGAIN,
+        refused: true,
+      });
+    here.push(todoIds);
+  }
+  return here.some((list) => !list.length) ? null : here;
+}
+// What the last completed publication listed at a destination.
+function listedBefore(root, store, key) {
+  const receipt = store.read("current", key + ".json"),
+    nothing = { works: [], readings: [], questions: [] };
+  if (receipt?.listedDigest) return readDocumentValue(store, receipt.listedDigest);
+  // A receipt from before lists were kept stands for its whole selection.
+  const prepared = receipt && store.read("prepared", receipt.projectionId + ".json");
+  if (!prepared) return nothing;
+  const selection = readDocumentValue(store, prepared.selectionDigest);
+  return {
+    ...nothing,
+    works: selection.workEvidence.map(workKey),
+    readings: selection.readings.map((ref) => {
+      const original = readingOriginal(root, ref, store.owner.projectId);
+      return { logicalKey: original.basis.logicalKey, title: original.views[0].title };
+    }),
+  };
+}
+// The Project's selection is shared by every connection and Session. A connection
+// with a list adds only what belongs to its own Session's chosen to-dos; what its
+// destination already lists stays there.
+function withinLists({ basis, lists, sessionId, before, narrativesThere, narrativesModelHash, questionPageThere }) {
+  const records = recordsInput(basis),
+    narratives = new Map(basis.nodes.filter((node) => node.narrative).map((node) => [node.kind + "/" + node.key, node.narrative])),
+    questions = basis.questions ?? null;
+  if (!lists) return { records, narratives, questions };
+  const ofSession = (key) => key.startsWith(sessionId + "/"),
+    admitted = (todos) => lists.some((list) => chosenByList(list, todos));
+  const works = records.works.filter((work) => before.works.includes(work.key) || (ofSession(work.key) && admitted(work.content.todos ?? []))),
+    workKeys = new Set(works.map((work) => work.key));
+  const chosen = basis.nodes
+    .filter((node) => node.kind === "WorkDetail" && ofSession(node.key) && admitted(basis.readingTodos.get(node.id)))
+    .map((node) => node.key.split("/").at(-1));
+  const readings = [
+    ...records.readings.filter((reading) => chosen.includes(reading.logicalKey)),
+    ...before.readings.filter((reading) => !chosen.includes(reading.logicalKey)),
+  ].sort((a, b) => a.title.localeCompare(b.title));
+  // An explanation that cites work left out here stays as this destination has it,
+  // marked as an earlier one once the Product model is another.
+  for (const [name, narrative] of narratives) {
+    const cited = narrative.sourceKeys.map((key) => basis.sources[key]).filter((source) => source?.kind === "SessionWorkEvidence");
+    if (cited.every((source) => workKeys.has(workKey(source)))) continue;
+    const kept = narrativesThere?.[name];
+    if (kept) narratives.set(name, narrativesModelHash === basis.productCanon.productModelHash ? kept : { ...kept, historical: true });
+    else narratives.delete(name);
+  }
+  const within = (item) =>
+    before.questions.includes(item.requestId) || (item.waitsFor.every((todo) => todo.sessionId === sessionId) && admitted(item.waitsFor));
+  const open = questions?.open.filter(within) ?? [],
+    closed = questions?.closed.filter(within) ?? [];
+  // A question asked again names the other one; not when that one is left out here.
+  const here = new Set([...open, ...closed].map((item) => item.requestId));
+  const named = (other) => (here.has(other.requestId) ? other : { ...other, question: null, leftOut: true });
+  const linked = (item) => ({ ...item, replacedBy: (item.replacedBy ?? []).map(named), ...(item.supersedes ? { supersedes: named(item.supersedes) } : {}) });
+  const page = questions && (open.length || closed.length || questions.unreadable.length || questionPageThere);
+  return {
+    records: { works, readings },
+    narratives,
+    questions: page
+      ? {
+          ...questions,
+          open: open.map(linked),
+          closed: closed.map(linked),
+          notChosen: { open: questions.open.length - open.length, closed: questions.closed.length - closed.length },
+        }
+      : null,
+  };
+}
 
 export async function publishProjectDocuments({ root, sessionId, projectionId, targetIds, adapters, retryRejectedWrites = [], maxPageOperations = 3 } = {}) {
   if (
@@ -260,7 +405,7 @@ export async function publishProjectDocuments({ root, sessionId, projectionId, t
       const result = await withLocalMutationAsync({ directory: store.file("locks", key + ".lock"), timeoutMs: 10000 }, async () => {
         const check = async () => {
           if (task.read("configuration.json")?.configurationDigest !== configuration.configurationDigest)
-            fail("Destination scope changed.", "WORK_DOCUMENT_CONFIGURATION_CHANGED");
+            throw Object.assign(new Error("Destination scope changed."), { code: "WORK_DOCUMENT_CONFIGURATION_CHANGED", guidance: CALL_AGAIN });
           if (readSelection(store)?.valueDigest !== prepared.selectionDigest)
             fail("New shared evidence needs merged preparation.", "PROJECT_DOCUMENT_SELECTION_CHANGED");
           const basis = await currentBasis(root, prepared.selection, { caller: store.caller, preparedOn: prepared.questionsPreparedOn ?? null });
@@ -290,22 +435,38 @@ export async function publishProjectDocuments({ root, sessionId, projectionId, t
           attemptContext: { configurationDigest: configuration.configurationDigest },
           check,
         });
-        // A publication refused because its source or selection changed cannot
-        // finish: its own in-progress line goes. Nothing is written when the
-        // destination's configuration changed; the next publication allowed to
-        // write there replaces the line.
-        const stale = (error) => ["PROJECT_DOCUMENT_SOURCE_CHANGED", "PROJECT_DOCUMENT_SELECTION_CHANGED"].includes(error?.code);
+        // A publication refused because its source, its selection or a connection's
+        // list changed cannot finish: its own in-progress line goes. Nothing is
+        // written when a connection changed during this call, and a place the
+        // connection has left keeps the line; the next publication allowed to
+        // write there replaces it.
+        const stale = (error) =>
+          ["PROJECT_DOCUMENT_SOURCE_CHANGED", "PROJECT_DOCUMENT_SELECTION_CHANGED", "WORK_DOCUMENT_CONFIGURATION_CHANGED"].includes(error?.code);
         const endIfStale = async (error) => {
           if (stale(error) && task.read("configuration.json")?.configurationDigest === configuration.configurationDigest)
             await tree.endProgress(projectionId).catch(() => {});
           throw error;
         };
         const basis = await check().catch(endIfStale);
-        const records = recordsInput(basis),
-          questions = adapter.kind === "notion" ? null : (basis.questions ?? null),
-          notice = basis.questions && !questions ? { notice: QUESTIONS_NOT_ON_NOTION } : {};
+        let lists;
+        try {
+          lists = automaticLists({ prepared, configuration, targetId, identity, sessionId: store.caller.sessionId });
+        } catch (error) {
+          return endIfStale(error);
+        }
+        const { records, narratives, ...content } = withinLists({
+            basis,
+            lists,
+            sessionId: store.caller.sessionId,
+            before: lists && listedBefore(root, store, key),
+            narrativesThere: tree.state.narratives,
+            narrativesModelHash: tree.state.narrativesModelHash,
+            questionPageThere: Boolean(tree.state.documents.questions),
+          }),
+          questions = adapter.kind === "notion" ? null : content.questions,
+          notice = content.questions && !questions ? { notice: QUESTIONS_NOT_ON_NOTION } : {};
         tree.setExtras({
-          narratives: new Map(basis.nodes.filter((node) => node.narrative).map((node) => [node.kind + "/" + node.key, node.narrative])),
+          narratives,
           records: records.works.length || records.readings.length ? records : null,
           questions,
         });
@@ -355,6 +516,12 @@ export async function publishProjectDocuments({ root, sessionId, projectionId, t
             destinationIdentity: identity,
             productDocument: tree.url(product),
             documents: steps.length,
+            // What this destination now lists; a later publication within a list keeps it.
+            listedDigest: storeDocumentValue(store, {
+              works: records.works.map((work) => work.key),
+              readings: records.readings,
+              questions: questions ? [...questions.open, ...questions.closed].map((item) => item.requestId) : [],
+            }),
             verifiedScope: "paged-last-observations-not-simultaneous-remote-CAS",
             remoteCAS: false,
             completedWorkInferred: false,
@@ -382,11 +549,12 @@ export async function publishProjectDocuments({ root, sessionId, projectionId, t
     } catch (error) {
       results.push({
         id: targetId,
-        status: error.rejectedWrite ? "request-rejected-no-write" : "publication-unconfirmed",
+        status: error.rejectedWrite ? "request-rejected-no-write" : error.refused ? "refused" : "publication-unconfirmed",
         reasonCode: error.code || "WORK_DOCUMENT_TRANSPORT_UNKNOWN",
         // A name held by a file Lode did not write: it clears when the person
         // moves or renames that file.
         ...(error.occupiedPath ? { occupiedPath: error.occupiedPath } : {}),
+        ...(error.guidance ? { guidance: error.guidance } : {}),
         ...(error.recoveryLimit ? { recoveryLimit: error.recoveryLimit } : {}),
         ...(error.primaryReasonCode ? { primaryReasonCode: error.primaryReasonCode } : {}),
         executionReplayAllowed: false,
