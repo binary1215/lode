@@ -248,7 +248,12 @@ export function formatTerminalGraph(value, { columns, diagnostics = false } = {}
       if (USER_DECISION_LABELS[node.sessionRoute]) row(`  ${USER_DECISION_LABELS[node.sessionRoute]}`);
       for (const { label, text } of decisionTextEntries(node.decisionContent)) block(label, text);
       for (const work of node.decisionContent?.waitingWork || []) block("Waits on this request", work.todoId);
-      if (node.decisionContentCoverage?.included === false) block("Record left out of this answer", node.decisionContentCoverage.action);
+      const left = node.decisionContentCoverage;
+      if (left?.included === false)
+        block(
+          "Record left out of this answer",
+          `${node.nodeId}, ${left.totalCharacters} characters. State of the request: ${left.requestState}. ${left.action}`,
+        );
     }
     for (const field of ["statement", "description", "rationale", "assessment", "outcome", "purpose"])
       if (typeof node[field] === "string" && node[field]) block(field, node[field]);

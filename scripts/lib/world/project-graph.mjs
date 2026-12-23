@@ -1208,6 +1208,7 @@ export async function queryProjectGraph(options = {}) {
       sources = [],
       unavailable = [...inventory.unavailable],
       layers = [];
+    let decisionStates = new Map();
     for (const entry of inventory.entries.filter((item) => item.path !== relativeProjectArtifact(storage, "world-model/current.json"))) {
       const layer = layerFor(entry.path, storage);
       if (!grouped.has(layer)) grouped.set(layer, []);
@@ -1224,6 +1225,7 @@ export async function queryProjectGraph(options = {}) {
     for (const [layer, entries] of grouped) {
       try {
         const result = await verifiedLayer(inventory, layer, entries, model);
+        if (result.states) decisionStates = result.states;
         nodes.push(...result.nodes);
         edges.push(...result.edges);
         sources.push(...result.sources);
@@ -1635,7 +1637,9 @@ export async function queryProjectGraph(options = {}) {
           .sort()
           .map((key) => [key, traversed.nodes.filter((node) => (node[field] || "unknown") === key).length]),
       );
-    const presentation = normalized.details ? { ...withWorkContent, nodes: presentDecisionContent(withWorkContent.nodes) } : compactTraversal(withWorkContent);
+    const presentation = normalized.details
+      ? { ...withWorkContent, nodes: presentDecisionContent(withWorkContent.nodes, decisionStates) }
+      : compactTraversal(withWorkContent);
     const partialContent = presentation.nodes.some((node) => node.contentPartial);
     const payload = {
       kind: "ProjectGraphDiscoveryProjection",

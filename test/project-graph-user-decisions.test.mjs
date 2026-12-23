@@ -117,18 +117,48 @@ test("one detailed answer leaves out whole records past its bound and says so; e
     }
     ids.push(answer.id);
   }
-  const { nodes } = await queryProjectGraph({ root: p.root, query: "answered wwww Overflow", details: true, depth: 1, maxNodes: 200, maxEdges: 400 }),
+  const found = await queryProjectGraph({ root: p.root, query: "answered wwww Overflow", details: true, depth: 1, maxNodes: 200, maxEdges: 400 }),
+    { nodes } = found,
     answers = nodes.filter((node) => node.decisionKind === "answered"),
     left = answers.filter((node) => node.decisionContent === null);
   assert.deepEqual(answers.map((node) => node.nodeId).sort(), ids.sort());
   assert(left.length > 0 && left.length < 40);
   for (const node of answers) assert(node.decisionContent === null || node.decisionContent.userWords.length > 15_900, "never a cut text");
-  for (const node of left) assert.deepEqual([node.contentPartial, node.decisionContentCoverage.included], [true, false]);
+  for (const node of left) {
+    const { included, requestState } = node.decisionContentCoverage;
+    assert.deepEqual([node.contentPartial, included, requestState], [true, false, "answered"]);
+  }
+  const carried = decisions(nodes).filter((node) => node.decisionContent);
+  assert(JSON.stringify(carried.map((node) => node.decisionContent)).length <= 64 * 1024 + 100);
+  const text = formatMcpToolContent("lode_project_graph", found).replace(/\s*\n\s*\|\s*/g, " ");
+  for (const node of left)
+    assert(text.includes(`${node.nodeId}, ${node.decisionContentCoverage.totalCharacters} characters. State of the request: answered. Read`));
   const alone = await queryProjectGraph({ root: p.root, anchorIds: [left[0].nodeId], details: true, depth: 0 });
   assert.equal(alone.nodes[0].decisionContent.userWords.length > 15_900, true);
   // The explorer reads the inventory, which has no such bound.
   const { graph } = await buildGraphExplorerSnapshot({ root: p.root, query: "Overflow" });
   assert(decisions(graph.nodes).every((node) => node.decisionContent));
+});
+
+test("a left-out record is named with the state of its request, and is whole when read alone", async (t) => {
+  const p = project(t),
+    words = "y".repeat(16_000),
+    state = new Map();
+  let supersedes;
+  for (let i = 0; i < 6; i++) {
+    const request = p.revise(p.member, p.raise({ question: `Question ${i}`, ...(supersedes ? { supersedes } : {}) }), "answered", {
+      userWords: `${words.slice(2)} ${i}`,
+    });
+    if (supersedes) state.set(supersedes, "replaced");
+    state.set(request.requestId, "answered");
+    supersedes = i % 2 ? undefined : request.requestId;
+  }
+  const { nodes } = await queryProjectGraph({ root: p.root, anchorIds: [...state.keys()], details: true, depth: 1, maxNodes: 60 }),
+    left = decisions(nodes).filter((node) => !node.decisionContent);
+  assert(left.length >= 2);
+  for (const node of left) assert.equal(node.decisionContentCoverage.requestState, state.get(node.requestId));
+  const alone = await queryProjectGraph({ root: p.root, anchorIds: [left[0].nodeId], details: true, depth: 0 });
+  assert.equal(alone.nodes[0].decisionContent.userWords.length, 16_000);
 });
 
 test("a damaged request is named and leaves the other requests and the rest of the graph", async (t) => {

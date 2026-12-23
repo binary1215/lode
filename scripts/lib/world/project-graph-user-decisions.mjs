@@ -1,9 +1,8 @@
-import { listUserDecisionFolders, readUserDecisionChain, USER_DECISION_LABELS, userDecisionPath } from "../storage/user-decision-record.mjs";
+import { readUserDecisionStore, USER_DECISION_LABELS, userDecisionPath } from "../storage/user-decision-record.mjs";
 import { formatForVerifiedOwner } from "../storage/project-storage-format.mjs";
 
 // Requests for the user's decision and what was recorded about them. A node
-// carries the stored record, whole: its state and the work that waits on it are
-// computed by whoever shows it.
+// carries the stored record, whole, and no state: a page computes that itself.
 export const isDecisionNode = (node) =>
   node?.kind === "Evidence" &&
   ["UserDecisionRequest", "UserDecisionRequestRevision"].includes(node.subtype) &&
@@ -14,24 +13,20 @@ export const isDecisionNode = (node) =>
 const ENVELOPE = ["schemaVersion", "kind", "projectId", "content", "authorityBoundary", "grantsExecutionAuthorization"];
 
 // One request that cannot be read is named in `skipped` and leaves the others,
-// and the rest of the graph, as they are.
+// and the rest of the graph, as they are. `states` gives the state of each request,
+// for naming one that an answer leaves out.
 export function projectUserDecisionLayer(inventory, entries, { nodeFromRecord, relation }) {
   const { projectRoot: root, project, storage } = inventory,
     { directory } = formatForVerifiedOwner(storage),
     listed = new Map(entries.map((entry) => [entry.path, entry.sha256])),
-    folders = listUserDecisionFolders({ root, directory }),
+    store = readUserDecisionStore({ root, directory, projectId: project.projectId }),
     nodes = [],
     edges = [],
     skipped = [];
   const skip = ({ path, reasonCode, requestId = null }) => skipped.push({ layer: "userDecisions", path, reasonCode, ...(requestId ? { requestId } : {}) });
-  folders.unreadable.forEach(skip);
-  for (const requestId of folders.requestIds) {
-    const chain = readUserDecisionChain({ root, directory, projectId: project.projectId, requestId, checkedFolder: folders.checkedFolder });
-    if (chain.status === "absent") continue;
-    if (chain.status === "unreadable") {
-      skip(chain);
-      continue;
-    }
+  [store.folderProblem, ...store.strayFiles, ...store.unreadable].filter(Boolean).forEach(skip);
+  for (const chain of store.requests) {
+    const { requestId } = chain;
     // The inventory hashed these files before; a node cites only those bytes.
     const moved = chain.files.find((file) => listed.get(file.path) !== file.sha256);
     if (moved) {
@@ -60,7 +55,7 @@ export function projectUserDecisionLayer(inventory, entries, { nodeFromRecord, r
       }
     }
   }
-  return { nodes, edges, sources: [], skipped, reused: false };
+  return { nodes, edges, sources: [], skipped, reused: false, states: new Map(store.requests.map(({ requestId, state }) => [requestId, state])) };
 }
 
 const LABELS = {
@@ -88,10 +83,11 @@ export function decisionTextEntries(content) {
   return entries;
 }
 
-// One detailed answer holds at most this many characters of requests. A record
-// that does not fit is left out whole and says so; its words are never cut.
-const MAXIMUM = 512 * 1024;
-export function presentDecisionContent(nodes) {
+// One detailed answer holds at most this many characters of requests, but always
+// the first record. A record that does not fit is left out whole and named with the
+// state of its request; its words are never cut.
+const MAXIMUM = 64 * 1024;
+export function presentDecisionContent(nodes, states) {
   let used = 0;
   return nodes.map((node) => {
     if (!isDecisionNode(node)) return node;
@@ -103,7 +99,12 @@ export function presentDecisionContent(nodes) {
     return {
       ...node,
       decisionContent: null,
-      decisionContentCoverage: { included: false, totalCharacters, action: "Read this record alone: its node ID as the only anchor, with details." },
+      decisionContentCoverage: {
+        included: false,
+        requestState: states.get(node.requestId) ?? null,
+        totalCharacters,
+        action: "Read this record alone: its node ID as the only anchor, with details and depth 0.",
+      },
       contentPartial: true,
     };
   });
