@@ -58,15 +58,21 @@ function readableRequest(store, requestId, label = "The decision request") {
   return item;
 }
 
-// The current to-dos of the Sessions a request names, by sessionTodoReader. One
-// reading looks at each Session and each to-do once.
-export function waitingTodoReader(project, { recordLimit = Infinity } = {}) {
+// Runs `show` with a look-up of the current to-dos that requests name, by
+// sessionTodoReader. One call looks at each Session and each to-do once. If a Session
+// turns from the index to its records on the way, `show` runs again, so that no
+// answer depends on which to-do was asked first.
+function withWaitingTodos(project, { recordLimit = Infinity } = {}, show) {
   const sessions = new Map(),
     seen = new Map();
+  let again = false;
   const none = { task: null, todoStatus: null, open: null, mayBeOlder: false };
   const open = (sessionId) => {
     try {
-      return sessionTodoReader(readSessionWorkEvidenceOwner({ root: project.root, sessionId, storage: project.storage }), { recordLimit });
+      return sessionTodoReader(readSessionWorkEvidenceOwner({ root: project.root, sessionId, storage: project.storage }), {
+        recordLimit,
+        onFallback: () => (again = true),
+      });
     } catch (error) {
       const answer =
         error.code === "SESSION_NOT_FOUND"
@@ -75,12 +81,16 @@ export function waitingTodoReader(project, { recordLimit = Infinity } = {}) {
       return () => answer;
     }
   };
-  return ({ todoId, sessionId }) => {
+  const lookup = ({ todoId, sessionId }) => {
     const key = `${sessionId}/${todoId}`;
     if (!sessions.has(sessionId)) sessions.set(sessionId, open(sessionId));
     if (!seen.has(key)) seen.set(key, { todoId, sessionId, ...sessions.get(sessionId)(todoId) });
     return { ...seen.get(key) };
   };
+  const shown = show(lookup);
+  if (!again) return shown;
+  seen.clear();
+  return show(lookup);
 }
 
 // What closed a request, or one end of a conflict, with the label it is shown under.
@@ -133,7 +143,8 @@ const orderKey = (chain) => `${new Date(chain.request.recordedAt).toISOString()}
 // unless `includeClosed` is set. `readTodos` is true, false, or a function that
 // says for which requests the to-dos are read. With `todoRecordLimit`, a to-do of a
 // Session that has more work records and that the record index does not cover comes
-// back as "not-read", without reading any of them.
+// back as "not-read", without reading any of them. That option is for the start
+// context alone: lists and pages know no such state, so they never pass it.
 export function readUserDecisionRequests({
   root = ".",
   requestId = null,
@@ -164,8 +175,7 @@ export function readUserDecisionRequests({
     )
     .map((item) => ({ item, key: orderKey(item) }));
   const rest = matching.filter(({ key }) => !after || key > after),
-    page = limit === null ? rest : rest.slice(0, limit),
-    lookup = waitingTodoReader(project, { recordLimit: todoRecordLimit ?? Infinity });
+    page = limit === null ? rest : rest.slice(0, limit);
   return {
     kind: "UserDecisionRequestProjection",
     authorityPlane: "P4",
@@ -180,7 +190,7 @@ export function readUserDecisionRequests({
       unreadable: unreadable.filter((item) => !item.closed).length,
       matching: matching.length,
     },
-    requests: page.map(({ item }) => present(item, lookup, readTodos)),
+    requests: withWaitingTodos(project, { recordLimit: todoRecordLimit ?? Infinity }, (lookup) => page.map(({ item }) => present(item, lookup, readTodos))),
     unreadable: unreadable.filter(named).map(({ requestId: id, path: where, file, reasonCode, reason, state, replacedBy }) => ({
       requestId: id,
       path: where,
@@ -208,7 +218,7 @@ function result(project, item, { record, persisted }) {
     status: persisted ? "user_decision_recorded" : "user_decision_reused",
     persisted,
     recordId: userDecisionLink(record).id,
-    request: present(item, waitingTodoReader(project)),
+    request: withWaitingTodos(project, {}, (lookup) => present(item, lookup)),
     authorityChanged: false,
     grantsExecutionAuthorization: false,
     ...(graphIndex ? { graphIndex } : {}),
@@ -273,7 +283,9 @@ export function raiseUserDecisionRequest({ root = ".", input, conversation = nul
       const old = storedRequest(store, content.supersedes, "The superseded request");
       if (old.replacedBy.length)
         fail(
-          `The request ${old.requestId} was already replaced by ${replacement(old)}. Continue there; once that one is closed, supersede it instead.`,
+          `The request ${old.requestId} was already replaced by ${replacement(old)}. Continue there; once ${
+            old.replacedBy.length > 1 ? "they are closed, supersede one of them" : "that one is closed, supersede it"
+          } instead.`,
           "USER_DECISION_ALREADY_REPLACED",
         );
       if (["open", "presented"].includes(old.state))
