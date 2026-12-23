@@ -113,7 +113,11 @@ ReviewDecision, Conformance Finding 처분처럼 Lode가 사용자의 현재 답
   뺐는지 알려 줍니다. 하나씩 따로 물으면 전부 보여 줍니다. Host가 긴 답을
   파일로 만들어 모델에 넘길 수도 있습니다.
 - **대화가 시작될 때** 자신과 관련된 요청이 몇 개인지 알려 줍니다. 질문 내용은 넣지
-  않습니다.
+  않습니다. 어떤 요청을 세는지는
+  [Session 작업 맥락](session-work-context.md#대화를-시작할-때-알려-주는-기록된-질문)에
+  있습니다.
+- **검색하기.** 프로젝트 그래프는 요청에 든 어떤 단어로도 그 요청을 찾습니다. 닫힌
+  요청도 찾습니다. [그래프 탐색](graph-discovery.md#사용자를-기다리는-질문)을 참고하세요.
 - **[그래프 탐색기](graph-explorer.md)**의 상태 탭에 나옵니다. 이 화면은 만든 시점의
   사본입니다.
 - **[게시한 문서](work-document-projection.md)**에 나옵니다. Project를 Notion이나
@@ -152,7 +156,9 @@ lode-agent decision answered <project> --request <id> --follows <id> --user-word
 폴더와 함께 옮겨집니다.
 
 내보내기에는 내보내는 Session이 올린 요청, 그 Session에 올라온 요청, 그 Session의 작업
-기록이 인용한 요청이 답과 함께 들어갑니다. [Project 이관](project-portability.md)을 참고하세요.
+기록이 인용한 요청이 답과 함께 들어갑니다. 그중 하나를 더 새로운 요청이 대체했다면 그
+요청도 함께 들어갑니다. [Project 이관](project-portability.md#번들에-담기는-사용자-결정-요청)을
+참고하세요.
 
 ## 하지 않는 일
 

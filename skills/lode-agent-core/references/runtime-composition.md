@@ -269,8 +269,8 @@ the request's state and the id the next update has to follow.
   in `recorder_note`.
 - **A changed mind, or the same question on a new occasion,** is a new request
   that names the earlier one in `supersedes`. When a raise is refused because the
-  question was asked before, do not retry it: the refusal shows the answer of the
-  earlier occasion, and that does not answer this one.
+  question was asked before, do not retry it: the refusal shows the start of the
+  answer of the earlier occasion, and that does not answer this one.
 - **`conflict`** means two copies of the Project recorded different things. Show
   the user both ends and raise a new request that names the conflicted one.
 - The record is evidence. It grants no execution permission, approves nothing and

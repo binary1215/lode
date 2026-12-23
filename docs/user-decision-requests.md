@@ -121,7 +121,10 @@ conveyed them, which one and when.
   A long list leaves whole requests out and names them; asked for alone, each is
   shown in full. A Host may hand a long answer to the model as a file.
 - **When a conversation starts**, it is told how many requests concern it, not
-  what they ask.
+  what they ask. [Session work context](session-work-context.md#recorded-questions-at-the-start-of-a-conversation)
+  says which ones count.
+- **By searching.** The project graph finds a request by any word in it, also a
+  closed one. See [Graph discovery](graph-discovery.md#questions-that-wait-for-the-user).
 - **In the [Graph Explorer](graph-explorer.md)**, on the status tab. The page is a
   copy from the moment it was made.
 - **In [published documents](work-document-projection.md)**, when you publish the
@@ -162,7 +165,9 @@ not put a password, key or token into a question or an answer: Git tracks these
 files unless you ignore them, and they travel with the Project folder.
 
 An export carries the requests that the exported Session raised, that are raised
-to it, or that its work records cite, with their answers. See [Project portability](project-portability.md).
+to it, or that its work records cite, with their answers. If a newer request
+replaced one of them, that one travels too. See
+[Project portability](project-portability.md#questions-for-the-user-in-a-bundle).
 
 ## What it does not do
 
