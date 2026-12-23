@@ -19,7 +19,6 @@ import { resolveRuntimeOperationalStateRoot } from "./runtime-execution-lease.mj
 export const WORLD_REFRESH_WAIT_MS = 45_000;
 
 const ENTRY = fileURLToPath(import.meta.url);
-const REPLY_BYTES = 1024 * 1024;
 const RUN_KIND = "WorldRefreshRun";
 // The states in which `status` calls the World absent and names a rebuild.
 const ABSENT = new Set(["WORLD_MODEL_NOT_BUILT", "WORLD_MODEL_SNAPSHOT_MISSING", "WORLD_MODEL_SNAPSHOT_RELEASED"]);
@@ -166,10 +165,9 @@ export async function startWorldRefresh({ root = ".", waitMs = WORLD_REFRESH_WAI
     child = spawn(process.execPath, [ENTRY], { cwd: projectRoot, shell: false, windowsHide: true, stdio: ["pipe", "pipe", "ignore"] });
   const observe = (event) => onProcess?.({ phase: "world-refresh", pid: child.pid ?? null, parentPid: process.pid, ports: [], ...event });
   const ended = new Promise((resolve) => {
+    // Not cut: the receipt names every changed path, and a refresh that is done must not read as one that failed.
     let reply = "";
-    child.stdout.setEncoding("utf8").on("data", (chunk) => {
-      if (reply.length <= REPLY_BYTES) reply += chunk;
-    });
+    child.stdout.setEncoding("utf8").on("data", (chunk) => (reply += chunk));
     child.once("error", (error) => resolve({ error }));
     child.once("close", (exitCode, signal) => {
       observe({ type: "exit", exitCode, signal });
@@ -205,7 +203,10 @@ export async function startWorldRefresh({ root = ".", waitMs = WORLD_REFRESH_WAI
       "WORLD_REFRESH_PROCESS_ENDED",
     );
   }
-  if (reply.error) throw Object.assign(new Error(reply.error.message), { code: reply.error.code });
+  if (reply.error) {
+    const { code, message } = reply.error;
+    throw Object.assign(new Error(code === "REFRESH_WRITER_BUSY" ? `${message} ${statusHint()} says whether it is still running.` : message), { code });
+  }
   return { ...reply.result, startedAt, nextStep: nextStep[reply.result.status] };
 }
 

@@ -114,7 +114,10 @@ test("a refresh that takes longer than the wait is running, never done, and its 
   assert.match(started.nextStep, /not done.*incremental_refresh_status/);
   const pid = await until(() => lockOwner(f), "the writer lock");
   assert.equal((await inspectWorldRefresh({ root: f.root })).status, "running");
-  await assert.rejects(startWorldRefresh({ root: f.root, waitMs: LONG }), { code: "REFRESH_WRITER_BUSY" });
+  await assert.rejects(startWorldRefresh({ root: f.root, waitMs: LONG }), {
+    code: "REFRESH_WRITER_BUSY",
+    message: /incremental_refresh_status/,
+  });
   await until(() => !alive(pid), "the end of the refresh");
   const ended = await inspectWorldRefresh({ root: f.root });
   assert.equal(ended.status, "current");
