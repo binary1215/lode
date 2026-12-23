@@ -16,6 +16,7 @@ import { beginScopedDiscovery, rememberScopedDiscovery, reuseScopedDiscovery } f
 import { sessionWorkPath } from "../session/session-work-evidence-original.mjs";
 import { projectSessionWorkLayer } from "./project-graph-session-work.mjs";
 import { isWorkNode, workTextEntries, presentSessionWorkContent } from "./project-graph-work-presentation.mjs";
+import { isDecisionNode, decisionTextEntries, presentDecisionContent, projectUserDecisionLayer } from "./project-graph-user-decisions.mjs";
 
 export const PROJECT_GRAPH_PROTOCOL_VERSION = "0.2.0";
 export const indexProjectGraph = refreshProjectGraphIndex;
@@ -83,10 +84,14 @@ const layerFor = (relative, storage) =>
                       ? "sessions"
                       : relative.startsWith(relativeProjectArtifact(storage, "project-direction/"))
                         ? "direction"
-                        : "product";
+                        : relative.startsWith(relativeProjectArtifact(storage, "user-decisions/"))
+                          ? "userDecisions"
+                          : "product";
 
 function recordIdentity(document) {
   if (document.kind === "Evidence" && document.subtype === "SessionWorkEvidence") return document.evidenceId || null;
+  if (document.kind === "Evidence" && document.subtype === "UserDecisionRequest") return document.requestId || null;
+  if (document.kind === "Evidence" && document.subtype === "UserDecisionRequestRevision") return document.revisionId || null;
   const field = {
     ObservationRecord: "observationId",
     DerivedObservationRecord: "derivedObservationId",
@@ -288,6 +293,7 @@ async function verifiedLayer(inventory, layer, entries, model) {
       `The ${layer} graph layer depends on records that could not all be read${dependencies.unavailable?.length ? ` (${dependencies.unavailable.length} unavailable)` : ""}. That layer is left out; other layers and ordinary work are not affected.`,
     );
   if (layer === "sessionWork") return projectSessionWorkLayer(inventory, { nodeFromRecord, relation, authority, id });
+  if (layer === "userDecisions") return projectUserDecisionLayer(inventory, entries, { nodeFromRecord, relation });
   if (!inventory.scope && layerCache.has(key)) return { ...clone(layerCache.get(key)), reused: true };
   const nodes = [],
     edges = [],
@@ -828,6 +834,7 @@ function searchTerms(value) {
 }
 function searchText(node) {
   if (isWorkNode(node)) return [...workTextEntries(node.workContent).map((entry) => entry.text), ...nodePaths(node)].join("\n");
+  if (isDecisionNode(node)) return [...decisionTextEntries(node.decisionContent).map((entry) => entry.text), ...nodePaths(node)].join("\n");
   // Only display/domain values participate. Hashes, authority flags, revision
   // keys and provenance boilerplate must not crowd out actual task evidence.
   const values = [];
@@ -1069,6 +1076,7 @@ function compactNode(node) {
     "runId",
     "latestCheckpoint",
     "originalExpansion",
+    ...(isDecisionNode(node) ? ["subtype", "recordedAt", "requestId", "decisionKind"] : []),
   ];
   const compact = Object.fromEntries(fields.filter((key) => node[key] !== undefined).map((key) => [key, node[key]]));
   const text = searchText(node);
@@ -1627,7 +1635,7 @@ export async function queryProjectGraph(options = {}) {
           .sort()
           .map((key) => [key, traversed.nodes.filter((node) => (node[field] || "unknown") === key).length]),
       );
-    const presentation = normalized.details ? withWorkContent : compactTraversal(withWorkContent);
+    const presentation = normalized.details ? { ...withWorkContent, nodes: presentDecisionContent(withWorkContent.nodes) } : compactTraversal(withWorkContent);
     const partialContent = presentation.nodes.some((node) => node.contentPartial);
     const payload = {
       kind: "ProjectGraphDiscoveryProjection",

@@ -35,6 +35,8 @@ export const PROJECT_GRAPH_RECORD_DIRECTORIES = Object.freeze([
   ".head/sessions/runs",
   ".head/project-direction/revisions",
   ".head/sessions/work-evidence",
+  // Last, so a Project at the record bound keeps the records it listed before.
+  ".head/user-decisions",
 ]);
 const singletonPaths = [
   ".head/context/product-model.json",
@@ -44,6 +46,13 @@ const singletonPaths = [
 ];
 export const projectGraphIndexPath = (owner) => relativeProjectArtifact(owner, "graph-discovery", "index.json");
 export const projectGraphRecordDirectories = (owner) => PROJECT_GRAPH_RECORD_DIRECTORIES.map((relative) => relativeProjectArtifact(owner, relative.slice(6)));
+// A walk without named scopes covers the folders above. The request folder joins
+// it once the Project has one: before that, the walk stays what it was.
+export const projectGraphDefaultScopes = (root, owner) => {
+  const requests = relativeProjectArtifact(owner, "user-decisions");
+  const present = fs.lstatSync(path.join(root, requests), { throwIfNoEntry: false });
+  return [...projectGraphRecordDirectories(owner).filter((relative) => relative !== requests || present), ...projectGraphSingletonPaths(owner)];
+};
 export const projectGraphSingletonPaths = (owner) => ownedPaths(singletonPaths, owner);
 const ownedPaths = (paths, owner) => paths.map((relative) => relativeProjectArtifact(owner, relative.slice(6)));
 const MAX_RECORDS = 10000;
