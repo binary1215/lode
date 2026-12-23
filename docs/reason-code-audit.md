@@ -1,8 +1,8 @@
 # Reason code audit
 
 Surveyed: 2026-11-12, on 0.3.0-beta.115 (`main` b466613). All counts and
-the list of documented codes were taken again for 0.3.0-beta.145, which adds
-sixteen codes for the bounded memory. The script does not count this report itself.
+the list of documented codes were taken again for 0.3.0-beta.146, which adds
+twenty-one codes for the user decision requests. The script does not count this report itself.
 
 This audit counts, for every reason code in `REASON_CODES`
 (`scripts/lib/core/errors.mjs`), what uses the code itself rather than its
@@ -39,17 +39,17 @@ candidate to check, not a proven unused one.
 
 | Measure | Codes |
 | --- | --- |
-| Listed in `REASON_CODES` | 2,584 |
-| Consumed in shipped code or Go | 370 |
-| — compared directly | 166 |
+| Listed in `REASON_CODES` | 2,605 |
+| Consumed in shipped code or Go | 380 |
+| — compared directly | 170 |
 | — covered by a prefix branch | 20 |
 | — only keyed in a map | 25 |
-| — only listed in an array or `Set` | 169 |
+| — only listed in an array or `Set` | 175 |
 | — named in Go sources | 5 |
-| Documented in English docs or skills | 58 (10 in skills) |
-| Asserted by tests or verifiers | 864 |
-| **Quiet** | **2,190** (85%) |
-| — quiet but asserted by a test | 611 |
+| Documented in English docs or skills | 59 (10 in skills) |
+| Asserted by tests or verifiers | 884 |
+| **Quiet** | **2,200** (84%) |
+| — quiet but asserted by a test | 621 |
 | — quiet and never asserted | 1,579 |
 | With a legacy `HEAD_*` spelling still carried | 121 |
 
@@ -75,13 +75,13 @@ The area is the code's first word. Areas with at least 20 codes:
 | `INVALID_*` | 574 | 59 | 4 | 514 | 97 |
 | `CODEX_*` | 180 | 13 | 0 | 167 | 71 |
 | `PRODUCT_*` | 123 | 20 | 12 | 98 | 25 |
-| `PROJECT_*` | 123 | 39 | 3 | 83 | 22 |
+| `PROJECT_*` | 123 | 39 | 4 | 82 | 22 |
 | `RUNTIME_*` | 92 | 10 | 1 | 82 | 29 |
 | `ARCADEDB_*` | 83 | 12 | 0 | 71 | 15 |
 | `DOCUMENT_*` | 78 | 6 | 2 | 71 | 11 |
 | `ONBOARDING_*` | 75 | 8 | 3 | 67 | 11 |
 | `WORKER_*` | 61 | 18 | 0 | 43 | 24 |
-| `SESSION_*` | 48 | 17 | 2 | 31 | 16 |
+| `SESSION_*` | 48 | 18 | 2 | 30 | 15 |
 | `SNAPSHOT_*` | 46 | 13 | 1 | 32 | 16 |
 | `SOURCE_*` | 45 | 23 | 0 | 22 | 7 |
 | `UNSUPPORTED_*` | 42 | 6 | 0 | 36 | 8 |
@@ -102,6 +102,7 @@ The area is the code's first word. Areas with at least 20 codes:
 | `BOUNDED_*` | 26 | 6 | 0 | 20 | 8 |
 | `COMPACTION_*` | 25 | 6 | 0 | 19 | 8 |
 | `NATIVE_*` | 25 | 2 | 2 | 21 | 8 |
+| `USER_*` | 25 | 10 | 0 | 15 | 13 |
 | `GC_*` | 22 | 0 | 0 | 22 | 4 |
 | `WORLD_*` | 22 | 5 | 3 | 17 | 5 |
 | `OBSERVATION_*` | 21 | 7 | 0 | 14 | 2 |
@@ -115,18 +116,18 @@ Quiet codes by last word:
 | (`INVALID_*` prefix) | 514 |
 | `MISMATCH` | 387 |
 | `CONFLICT` | 105 |
-| `INVALID` | 90 |
+| `INVALID` | 91 |
 | `REQUIRED` | 85 |
 | `ERROR` | 85 |
 | `MISSING` | 66 |
 | `UNAVAILABLE` | 60 |
 | `DRIFT` | 57 |
 | `FOUND` | 51 |
-| `LIMIT` | 41 |
+| `LIMIT` | 40 |
 
 ## Documented codes
 
-These 58 codes are named in English docs or skills (10 in skills), so an agent
+These 59 codes are named in English docs or skills (10 in skills), so an agent
 may branch on them:
 - `CHAIN_BUILD_CHANGED`, `CHAIN_TOOL_NOT_CHAINABLE`,
   `CHAIN_TOOL_REFUSED`, `COMPUTE_OUTPUT_LIMIT`
@@ -149,14 +150,15 @@ may branch on them:
 - `PRODUCT_GRAPH_NOT_BUILT`, `PRODUCT_GRAPH_NOT_REPRODUCIBLE`,
   `PRODUCT_GRAPH_QUERY_BASIS_CHANGED`, `PRODUCT_GRAPH_RUN_LIMIT`
 - `PRODUCT_GRAPH_RUN_TARGET_MISSING`, `PRODUCT_GRAPH_SOURCE_TOO_LARGE`,
-  `PROJECT_NOT_READY`, `PROJECT_RELOCATION_AVAILABLE`
-- `PROJECT_RELOCATION_PENDING`, `RECOVERY_BASIS_NOT_HELD`,
-  `REFRESH_WRITER_BUSY`, `RUNTIME_ADAPTER_CONTROL_NOT_ENABLED`
-- `RUN_RESULT_LEGACY_INTEGRATION_PENDING`, `SESSION_PATH_ESCAPE`,
-  `SESSION_SELECTION_LOST`, `SINGLE_SESSION_ENTRY_AVAILABLE`
-- `SNAPSHOT_GIT_EXECUTABLE_UNAVAILABLE`, `STORAGE_VERSION_MISMATCH`,
-  `WORK_DOCUMENT_NAME_OCCUPIED`, `WORLD_MODEL_CANON_BASIS_CONFLICT`
-- `WORLD_MODEL_SNAPSHOT_MISSING`, `WORLD_MODEL_SNAPSHOT_RELEASED`
+  `PROJECT_GRAPH_RECORD_LIMIT`, `PROJECT_NOT_READY`
+- `PROJECT_RELOCATION_AVAILABLE`, `PROJECT_RELOCATION_PENDING`,
+  `RECOVERY_BASIS_NOT_HELD`, `REFRESH_WRITER_BUSY`
+- `RUNTIME_ADAPTER_CONTROL_NOT_ENABLED`, `RUN_RESULT_LEGACY_INTEGRATION_PENDING`,
+  `SESSION_PATH_ESCAPE`, `SESSION_SELECTION_LOST`
+- `SINGLE_SESSION_ENTRY_AVAILABLE`, `SNAPSHOT_GIT_EXECUTABLE_UNAVAILABLE`,
+  `STORAGE_VERSION_MISMATCH`, `WORK_DOCUMENT_NAME_OCCUPIED`
+- `WORLD_MODEL_CANON_BASIS_CONFLICT`, `WORLD_MODEL_SNAPSHOT_MISSING`,
+  `WORLD_MODEL_SNAPSHOT_RELEASED`
 
 ## Merge candidates
 
@@ -164,14 +166,14 @@ These are proposals for the merge decision, not changes. Every candidate keeps
 the human-readable message. Under design 4.6, the old code is still returned in
 a separate response field for two minor versions.
 
-1. **Keep as is.** Keep all 370 consumed codes and the 58 documented ones. Inside
+1. **Keep as is.** Keep all 380 consumed codes and the 59 documented ones. Inside
    the four prefix-branch groups, keep at least the prefix.
 2. **First candidates.** These are the 1,579 quiet codes that no test asserts.
    Group each area's codes by their last word into one area code, for example
    `PRODUCT_*_MISMATCH` → `PRODUCT_MISMATCH` and `CODEX_*_INVALID` →
    `CODEX_INVALID`. No test needs to change; only the registry list and the emit
    sites do.
-3. **Second candidates.** These are the 611 quiet codes that tests assert. They
+3. **Second candidates.** These are the 621 quiet codes that tests assert. They
    are the same kind of grouping, but each test assertion has to move to the area
    code or the old-code field.
 4. **`INVALID_*` (574).** This is the largest family and mostly input or record
