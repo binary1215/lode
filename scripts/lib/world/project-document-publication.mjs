@@ -112,8 +112,8 @@ async function currentBasis(root, selection, { caller, preparedOn }) {
 export async function prepareProjectDocuments(options = {}) {
   return prepare(options);
 }
-// Prepared by a save for the connections that take the record. It keeps each one's
-// list, so that every call that continues it writes within the same lists.
+// Prepared by a save for the connections that take the record (targetIds). It keeps
+// each one's list, so that every call that continues it writes within the same lists.
 export async function prepareAutomaticProjectDocuments(options, targetIds) {
   return prepare(options, targetIds);
 }
@@ -135,15 +135,7 @@ async function prepare(options, automaticTargetIds = null) {
     }
   }
   const basis = await currentBasis(options.root, selection, { caller: store.caller, preparedOn: new Date().toISOString().slice(0, 10) });
-  const targets = automaticTargetIds ? (workDocumentStore(store.caller).read("configuration.json")?.targets ?? []) : [];
-  const automatic = automaticTargetIds && {
-    sessionId: store.caller.sessionId,
-    connections: Object.fromEntries(
-      targets
-        .filter((target) => automaticTargetIds.includes(target.id))
-        .map((target) => [target.id, { place: placeOf(target), todoIds: [...target.todoIds].sort() }]),
-    ),
-  };
+  const automatic = automaticTargetIds && automaticScope(store, automaticTargetIds);
   const projectionId = projectionKey(basis.basisId, automatic);
   const selectionDigest = storeDocumentValue(store, selection);
   store.write(["prepared", projectionId + ".json"], {
@@ -261,18 +253,36 @@ function placeOf(target) {
     return null;
   }
 }
+// The connections an automatic preparation is for, and the Session's other automatic
+// ones to the same places: work that one of those takes belongs there too, also when
+// its own publication was overtaken before it finished.
+function automaticScope(store, targetIds) {
+  const connections = (workDocumentStore(store.caller).read("configuration.json")?.targets ?? [])
+      .filter((target) => target.automatic && target.projectDocuments === true)
+      .map((target) => [target.id, { place: placeOf(target), todoIds: [...target.todoIds].sort(), publishes: targetIds.includes(target.id) }]),
+    places = new Set(connections.filter(([, { place, publishes }]) => publishes && place).map(([, { place }]) => place));
+  return {
+    sessionId: store.caller.sessionId,
+    connections: Object.fromEntries(connections.filter(([, { place, publishes }]) => publishes || places.has(place))),
+  };
+}
 const SAVE_AGAIN =
-  "Save the same work record again: that publishes within the present lists, or names the to-dos that are not chosen. An explicit preparation is not the way out, because it holds all the selected work.";
+  "Save the same work record again, with exactly the same content: that publishes within the present lists, or names the to-dos that are not chosen. An explicit preparation is not the way out here, because it holds all the selected work.";
+const PREPARE_FOR_IT =
+  "A save prepares only for the connections that take its record, and only its own Session can publish that. To publish to another connection, prepare Project documents explicitly in the Session of that connection; they hold all the selected work.";
+const CALL_AGAIN =
+  "A connection changed while this call was writing. Publish the same preparation again: it goes by the connections as they are now, and finished steps are kept.";
 // The lists an automatic preparation writes this destination within, or null for
 // everything. Connections of one Session to the same place share one tree; each
 // admits work by its own list, never by what the lists name together.
 function automaticLists({ prepared, configuration, targetId, identity, sessionId }) {
   const { automatic } = prepared;
   if (!automatic) return null;
-  if (automatic.sessionId !== sessionId || !automatic.connections[targetId])
+  if (automatic.sessionId !== sessionId || !Object.hasOwn(automatic.connections, targetId) || !automatic.connections[targetId].publishes)
     throw Object.assign(new Error("This automatic preparation was not made for that connection."), {
       code: "PROJECT_DOCUMENT_TARGET_NOT_PREPARED",
-      guidance: SAVE_AGAIN,
+      guidance: PREPARE_FOR_IT,
+      refused: true,
     });
   const here = [];
   for (const [id, { place, todoIds }] of Object.entries(automatic.connections)) {
@@ -282,6 +292,7 @@ function automaticLists({ prepared, configuration, targetId, identity, sessionId
       throw Object.assign(new Error("A connection to this place changed after the preparation."), {
         code: "WORK_DOCUMENT_CONFIGURATION_CHANGED",
         guidance: SAVE_AGAIN,
+        refused: true,
       });
     here.push(todoIds);
   }
@@ -388,7 +399,7 @@ export async function publishProjectDocuments({ root, sessionId, projectionId, t
       const result = await withLocalMutationAsync({ directory: store.file("locks", key + ".lock"), timeoutMs: 10000 }, async () => {
         const check = async () => {
           if (task.read("configuration.json")?.configurationDigest !== configuration.configurationDigest)
-            fail("Destination scope changed.", "WORK_DOCUMENT_CONFIGURATION_CHANGED");
+            throw Object.assign(new Error("Destination scope changed."), { code: "WORK_DOCUMENT_CONFIGURATION_CHANGED", guidance: CALL_AGAIN });
           if (readSelection(store)?.valueDigest !== prepared.selectionDigest)
             fail("New shared evidence needs merged preparation.", "PROJECT_DOCUMENT_SELECTION_CHANGED");
           const basis = await currentBasis(root, prepared.selection, { caller: store.caller, preparedOn: prepared.questionsPreparedOn ?? null });
@@ -418,10 +429,11 @@ export async function publishProjectDocuments({ root, sessionId, projectionId, t
           attemptContext: { configurationDigest: configuration.configurationDigest },
           check,
         });
-        // A publication refused because its source or selection changed cannot
-        // finish: its own in-progress line goes. Nothing is written when the
-        // destination's configuration changed; the next publication allowed to
-        // write there replaces the line.
+        // A publication refused because its source, its selection or a connection's
+        // list changed cannot finish: its own in-progress line goes. Nothing is
+        // written when a connection changed during this call, and a place the
+        // connection has left keeps the line; the next publication allowed to
+        // write there replaces it.
         const stale = (error) =>
           ["PROJECT_DOCUMENT_SOURCE_CHANGED", "PROJECT_DOCUMENT_SELECTION_CHANGED", "WORK_DOCUMENT_CONFIGURATION_CHANGED"].includes(error?.code);
         const endIfStale = async (error) => {
@@ -531,7 +543,7 @@ export async function publishProjectDocuments({ root, sessionId, projectionId, t
     } catch (error) {
       results.push({
         id: targetId,
-        status: error.rejectedWrite ? "request-rejected-no-write" : error.guidance ? "refused" : "publication-unconfirmed",
+        status: error.rejectedWrite ? "request-rejected-no-write" : error.refused ? "refused" : "publication-unconfirmed",
         reasonCode: error.code || "WORK_DOCUMENT_TRANSPORT_UNKNOWN",
         // A name held by a file Lode did not write: it clears when the person
         // moves or renames that file.

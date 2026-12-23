@@ -109,7 +109,7 @@ export const workDocumentTools = [
   {
     name: "lode_project_document_publish",
     description:
-      "Publish the prepared Project hierarchy only to explicitly connected projectDocuments destinations. Bounded continuation is automatic Lode work, not a user form. Same actual parent/vault shares Project journals across Session aliases. Exact parent, unknown-write, readback and user edits remain protected. Returned current means last scoped observations, not remote CAS or completed work.",
+      "Publish the prepared Project hierarchy only to explicitly connected projectDocuments destinations. Bounded continuation is automatic Lode work, not a user form. What a save prepared goes only to the connections that take its record, from the same Session; another target is refused (PROJECT_DOCUMENT_TARGET_NOT_PREPARED) and needs its own explicit preparation. A refused destination says in guidance what to do. Same actual parent/vault shares Project journals across Session aliases. Exact parent, unknown-write, readback and user edits remain protected. Returned current means last scoped observations, not remote CAS or completed work.",
     inputSchema: object(
       {
         project_root: text,

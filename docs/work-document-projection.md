@@ -153,10 +153,21 @@ An automatic connection with `projectDocuments` can have a list of to-dos
   also lists earlier work on it that another connection has published. Taking a
   to-do off the list stops new publication and removes no document: what a
   destination already lists stays there.
-- If a list or its place changes while a publication is under way, the rest is
-  refused for that place, and what was already written stays. Save the same work
-  record again: Lode then publishes within the present list, or names the to-dos
-  that are not chosen.
+- What a save prepares goes only to the connections that take its record, and only
+  the same Session can continue it. For another connection it is refused
+  (`PROJECT_DOCUMENT_TARGET_NOT_PREPARED`). To publish there, ask Lode to prepare
+  the Project documents for it.
+- If a list or the place of a connection changes between two calls of a
+  publication, the rest is refused for that place alone
+  (`WORK_DOCUMENT_CONFIGURATION_CHANGED`), and what was already written stays. Save
+  the same work record again with exactly the same content (other wording makes a
+  second record): Lode then publishes within the present list, or names the to-dos
+  that are not chosen. A place the connection has left keeps its half-written
+  documents, with the line that they are being updated, until something is published
+  there again.
+- If any connection of the Session changes during a call, even only their order,
+  that call stops for every destination it has not finished, with the same code.
+  Lode publishes the same preparation again; finished steps are kept.
 - The list bounds automatic publication only. When Lode prepares and publishes
   Project documents because you asked for it, they hold all the selected work, and
   it stays at that destination afterwards.
@@ -167,8 +178,9 @@ everything again, empty the list. Work already published stays listed, but the
 page of questions is narrowed to the list at the next publication, because older
 versions did not record which questions it showed. A publication that an older
 version left unfinished still completes with everything, and a version from before
-this rule refuses an unfinished automatic publication made by this one: save the
-record again there.
+this rule refuses an unfinished automatic publication made by this one as a damaged
+record (`WORK_DOCUMENT_RECORD_TAMPER`), though nothing is damaged: save the record
+again there.
 
 One tree is shared across Sessions and aliases for the same actual Notion parent
 or physical vault. Different Projects with the same title get separate folders.

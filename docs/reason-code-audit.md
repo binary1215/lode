@@ -39,7 +39,7 @@ candidate to check, not a proven unused one.
 
 | Measure | Codes |
 | --- | --- |
-| Listed in `REASON_CODES` | 2,605 |
+| Listed in `REASON_CODES` | 2,606 |
 | Consumed in shipped code or Go | 380 |
 | — compared directly | 170 |
 | — covered by a prefix branch | 20 |
