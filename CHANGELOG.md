@@ -11,6 +11,144 @@ are made only for separately designated releases; missing intermediate tags are
 not backfilled. Marketplace publication does not prove local installation or
 Host/MCP reload.
 
+## 0.3.0-beta.147 — publication tracked separately
+
+- Added: a Host can be added to an existing Project. `resume --add-runtime
+  <host>` (tool `lode_project_initialize_or_resume`, `add_runtime`) adds one
+  Host to the list the Project was set up for and creates only files that are
+  missing. It changes no root file that is there and no settings outside the
+  Project. Run it as its own step: with `--profile product` or
+  `--instruction-integration` it is refused and nothing is changed. If something
+  cannot be read after the Host was added, the answer still says "added" and
+  names what was not read. Lode has no step that removes a Host.
+- Added: when Claude Code or Codex asks for status in a Project that was not set
+  up for it, the answer says in one sentence (`hostSetup`) what is different,
+  that work is not blocked and how to add the Host. OpenCode and the command
+  line get no such sentence, because Lode cannot tell which Host is asking.
+- Added: a conversation can refresh the World itself with `lode_world`
+  (`refresh`), which does what `world-refresh` does, with the same rules,
+  refusals and receipt, and builds the World as `world-index` does when there is
+  none. The refresh runs in a process of its own, so the other Lode tools stay
+  usable. The call waits up to 45 seconds and then answers `running`; the status
+  (`lode_projection`, `incremental_refresh_status`) says later how it ended. A
+  sub-agent cannot call it. On Windows the refresh ends when the conversation's
+  server ends, for example when the application is closed; the next refresh on
+  the same computer works. Project status names a refresh only in a Project
+  whose Product onboarding is ready; elsewhere it still says nothing about a
+  missing or outdated World. See `docs/incremental-refresh.md`.
+- Added: status shows for each observed Host event when it last reached Lode
+  (`lastSeenAt`) and how often (`seenCount`), counted from the first time this
+  version records it. Until now a repeated event kept only its first date. Both
+  are in a file of their own, `last-seen.json`, so older versions still read the
+  observations. If that file is damaged, its times and counts are lost.
+  Recording a repeated event took 31 to 35 ms instead of 14 to 16 ms on one busy
+  Windows PC, and the file was about 9 KB.
+- Added: `status` and `doctor` show the folder of the plugin that answers, in
+  the text and in `--json`. When the Project records another folder, they show
+  that one too: after a plugin update until you resume the Project, or when two
+  Hosts each have their own copy of the plugin. In the second case nothing needs
+  to be done, and the follow-up now says so.
+- Changed: a conversation that starts with nothing saved gets one plain sentence
+  instead of a block of JSON, on Claude Code, Codex and OpenCode. As soon as
+  anything is saved or needs attention, the start is what it was.
+- Changed: the reference to recent prompts no longer keeps deliveries whose own
+  envelope says that nobody typed them: Lode's messages between conversations,
+  and in Claude Code messages of other sessions and agents, reminders and task
+  notifications. Each excerpt shows when it was captured, or "time unknown" if
+  it was stored before this version. The mark of a task notification is
+  observed, not documented. What a Host delivers without such a mark, for
+  example a scheduled task, is still kept with an unverified origin.
+- Changed: the refresh status, also `world-refresh-status` on the command line,
+  now says when a refresh is `running`, and how the last run ended when that is
+  known: finished, failed, or interrupted before it was done. This is known only
+  on the computer where it ran. The trigger status no longer calls a lock
+  `active` when it carries another computer's name. Lode knows a computer by its
+  name alone; while such a lock is there a refresh is refused, as before, and
+  Lode has no operation that removes it. The document says when you can delete
+  it yourself.
+- Changed: an answer of the refresh or its status that would be longer than 64
+  Ki characters leaves out the changed paths, and only those. `leftOut` gives
+  their number and how to read them. The stored receipt is whole;
+  `world-refresh-read` and the receipt operation return it without a limit, and
+  a Host may not take a very long one.
+- Changed: if `LODE_AGENT_OPERATIONAL_STATE_ROOT` and
+  `HEAD_AGENT_OPERATIONAL_STATE_ROOT` name different folders, the start says so
+  in one sentence and names the older variable to remove. Until then memory and
+  Lode's state for the conversation are not read.
+- Fixed: a Project that was moved, copied or imported could no longer be read
+  once Lode had added a root file to it. It now takes root files and a Host, and
+  a Project already left unreadable this way reads again. 0.3.0-beta.146 and
+  older versions refuse to read a Project changed like this, and change nothing.
+  When two Hosts on one PC run different plugin versions, update both first.
+- Fixed: `resume` failed on an imported Project, after its files were already
+  written, and status asked for a Product migration the Project did not need. An
+  imported Project without a Product model now reads like any Project without
+  Product. That includes one whose source had started Product onboarding with
+  nothing approved. For one with a Product model, status says that the bundle
+  left the onboarding records out.
+- Fixed: a save could hide damage in another work record from the record index
+  until the index was built in full again. Before a save updates the index, it
+  now looks at every work record. Damage that keeps the file's size is still
+  missed when the file's time is older than the index; that includes damage an
+  earlier version's save has already hidden. `graph-index` builds the index in
+  full and finds it. One index update takes longer: 46 to 63 ms with 200 work
+  records, 52 to 146 ms with 2,000 and 63 to 263 ms with 5,000 (medians on one
+  busy Windows PC, against 0.3.0-beta.146).
+- Fixed: after `/clear`, a new conversation no longer gets the Session of an
+  earlier conversation of the same window when a Hook in between could not
+  identify its process. A wrong link is still possible within ten minutes if
+  every Hook in between is stopped or late before that step, for example the
+  start Hook of the next conversation is stopped and its end Hook is late. In
+  turn a `/clear` can lose its link: when another window ends a conversation in
+  the same Project at the same moment, when the new conversation is itself
+  cleared or closed before its start Hook has finished, and for ten minutes when
+  two conversations are cleared in one process with no start recorded between
+  them. If a `/clear` was recorded in the last ten minutes, a Claude session end
+  takes roughly 15 to 30 ms more processor time. `docs/session-recovery.md`
+  lists the cases.
+- Fixed: the start after `/clear` is recorded even if the process query uses up
+  its second. The link to the earlier Session is still lost on a busy Windows PC
+  when the end Hook does not finish in its one second; the new conversation then
+  has no Session until one is selected.
+- Fixed: a value in a Project file, such as a recorded version or file path, can
+  no longer add lines of its own to the text people read from `status`,
+  `doctor`, `init` and `resume`. `--json` and the data that tools return keep
+  these values as they are recorded; only a plugin folder that cannot be shown
+  is left out there.
+- Fixed: the full help (`help-all`) left out four product graph commands:
+  `product-graph-sample`, `product-graph-coverage`, `product-graph-confirm` and
+  `product-graph-runs-add`.
+- Fixed: on Windows, status and resume no longer take the same plugin folder for
+  another one because of the case of the drive letter.
+- Fixed: links in the packaged documents. The `head-agent-core` compatibility
+  packages rename the Skill folders, but links from the documents into those
+  folders kept the old names; 14 of them led nowhere. They now follow the
+  renamed folders. Only link targets change: wording and code blocks in those
+  documents stay as they are.
+- Fixed: the packages again contain the English GraphDB brief beside the Korean
+  one, so the links to it work. This is an interim state: both are to be removed
+  when the documents are reorganised.
+- Fixed: a push to `main` that changed only `hooks/`, `legacy/`, `CONTRIBUTING`,
+  `SECURITY` or one of the format settings did not start the workflow that
+  checks and publishes. It is now set to start for these too.
+- Note on the 0.3.0-beta.146 entry, which is left as published: it named one
+  limit of the record index for the state of a to-do that waits for an answer,
+  and there were two more. A damaged work record was also not seen once another
+  work record had been saved after the damage; the save in this release repairs
+  that, as described above. And a work record that was already damaged when the
+  index was built is never covered, so in a Session with more than 200 work
+  records a closed question that names a to-do stays "not read" at every start
+  until that record is repaired; that is still so. Two wordings there were also
+  too wide: "the full run" that fails a test for a changed variable is the test
+  runner, and the page for people leaves out every question beyond its 256 KiB,
+  not only closed ones.
+- Not verified: all Host behaviour above is shown with synthetic events only. No
+  real Claude Code, Codex or OpenCode was used, so neither the order of the end
+  and start Hooks at a real `/clear` nor the real form of the deliveries is
+  established. That a refresh goes on after the conversation's server ends on
+  Linux and macOS rests on the test run, not on a run by hand. The push filter
+  is checked against the tracked files, not by a real push.
+
 ## 0.3.0-beta.146 — publication tracked separately
 
 - Added: user decision requests. A conversation can write down a question that
