@@ -40,6 +40,19 @@ const terminalHoldSkip =
 const onProcess = (event) => console.log(JSON.stringify({ ...event, at: new Date().toISOString() }));
 onProcess({ type: "test", pid: process.pid, parentPid: process.ppid, command: process.execPath, args: process.argv.slice(1), cwd: process.cwd(), ports: [] });
 const pause = () => new Promise((resolve) => setTimeout(resolve, 100));
+const LONG_JOB = { timeout_ms: 300_000 };
+// How long a worker takes to get somewhere is the machine's matter. This waits
+// until it is there, and fails with what is missing when its job has ended first,
+// when the job's own limit and its closing have passed, or when the test ends.
+async function untilWorkers(t, missing, reached, ended = () => false) {
+  const end = Date.now() + LONG_JOB.timeout_ms + 60_000;
+  while (!reached()) {
+    if (ended() && !reached()) assert.fail(`${missing}; a job ended first`);
+    if (t.signal.aborted) assert.fail(`${missing}; the test ended first`);
+    if (Date.now() >= end) assert.fail(`${missing} within the limit of a job`);
+    await pause();
+  }
+}
 function schemaSpawn(_command, args) {
   const key = args.join(" ");
   const output =
@@ -77,7 +90,7 @@ async function frontDoor(file, args, root, request = null, environment = process
   const timer = setTimeout(() => {
     failure = Error("Frontend timeout");
     child.kill();
-  }, 30000);
+  }, 120_000);
   for (const [stream, chunks] of [
     [child.stdout, out],
     [child.stderr, err],
@@ -975,14 +988,8 @@ async function twoRunMembers(t, secondKey = "second-member", fixtureOptions = {}
     value(await frontDoor(path.join(f.installed, "scripts/mcp-server.mjs"), [], f.root, call(name, { project_root: f.root, ...args })));
   f.publicCli = (args) => frontDoor(path.join(f.installed, "scripts/head.mjs"), [args[0], f.root, ...args.slice(1), "--json"], f.root);
   f.closed = async (member) => {
-    const input = { root: f.root, authorizationId: member.authorizationId },
-      end = Date.now() + 30000;
-    let state = f.jobs.readBoundedWorkerJob(input, { onProcess });
-    while (!state.ownerExitObserved && Date.now() < end) {
-      await pause();
-      state = f.jobs.readBoundedWorkerJob(input, { onProcess });
-    }
-    assert.equal(state.ownerExitObserved, true, "Exact native owner exits before reconciliation");
+    const input = { root: f.root, authorizationId: member.authorizationId };
+    await untilWorkers(t, "The exact native owner did not exit", () => f.jobs.readBoundedWorkerJob(input, { onProcess }).ownerExitObserved);
     return f.jobs.reconcileBoundedWorkerJob(input, { onProcess });
   };
   f.completed = async (member) => assertJobCompleted(f, member, await f.closed(member));
@@ -990,9 +997,7 @@ async function twoRunMembers(t, secondKey = "second-member", fixtureOptions = {}
 }
 
 test("public fresh proposal turns really overlap with distinct identities and replay cannot exceed the two-worker limit", { skip }, async (t) => {
-  // How long two workers take to reach their turns is the machine's matter. Both
-  // jobs may take five minutes, and the wait below ends when a job does.
-  const f = await twoRunMembers(t, "fixture-overlap-right", {}, "fixture-overlap-left", { timeout_ms: 300_000 }),
+  const f = await twoRunMembers(t, "fixture-overlap-right", {}, "fixture-overlap-left", LONG_JOB),
     before = f.pointers();
   const projectId = JSON.parse(fs.readFileSync(path.join(f.root, f.layout.directory, "project.json"))).projectId;
   const spools = f.prepared.map((member) => path.join(f.operational, "runtime-output", projectId, member.authorizationId, "stderr.bin"));
@@ -1013,7 +1018,12 @@ test("public fresh proposal turns really overlap with distinct identities and re
       f.publicMcp("head_bounded_worker_start", { task_key: f.prepared[1].taskKey }),
     ]);
     const ended = f.prepared.map((member) => path.join(f.operational, "worker-jobs", projectId, member.authorizationId, "terminal.json"));
-    while (spools.some((file) => !events(file).length) && !ended.some((file) => fs.existsSync(file))) await pause();
+    await untilWorkers(
+      t,
+      "The two workers were not in their turns at the same time",
+      () => spools.every((file) => events(file).length),
+      () => ended.some((file) => fs.existsSync(file)),
+    );
     const starts = spools.map((file) => events(file));
     for (const list of starts) {
       assert.equal(list.length, 1);
@@ -1180,7 +1190,7 @@ test(
     skip: ownerCrashSkip,
   },
   async (t) => {
-    const f = await twoRunMembers(t, "fixture-hold-until-cancel"),
+    const f = await twoRunMembers(t, "fixture-hold-until-cancel", {}, undefined, LONG_JOB),
       before = f.pointers();
     await Promise.all(f.prepared.map((member) => f.publicCli(["worker-start", "--task-key", member.taskKey])));
     await f.completed(f.prepared[0]);
@@ -1193,22 +1203,26 @@ test(
     const claimBytes = fs.readFileSync(claimFile),
       claim = JSON.parse(claimBytes);
     const spoolFile = path.join(f.operational, "runtime-output", authorization.projectId, authorization_id, "stderr.bin");
-    const deadline = Date.now() + 15000;
     let markers = [];
-    while (!markers.length && Date.now() < deadline) {
-      try {
-        markers = fs
-          .readFileSync(spoolFile, "utf8")
-          .trim()
-          .split("\n")
-          .filter(Boolean)
-          .map((line) => JSON.parse(line))
-          .filter((event) => event.fixtureEvent === "held-turn-started");
-      } catch (error) {
-        if (error.code !== "ENOENT") throw error;
-      }
-      if (!markers.length) await pause();
-    }
+    await untilWorkers(
+      t,
+      "The held worker did not reach its turn",
+      () => {
+        try {
+          markers = fs
+            .readFileSync(spoolFile, "utf8")
+            .trim()
+            .split("\n")
+            .filter(Boolean)
+            .map((line) => JSON.parse(line))
+            .filter((event) => event.fixtureEvent === "held-turn-started");
+        } catch (error) {
+          if (error.code !== "ENOENT") throw error;
+        }
+        return markers.length > 0;
+      },
+      () => fs.existsSync(path.join(directory, "terminal.json")),
+    );
     assert.equal(markers.length, 1, "Observed one real synthetic provider turn before crash");
     const leases = await f.importLocal("lib/runtime/runtime-execution-lease.mjs");
     const lease = () =>
@@ -1256,7 +1270,6 @@ test(
     const crashed = await frontDoor("crash", [requestFile, claim.ownerToken], f.root, null, process.env, helper);
     assert.equal(crashed.status, "crash-injected");
     assert.equal(crashed.terminationAttempted, true);
-    const end = Date.now() + 15000;
     const live = (pid) => {
       try {
         process.kill(pid, 0);
@@ -1266,7 +1279,7 @@ test(
         throw error;
       }
     };
-    while (ownedPids.some(live) && Date.now() < end) await pause();
+    await untilWorkers(t, "An owned process outlived the crash", () => !ownedPids.some(live));
     for (const pid of ownedPids) assert.equal(live(pid), false, `Exact owned PID ${pid} exited after kernel cleanup`);
     onProcess({ type: "crash-tree-exited", ownedPids, ownerToken: claim.ownerToken, cwd: f.root, ports: [], cleanupVerified: true });
     const stderrBefore = fs.readFileSync(spoolFile);
@@ -1297,7 +1310,7 @@ test(
     skip: terminalHoldSkip,
   },
   async (t) => {
-    const f = await twoRunMembers(t, "second-member", { nativeFixtureRoot: terminalHoldFixtureRoot() });
+    const f = await twoRunMembers(t, "second-member", { nativeFixtureRoot: terminalHoldFixtureRoot() }, undefined, LONG_JOB);
     const before = f.pointers(),
       projectId = JSON.parse(fs.readFileSync(path.join(f.root, f.layout.directory, "project.json"))).projectId;
     const directories = f.prepared.map((member) => path.join(f.operational, "worker-jobs", projectId, member.authorizationId));
@@ -1311,8 +1324,17 @@ test(
     };
     try {
       await Promise.all(f.prepared.map((member) => f.publicCli(["worker-start", "--task-key", member.taskKey])));
-      const deadline = Date.now() + 15000;
-      while (directories.some((directory) => !fs.existsSync(path.join(directory, "terminal-held.test.json"))) && Date.now() < deadline) await pause();
+      await untilWorkers(
+        t,
+        "The two owners were not held after publishing",
+        () => directories.every((directory) => fs.existsSync(path.join(directory, "terminal-held.test.json"))),
+        // The owner is held only after a job that succeeded.
+        () =>
+          directories.some((directory) => {
+            const file = path.join(directory, "terminal.json");
+            return fs.existsSync(file) && JSON.parse(fs.readFileSync(file)).exitCode !== 0;
+          }),
+      );
       for (const directory of directories) assert.equal(fs.existsSync(path.join(directory, "terminal-held.test.json")), true);
       release(directories[0]);
       await f.completed(f.prepared[0]);
