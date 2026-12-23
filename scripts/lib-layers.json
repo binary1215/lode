@@ -165,6 +165,7 @@
     "project-graph-inventory-page.mjs": "world",
     "project-graph-scoped-reuse.mjs": "world",
     "project-graph-session-work.mjs": "world",
+    "project-graph-user-decisions.mjs": "world",
     "project-graph-work-presentation.mjs": "world",
     "project-graph.mjs": "world",
     "project-handoff.mjs": "session",
