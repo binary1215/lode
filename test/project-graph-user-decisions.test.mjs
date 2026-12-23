@@ -107,8 +107,11 @@ test("one detailed answer leaves out whole records past its bound and says so; e
       request = createUserDecisionRequest({ ...common, content: { question: `Overflow question ${i}`, decisionClass: "ordinary" } }),
       content = { kind: "answered", userWords: `${"w".repeat(15_900)} ${i}` },
       answer = createUserDecisionRevision({ ...common, request: request.record, follows: userDecisionLink(request.record), content });
-    for (const [place, { bytes }] of [request, answer].entries()) {
-      const file = path.join(p.root, userDecisionFile(".lode", request.id, place));
+    for (const [revisionId, { bytes }] of [
+      [null, request],
+      [answer.id, answer],
+    ]) {
+      const file = path.join(p.root, userDecisionFile(".lode", request.id, revisionId));
       fs.mkdirSync(path.dirname(file), { recursive: true });
       fs.writeFileSync(file, bytes);
     }
@@ -154,6 +157,35 @@ test("a damaged request is named and leaves the other requests and the rest of t
   assert(named.some((item) => item.path === ".lode/user-decisions/stray.json"));
   assert.equal(named.length, 4);
   assert.equal(indexProjectGraph({ root: p.root }).status === "unavailable", false);
+});
+
+test("two copies that each added a record give every record of the request as a node", async (t) => {
+  const p = project(t),
+    request = p.revise(p.member, p.raise({ question: "Asked in both copies" }), "presented"),
+    [presented] = request.revisions,
+    answered = p.revise(p.member, request, "answered", { userWords: "Yes, in this copy" }).revisions[1],
+    // What the other copy wrote after the same record, as a git merge brings it in.
+    other = createUserDecisionRevision({
+      request: request.request,
+      follows: userDecisionLink(presented),
+      sessionId: p.member,
+      sessionRoute: "explicit",
+      content: { kind: "withdrawn", reason: "No longer needed in the other copy" },
+      recordedAt: "2026-01-01T00:00:00.000Z",
+    });
+  fs.writeFileSync(path.join(p.root, userDecisionFile(".lode", request.requestId, other.id)), other.bytes);
+  const { graph } = await buildGraphExplorerSnapshot({ root: p.root }),
+    nodes = new Map(decisions(graph.nodes).map((node) => [node.nodeId, node]));
+  assert.deepEqual(new Set(nodes.keys()), new Set([request.requestId, presented.revisionId, answered.revisionId, other.id]));
+  for (const id of [answered.revisionId, other.id]) assert.equal(nodes.get(id).follows.id, presented.revisionId);
+  // Each node cites its own file.
+  for (const node of nodes.values()) {
+    const stored = JSON.parse(fs.readFileSync(path.join(p.root, node.sourceReference.path), "utf8"));
+    assert.equal(stored.revisionId ?? stored.requestId, node.nodeId);
+    assert.equal(node.sourceReference.digest, node.origin.digest);
+  }
+  assert.deepEqual(nodes.get(other.id).decisionContent, other.record.content);
+  assert(!graph.integrity.excluded.some((item) => item.layer === "userDecisions"));
 });
 
 test("a work record that cites a request file is linked to its node", async (t) => {

@@ -199,7 +199,9 @@ node <plugin-root>/scripts/lode.mjs session-create <project> --new-session sessi
 단어로든 찾을 수 있습니다. 질문, 선택지, 사용자의 답이 모두 검색됩니다.
 `.lode/user-decisions` 아래의 파일 하나가 노드 하나입니다
 (`UserDecisionRequest` 또는 `UserDecisionRequestRevision`). 노드는 자신이 속한
-요청, 바로 앞의 기록, 질문을 올린 Session과 받을 Session에 연결됩니다.
+요청, 바로 앞의 기록, 질문을 올린 Session과 받을 Session에 연결됩니다. Project
+사본 두 개가 같은 기록 뒤에 각각 기록을 더했고 git이 둘을 합쳤다면 양쪽 기록이
+모두 노드가 됩니다.
 
 노드에는 저장된 기록이 그대로 들어 있습니다. 요청이 아직 열려 있는지, 무엇이
 답을 기다리는지는 그래프가 계산하지 않습니다. 그 일은 결정 요청 목록과 Graph
