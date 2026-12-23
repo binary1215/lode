@@ -1,4 +1,4 @@
-import { listUserDecisionFolders, readUserDecisionChain, USER_DECISION_FOLDER } from "../storage/user-decision-record.mjs";
+import { readUserDecisionStore } from "../storage/user-decision-record.mjs";
 import { formatForVerifiedOwner } from "../storage/project-storage-format.mjs";
 import { fencedText, humanTodoStatus, oneLine, readableText, readDocumentSession, readRecordedTodo, recordedTime } from "./work-document-source.mjs";
 
@@ -21,13 +21,8 @@ const day = (value) => new Date(value).toISOString().slice(0, 10);
 // open: the page then says how long it had waited on that day, so an unchanged
 // Project prepares the same documents again unless a question still waits.
 export function readDocumentQuestions({ root, storage, projectId, preparedOn }) {
-  const directory = formatForVerifiedOwner(storage).directory,
-    { requestIds, unreadable: foreign, checkedFolder } = listUserDecisionFolders({ root, directory });
-  const chains = requestIds.map((requestId) => readUserDecisionChain({ root, directory, projectId, requestId, checkedFolder })),
-    readable = chains.filter((chain) => chain.status === "readable"),
-    damaged = chains.filter((chain) => chain.status === "unreadable");
-  const folderUnread = foreign.some((entry) => entry.path === `${directory}/${USER_DECISION_FOLDER}`);
-  if (!readable.length && !damaged.length && !folderUnread) return null;
+  const { requests, unreadable, strayFiles, folderProblem } = readUserDecisionStore({ root, directory: formatForVerifiedOwner(storage).directory, projectId });
+  if (!requests.length && !unreadable.length && !folderProblem) return null;
 
   const sessions = new Map(),
     todos = new Map();
@@ -41,15 +36,16 @@ export function readDocumentQuestions({ root, storage, projectId, preparedOn }) 
     if (!todos.has(key)) todos.set(key, { sessionId, todoId, ...readRecordedTodo(session(sessionId), todoId) });
     return todos.get(key);
   };
-  const questionOf = new Map(readable.map(({ requestId, request }) => [requestId, request.content.question]));
-  const items = readable.map(({ requestId, request, revisions, state, closed, stateSince, chainEnd }) => {
-    const { waitingWork: first = [], to = null, supersedes = null, ...asked } = request.content;
-    const waiting = revisions.findLast((revision) => revision.content.kind === "waiting-work")?.content.waitingWork ?? first;
-    const ends = closed ? [revisions.findLast((revision) => revision.content.kind === state)] : [];
+  const questionOf = new Map(requests.map(({ requestId, request }) => [requestId, request.content.question]));
+  const items = requests.map((item) => {
+    const { requestId, request, revisions, closed, recordedState } = item,
+      { waitingWork: _, to = null, supersedes = null, ...asked } = request.content,
+      // The last record of each line in a conflict, or the one record that closed the request.
+      ends = item.ends ?? revisions.filter((revision) => revision.content.kind === recordedState && recordedState !== "presented").slice(-1);
     return {
       requestId,
       requestDigest: request.requestDigest,
-      chainEnd,
+      chainEnd: item.chainEnd,
       records: revisions.length + 1,
       raisedAt: request.recordedAt,
       raisedBy: party(request.sessionId),
@@ -57,13 +53,16 @@ export function readDocumentQuestions({ root, storage, projectId, preparedOn }) 
       to: party(to),
       asked,
       supersedes: supersedes && { requestId: supersedes, question: questionOf.get(supersedes) ?? null },
-      state,
+      replacedBy: item.replacedBy,
+      state: item.state,
+      recordedState,
       closed,
-      stateSince,
+      stateSince: item.stateSince,
       // What waits on an answer matters until there is one.
-      waitingWork: closed ? [] : waiting.map(work),
+      waitingWork: closed ? [] : item.waitingWork.map(work),
       ends: ends.map((record) => ({
         ...record.content,
+        recordId: record.revisionId ?? record.requestId,
         source: record.source,
         recordedAt: record.recordedAt,
         recordedBy: party(record.sessionId),
@@ -71,17 +70,23 @@ export function readDocumentQuestions({ root, storage, projectId, preparedOn }) 
       })),
     };
   });
-  const oldest = (field) => (a, b) => Date.parse(a[field]) - Date.parse(b[field]) || (a.requestId < b.requestId ? -1 : 1);
-  const open = items.filter((item) => !item.closed).sort(oldest("raisedAt"));
+  // An earlier question that cannot be read any more is known by the ones that replaced it.
+  const replacedUnread = unreadable
+    .filter((item) => item.state === "replaced")
+    .map(({ requestId, state, replacedBy }) => ({ requestId, state, closed: true, replacedBy, ends: [], waitingWork: [] }));
+  // Closed ones: the latest first. A replaced one closed when it was first replaced.
+  const closedAt = (item) => Date.parse(item.replacedBy[0]?.recordedAt ?? item.stateSince);
+  const open = items.filter((item) => !item.closed);
   return {
     ...(open.length ? { preparedOn } : {}),
     open,
-    closed: items
-      .filter((item) => item.closed)
-      .sort(oldest("stateSince"))
-      .reverse(),
-    folderUnread,
-    unreadable: [...damaged, ...foreign].map(({ requestId, path, reasonCode }) => ({ requestId, path, reasonCode })),
+    closed: [...items.filter((item) => item.closed), ...replacedUnread].sort((a, b) => closedAt(b) - closedAt(a) || (a.requestId < b.requestId ? -1 : 1)),
+    folderUnread: Boolean(folderProblem),
+    unreadRequests: unreadable.filter((item) => item.state !== "replaced").length,
+    unreadable: [...unreadable, ...strayFiles, ...(folderProblem ? [folderProblem] : [])].map((item) => ({
+      path: item.file ?? item.path,
+      reasonCode: item.reasonCode,
+    })),
   };
 }
 
@@ -110,7 +115,12 @@ function waited(raisedAt, preparedOn) {
   return `${since}부터 기다리는 중${days > 0 ? ` (${preparedOn}까지 ${days}일)` : ""}`;
 }
 function waitingWork(items) {
-  const lines = items.filter((item) => item.status === "found").map((item) => `${bullet(item.task)} — ${humanTodoStatus[item.todoStatus] ?? "상태 미확인"}`);
+  const lines = items
+    .filter((item) => item.status === "found")
+    .map(
+      (item) =>
+        `${bullet(item.task)} — ${humanTodoStatus[item.todoStatus] ?? "상태 미확인"}${item.mayBeOlder ? " (이 대화의 작업 기록 일부를 읽지 못해 예전 상태일 수 있습니다)" : ""}`,
+    );
   const count = (statuses, text) => {
     const number = items.filter((item) => statuses.includes(item.status)).length;
     if (number) lines.push(`- ${text} ${number}개`);
@@ -144,6 +154,7 @@ function outcome(record) {
   if (record.kind === "presented") return [`사용자에게 물었습니다 (${madeBy(record)}).`];
   return [`답을 기다리는 일을 고쳤습니다 (${madeBy(record)}).`];
 }
+const replacing = (item) => (item.replacedBy ?? []).map((later) => `다음 질문으로 바뀌었습니다: ${named(later.question)}`);
 const named = (question) => (question ? title(question) : "읽지 못한 질문");
 const stateWords = (item) =>
   item.state === "conflict" ? "기록이 두 갈래로 갈림" : item.state === "presented" ? `${day(item.stateSince)}에 사용자에게 물음` : "아직 사용자에게 묻지 않음";
@@ -173,12 +184,16 @@ function openQuestion(item, preparedOn) {
   ].join("\n\n");
 }
 function closedQuestion(item) {
-  // An earlier question that cannot be read is known only by the one that replaced it.
-  if (!item.asked) return ["### 읽지 못한 이전 질문", `다음 질문으로 바뀌었습니다: ${named(item.replacedBy.question)}`].join("\n\n");
+  if (!item.asked) return ["### 읽지 못한 이전 질문", ...replacing(item)].join("\n\n");
+  const replaced = item.state === "replaced";
   return [
     ...heading(item),
-    ...(item.replacedBy ? [`다음 질문으로 바뀌었습니다: ${named(item.replacedBy.question)}`] : []),
-    ...(item.replacedBy && item.ends.length ? ["아래는 바뀌기 전의 기록입니다."] : []),
+    ...replacing(item),
+    ...(replaced && item.recordedState === "conflict"
+      ? ["바뀌기 전에 기록이 두 갈래로 갈려 어느 쪽이 맞는지 정하지 못했습니다. 아래에 모두 적었습니다."]
+      : replaced && item.ends.length
+        ? ["아래는 바뀌기 전의 기록이며 지금의 답이 아닙니다."]
+        : []),
     ...item.ends.flatMap(outcome),
     ...(item.asked.decisionClass === "protected"
       ? ["보호된 결정입니다. 이 기록만으로 정해지는 것은 없습니다. 결정은 그것을 적용하는 대화에서 정해진 절차로 따로 합니다."]
@@ -189,7 +204,7 @@ function closedQuestion(item) {
 
 // The two parts of the page Lode keeps current. Each begins with its own heading.
 export function renderQuestionRegions(questions) {
-  const { open = [], closed = [], unreadable = [], folderUnread = false, preparedOn } = questions ?? {};
+  const { open = [], closed = [], unreadRequests: damaged = 0, folderUnread = false, preparedOn } = questions ?? {};
   let left = PAGE_BYTES;
   const fitting = (items, render) =>
     items.flatMap((item) => {
@@ -203,7 +218,6 @@ export function renderQuestionRegions(questions) {
     items.length > shown.length ? [`길어서 여기에 싣지 못한 질문이 ${items.length - shown.length}개 더 있습니다. 대화에서 Lode에 물으면 볼 수 있습니다.`] : [];
   const waiting = fitting(open, (item) => openQuestion(item, preparedOn)),
     done = fitting(closed, closedQuestion);
-  const damaged = unreadable.filter((entry) => entry.requestId).length;
   const section = (name, state) => {
     const texts = done.filter(({ item }) => item.state === state).map(({ text }) => text);
     return texts.length ? [`## ${name}`, ...texts] : [];
@@ -239,20 +253,27 @@ export function renderQuestionEvidence(questions) {
   const blocks = [];
   for (const item of all) {
     const text = [
-      `### ${title(item.asked.question)}`,
+      item.asked ? `### ${title(item.asked.question)}` : "### 읽지 못한 이전 질문",
       [
-        `질문 기록: ${item.requestId} · ${item.requestDigest}`,
-        `마지막 기록: ${item.chainEnd} · 기록 ${item.records}개`,
-        `상태: ${item.state} · ${item.stateSince}`,
-        `구분: ${item.asked.decisionClass}`,
-        `질문한 세션: ${item.raisedBy.sessionId} · ${item.raisedAt} · ${item.raisedThrough}`,
+        `질문 기록: ${item.requestId}${item.requestDigest ? ` · ${item.requestDigest}` : ""}`,
+        `상태: ${item.state}${item.stateSince ? ` · ${item.stateSince}` : ""}${item.state === "replaced" && item.recordedState ? ` · 바뀌기 전 ${item.recordedState}` : ""}`,
+        ...(item.asked
+          ? [
+              `마지막 기록: ${item.chainEnd ?? "갈라짐"} · 기록 ${item.records}개`,
+              `구분: ${item.asked.decisionClass}`,
+              `질문한 세션: ${item.raisedBy.sessionId} · ${item.raisedAt} · ${item.raisedThrough}`,
+            ]
+          : []),
+        ...(item.replacedBy ?? []).map((later) => `바꾼 질문 기록: ${later.requestId} · ${later.recordedAt}`),
         ...(item.to ? [`질문을 모으는 세션: ${item.to.sessionId}`] : []),
         ...(item.supersedes ? [`다시 묻는 이전 질문: ${item.supersedes.requestId}`] : []),
         ...item.ends.map(
-          (record) => `끝 기록: ${record.kind} · ${record.recordedBy.sessionId} · ${record.recordedAt} · ${record.sessionRoute} · ${record.source}`,
+          (record) =>
+            `끝 기록: ${record.recordId} · ${record.kind ?? "request"} · ${record.recordedBy.sessionId} · ${record.recordedAt} · ${record.sessionRoute} · ${record.source}`,
         ),
         ...item.waitingWork.map(
-          (work) => `기다리는 작업: ${work.sessionId} / ${work.todoId} · ${work.todoStatus ?? work.status}${work.reasonCode ? ` · ${work.reasonCode}` : ""}`,
+          (work) =>
+            `기다리는 작업: ${work.sessionId} / ${work.todoId} · ${work.todoStatus ?? work.status}${work.mayBeOlder ? " · mayBeOlder" : ""}${work.reasonCode ? ` · ${work.reasonCode}` : ""}`,
         ),
       ]
         .map((value) => `- ${value}`)

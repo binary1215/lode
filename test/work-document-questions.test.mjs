@@ -7,10 +7,10 @@ import { raiseUserDecisionRequest, readUserDecisionRequests, reviseUserDecisionR
 import { projectDocumentStore } from "../scripts/lib/world/work-document-store.mjs";
 import { configureWorkDocuments } from "../scripts/lib/world/work-document-publication.mjs";
 import { prepareProjectDocuments, publishProjectDocuments } from "../scripts/lib/world/project-document-publication.mjs";
-import { readDocumentQuestions, renderQuestionRegions } from "../scripts/lib/world/work-document-questions.mjs";
-import { fixture, pluginRoot } from "./helpers/session-work-linkage-fixture.mjs";
+import { readDocumentQuestions, renderQuestionEvidence, renderQuestionRegions } from "../scripts/lib/world/work-document-questions.mjs";
+import { CHAINS, chainProject } from "./helpers/user-decision-chains.mjs";
+import { fixture } from "./helpers/session-work-linkage-fixture.mjs";
 
-const FIXTURES = JSON.parse(fs.readFileSync(path.join(pluginRoot, "test/fixtures/user-decision-states.json"), "utf8")).cases;
 const PRODUCT = "Lode/project";
 const PAGE = `${PRODUCT}/질문과 답.md`;
 const EVIDENCE = `${PRODUCT}/근거/질문과 답 근거.md`;
@@ -276,6 +276,13 @@ test("a damaged record is said on the page and named in the evidence; the others
   assert.ok(page.includes("읽지 못한 질문 기록이 1개 있습니다."));
   assert.doesNotMatch(page, /user-decision|USER_DECISION/);
   assert.match(f.read(EVIDENCE), new RegExp(`${broken.requestId}.*USER\\\\?_DECISION`));
+  // A question that replaced the unreadable one names it, and it no longer counts as one that is missing.
+  f.raise({ question: "다시 묻는 질문", supersedes: broken.requestId });
+  fs.writeFileSync(path.join(f.root, ".lode/user-decisions/notes.txt"), "mine");
+  await f.publish();
+  order(f.read(PAGE), "## 새 질문으로 바뀐 질문", "### 읽지 못한 이전 질문", "다음 질문으로 바뀌었습니다: 다시 묻는 질문");
+  assert.doesNotMatch(f.read(PAGE), /읽지 못한 질문 기록이/);
+  assert.match(f.read(EVIDENCE), /notes\.txt/);
   // Records that went away leave the page standing and empty, not stale.
   fs.rmSync(path.join(f.root, ".lode/user-decisions"), { recursive: true });
   await f.publish();
@@ -283,39 +290,80 @@ test("a damaged record is said on the page and named in the evidence; the others
   assert.match(f.read(PAGE), /지금은 없습니다\.[\s\S]*아직 없습니다\./);
 });
 
-test("the page reads the same states and waiting work as the record reader, with and without the index", (t) => {
-  const f = project(t);
-  f.save({ todos: [{ todoId: "todo-first", task: "첫 일", status: "pending", nextAction: "시작", origin: "lode-proposed" }] });
-  for (const { name, decisionClass, steps } of FIXTURES) {
-    let request = f.raise({
-      question: name,
-      to: f.lead,
-      waitingWork: [{ todoId: "todo-first" }, { todoId: "todo-first", sessionId: f.lead }],
-      ...(decisionClass ? { decisionClass } : {}),
-    });
-    for (const { kind, by, ...input } of steps) request = f.revise(by === "raiser" ? f.member : f.lead, request, kind, input);
-  }
-  const compare = () => {
-    const expected = readUserDecisionRequests({ root: f.root, includeClosed: true, limit: null }).requests,
-      page = f.questions(),
-      actual = new Map([...page.open, ...page.closed].map((item) => [item.requestId, item]));
-    assert.equal(actual.size, FIXTURES.length);
-    for (const request of expected) {
-      const item = actual.get(request.requestId);
-      assert.deepEqual([item.state, item.closed, item.stateSince, item.chainEnd], [request.state, request.closed, request.stateSince, request.chainEnd]);
-      if (!item.closed)
+for (const item of CHAINS)
+  test(`shared case, on the page as the record reader has it: ${item.name}`, (t) => {
+    const p = chainProject(t, item),
+      caller = projectDocumentStore({ root: p.root, sessionId: p.raiser }).caller,
+      read = () => readDocumentQuestions({ root: caller.root, storage: caller.storage, projectId: caller.projectId, preparedOn: "2026-12-23" }),
+      page = read(),
+      reader = readUserDecisionRequests({ root: p.root, includeClosed: true, limit: null }),
+      entries = new Map([...page.open, ...page.closed].map((entry) => [entry.requestId, entry])),
+      text = Object.values(renderQuestionRegions(page)).join("\n\n");
+    const states = Object.values(item.expected);
+    assert.equal(page.open.length, states.filter((one) => one.closed === false).length);
+    assert.equal(page.unreadRequests, states.filter((one) => one.state === "unreadable").length);
+    assert.equal(text.includes("읽지 못한 질문 기록이"), page.unreadRequests > 0);
+    for (const [name, { state, closed, waitingWork, mayBeOlder = [], ends, replacedBy = [] }] of Object.entries(item.expected)) {
+      const entry = entries.get(p.ids.get(name));
+      if (state === "unreadable") {
+        assert.equal(entry, undefined, "an unreadable request is counted, not shown");
+        continue;
+      }
+      assert.deepEqual([entry.state, entry.closed], [state, closed], name);
+      assert.deepEqual(
+        entry.replacedBy.map((later) => later.requestId),
+        replacedBy.map((later) => p.ids.get(later)),
+      );
+      if (ends) assert.deepEqual(entry.ends.map((end) => end.kind).sort(), [...ends].sort());
+      if (waitingWork) {
         assert.deepEqual(
-          item.waitingWork.map((work) => [work.sessionId, work.todoId, work.status, work.task ?? null, work.todoStatus ?? null]),
-          request.waitingWork.map((work) => [work.sessionId, work.todoId, work.status, work.task, work.todoStatus]),
+          entry.waitingWork.map((todo) => [todo.todoId, todo.status === "found" ? todo.todoStatus : todo.status]),
+          Object.entries(waitingWork).map(([todo, status]) => [p.todoId(todo), status]),
+        );
+        assert.deepEqual(
+          entry.waitingWork
+            .filter((todo) => todo.mayBeOlder)
+            .map((todo) => todo.todoId)
+            .sort(),
+          mayBeOlder.map(p.todoId),
+        );
+      }
+      // Whatever the reader says of a request, the page says the same.
+      const expected = reader.requests.find((one) => one.requestId === entry.requestId);
+      if (!expected) continue;
+      assert.deepEqual([entry.recordedState, entry.stateSince, entry.chainEnd], [expected.recordedState, expected.stateSince, expected.chainEnd]);
+      if (!closed)
+        assert.deepEqual(
+          entry.waitingWork.map(({ sessionId, todoId, status, task = null, todoStatus = null }) => [sessionId, todoId, status, task, todoStatus]),
+          expected.waitingWork.map((todo) => [todo.sessionId, todo.todoId, todo.status, todo.task, todo.todoStatus]),
         );
     }
-    return page;
+    // The record index changes nothing on the page.
+    fs.rmSync(path.join(p.root, ".lode/graph-discovery"), { recursive: true, force: true });
+    assert.deepEqual(renderQuestionRegions(read()), renderQuestionRegions(page));
+  });
+
+test("a split record shows both ends and picks none; a replaced question leads to the new one", (t) => {
+  const texts = (name) => {
+    const p = chainProject(
+        t,
+        CHAINS.find((item) => item.name === name),
+      ),
+      { caller } = projectDocumentStore({ root: p.root, sessionId: p.raiser }),
+      page = readDocumentQuestions({ root: caller.root, storage: caller.storage, projectId: caller.projectId, preparedOn: "2026-12-23" });
+    return { ...renderQuestionRegions(page), evidence: renderQuestionEvidence(page) };
   };
-  assert.ok(compare().open.some((item) => item.waitingWork[0].task === "첫 일"));
-  const index = path.join(f.root, ".lode", "graph-discovery", "index.json");
-  assert.ok(fs.existsSync(index), "the index this removes");
-  fs.rmSync(index);
-  assert.ok(compare().open.some((item) => item.waitingWork[0].task === "첫 일"));
+  const split = texts("two answers to a protected question in the raising Session");
+  order(split.waiting, "### Question q", "기록이 두 갈래로 갈림", "하나를 고르지 않았습니다", "사용자의 답");
+  assert.ok(split.waiting.includes("\nYes\n") && split.waiting.includes("\nNo\n"));
+  assert.ok(!split.finished.includes("Question q"));
+  const replaced = texts("an answered request replaced, and its replacement too");
+  order(replaced.finished, "## 새 질문으로 바뀐 질문", "### Question next", "다음 질문으로 바뀌었습니다: Question last", "### Question q", "Once");
+  assert.ok(!replaced.finished.includes("## 거둬들인 질문"));
+  assert.match(replaced.evidence, /바뀌기 전 answered/);
+  const twice = texts("two copies merged: replaced in both").finished;
+  order(twice, "다음 질문으로 바뀌었습니다: Question next", "다음 질문으로 바뀌었습니다: Question again");
+  for (const text of [split.waiting, replaced.finished, twice]) assert.doesNotMatch(text, /user-decision|session-|conflict|replaced|[a-f0-9]{24}/);
 });
 
 test("a page that would grow too long leaves whole questions out and says how many", () => {
@@ -325,6 +373,7 @@ test("a page that would grow too long leaves whole questions out and says how ma
     raisedBy: { purpose: "" },
     raisedAt: "2026-12-20T09:00:00Z",
     state: "answered",
+    replacedBy: [],
     ends: [{ kind: "answered", userWords: "가".repeat(16000), recordedAt: "2026-12-20T09:00:00Z", recordedBy: { purpose: null } }],
   });
   const { finished } = renderQuestionRegions({ closed: Array.from({ length: 10 }, (_, number) => item(number)) });

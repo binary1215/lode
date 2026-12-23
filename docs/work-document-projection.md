@@ -169,7 +169,8 @@ conversation. The waiting time is counted to the day the publication was prepare
 and the page names that day. A question or a waiting task that changes between
 preparing and publishing makes the publication stale, like any other changed
 source. Records that cannot be read are counted on the page and named in its 근거
-document. A page holds at most 256 KiB; a question that does not fit is left out
+document. When a work record of a conversation cannot be read, its waiting tasks
+keep the state the other records show, with a note that it may be older. A page holds at most 256 KiB; a question that does not fit is left out
 whole and counted, never shortened. Identities and digests are in the 근거
 document only.
 
