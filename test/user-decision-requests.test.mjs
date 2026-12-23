@@ -4,10 +4,16 @@ import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import { pathToFileURL } from "node:url";
-import { createLodeSession, withSessionRoute } from "../scripts/lib/session/session-routing.mjs";
+import { createLodeSession, createSessionCallContext, withSessionCallContext, withSessionRoute } from "../scripts/lib/session/session-routing.mjs";
 import { recordSessionWorkEvidence } from "../scripts/lib/session/session-work-context.mjs";
 import { raiseUserDecisionRequest, readUserDecisionRequests, reviseUserDecisionRequest } from "../scripts/lib/session/user-decision-requests.mjs";
-import { USER_DECISION_LIMITS as LIMITS } from "../scripts/lib/storage/user-decision-record.mjs";
+import {
+  createUserDecisionRevision,
+  readUserDecisionChain,
+  USER_DECISION_LIMITS as LIMITS,
+  userDecisionFile,
+  userDecisionLink,
+} from "../scripts/lib/storage/user-decision-record.mjs";
 import { exact, fixture, pluginRoot, snapshot } from "./helpers/session-work-linkage-fixture.mjs";
 
 const FIXTURES = JSON.parse(fs.readFileSync(path.join(pluginRoot, "test/fixtures/user-decision-states.json"), "utf8")).cases;
@@ -110,16 +116,19 @@ test("each kind of record is accepted only from the Sessions it belongs to", (t)
   const who = (code, run) => assert.throws(run, refused(code));
   const { request } = p.raise({ question: "Ordinary?", to: p.lead });
   for (const [kind, input, sessions] of [
-    ["presented", {}, [p.member, p.other]],
+    ["presented", {}, [p.other]],
     ["answered", words, [p.other]],
     ["coordinator-answered", decision, [p.member, p.other]],
     ["withdrawn", reason, [p.other]],
-    ["waiting-work", { waitingWork: [] }, [p.lead, p.other]],
+    ["waiting-work", { waitingWork: [] }, [p.other]],
   ])
     for (const sessionId of sessions) who("USER_DECISION_RECORDER_REFUSED", () => p.revise(sessionId, request, kind, input));
   // Protected: the user's answer only from the raising Session, never a relayed decision.
   const guarded = p.raise({ question: "Protected?", to: p.lead, decisionClass: "protected" }).request;
-  who("USER_DECISION_PROTECTED", () => p.revise(p.lead, guarded, "answered", words));
+  assert.throws(
+    () => p.revise(p.lead, guarded, "answered", words),
+    (error) => refused("USER_DECISION_PROTECTED", /in the conversation that raised it/)(error) && !error.message.includes(p.member),
+  );
   who("USER_DECISION_PROTECTED", () => p.revise(p.other, guarded, "answered", words));
   who("USER_DECISION_PROTECTED", () => p.revise(p.lead, guarded, "coordinator-answered", decision));
   who("USER_DECISION_PROTECTED", () => p.revise(p.member, guarded, "coordinator-answered", decision));
@@ -150,6 +159,49 @@ test("a repeated call finds its record, and an outdated one is told to read agai
   assert.throws(() => p.revise(p.member, request, "withdrawn", { reason: "x" }), refused("USER_DECISION_CHAIN_MOVED", new RegExp(presented.recordId)));
   assert.throws(() => p.revise(p.member, { requestId: request.requestId }, "withdrawn", { reason: "x" }), refused("USER_DECISION_INPUT_INVALID", /follows/));
   assert.equal(fs.readdirSync(p.folder(request)).length, 2);
+});
+
+test("a record keeps how the call came to its Session", (t) => {
+  const p = project(t),
+    { root } = p,
+    through = (question, options) =>
+      withSessionCallContext({ root, ...options }, () => raiseUserDecisionRequest({ root, input: { question } })).request.raisedThrough;
+  const context = createSessionCallContext();
+  context.select(root, p.member);
+  assert.equal(through("Retained selection", { context }), "verified-host-selection");
+  assert.equal(through("Named", { sessionId: p.member }), "explicit");
+  assert.equal(through("Named beside a selection", { context, sessionId: p.other }), "explicit");
+  assert.equal(through("Nothing", {}), "project-default");
+  assert.equal(through("Unbound caller", { context: createSessionCallContext() }), "project-default");
+  const { request } = p.raise({ question: "Who?" }),
+    { answer } = p.revise(p.member, request, "answered", { userWords: "me" }).request;
+  assert.deepEqual([answer.recordedBy, answer.recordedThrough], [p.member, "explicit"]);
+});
+
+test("a well-formed record that breaks a rule makes its request unreadable", (t) => {
+  const p = project(t);
+  const forge = (request, sessionId, content) => {
+    const { bytes } = createUserDecisionRevision({
+      request: request.request,
+      follows: userDecisionLink(request.revisions.at(-1) ?? request.request),
+      sessionId,
+      sessionRoute: "explicit",
+      content,
+      recordedAt: new Date().toISOString(),
+    });
+    fs.writeFileSync(path.join(p.root, userDecisionFile(".lode", request.requestId, request.revisions.length + 1)), bytes);
+    return readUserDecisionChain({ root: p.root, directory: ".lode", projectId: request.request.projectId, requestId: request.requestId });
+  };
+  const guarded = p.raise({ question: "Guarded?", to: p.lead, decisionClass: "protected" }).request,
+    closed = p.revise(p.member, p.raise({ question: "Closed?" }).request, "withdrawn", { reason: "x" }).request,
+    fine = p.raise({ question: "Fine?" }).request;
+  assert.equal(forge(guarded, p.lead, { kind: "answered", userWords: "relayed" }).reasonCode, "USER_DECISION_RULE_BROKEN");
+  assert.equal(forge(closed, p.member, { kind: "presented" }).reasonCode, "USER_DECISION_RULE_BROKEN");
+  assert.equal(forge(fine, p.member, { kind: "presented" }).status, "readable");
+  assert.deepEqual(
+    p.list({ includeClosed: true }).requests.map((entry) => entry.requestId),
+    [fine.requestId],
+  );
 });
 
 test("two processes adding to one request at once: one is accepted, one reads again", async (t) => {
@@ -266,14 +318,14 @@ test("bounds and shapes are refused by name, and nothing is shortened or written
   assert(!fs.existsSync(path.join(p.root, ".lode/user-decisions")));
   const { request } = p.raise({ question: "Q" }),
     wrong = (kind, input, code, pattern) => assert.throws(() => p.revise(p.member, request, kind, input), refused(code, pattern));
-  for (const userWords of ["", " \r\n\t", undefined, 7]) wrong("answered", { userWords }, "USER_DECISION_INPUT_INVALID", /userWords/);
+  for (const userWords of ["", " \r\n\t", undefined, 7, "half \ud83d"]) wrong("answered", { userWords }, "USER_DECISION_INPUT_INVALID", /userWords/);
   wrong("answered", { userWords: long(16000) }, "USER_DECISION_INPUT_INVALID", /userWords has 16001 characters; the limit is 16000/);
   wrong("answered", { userWords: "\u0001".repeat(16000) }, "USER_DECISION_TOO_LARGE", /65536/);
   wrong("withdrawn", {}, "USER_DECISION_INPUT_INVALID", /reason/);
   wrong("closed", {}, "USER_DECISION_INPUT_INVALID", /kind/);
   wrong("presented", { together: [request.requestId] }, "USER_DECISION_INPUT_INVALID", /together/);
   assert.deepEqual(fs.readdirSync(p.folder(request)), ["request.json"]);
-  const words = "가".repeat(16000);
+  const words = "\uFEFF" + "가".repeat(15999);
   assert.equal(p.revise(p.member, request, "answered", { userWords: words }).request.answer.userWords, words);
 });
 

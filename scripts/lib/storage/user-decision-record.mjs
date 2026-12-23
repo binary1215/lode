@@ -21,6 +21,12 @@ import { copiedProjectFile } from "./project-copy-evidence.mjs";
 export const USER_DECISION_FOLDER = "user-decisions";
 export const USER_DECISION_CLASSES = Object.freeze(["ordinary", "protected"]);
 export const USER_DECISION_KINDS = Object.freeze(["presented", "answered", "coordinator-answered", "withdrawn", "waiting-work"]);
+// How the recording call came to its Session. Kept in every record, because it
+// cannot be added later.
+export const USER_DECISION_ROUTES = Object.freeze(["verified-host-selection", "explicit", "project-default"]);
+// The one place that says which routes may record the user's answer to a protected
+// request. To accept only a selection the Host verified, leave only that entry.
+const PROTECTED_ANSWER_ROUTES = USER_DECISION_ROUTES;
 export const USER_DECISION_STATES = Object.freeze(["open", "presented", "answered", "coordinator-answered", "withdrawn"]);
 // Characters are UTF-16 units.
 export const USER_DECISION_LIMITS = Object.freeze({
@@ -47,6 +53,8 @@ export const USER_DECISION_LABELS = Object.freeze({
   userWords: "the user's words, as the recording conversation conveyed them",
   recorderNote: "note of the recording conversation, not the user's words",
   "coordinator-answered": "decided by the coordinating conversation, not the user",
+  explicit: "recorded through an explicit Session route",
+  "project-default": "recorded through the default Session",
 });
 
 const REQUEST_ID = /^user-decision-[a-f0-9]{24}$/;
@@ -92,6 +100,7 @@ function closed(value, allowed, label) {
 }
 function bounded(value, label, limit) {
   if (typeof value !== "string" || !value.trim()) invalid(`${label} must be text that is not blank.`);
+  if (!value.isWellFormed()) invalid(`${label} holds half of a character pair, which is not valid text. Nothing was recorded.`);
   if (value.length > limit) invalid(`${label} has ${value.length} characters; the limit is ${limit}. Nothing was shortened or recorded.`);
   return value;
 }
@@ -191,24 +200,18 @@ export function userDecisionState(revisions) {
 
 // Who may add which revision. This keeps records consistent with the Session a
 // call selected; an explicit route can name any Session, so it proves no identity.
-export function assertUserDecisionRevisionAllowed({ request, revisions, kind, sessionId }) {
+export function assertUserDecisionRevisionAllowed({ request, revisions, kind, sessionId, sessionRoute }) {
   const raisedBy = request.sessionId,
     { to, decisionClass } = request.content;
   if (userDecisionState(revisions).closed)
     fail("This decision request is closed and takes no further record. Raise a new request that supersedes it.", "USER_DECISION_CLOSED");
   if (decisionClass === "protected" && kind === "coordinator-answered")
     fail("A protected decision needs the user's own answer; a coordinating conversation cannot decide it.", "USER_DECISION_PROTECTED");
-  if (decisionClass === "protected" && kind === "answered" && sessionId !== raisedBy)
-    fail(`Only the raising Session ${raisedBy} may record the user's answer to a protected decision, from its own conversation.`, "USER_DECISION_PROTECTED");
+  if (decisionClass === "protected" && kind === "answered" && (sessionId !== raisedBy || !PROTECTED_ANSWER_ROUTES.includes(sessionRoute)))
+    fail("The user answers a protected question in the conversation that raised it. A relayed answer is not recorded.", "USER_DECISION_PROTECTED");
   if (kind === "coordinator-answered" && !to)
     fail("This request names no coordinating Session, so only the user can answer it.", "USER_DECISION_RECORDER_REFUSED");
-  const allowed = {
-    presented: [to ?? raisedBy],
-    answered: [raisedBy, to],
-    "coordinator-answered": [to],
-    withdrawn: [raisedBy, to],
-    "waiting-work": [raisedBy],
-  }[kind].filter(Boolean);
+  const allowed = (kind === "coordinator-answered" ? [to] : [raisedBy, to]).filter(Boolean);
   if (!allowed.includes(sessionId))
     fail(`Only ${allowed.join(" or ")} may record "${kind}" for this request, not ${sessionId}.`, "USER_DECISION_RECORDER_REFUSED");
 }
@@ -221,36 +224,45 @@ function sealed(payload, idField, digestField) {
     fail(`The record would take ${bytes.length} bytes; the limit is ${USER_DECISION_LIMITS.recordBytes}. Nothing was recorded.`, "USER_DECISION_TOO_LARGE");
   return { id: record[idField], record, bytes };
 }
-const common = ({ subtype, projectId, sessionId, conversation, recordedAt, source }) => ({
+const common = ({ subtype, projectId, sessionId, sessionRoute, conversation, recordedAt, source }) => ({
   schemaVersion: 1,
   kind: "Evidence",
   subtype,
   projectId,
   sessionId,
+  sessionRoute,
   ...(conversation ? { conversation } : {}),
   recordedAt,
   source,
   grantsExecutionAuthorization: false,
   authorityBoundary: artifactAuthorityBoundary("Evidence"),
 });
-// Identities leave the time and the conversation out, so a repeated call finds its record.
+// Identities leave the time, the route and the conversation out, so a repeated call finds its record.
 const requestIdentity = (projectId, sessionId, content) => `user-decision-${sha256Hex(canonicalJson({ projectId, sessionId, content })).slice(0, 24)}`;
 const revisionIdentity = (requestId, sessionId, follows, content) =>
   `user-decision-revision-${sha256Hex(canonicalJson({ requestId, sessionId, follows, content })).slice(0, 24)}`;
 
-export function createUserDecisionRequest({ projectId, sessionId, conversation = null, content, recordedAt }) {
+export function createUserDecisionRequest({ projectId, sessionId, sessionRoute, conversation = null, content, recordedAt }) {
   const requestId = requestIdentity(projectId, sessionId, content);
   return sealed(
-    { ...common({ subtype: "UserDecisionRequest", projectId, sessionId, conversation, recordedAt, source: REQUEST_SOURCE }), content, requestId },
+    { ...common({ subtype: "UserDecisionRequest", projectId, sessionId, sessionRoute, conversation, recordedAt, source: REQUEST_SOURCE }), content, requestId },
     "requestId",
     "requestDigest",
   );
 }
-export function createUserDecisionRevision({ request, follows, sessionId, conversation = null, content, recordedAt }) {
+export function createUserDecisionRevision({ request, follows, sessionId, sessionRoute, conversation = null, content, recordedAt }) {
   const { requestId, projectId } = request;
   return sealed(
     {
-      ...common({ subtype: "UserDecisionRequestRevision", projectId, sessionId, conversation, recordedAt, source: REVISION_SOURCES[content.kind] }),
+      ...common({
+        subtype: "UserDecisionRequestRevision",
+        projectId,
+        sessionId,
+        sessionRoute,
+        conversation,
+        recordedAt,
+        source: REVISION_SOURCES[content.kind],
+      }),
       requestId,
       follows,
       content,
@@ -277,6 +289,7 @@ function verifyCommon(record, subtype, projectId, source, fields) {
     record.subtype !== subtype ||
     record.projectId !== projectId ||
     !SESSION_ID.test(record.sessionId) ||
+    !USER_DECISION_ROUTES.includes(record.sessionRoute) ||
     (Object.hasOwn(record, "conversation") && (typeof record.conversation !== "string" || !record.conversation || record.conversation.length > 512)) ||
     typeof record.recordedAt !== "string" ||
     !Number.isFinite(Date.parse(record.recordedAt)) ||
@@ -310,7 +323,11 @@ function verifyRevision(record, request, previous, revisions) {
     damaged("A decision revision does not match its own identity.");
   if (canonicalJson(record.follows) !== canonicalJson(userDecisionLink(previous)))
     fail("A decision revision does not follow the record before it.", "USER_DECISION_CHAIN_BROKEN");
-  assertUserDecisionRevisionAllowed({ request, revisions, kind, sessionId: record.sessionId });
+  try {
+    assertUserDecisionRevisionAllowed({ request, revisions, kind, sessionId: record.sessionId, sessionRoute: record.sessionRoute });
+  } catch (error) {
+    fail(`A decision revision breaks a rule of these records: ${error.message}`, "USER_DECISION_RULE_BROKEN");
+  }
 }
 
 // Verifies the parsed records of one request in chain order and gives the chain with its computed state.
