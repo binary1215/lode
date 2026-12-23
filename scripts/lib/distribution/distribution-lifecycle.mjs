@@ -266,6 +266,18 @@ function stageArtifactComposition(stageRoot, identity) {
       fs.writeFileSync(path.join(stageRoot, relative), text);
     }
   }
+  // Documents outside the Skills keep their wording; only a link into a renamed
+  // Skill folder has to follow it, or the package ships a dead link.
+  const targetFolder = new Map(Object.entries(source.skills).map(([role, name]) => [name, target.skills[role]]));
+  for (const relative of walkRegularFiles(stageRoot)) {
+    if (path.extname(relative).toLowerCase() !== ".md" || relative.split(path.sep)[0] === "skills") continue;
+    const file = path.join(stageRoot, relative);
+    const text = fs.readFileSync(file, "utf8");
+    const linked = text.replace(/(\]\((?:\.{1,2}\/)*skills\/)([a-z-]+)(?=\/)/g, (link, prefix, name) =>
+      targetFolder.has(name) ? prefix + targetFolder.get(name) : link,
+    );
+    if (linked !== text) fs.writeFileSync(file, linked);
+  }
 }
 
 function buildManifest(sourceRoot, options = {}) {

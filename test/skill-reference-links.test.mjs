@@ -5,6 +5,7 @@ import path from "node:path";
 import test from "node:test";
 import { buildCodexMarketplaceSnapshot } from "../scripts/lib/distribution/codex-marketplace.mjs";
 import { buildClaudeMarketplaceSnapshot } from "../scripts/lib/distribution/claude-marketplace.mjs";
+import { artifactCompositionForIdentity } from "../scripts/lib/lode-artifact-composition.mjs";
 
 const pluginRoot = path.resolve(import.meta.dirname, "..");
 const skillRoot = path.join(pluginRoot, "skills", "lode-agent-core");
@@ -18,7 +19,7 @@ const files = [
     .map((name) => `references/${name}`),
 ];
 
-// This checks this Skill's inline Markdown links and ATX heading anchors, not
+// This checks inline Markdown links, ATX heading anchors and explicit ids, not
 // model behavior or every CommonMark extension. Ignore examples in code fences.
 function prose(markdown) {
   let fence = null;
@@ -37,7 +38,7 @@ function prose(markdown) {
 }
 
 function anchors(markdown) {
-  const found = new Set();
+  const found = new Set([...prose(markdown).matchAll(/\bid="([^"]+)"/g)].map((match) => match[1]));
   for (const line of prose(markdown).split("\n")) {
     const heading = line.match(/^ {0,3}#{1,6}\s+(.+?)(?:\s+#+)?\s*$/);
     if (!heading) continue;
@@ -53,20 +54,27 @@ function anchors(markdown) {
   return found;
 }
 
-function verifyLinks(file, root) {
+function readLinks(file, root) {
   const markdown = prose(fs.readFileSync(file, "utf8")).replace(/`+[^`\n]*`+/g, "");
   const checked = [];
+  const problems = [];
   for (const match of markdown.matchAll(/\[[^\]\n]*\]\(([^\s)]+)\)/g)) {
     const target = match[1];
     if (/^[a-z][a-z0-9+.-]*:/i.test(target)) continue;
+    checked.push(target);
     const [relative, fragment] = target.split("#");
     const resolved = relative ? path.resolve(path.dirname(file), decodeURIComponent(relative)) : file;
     const fromRoot = path.relative(root, resolved);
-    assert(!fromRoot.startsWith(`..${path.sep}`) && fromRoot !== ".." && !path.isAbsolute(fromRoot), `Link escapes root: ${target}`);
-    assert(fs.statSync(resolved, { throwIfNoEntry: false })?.isFile(), `Missing link file: ${target}`);
-    if (fragment) assert(anchors(fs.readFileSync(resolved, "utf8")).has(decodeURIComponent(fragment)), `Missing anchor: ${target}`);
-    checked.push(target);
+    if (fromRoot.startsWith(`..${path.sep}`) || fromRoot === ".." || path.isAbsolute(fromRoot)) problems.push(`Link escapes root: ${target}`);
+    else if (!fs.statSync(resolved, { throwIfNoEntry: false })?.isFile()) problems.push(`Missing link file: ${target}`);
+    else if (fragment && !anchors(fs.readFileSync(resolved, "utf8")).has(decodeURIComponent(fragment))) problems.push(`Missing anchor: ${target}`);
   }
+  return { checked, problems };
+}
+
+function verifyLinks(file, root) {
+  const { checked, problems } = readLinks(file, root);
+  assert.equal(problems.length, 0, problems.join("\n"));
   return checked;
 }
 
@@ -93,6 +101,17 @@ function assertReferencesReachable(skillLinks, label) {
   for (const name of references) assert(linked.has(`references/${name}`), `${label}: unreachable Core reference references/${name}`);
 }
 
+// Every Markdown file of one package, and every dead link in it at once.
+function packageLinks(packaged) {
+  const names = fs
+    .readdirSync(packaged, { recursive: true })
+    .map((name) => name.replaceAll("\\", "/"))
+    .filter((name) => name.endsWith(".md"))
+    .sort();
+  const links = names.map((name) => ({ name, ...readLinks(path.join(packaged, name), packaged) }));
+  return { links, dead: links.flatMap(({ name, problems }) => problems.map((problem) => `${name}: ${problem}`)) };
+}
+
 test("Lode Skills and all Core references route to existing files and anchors", () => {
   const checked = files.map((relative) => verifyLinks(path.join(skillRoot, relative), pluginRoot));
   assertReferencesReachable(checked[0], "source");
@@ -115,20 +134,36 @@ test("Lode Skills and all Core references route to existing files and anchors", 
   }
 });
 
-test("packaged Codex/Claude Skills keep every Core reference reachable and every link resolvable", (t) => {
-  const { root } = fixture(t);
-  for (const [client, build] of [
-    ["codex", buildCodexMarketplaceSnapshot],
-    ["claude", buildClaudeMarketplaceSnapshot],
-  ]) {
-    const outputRoot = path.join(root, client),
-      built = build({ sourceRoot: pluginRoot, outputRoot, name: "lode-agent-plugin" });
-    const packaged = path.join(outputRoot, "plugins", built.pluginName),
-      skill = path.join(packaged, "skills/lode-agent-core");
-    const checked = files.map((file) => verifyLinks(path.join(skill, file), packaged));
-    assertReferencesReachable(checked[0], client);
+// The compatibility package renames the Skill folders, so its documents are the
+// ones that can point at a folder the package does not have.
+for (const [client, build] of [
+  ["codex", buildCodexMarketplaceSnapshot],
+  ["claude", buildClaudeMarketplaceSnapshot],
+]) {
+  for (const identity of ["lode", "head"]) {
+    test(`the ${client} package of ${identity}-agent-core has no dead link in any Markdown file`, (t) => {
+      const { root } = fixture(t);
+      const composition = artifactCompositionForIdentity(identity);
+      const outputRoot = path.join(root, client);
+      const built = build({ sourceRoot: pluginRoot, outputRoot, name: composition.marketplaceName });
+      const packaged = path.join(outputRoot, "plugins", built.pluginName);
+      const { links, dead } = packageLinks(packaged);
+      assert.deepEqual(dead, []);
+
+      const targets = (name) => links.find((entry) => entry.name === name)?.checked ?? [];
+      const skill = composition.skills.core;
+      assertReferencesReachable(targets(`skills/${skill}/SKILL.md`), `${client} ${identity}`);
+      // Documents do link into the Skills; without such a link this test shows nothing.
+      const intoSkills = links.filter(({ name }) => name.startsWith("docs/")).flatMap(({ checked }) => checked.filter((target) => target.includes("/skills/")));
+      assert.ok(intoSkills.length > 0);
+      for (const target of intoSkills)
+        assert.ok(
+          Object.values(composition.skills).some((name) => target.includes(`/skills/${name}/`)),
+          target,
+        );
+    });
   }
-});
+}
 
 test("link checker accepts local, same-page and duplicate-heading fragments", (t) => {
   const { root, source } = fixture(t);
