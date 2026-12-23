@@ -9,7 +9,7 @@ import path from "node:path";
 import { readProjectDirectionView } from "./project-direction-view.mjs";
 import { noteProjectGraphChange, projectGraphIndexPath } from "../world/discovery-index.mjs";
 import { fileURLToPath } from "node:url";
-import { convergeProjectInstallation, initializeProject, inspectProject, isProjectRecoveryReadable } from "./lode-core.mjs";
+import { addedRuntimeName, convergeProjectInstallation, initializeProject, inspectProject, isProjectRecoveryReadable } from "./lode-core.mjs";
 import {
   inspectOnboarding,
   inspectOptionalOnboarding,
@@ -384,8 +384,18 @@ export function recoveryReadiness(projectInspection, { includeRestore = false } 
   };
 }
 
+const worldIsAbsent = (onboardingInspection) => onboardingInspection?.worldModel?.status === "unavailable";
+
+// What a graph search answers until the World is refreshed or rebuilt.
+function discoveryMeanwhile(onboardingInspection) {
+  const search = publicHintText("lode_project_graph");
+  return worldIsAbsent(onboardingInspection)
+    ? `Until then ${search} answers from the Project's records (Sessions, work, direction) and finds nothing about code; read the source files for that.`
+    : `Until then ${search} still finds files and names from the last World and marks all code as not current; it gives no relations between code and does not find files added since.`;
+}
+
 function entrypoint(action, onboardingInspection = null) {
-  const worldAbsent = onboardingInspection?.worldModel?.status === "unavailable";
+  const worldAbsent = worldIsAbsent(onboardingInspection);
   const entries = {
     initialize_core: {
       cli: `${CLI_DISPLAY} init <project> --runtime <runtimes>`,
@@ -783,7 +793,9 @@ function projectExperience(projectInspection, onboardingInspection = null, recov
         summary: unrelatedDefaultProductLoss
           ? "Continue from the selected Session. Optional Product facts depending on the damaged default Session are unavailable; they are not a prerequisite for this work."
           : coreState === "ready"
-            ? product.summary
+            ? action === "refresh_product_world"
+              ? `${product.summary} ${discoveryMeanwhile(onboardingInspection)}`
+              : product.summary
             : lineEndingRepair
               ? "Managed files differ from their recorded bytes only in line endings. Explicit resume restores the recorded bytes and keeps backups; ordinary work is not blocked."
               : projectionDriftOnly
@@ -959,6 +971,7 @@ function bootstrapResponse({ root, profile, before, installation, onboardingActi
     profileSemantics: "operation-choice-not-persisted-project-mode",
     projectAction: before.status === "not_initialized" ? "initialized" : "resumed",
     installationAction: installation.status,
+    ...(installation.runtimeAddition ? { runtimeAddition: installation.runtimeAddition } : {}),
     ...(installation.location ? { projectLocation: installation.location } : {}),
     ...(installation.byteRepair ? { byteRepair: installation.byteRepair } : {}),
     ...(installation.instructionIntegration ? { instructionIntegration: installation.instructionIntegration } : {}),
@@ -982,6 +995,7 @@ export async function initializeOrResumeProject(options = {}) {
     copiedProject = null,
     writeRootInstructionFiles = false,
   } = options;
+  const addRuntime = addedRuntimeName(options.addRuntime);
   validateInstructionIntegration(instructionIntegration);
   const profile = validateProfile(requestedProfile);
   const onboardingInput = validateOnboardingInput(onboarding);
@@ -1029,7 +1043,7 @@ export async function initializeOrResumeProject(options = {}) {
   }
   const location = resumeProjectLocation({ root, pluginRoot, runtimes, copiedProject, validateSelection });
   if (location && byteRepair) location.byteRepair = byteRepair;
-  const operation = async () => await initializeOrResumeCurrentProject({ ...options, root, profile, onboardingInput, location, byteRepair });
+  const operation = async () => await initializeOrResumeCurrentProject({ ...options, addRuntime, root, profile, onboardingInput, location, byteRepair });
   if (!projectSessionRoute) return await operation();
   const unresolved = (reasonCode) => {
     const value = sessionSelectionUnresolved(root, { reasonCode });
@@ -1057,6 +1071,7 @@ async function initializeOrResumeCurrentProject({
   root,
   pluginRoot,
   runtimes = null,
+  addRuntime = null,
   profile,
   onboardingInput,
   instructionIntegration = null,
@@ -1070,6 +1085,11 @@ async function initializeOrResumeCurrentProject({
   let initialization;
   let installation;
   if (before.status === "not_initialized") {
+    if (addRuntime)
+      fail(
+        "Adding a Host needs an existing Lode Project, and this folder holds none. To create one, name its Hosts instead (CLI init --runtime, MCP runtimes). Nothing was created.",
+        "NOT_INITIALIZED",
+      );
     initialization = initializeProject({ root, pluginRoot, runtimes: runtimes || undefined, installationContext, writeRootInstructionFiles });
     installation = {
       status: "initialized-current",
@@ -1084,7 +1104,15 @@ async function initializeOrResumeCurrentProject({
       project: before.project,
       integrations: before.project.integrations,
     };
-    installation = convergeProjectInstallation({ root, pluginRoot, runtimes, onValidatedSessionSelection, installationContext, writeRootInstructionFiles });
+    installation = convergeProjectInstallation({
+      root,
+      pluginRoot,
+      runtimes,
+      addRuntime,
+      onValidatedSessionSelection,
+      installationContext,
+      writeRootInstructionFiles,
+    });
   }
   if (location) installation.location = location;
   // A repair is reported whether or not the folder moved.

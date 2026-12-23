@@ -140,11 +140,25 @@ projection: reading it never activates Product, creates a Run, grants authority,
 or repairs drift. `profile` remains a choice for one initialize/resume operation,
 not a hidden project mode.
 
-`--runtime` names the Hosts the Project is set up for, and Lode has no step that
-changes that list later. You can still work in the Project from another Host. When
-Claude Code or Codex asks for status in a Project that was not set up for it, the
-answer says in one sentence (`hostSetup`) what is different there. OpenCode and the
-command line get no such sentence, because Lode cannot tell which Host is asking.
+`--runtime` names the Hosts the Project is set up for. To add one later, resume the
+Project with that Host:
+
+```powershell
+node <plugin-root>/scripts/lode.mjs resume C:\path\to\project --add-runtime claude
+```
+
+This adds one Host to the list and creates only files that are missing: `.mcp.json`
+for Claude Code when the plugin does not already serve the Project, and the root
+instruction files when you also pass `--write-root-instructions`. It changes no root
+file that is there and no settings outside the Project. Naming a Host that is already
+in the list adds nothing and says so. Lode has no step that removes a Host. A Project
+that was moved, copied or imported cannot take another Host yet; Lode refuses that and
+leaves its record as it was. Add the Host before you move the Project.
+
+You can work in the Project from a Host that is not in the list. When Claude Code or
+Codex asks for status there, the answer says in one sentence (`hostSetup`) what is
+different and how to add it. OpenCode and the command line get no such sentence,
+because Lode cannot tell which Host is asking.
 
 The CLI `resume` resumes an existing Project and creates nothing: on a folder
 with no `.lode` it refuses and points to `init`. `init` and the MCP tool

@@ -1,5 +1,6 @@
 import { resolveOperation } from "../core/lode-operation-contract.mjs";
 import { publicHintText } from "../lode-artifact-composition.mjs";
+import { runtimeAdditionText } from "../core/refusal-text.mjs";
 import { organizeSelectedWorkBodies, workBodyTuples } from "./session-work-body-organization.mjs";
 import { isDeepStrictEqual } from "node:util";
 import { formatTerminalGraph, inertTerminalText, terminalBlock } from "../world/terminal-graph.mjs";
@@ -299,6 +300,7 @@ export function formatProjectBootstrap(value) {
     ready ? "Lode is ready." : "Lode could not reach a ready Core state.",
     "",
     `Project: ${value.projectAction || "inspected"}`,
+    ...(value.runtimeAddition ? [runtimeAdditionText(value.runtimeAddition)] : []),
     `Recovery: ${RECOVERY_LABELS[recovery?.state] || recovery?.state || "unknown"}`,
     `Product knowledge: ${PRODUCT_LABELS[product?.state] || product?.state || "unknown"}`,
     `User decision: ${needsProductReview ? "required before Product candidates can be approved; ordinary work remains available" : "none"}`,

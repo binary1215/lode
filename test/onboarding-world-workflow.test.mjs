@@ -68,6 +68,18 @@ async function approvedFixture(t) {
   return { root, storage, layout, request, accepted };
 }
 
+// What a graph search for the one function answers, for the status sentence about it.
+async function search(root, query) {
+  const { result, error } = await dispatch({
+    jsonrpc: "2.0",
+    id: 1,
+    method: "tools/call",
+    params: { name: "lode_project_graph", arguments: { project_root: root, query } },
+  });
+  assert.equal(error, undefined);
+  return JSON.stringify(result.structuredContent);
+}
+
 async function statusParity(root) {
   const expected = await inspectProjectExperience({ root });
   const cli = await runCommand(["status", root]);
@@ -114,6 +126,12 @@ test("accepted and refreshed Worlds support mapping and exact Context without ch
       fs.appendFileSync(path.join(root, "README.md"), "\nCurrent delivery documentation.\n");
       const stale = await statusParity(root);
       assert.equal(stale.nextAction.entrypoint.worldOperation, "incremental-refresh");
+      assert.match(stale.nextAction.summary, /Until then lode_project_graph still finds files and names from the last World and marks all code as not current/);
+      fs.writeFileSync(path.join(root, "src/added.mjs"), "export function addedLater() {}\n");
+      const found = await search(root, "deliver");
+      assert(found.includes("src/delivery.mjs") && found.includes("domain-not-current"), "a file that did not change is found and marked");
+      assert(!(await search(root, "addedLater")).includes("src/added.mjs"));
+      fs.rmSync(path.join(root, "src/added.mjs"));
       assert.equal((await runCommand(["world-refresh", root])).status, "refreshed");
     }
     const current = await inspectWorldModel({ root });
@@ -187,6 +205,8 @@ test("missing World guidance executes a rebuild and converges without reapproval
     assert.equal(status.readiness.core.state, "ready");
     assert.equal(status.readiness.context.worldModelId, null);
     assert.equal(status.nextAction.entrypoint.worldOperation, "rebuild");
+    assert.match(status.nextAction.summary, /Until then lode_project_graph answers from the Project's records .* and finds nothing about code/);
+    assert(!(await search(root, "deliver")).includes("src/delivery.mjs"));
     assert.equal(status.nextAction.entrypoint.cli, "node <plugin-root>/scripts/lode.mjs world-index <project>");
     assert.equal((await inspectConversationalOnboarding({ root })).nextAction, "refresh_or_reconcile_world");
     assert.deepEqual(bytes(root), beforeRead);

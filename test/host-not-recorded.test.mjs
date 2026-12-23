@@ -1,12 +1,15 @@
 // A conversation whose Host is not one the Project was set up for: status says so
-// in one sentence, and says nothing else than before for any other Host.
+// in one sentence, and says nothing else than before for any other Host. One
+// step adds the Host to the Project's list.
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import { hostNotRecordedText } from "../scripts/lib/core/refusal-text.mjs";
 import { buildRuntimeInvocationAuthorization } from "../scripts/lib/runtime/runtime-invocation-lifecycle.mjs";
-import { convergeProjectInstallation, initializeProject } from "../scripts/lib/session/lode-core.mjs";
+import { convergeProjectInstallation, initializeProject, inspectProject } from "../scripts/lib/session/lode-core.mjs";
+import { formatCliResult } from "../scripts/lib/session/cli-presentation.mjs";
+import { initializeOrResumeProject, inspectProjectExperience } from "../scripts/lib/session/project-bootstrap.mjs";
 import { createNativeSessionHostBridge } from "../scripts/lib/session/session-native-host.mjs";
 import { dispatch } from "../scripts/mcp-server.mjs";
 import { pluginRoot } from "./helpers/session-work-linkage-fixture.mjs";
@@ -43,6 +46,7 @@ for (const [host, recorded, names] of [
     assert.deepEqual(rest, before, "the sentence is the only difference");
     assert.match(hostSetup.summary, names);
     assert.equal(hostSetup.summary.match(/\.(\s|$)/g).length, 1, "one sentence");
+    assert(hostSetup.summary.includes(`resume the Project with --add-runtime ${host} (MCP add_runtime)`), "the step is named");
     assert.deepEqual(
       [hostSetup.status, hostSetup.host, hostSetup.projectRuntimes, hostSetup.ordinaryWorkBlocked],
       ["host_not_recorded", host, recorded, false],
@@ -80,11 +84,136 @@ test("what the sentence says is true of the Project", (t) => {
   assert.notEqual(file(claudeOnly), before[1]);
 });
 
-test("the sentence exists for each Host and for no other name", () => {
-  for (const host of ["claude", "codex", "opencode"]) {
-    const others = ["claude", "codex", "opencode"].filter((name) => name !== host);
-    assert.match(hostNotRecordedText(others, host), /work is not blocked/);
+test("the sentence exists only for the Hosts the server recognises", () => {
+  for (const host of ["claude", "codex"]) {
+    assert.match(hostNotRecordedText(["opencode"], host), /work is not blocked/);
     assert.equal(hostNotRecordedText([host], host), null);
   }
-  for (const host of [null, undefined, "", "cursor", "toString"]) assert.equal(hostNotRecordedText(["codex"], host), null);
+  for (const host of [null, undefined, "", "opencode", "cursor", "toString"]) assert.equal(hostNotRecordedText(["gemini"], host), null);
+});
+
+const ALL = ["claude", "codex", "opencode"];
+const ROOT_FILES = { claude: ["CLAUDE.md", ".mcp.json"], codex: ["AGENTS.md"], opencode: ["opencode.json"] };
+const add = (root, addRuntime, options = {}) => initializeOrResumeProject({ root, pluginRoot, addRuntime, ...options });
+const projectJson = (root) => JSON.parse(fs.readFileSync(path.join(root, ".lode/project.json"), "utf8"));
+// Every file of the folder with its bytes; the graph index is a rebuildable note, not part of the step.
+function files(root) {
+  const found = {};
+  for (const entry of fs.readdirSync(root, { recursive: true, withFileTypes: true })) {
+    if (!entry.isFile()) continue;
+    const file = path.join(entry.parentPath, entry.name);
+    found[path.relative(root, file).replaceAll("\\", "/")] = fs.readFileSync(file, "utf8");
+  }
+  return found;
+}
+const changed = (before, after) => [...new Set([...Object.keys(before), ...Object.keys(after)])].filter((name) => before[name] !== after[name]).sort();
+
+for (const host of ALL)
+  for (const writeRootInstructionFiles of [false, true])
+    test(`adding ${host}${writeRootInstructionFiles ? " with root instruction files" : ""} records what init records and writes nothing else`, async (t) => {
+      const recorded = ALL.filter((name) => name !== host && name !== "claude").slice(0, 1),
+        root = project(t, recorded),
+        options = { writeRootInstructionFiles };
+      if (writeRootInstructionFiles) await initializeOrResumeProject({ root, pluginRoot, ...options });
+      const before = files(root),
+        previous = projectJson(root),
+        result = await add(root, host, options);
+      assert.deepEqual(result.runtimeAddition, { runtime: host, status: "added", runtimes: [...recorded, host].sort() });
+      assert.equal(result.status, "core_ready");
+      const created = host === "claude" && !writeRootInstructionFiles ? [".mcp.json"] : writeRootInstructionFiles ? ROOT_FILES[host] : [];
+      assert.deepEqual(changed(before, files(root)), [".lode/generated/manifest.json", ".lode/project.json", ...created].sort());
+      // The same record as a Project set up for both Hosts from the start.
+      const both = fs.realpathSync(fs.mkdtempSync(path.join(pluginRoot, ".qa-host-both-")));
+      t.after(() => fs.rmSync(both, { recursive: true, force: true }));
+      initializeProject({ root: both, pluginRoot, runtimes: [...recorded, host], writeRootInstructionFiles });
+      const current = projectJson(root);
+      assert.deepEqual([current.runtimes, current.integrations], [projectJson(both).runtimes, projectJson(both).integrations]);
+      const { runtimes, integrations, ...rest } = current,
+        { runtimes: oldRuntimes, integrations: oldIntegrations, ...oldRest } = previous;
+      assert.deepEqual([rest, integrations[recorded[0]], oldRuntimes], [oldRest, oldIntegrations[recorded[0]], recorded]);
+      assert.equal(inspectProject(root).status, "ready");
+      assert.match(formatCliResult("resume", result), /^Host added: .+\. This Project is now set up for .+ and .+\.$/m);
+      // The sentence goes away, and naming the Host again changes nothing.
+      if (host !== "opencode") assert(!Object.hasOwn(await inspectProjectExperience({ root, hostRuntime: host }), "hostSetup"));
+      const settled = files(root),
+        again = await add(root, host.toUpperCase(), options);
+      assert.deepEqual([again.runtimeAddition.status, again.installationAction], ["already-listed", "current"]);
+      assert.deepEqual(changed(settled, files(root)), []);
+      assert.match(formatCliResult("resume", again), /was already on this Project's Host list; no Host was added\./);
+    });
+
+test("adding a Host never changes a root file that is there", async (t) => {
+  for (const host of ALL) {
+    const root = project(t, [host === "codex" ? "opencode" : "codex"]);
+    for (const name of ROOT_FILES[host]) fs.writeFileSync(path.join(root, name), `mine: ${name}\n`);
+    const result = await add(root, host, { writeRootInstructionFiles: true });
+    for (const name of ROOT_FILES[host]) assert.equal(fs.readFileSync(path.join(root, name), "utf8"), `mine: ${name}\n`);
+    assert.equal(result.project.integrations[host].status, "manual");
+    assert(!files(root)[".lode/generated/manifest.json"].includes(`"${ROOT_FILES[host][0]}"`), "the file stays the user's");
+  }
+});
+
+test("an added Host is used as one that was there from the start", async (t) => {
+  const root = project(t, ["codex"]),
+    worker = () => buildRuntimeInvocationAuthorization({ root, runtime: "claude" });
+  assert.throws(worker, { code: "RUNTIME_NOT_ENABLED_FOR_PROJECT" });
+  await add(root, "claude");
+  assert.throws(worker, (error) => error.code !== "RUNTIME_NOT_ENABLED_FOR_PROJECT");
+  // The extended list is the recorded one now, for resume and in another folder.
+  assert.equal((await initializeOrResumeProject({ root, pluginRoot, runtimes: ["codex", "claude"] })).installationAction, "current");
+  await assert.rejects(initializeOrResumeProject({ root, pluginRoot, runtimes: ["codex"] }), (error) => {
+    assert.equal(error.code, "PROJECT_RUNTIME_MISMATCH");
+    assert.match(error.message, /--add-runtime <host>, MCP add_runtime/);
+    return true;
+  });
+});
+
+test("a Project that got a Host can move; a moved Project keeps the record that proves its identity", async (t) => {
+  const base = fs.realpathSync(fs.mkdtempSync(path.join(pluginRoot, ".qa-host-move-")));
+  t.after(() => fs.rmSync(base, { recursive: true, force: true }));
+  const at = (name) => path.join(base, name);
+  fs.mkdirSync(at("one"));
+  initializeProject({ root: at("one"), pluginRoot, runtimes: ["codex"], writeRootInstructionFiles: false });
+  await add(at("one"), "claude");
+  fs.renameSync(at("one"), at("two"));
+  const moved = await initializeOrResumeProject({ root: at("two"), pluginRoot });
+  assert.deepEqual([moved.status, moved.projectLocation.status, moved.project.runtimes], ["core_ready", "relocated", ["claude", "codex"]]);
+  // Its earlier records name the same Hosts, so a change would make it unreadable: refused before any write.
+  const before = files(at("two"));
+  for (const options of [{ addRuntime: "opencode" }, { writeRootInstructionFiles: true }]) {
+    await assert.rejects(initializeOrResumeProject({ root: at("two"), pluginRoot, ...options }), { code: "PROJECT_LOCATION_RECORD_FIXED" });
+    assert.deepEqual(changed(before, files(at("two"))), []);
+  }
+  assert.equal((await inspectProjectExperience({ root: at("two") })).status, "core_ready");
+});
+
+test("a refused or failed addition changes nothing", async (t) => {
+  const root = project(t, ["codex"]),
+    unchanged = async (run, expected) => {
+      const before = files(root);
+      await assert.rejects(run, expected);
+      assert.deepEqual(changed(before, files(root)), []);
+    };
+  for (const value of ["gemini", "claude,opencode", "", ["claude"], true]) await unchanged(() => add(root, value), { code: "UNSUPPORTED_RUNTIME" });
+  await unchanged(() => add(root, "claude", { runtimes: ["claude", "codex"] }), { code: "PROJECT_RUNTIME_MISMATCH" });
+  const empty = fs.realpathSync(fs.mkdtempSync(path.join(pluginRoot, ".qa-host-empty-")));
+  t.after(() => fs.rmSync(empty, { recursive: true, force: true }));
+  await assert.rejects(add(empty, "claude"), { code: "NOT_INITIALIZED" });
+  assert.deepEqual(fs.readdirSync(empty), []);
+  // The manifest cannot be written: what was written before it is taken back.
+  const write = fs.renameSync,
+    manifest = path.join(root, ".lode/generated/manifest.json");
+  let failed = false;
+  t.mock.method(fs, "renameSync", (from, to) => {
+    if (!failed && path.resolve(String(to)) === manifest) {
+      failed = true;
+      throw Object.assign(new Error("synthetic"), { code: "EIO" });
+    }
+    return write(from, to);
+  });
+  await unchanged(() => add(root, "claude"), { code: "EIO" });
+  t.mock.restoreAll();
+  assert(failed);
+  fs.appendFileSync(path.join(root, ".lode/generated/lode-instructions.md"), "x");
+  await unchanged(() => add(root, "claude"), { code: "PROJECT_NOT_READY" });
 });
