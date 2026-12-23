@@ -40,11 +40,15 @@ export function requireOperationSurface(name, surface = "ordinary", { workerBoun
 
 export function commandEntry(argv) {
   const managed = argv[0] === "managed-maintenance" || argv[0] === "managed";
-  return { surface: managed ? "managed-maintenance" : "ordinary", argv: joinedMemoryCommand(managed ? argv.slice(1) : argv) };
+  return { surface: managed ? "managed-maintenance" : "ordinary", argv: joinedCommand(managed ? argv.slice(1) : argv) };
 }
 
-// `memory list|add|remove <project>` is written as two words and registered as one.
-const MEMORY_COMMANDS = Object.freeze(["list", "add", "remove"]);
-function joinedMemoryCommand(argv) {
-  return argv[0] === "memory" && MEMORY_COMMANDS.includes(argv[1]) ? [`memory-${argv[1]}`, ...argv.slice(2)] : argv;
+// Commands written as two words and registered as one: `memory list <project>`.
+const TWO_WORD_COMMANDS = Object.freeze({
+  memory: Object.freeze(["list", "add", "remove"]),
+  decision: Object.freeze(["list", "raise", "presented", "answered", "coordinator-answered", "withdrawn", "waiting-work"]),
+});
+function joinedCommand(argv) {
+  const [first, second, ...rest] = argv;
+  return Object.hasOwn(TWO_WORD_COMMANDS, first ?? "") && TWO_WORD_COMMANDS[first].includes(second) ? [`${first}-${second}`, ...rest] : argv;
 }

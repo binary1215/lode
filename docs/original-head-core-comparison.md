@@ -2,7 +2,7 @@
 
 Compared: 2026-12-22.
 
-- Lode: version 0.3.0-beta.145. The Lode values were measured on 2026-12-23, on
+- Lode: version 0.3.0-beta.146. The Lode values were measured on 2026-12-23, on
   the code of this version before it was released.
 - Original: [`Won6314/head-agent-core`](https://github.com/Won6314/head-agent-core),
   branch `context-0.11.0` at commit
@@ -93,7 +93,8 @@ out here; Lode's are in the rule surface audit.
 - **Decisions gathered for the user.** The original's manager conversation gathers
   questions and shows them on a live board. Lode has
   [written guidance](role-coordination.md#several-conversations-for-one-outcome)
-  for a coordinating conversation, but no board and no record of open questions.
+  for a coordinating conversation and keeps the open questions as
+  [records](user-decision-requests.md), but it has no live board.
 - **Antigravity.** The original supports it. Lode does not.
 
 ## What Lode added and why
@@ -120,7 +121,7 @@ out here; Lode's are in the rule surface audit.
   paragraph and moves procedure detail into Skills and references that are read
   on demand.
 - **Tool surface.** The original lists ten tools. Lode lists 23 by default;
-  discovery lists a catalog of 52, 19 of which are also in the default list.
+  discovery lists a catalog of 54, 19 of which are also in the default list.
 - **Hosts.** The original dropped OpenCode and added Antigravity. Lode supports
   Claude Code, Codex and OpenCode.
 - **Memory.** Both keep a small, bounded memory for a work session and for the

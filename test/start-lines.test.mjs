@@ -10,9 +10,11 @@ import { addMemory } from "../scripts/lib/session/bounded-memory.mjs";
 import { inspectProject } from "../scripts/lib/session/lode-core.mjs";
 import { updateProjectDirection } from "../scripts/lib/session/project-direction.mjs";
 import { createSessionHostAdapter } from "../scripts/lib/session/session-host-adapter.mjs";
-import { startupProjection } from "../scripts/lib/session/session-host-context-projection.mjs";
+import { startDecisionRequests } from "../scripts/lib/session/decision-request-start.mjs";
+import { MAX_CONTEXT_CHARACTERS, startSessionId, startupProjection } from "../scripts/lib/session/session-host-context-projection.mjs";
 import { createLodeSession, withSessionRoute } from "../scripts/lib/session/session-routing.mjs";
 import { recordSessionWorkEvidence } from "../scripts/lib/session/session-work-context.mjs";
+import { raiseUserDecisionRequest } from "../scripts/lib/session/user-decision-requests.mjs";
 import { nothingSavedLine } from "../scripts/lib/session/start-lines.mjs";
 import { sessionStartContext, startMemoryOutput } from "../scripts/session-host-hook.mjs";
 
@@ -46,7 +48,10 @@ function project(t) {
       await hooks.dispose();
     }
   };
-  const context = async (runtime, id, env = environment) => startupProjection(await adapter(runtime, id, env).enter({ root }), root, runtime);
+  const context = async (runtime, id, env = environment) => {
+    const entry = await adapter(runtime, id, env).enter({ root });
+    return startupProjection(entry, root, runtime, undefined, { decisionRequests: startDecisionRequests({ root, sessionId: startSessionId(entry) }) });
+  };
   return { base, root, sessionId, environment, adapter, start, context, route: (run) => withSessionRoute(root, sessionId, run) };
 }
 async function eachStart(p, check) {
@@ -65,6 +70,8 @@ const state = (p, fields) => {
   fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file, "utf8")), ...fields }));
 };
 const saved = {
+  "an open question for the user": (p) => p.route(() => raiseUserDecisionRequest({ root: p.root, input: { question: "Which one?" } })),
+  "a question folder that cannot be read": (p) => fs.writeFileSync(path.join(p.root, ".lode", "user-decisions"), "x"),
   "a Project memory item": (p) => addMemory({ root: p.root, scope: "project", text: "Use tabs", basis: "the user", environment: {} }),
   "a Session memory item": (p) => p.route(() => addMemory({ root: p.root, scope: "session", text: "Use tabs", basis: "the user", environment: {} })),
   "a work record": (p) => p.route(() => recordSessionWorkEvidence({ root: p.root, input: { summary: "Looked at the parser" } })),
@@ -114,4 +121,22 @@ test("two state-root names for different folders are said in one sentence before
   });
   const event = { hook_event_name: "SessionStart", source: "startup", cwd: p.root, session_id: "bound" };
   assert.equal(await startMemoryOutput({ event, environment: differ }), null, "the memory command stays silent");
+});
+
+test("one empty Session with an open question gets the question on every Host, never the plain sentence", async (t) => {
+  const p = project(t),
+    differ = { ...p.environment, HEAD_AGENT_OPERATIONAL_STATE_ROOT: path.join(p.base, "another-state") };
+  await eachStart(p, async (runtime, id, label) => assert.equal(await p.start(runtime, id), nothingSavedLine(), label));
+  const { request } = p.route(() => raiseUserDecisionRequest({ root: p.root, input: { question: "Keep the old format?" } }));
+  await eachStart(p, async (runtime, id, label) => {
+    const { decisionRequests } = JSON.parse(await p.start(runtime, id));
+    assert.equal(decisionRequests.waiting.count, 1, label);
+    assert.deepEqual(decisionRequests.waiting.ids, id === "bound" ? [request.requestId] : undefined, label);
+    // Together with the state-root sentence, inside the Host's one limit.
+    const text = await p.start(runtime, id, differ),
+      end = text.indexOf("\n");
+    assert.match(text.slice(0, end), /name different folders/, label);
+    assert.equal(JSON.parse(text.slice(end + 1)).decisionRequests.waiting.count, 1, label);
+    assert(text.length <= MAX_CONTEXT_CHARACTERS[runtime], label);
+  });
 });

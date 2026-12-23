@@ -58,6 +58,7 @@
 - [Session 작업 맥락과 Host 연속성](session-work-context.md)
 - [같은 프로젝트 대화 메시지](conversation-messaging.md)
 - [일반 Host 위임과 선택적 연결](role-coordination.md)
+- [사용자 결정 요청](user-decision-requests.md)
 - [공급자 중립 bounded worker launch wave](bounded-worker-wave.md)
 - [Worker 컨텍스트와 Lode 통합](worker-context-integration.md)
 - [선택적 provider-neutral Worker Admission](worker-admission.md)
@@ -135,16 +136,16 @@ worker는 `requires-session-or-run-authorization`으로 표시됩니다. 일반 
 않습니다. `profile`은 한 번의 초기화·재개 범위를 선택하는 값이며 숨은 프로젝트
 모드가 아닙니다.
 
-아직 저장된 것이 없는 상태에서 대화를 시작하면 Lode는 빈 맥락 대신 한 문장만 전달합니다.
-`LODE_AGENT_OPERATIONAL_STATE_ROOT`와 옛 이름 `HEAD_AGENT_OPERATIONAL_STATE_ROOT`가 서로
-다른 폴더를 가리키면 Lode는 메모리와 그 대화의 상태를 읽지 않으며, 시작할 때 그 사실과
-지울 이름을 알려 줍니다.
-
 CLI `resume`은 있는 Project를 재개할 뿐 아무것도 만들지 않습니다. `.lode`가 없는
 폴더에서는 거절하고 `init`을 알려 줍니다. `init`과 MCP 도구
 `lode_project_initialize_or_resume`은 여전히 Project를 만듭니다. 명령이 읽지 않는
 CLI 옵션이나 도구 스키마에 없는 MCP 인자는 그 이름과, 가까운 것이 있으면 맞는
 철자를 적어 거절하고 아무것도 실행하지 않습니다.
+
+아직 저장된 것이 없는 상태에서 대화를 시작하면 Lode는 빈 맥락 대신 한 문장만 전달합니다.
+`LODE_AGENT_OPERATIONAL_STATE_ROOT`와 옛 이름 `HEAD_AGENT_OPERATIONAL_STATE_ROOT`가 서로
+다른 폴더를 가리키면 Lode는 메모리와 그 대화의 상태를 읽지 않으며, 시작할 때 그 사실과
+지울 이름을 알려 줍니다.
 
 최상위 상태는 `core_ready`, `product_evidence_required`, `product_review_required`,
 `product_ready`, `product_refresh_required`, `core_drifted` 중 하나입니다. 세부 온보딩

@@ -4,7 +4,7 @@ import { readProjectDirection } from "../session/project-direction.mjs";
 import { createContextSourceReader } from "../session/context-source-reader.mjs";
 import { compareExactSourceVersions } from "../session/context-source-delta.mjs";
 import { queryProjectGraph } from "./project-graph.mjs";
-import { readSessionWorkTodos } from "../session/session-work-todo.mjs";
+import { readSessionWorkTodos, sessionTodoReader } from "../session/session-work-todo.mjs";
 import { sha256Hex } from "../core/digest.mjs";
 import { canonicalValue as canonical } from "../core/canonical-json.mjs";
 
@@ -24,7 +24,7 @@ const quote = (value) =>
     .split("\n")
     .map((line) => `> ${line}`)
     .join("\n");
-const code = (text) => {
+export const fencedText = (text) => {
   const fence = "`".repeat(Math.max(3, ...[...text.matchAll(/`+/g)].map((match) => match[0].length + 1)));
   return `${fence}text\n${text}\n${fence}`;
 };
@@ -302,6 +302,19 @@ export async function readWorkDocumentBasis({
   };
 }
 
+// A logical Session as the page of questions names it. One that cannot be read
+// has no purpose text; it never stops the page.
+export function readDocumentSession({ root, storage, sessionId }) {
+  try {
+    const owner = readSessionWorkEvidenceOwner({ root, sessionId, storage });
+    return { purpose: owner.state.purpose || null, todos: (options) => sessionTodoReader(owner, options) };
+  } catch (error) {
+    const reasonCode = error.code || "SESSION_READ_UNAVAILABLE",
+      todo = reasonCode === "SESSION_NOT_FOUND" ? { status: "not-found" } : { status: "unreadable", reasonCode };
+    return { purpose: null, todos: () => () => todo };
+  }
+}
+
 const statusWords = {
   pending: "아직 진행할 작업",
   partial: "일부 진행했고 남은 작업이 있음",
@@ -379,7 +392,7 @@ export const readableText = (value) =>
     .replace(/([\\`*_[\]#!|])/g, "\\$1")
     .trim();
 const item = (value) => `- ${readableText(value).split("\n").join("\n  ")}`;
-const humanStatus = {
+export const humanTodoStatus = {
   pending: "할 일",
   partial: "진행 중",
   waiting: "기다리는 중",
@@ -392,7 +405,7 @@ export const recordedTime = (value) => {
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? "시각 미확인" : `${date.toISOString().slice(0, 16).replace("T", " ")} UTC`;
 };
-const oneLine = (value, cap = 80) => {
+export const oneLine = (value, cap = 80) => {
   const text = String(value).replace(/\s+/g, " ").trim();
   const chars = [...text];
   return chars.length > cap ? chars.slice(0, cap).join("") + "…" : text;
@@ -409,7 +422,7 @@ export function workDocumentStatus(basis) {
   const detail = todo && status !== "completed" ? todo.reason || todo.progress || null : null;
   return {
     status,
-    word: status ? humanStatus[status] || "확인 필요" : "기록됨",
+    word: status ? humanTodoStatus[status] || "확인 필요" : "기록됨",
     detail: detail ? oneLine(detail) : null,
     recordedAt: latest?.recordedAt || null,
   };
@@ -489,7 +502,7 @@ function agentBody(basis) {
       // The existing comparison already bounds excerpt regions and states omissions.
       for (const region of comparison.diff.regions)
         for (const side of ["before", "after"])
-          sections.push(`${side === "before" ? "변경 전" : "변경 후"} · ${region[side].startLine}–${region[side].endLine}행`, code(region[side].text));
+          sections.push(`${side === "before" ? "변경 전" : "변경 후"} · ${region[side].startLine}–${region[side].endLine}행`, fencedText(region[side].text));
       sections.push(
         `생략한 구간: ${comparison.diff.coverage.omittedRegionCount}. 전/후 생략 행: ${comparison.diff.coverage.before.omittedLines}/${comparison.diff.coverage.after.omittedLines}. 최소·의미적 diff 판정은 하지 않습니다.`,
       );
@@ -506,7 +519,7 @@ function agentBody(basis) {
             `현재 원문 조회: ${availability(quotation.primaryReferenceFailure)}${quotation.status === "exact-byte-quotation" ? "; 인용은 별도로 확인한 보존 바이트에서 읽었습니다." : ""}`,
           ]
         : []),
-      ...(quotation.status === "unavailable" ? [] : [code(quotation.text)]),
+      ...(quotation.status === "unavailable" ? [] : [fencedText(quotation.text)]),
     );
   if (basis.graph.status !== "not-selected") {
     const endpoint = (id) => {

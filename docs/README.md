@@ -59,6 +59,7 @@ work logs are intentionally excluded from the distribution and are not runtime a
 - [Session work context and Host continuity](session-work-context.md)
 - [Same-project conversation messaging](conversation-messaging.md)
 - [Ordinary Host delegation and optional attachment](role-coordination.md)
+- [User decision requests](user-decision-requests.md)
 - [Provider-neutral bounded worker launch waves](bounded-worker-wave.md)
 - [Worker context and Lode integration](worker-context-integration.md)
 - [Optional provider-neutral worker admission](worker-admission.md)
@@ -140,17 +141,17 @@ projection: reading it never activates Product, creates a Run, grants authority,
 or repairs drift. `profile` remains a choice for one initialize/resume operation,
 not a hidden project mode.
 
-A conversation that starts before anything was saved gets one plain sentence from
-Lode instead of an empty context. When `LODE_AGENT_OPERATIONAL_STATE_ROOT` and its
-older name `HEAD_AGENT_OPERATIONAL_STATE_ROOT` name different folders, Lode reads
-neither memory nor its state for the conversation, and the start says so and which
-name to remove.
-
 The CLI `resume` resumes an existing Project and creates nothing: on a folder
 with no `.lode` it refuses and points to `init`. `init` and the MCP tool
 `lode_project_initialize_or_resume` still create a Project. A CLI option a
 command does not read, or an MCP argument outside the tool's schema, is refused
 with its name and, when one is close, the valid spelling; nothing runs.
+
+A conversation that starts before anything was saved gets one plain sentence from
+Lode instead of an empty context. When `LODE_AGENT_OPERATIONAL_STATE_ROOT` and its
+older name `HEAD_AGENT_OPERATIONAL_STATE_ROOT` name different folders, Lode reads
+neither memory nor its state for the conversation, and the start says so and which
+name to remove.
 
 Top-level status is one of `core_ready`,
 `product_evidence_required`, `product_review_required`, `product_ready`,

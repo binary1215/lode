@@ -82,6 +82,10 @@ independent authorized work. Retained storage formats:
   only when every Session needs it. Remove or rewrite an item that is wrong, stale
   or changed by the user. No secrets, and never a protected decision taken from
   memory. See [Session work context](../../docs/session-work-context.md).
+- A question for the user that must outlive this conversation, or that goes to
+  another one: record it with `lode_user_decision_update`. Recording is not
+  asking; the user sees it when a conversation presents it or a view is opened. See
+  [recording a question](references/runtime-composition.md#recording-a-question-for-the-user).
 - `lode_session_list` previews Sessions read-only; inspect partial/error coverage
   before concluding there is no unfinished work. See
   [existing work](references/project-discovery.md#existing-work-and-recorded-conclusions).

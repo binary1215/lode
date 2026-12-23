@@ -160,7 +160,9 @@ product success.
   exception exists, which names its owner, reason, operation and next action.
   `userDecisionRequired` means a real protected decision; `headActionRequired`
   means Lode acts. Neither blocks ordinary work, and the Attention and
-  presentation projections create no queue, authority or decision. An optional
+  presentation projections create no queue, authority or decision. A
+  [decision request](runtime-composition.md#recording-a-question-for-the-user) is
+  a record a conversation wrote on purpose, not a queue Lode infers. An optional
   Product review (`when-product-governance-is-in-scope`) is a notice; the
   explicit Product operation presents its own review card.
 - **Metric comparisons:** lead with the number, then the collection conditions

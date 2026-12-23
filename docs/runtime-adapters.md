@@ -472,8 +472,9 @@ optional native-backend limits, not new gates on normal fresh proposals.
 selected seed bytes, not an existing Lode/provider session, caller proof or
 arbitrary rollout path. The fixed constructor
 `createCodexNativePrefixProposalTransport` creates its own legacy source on the
-same owned connection. Goals and model-callable tools are disabled at process
-start. One seed turn acknowledges the selected context; its direct terminal items
+same owned connection. The unchanged fresh recipe turns features and settings off
+at process start, goals among them; what that does and does not establish is
+described below for that recipe. One seed turn acknowledges the selected context; its direct terminal items
 must match the source history. An ephemeral fork must return that exact prefix,
 then exactly one explicit child turn proposes a patch. It never requests deferred
 goal continuation, child history or child goal state.
@@ -548,9 +549,20 @@ startup configuration and selected Codex-home instruction digests. Existing home
 instructions are included only within the approved input scope, using their exact
 bytes and the provider's first-nonempty precedence; they are not silently dropped
 or automatically approved. Changed active instructions require a newly selected
-basis. The recipe disables model-callable tools, delegation, hooks, plugins,
-skills, MCP and web access, closes inherited registrations explicitly and rejects
-unselected instructions or a custom provider endpoint. Provider-owned fixed
+basis. The recipe switches off a fixed list of Codex features, among them the shell
+tool, image tools, delegation, hooks, plugins, apps, memories and goals; it sets
+web search to `disabled` and turns off skills and every inherited MCP
+registration by name. Lode reads the effective configuration back before any turn
+and refuses a difference, unselected instructions or a custom provider endpoint.
+
+**This does not establish which tools the model is offered.** Codex and the
+provider decide that, and it can depend on model information the provider sends,
+not only on this recipe. During a turn Lode allows items of the types
+`userMessage`, `agentMessage` and `reasoning`. When it sees an item of any
+other type, it stops the turn and takes no proposal from it. It denies action
+requests from the server. A tool use that Codex does not report as such an item or
+request is not seen by this check. The thread is started read-only and without
+network access for commands. Provider-owned fixed
 authentication/settings network operations remain separate P5 substrate, not
 model-callable network access or permission to expose credentials/task data.
 This process-scoped recipe does not edit account credentials or saved settings.
