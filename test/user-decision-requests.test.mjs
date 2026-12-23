@@ -184,7 +184,10 @@ test("each kind of record is accepted only from the Sessions it belongs to", (t)
   who("USER_DECISION_SUPERSEDES_OPEN", () => p.raise({ question: "Again?", supersedes: own.requestId }));
   const next = p.raise({ question: "Again?", supersedes: closed.requestId }).request;
   assert.equal(next.state, "open");
-  assert.throws(() => p.raise({ question: "And again?", supersedes: closed.requestId }), refused("USER_DECISION_ALREADY_REPLACED", new RegExp(next.requestId)));
+  assert.throws(
+    () => p.raise({ question: "And again?", supersedes: closed.requestId }),
+    refused("USER_DECISION_ALREADY_REPLACED", new RegExp(`${next.requestId}. Continue there; once that one is closed`)),
+  );
   // No refusal of a recorder names a Session.
   assert.throws(
     () => p.revise(p.other, p.one(own.requestId), "answered", words),
@@ -204,6 +207,7 @@ test("a question asked again after it was settled is refused, not answered with 
     () => p.raise(input),
     (error) =>
       refused("USER_DECISION_ASKED_BEFORE", new RegExp(`earlier occasion, ${request.requestId}, has the state "answered"`))(error) &&
+      error.requestId === request.requestId &&
       !error.message.includes("this once"),
   );
   assert.deepEqual(snapshot(path.join(p.root, ".lode/user-decisions")), before);
