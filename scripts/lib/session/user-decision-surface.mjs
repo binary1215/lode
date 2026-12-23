@@ -137,6 +137,30 @@ function view(item, session, { history = false } = {}) {
   };
 }
 
+// How much of the requests one list carries, in characters of their JSON. The first
+// is always whole; each further one is whole, or named and left out. The text form
+// repeats the same requests, so the whole answer is about twice this.
+export const USER_DECISION_LIST_CHARACTERS = 64 * 1024;
+function boundedList(requests) {
+  const shown = [],
+    leftOut = [];
+  let used = 0;
+  for (const request of requests) {
+    const size = JSON.stringify(request).length;
+    if (shown.length && used + size > USER_DECISION_LIST_CHARACTERS) leftOut.push({ requestId: request.requestId, state: request.state });
+    else {
+      shown.push(request);
+      used += size;
+    }
+  }
+  return {
+    requests: shown,
+    leftOut: leftOut.length
+      ? { limitCharacters: USER_DECISION_LIST_CHARACTERS, readAloneWith: { name: "lode_user_decision_list", argument: "request_id" }, requests: leftOut }
+      : null,
+  };
+}
+
 export function listUserDecisions({ root, request_id = null, closed = false, to = null, raised_by = null, limit = 20, after = null }) {
   const { requests, unreadable, ...rest } = readUserDecisionRequests({
     root,
@@ -153,7 +177,7 @@ export function listUserDecisions({ root, request_id = null, closed = false, to 
   return {
     ...rest,
     readAt: new Date().toISOString(),
-    requests: requests.map((item) => view(item, session, { history: Boolean(request_id) })),
+    ...boundedList(requests.map((item) => view(item, session, { history: Boolean(request_id) }))),
     // One that a later request replaced is closed, like a readable one.
     unreadable: unreadable.filter((item) => closed || request_id || item.state !== "replaced"),
   };

@@ -1711,7 +1711,7 @@ function formatUserDecision(value) {
   if (value?.status === "session_selection_unresolved") return formatUnavailableSession(value);
   if (value?.request)
     return `${value.persisted ? DECISION_RECORDED[value.action] : "This record already existed; nothing was written."}\n${formatDecisionRequest(value.request, value.readAt, "-")}`;
-  const { requests, unreadable, strayFiles, counts, next } = value;
+  const { requests, leftOut, unreadable, strayFiles, counts, next } = value;
   const shown = requests.length < counts.matching ? ` This page shows ${requests.length} of ${counts.matching} matching requests.` : "";
   if (value.folderProblem)
     return `The recorded questions cannot be read, so it is not known whether one is waiting: ${inertTerminalText(value.folderProblem.path)} (${value.folderProblem.reasonCode}): ${inertTerminalText(value.folderProblem.reason)}\n`;
@@ -1720,6 +1720,8 @@ function formatUserDecision(value) {
     : "No question is waiting for the user's decision in this Project.";
   let text = `${counts.open ? `Questions waiting for the user's decision in this Project: ${counts.open}.` : none}${shown}\n`;
   for (const [index, request] of requests.entries()) text += formatDecisionRequest(request, value.readAt, `${index + 1}.`);
+  if (leftOut)
+    text += `Left out because this answer would be too long (${leftOut.requests.length}). Read each alone with request_id, on the command line --request:\n${leftOut.requests.map(({ requestId, state }) => `   ${requestId}: ${DECISION_STATES[state] ?? state}\n`).join("")}`;
   for (const item of unreadable)
     text += `${[`Cannot be read: ${inertTerminalText(item.file ?? item.path)} (${item.reasonCode}): ${inertTerminalText(item.reason)}`, ...replacedLines(item)].join("\n")}\n`;
   for (const { path: stray } of strayFiles) text += `Not a request, left alone: ${inertTerminalText(stray)}\n`;

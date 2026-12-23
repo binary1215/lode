@@ -114,6 +114,8 @@ conveyed them, which one and when.
 
 - **Ask for it.** "Which questions are waiting for me?" A conversation reads them
   with `lode_user_decision_list`.
+  A long list leaves whole requests out and names them; asked for alone, each is
+  shown in full.
 - **When a conversation starts**, it is told how many requests concern it, not
   what they ask.
 - **In the [Graph Explorer](graph-explorer.md)**, on the status tab. The page is a

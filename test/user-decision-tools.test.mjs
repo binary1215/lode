@@ -457,6 +457,31 @@ test("when the whole folder cannot be read, the list does not say that nothing w
   assert.match(listed.text, /^The recorded questions cannot be read, so it is not known whether one is waiting: /);
 });
 
+test("a long list keeps each request whole or names it as left out, and one read alone is whole", async (t) => {
+  const p = project(t);
+  const words = (mark) => mark.repeat(16000);
+  const long = [];
+  for (const mark of ["a", "b", "c", "d", "e"]) long.push(await p.next(await p.raise({ question: `Long ${mark}?` }), "answered", { user_words: words(mark) }));
+  await p.raise({ question: "Short?" });
+  const listed = await p.call(LIST, { closed: true });
+  assert.ok(JSON.stringify(listed.requests).length < listed.leftOut.limitCharacters + 100);
+  assert.deepEqual(
+    listed.requests.map((request) => request.question),
+    ["Long a?", "Long b?", "Long c?", "Short?"],
+  );
+  for (const [index, mark] of ["a", "b", "c"].entries()) assert.equal(listed.requests[index].answer.userWords, words(mark));
+  assert.deepEqual(
+    listed.leftOut.requests,
+    long.slice(3).map(({ request }) => ({ requestId: request.requestId, state: "answered" })),
+  );
+  assert.equal(listed.counts.matching, 6);
+  assert.match(listed.text, /This page shows 4 of 6 matching requests/);
+  assert.match(listed.text, /Left out because this answer would be too long \(2\)\. Read each alone with request_id/);
+  const alone = await p.call(LIST, { [listed.leftOut.readAloneWith.argument]: listed.leftOut.requests[1].requestId });
+  assert.deepEqual([alone.requests[0].answer.userWords, alone.leftOut], [words("e"), null]);
+  assert.equal((await p.call(LIST, {})).leftOut, null);
+});
+
 test("a closed protected request says that its record decides nothing", async (t) => {
   const p = project(t);
   const { text } = await p.next(await p.raise({ decision_class: "protected" }), "answered", { user_words: "Yes" });

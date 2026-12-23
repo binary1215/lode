@@ -2792,7 +2792,7 @@ export const OPERATIONS = Object.freeze([
     tool: {
       name: "lode_user_decision_list",
       description:
-        "Read the questions of this Project that wait for the user's decision, oldest first: the question, who raised it, its state, the to-dos that wait with their current status, and the id the next update has to follow. closed: true adds the closed ones; an answered request shows the user's words in full. Needs no Session. A request that cannot be read is named and does not stop the others. Reading asks nobody and approves nothing.",
+        "Read the questions of this Project that wait for the user's decision, oldest first: the question, who raised it, its state, the to-dos that wait with their current status, and the id the next update has to follow. closed: true adds the closed ones; an answered request shows the user's words in full. A long list names the requests it leaves out under leftOut; read each alone with request_id, which is always whole. Needs no Session. A request that cannot be read is named and does not stop the others. Reading asks nobody and approves nothing.",
       inputSchema: {
         type: "object",
         properties: {
