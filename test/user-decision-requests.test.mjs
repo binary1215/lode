@@ -205,6 +205,19 @@ test("each kind of record is accepted only from the Sessions it belongs to", (t)
     () => p.raise({ question: "And again?", supersedes: closed.requestId }),
     refused("USER_DECISION_ALREADY_REPLACED", new RegExp(`${next.requestId}. Continue there; once that one is closed`)),
   );
+  // Two requests can replace one after an import; here the first is out of the way for a moment.
+  fs.renameSync(p.folder(next), path.join(p.root, "aside"));
+  const second = p.raise({ question: "Again, differently?", supersedes: closed.requestId }).request;
+  fs.renameSync(path.join(p.root, "aside"), p.folder(next));
+  assert.throws(
+    () => p.raise({ question: "And again?", supersedes: closed.requestId }),
+    (error) => {
+      assert.equal(error.code, "USER_DECISION_ALREADY_REPLACED");
+      for (const { requestId } of [next, second]) assert(error.message.includes(requestId));
+      assert.match(error.message, /Continue there; once they are closed, supersede one of them instead\.$/);
+      return true;
+    },
+  );
   // No refusal of a recorder names a Session.
   assert.throws(
     () => p.revise(p.other, p.one(own.requestId), "answered", words),
@@ -346,6 +359,7 @@ test("the record index answers what reading every work record answers, and only 
   p.save({ todos: [todo("todo-b")] });
   p.save({ todos: [todo("todo-b", { task: "Do it the other way" })] });
   const ids = ["todo-a", "todo-b", "todo-none"],
+    { request: early } = p.raise({ question: "First?", waitingWork: [{ todoId: "todo-b" }, { todoId: "todo-a" }] }),
     { request } = p.raise({ question: "Go?", waitingWork: ids.map((todoId) => ({ todoId })) }),
     folder = path.dirname(last.file),
     index = path.join(p.root, ".lode/graph-discovery/index.json"),
@@ -444,6 +458,15 @@ test("the record index answers what reading every work record answers, and only 
   const [older_] = look().waitingWork;
   assert.deepEqual([older_.task, older_.mayBeOlder], ["Do todo-a", true]);
   assert.deepEqual(older_, readAll().waitingWork[0]);
+  // To-dos asked before that one get the answer of the same reading, in one request or over several.
+  for (const options of [{ requestId: early.requestId }, {}]) {
+    const answers = () => p.list(options).requests.map(({ waitingWork }) => waitingWork),
+      withIndex = answers();
+    assert.deepEqual([withIndex[0][0].todoId, withIndex[0][0].mayBeOlder], ["todo-b", true]);
+    fs.renameSync(index, `${index}.aside`);
+    assert.deepEqual(withIndex, answers());
+    fs.renameSync(`${index}.aside`, index);
+  }
   assert.throws(() => p.list({ todoRecordLimit: -1 }), { code: "USER_DECISION_INPUT_INVALID" });
 });
 
