@@ -192,12 +192,14 @@ export function javascriptFacts(text, masked, sites) {
     const initializer = masked.slice(match.index + match[0].length, match.index + match[0].length + 200);
     if (/^\s*(?:async\b\s*)?(?:function\b|\([^)]*\)\s*=>|[A-Za-z_$][\w$]*\s*=>)/.test(initializer)) continue;
     if (/^\s*(?:require\s*\(|await\s+import\s*\()/.test(initializer)) continue;
+    const valueAt = match.index + match[0].length;
+    const endIndex = statementEnd(masked, match.index, depth);
     values.push({
       name: match[1],
       startIndex: match.index,
-      endIndex: statementEnd(masked, match.index, depth),
+      endIndex,
       // A const that is a literal or an instance is never a function.
-      data: /\bconst\s/.test(match[0]) && !mayHoldFunction(text, masked, match.index + match[0].length, false),
+      data: /\bconst\s/.test(match[0]) && !mayHoldFunction(text, masked, valueAt, false) && !choosesOrReads(masked, pairs, valueAt, endIndex),
     });
   }
   // Exports: "export { a, b as c } from", "export * from", and a local list.
@@ -250,6 +252,22 @@ function mayHoldFunction(text, masked, index, typed) {
   const word = IDENTIFIER.exec(masked)?.[0];
   if (!word || NOT_CALLABLE_WORDS.has(word) || (typed && TYPE_WORDS.has(word))) return false;
   return word !== "new" || /^new\s+(?:Proxy|Function)\b/.test(masked.slice(start, start + 40));
+}
+
+// Whether a value that starts like a literal can still be something else: a
+// choice ("!flag ? a : b", "null ?? a") or a member of the literal
+// ("{ run }.run", "new Map(x).get(y)"). Brackets are passed over whole.
+function choosesOrReads(masked, partners, index, end) {
+  let closed = false;
+  for (; index < end; index += 1) {
+    const character = masked[index];
+    if (isBlank(character)) continue;
+    if (character === "?" || (character === "|" && masked[index + 1] === "|") || (character === "&" && masked[index + 1] === "&")) return true;
+    if (closed && (character === "." || character === "[" || character === "(")) return true;
+    closed = partners[index] > index;
+    if (closed) index = partners[index];
+  }
+  return false;
 }
 
 // Names of the standard methods of strings, arrays, maps, sets, promises,
@@ -324,7 +342,8 @@ function addHeldMemberNames(text, masked, language, classOpens, addName, held) {
     else if (character === ")" || character === "]" || character === "}") stack.pop();
     const inside = stack[stack.length - 1] ?? null;
     if (inside === "class" && index >= fieldAt && (character === "{" || character === "}" || character === ";" || character === "\n")) {
-      fieldAt = next(index + 1);
+      // Any white space, a no-break space too.
+      for (fieldAt = index + 1; fieldAt < masked.length && /\s/.test(masked[fieldAt]);) fieldAt += 1;
       CLASS_FIELD.lastIndex = fieldAt;
       const field = CLASS_FIELD.exec(masked);
       if (field) add(field[1], CLASS_FIELD.lastIndex);

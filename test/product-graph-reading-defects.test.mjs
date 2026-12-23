@@ -128,6 +128,9 @@ test("a standard method's name is the product's only when the member names somet
   const held = (value) => reason({ "a.js": lines(`const cells = ${value};`, "export const row = {};", "row.map = cells;") });
   for (const data of ["[1, 2]", "3", "'x'", "{ a: 1 }", "new Map()"]) assert.deepEqual(held(data), ["member-nowhere"], data);
   assert.deepEqual(held("pick()"), ["unknown-receiver"]);
+  // A value that only starts like a literal is none.
+  for (const value of ["!pick ? mapImpl : other", 'typeof x === "function" ? x : mapImpl', "null ?? mapImpl", "{ mapImpl }.mapImpl", "new Map(x).get(y)"])
+    assert.deepEqual(held(value), ["unknown-receiver"], value);
   // A wrapped function is not seen under such a name (a stated limit).
   assert.deepEqual(reason({ "a.js": declared + "export const api = {};\napi.map = memoize(mapImpl);\n" }), ["member-nowhere"]);
 });
@@ -163,11 +166,96 @@ test("a table in a string is read with its options; prose about one is not", (t)
   const inCode = (text) => tablesOf(build(t, { "a.js": lines(`export const SQL = ${JSON.stringify(text)};`) }));
   assert.deepEqual(inCode("CREATE TABLE a (x INT) ENGINE=InnoDB; CREATE TABLE b (z INT, w INT)"), ["a(x)", "b(w z)"]);
   assert.deepEqual(inCode("CREATE TABLE a (x INT); CREATE TABLE b (z INT, w INT)"), ["a(x)", "b(w z)"]);
-  for (const prose of ["fails when it exists", "with care", "using the tool", "comment on it"])
-    assert.deepEqual(inCode(`CREATE TABLE a (see above) ${prose}`), [], prose);
+  for (const prose of [
+    "fails when it exists",
+    "with care",
+    "using the tool",
+    "comment on it",
+    "AS SELECT twice",
+    "AS SELECT is not allowed here",
+    "engine fails",
+    "default charset is missing",
+    "partition by is not supported",
+    "tablespace is full",
+    "on commit fails",
+    "stored as text here",
+    "insert into it fails",
+  ])
+    assert.deepEqual(inCode(`cannot run CREATE TABLE a (id) ${prose}`), [], prose);
+  // Stated limits: a sentence whose words are a whole option or statement is
+  // read as one, and so is any with an end of a statement's bracket behind it.
+  assert.deepEqual(inCode("cannot run CREATE TABLE a (id) AS SELECT 1 twice"), ["a(id)"]);
+  assert.deepEqual(inCode("cannot run CREATE TABLE a (id) here (see above)"), ["a(id)"]);
 });
 
-test("whatever stands after a table's columns in a string, the table main read stays and the next one is read", (t) => {
+// How a CREATE TABLE was read before its options were: the columns run to the
+// first ")" that ends a statement. What this finds must always be found.
+const PLAIN_CREATE = /\bCREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?["`[]?([A-Za-z_]\w*)["`\]]?\s*\(([\s\S]*?)\)\s*(?:;|$|WITHOUT\b|STRICT\b)/gi;
+
+test("every table the plain pattern reads is still read, wherever quotes, escapes and comments stand", (t) => {
+  const texts = ["user's", "user\\'s id", "user''s", "see 1)", "a (b", "a; b", ");", 'say "x', "c:\\", "it\\'s ;)", "-- no", "# no", "/* no", ""];
+  const comments = ["-- user's", "-- see 1)", "-- old );", "# user's", "# see 1)", "# old );", "/* user's */", "/* old ); */", "/* a (b */"];
+  const places = {
+    "a column's comment": (name, text) => `CREATE TABLE ${name} (x INT COMMENT '${text}', y INT);`,
+    "a default": (name, text) => `CREATE TABLE ${name} (x TEXT DEFAULT '${text}', y TIMESTAMP(3) WITHOUT TIME ZONE);`,
+    "a default, unknown words behind": (name, text) => `CREATE TABLE ${name} (x TEXT DEFAULT '${text}', y INT) DISTRIBUTED RANDOMLY;`,
+    "the table's comment": (name, text) => `CREATE TABLE ${name} (x INT, y INT) COMMENT='${text}';`,
+    "the table's comment, in brackets behind": (name, text) => `CREATE TABLE ${name} (x INT, y INT) ENGINE=InnoDB COMMENT '${text}' UNION=(z);`,
+    "a comment between columns": (name, text, comment) => `CREATE TABLE ${name} (x INT ${comment}\n, y INT);`,
+    "a comment before the end": (name, text, comment) => `CREATE TABLE ${name} (x INT, y INT ${comment}\n);`,
+    "a comment behind the columns": (name, text, comment) => `CREATE TABLE ${name} (x INT, y INT) ${comment}\n;`,
+    "a comment behind the statement": (name, text, comment) => `CREATE TABLE ${name} (x INT, y INT); ${comment}\n`,
+  };
+  const cases = [];
+  for (const [place, statement] of Object.entries(places))
+    for (const text of place.startsWith("a comment ") ? comments : texts)
+      for (const [end, between] of [
+        ["'q'", "\n"],
+        ["'r)'", " "],
+      ]) {
+        const at = cases.length;
+        cases.push({
+          at,
+          place: `${place}: ${text}`,
+          sql: [statement(`a${at}`, text, text), `CREATE TABLE b${at} (z INT);`, `CREATE TABLE c${at} (w TEXT DEFAULT ${end});`].join(between),
+        });
+      }
+  const tables = (files) => {
+    const found = new Map();
+    for (const table of tablesOf(build(t, files))) found.set(table.split("(")[0], table);
+    return found;
+  };
+  const inFiles = tables(Object.fromEntries(cases.map((item) => [`${item.at}.sql`, item.sql])));
+  const inCode = tables({ "a.js": lines(...cases.map((item) => `export const S${item.at} = ${JSON.stringify(item.sql)};`)) });
+  // The plain pattern sees a code string as it is written.
+  const plain = (text) => [...text.matchAll(PLAIN_CREATE)].map((match) => match[1]);
+  const lost = [];
+  let read = 0;
+  for (const item of cases) {
+    for (const name of plain(item.sql)) if (++read && !inFiles.has(name)) lost.push(`${name} .sql ${item.place}`);
+    for (const name of plain(JSON.stringify(item.sql).slice(1, -1))) if (++read && !inCode.has(name)) lost.push(`${name} code ${item.place}`);
+  }
+  assert.deepEqual(lost, []);
+  assert.ok(read > cases.length * 2, String(read));
+  // And every one of the three tables, with its columns. A limit, as before:
+  // a "#" that hides ");" is read as code, since "#" is no comment in most SQL.
+  const wrong = [];
+  for (const item of cases)
+    for (const [where, found] of [
+      [".sql", inFiles],
+      ["code", inCode],
+    ])
+      for (const [name, columns] of [
+        ["a", item.place === "a comment between columns: # old );" ? "x" : "x y"],
+        ["b", "z"],
+        ["c", "w"],
+      ])
+        if (found.get(name + item.at) !== `${name}${item.at}(${columns})`)
+          wrong.push(`${where} ${name}${item.at} ${item.place} => ${found.get(name + item.at)} :: ${item.sql}`);
+  assert.deepEqual(wrong, []);
+});
+
+test("a table in a string is read whatever option or comment follows, and the next one too", (t) => {
   const inCode = (text) => tablesOf(build(t, { "a.js": lines(`export const SQL = ${JSON.stringify(text)};`) }));
   const second = "CREATE TABLE b (z INT, w INT)";
   for (const options of [
@@ -367,7 +455,7 @@ test("a key holding an arrow is a member whatever its types and parameters", () 
   );
 });
 
-test("what stands inside a parameter list or on the next line is no member", () => {
+test("what stands inside a parameter list or on the next line is read as no part of a member", () => {
   assert.deepEqual(symbols(lines("class C {", "  m(x, y = () => 1) {", "    return y;", "  }", "}"), "javascript"), ["C 1-5", "C.m 2-4"]);
   assert.deepEqual(
     symbols(lines("const api = {", "  m(a, cb: (x) => void) {", "    return cb;", "  },", "};")).filter((item) => item.startsWith("api.")),
@@ -375,7 +463,10 @@ test("what stands inside a parameter list or on the next line is no member", () 
   );
   assert.deepEqual(symbols(lines("class C {", "  a: string", "  b = () => 2", "}")), ["C 1-4", "C.b 3-3"]);
   assert.deepEqual(symbols(lines("class C {", "  a: string;", "  b = () => 2;", "}")), ["C 1-4", "C.b 3-3"]);
-  // Every way the next member can start, after every way the type can end.
+  // Every way the next member can start, after every way the type can end. The
+  // first member never takes the second's arrow. A limit, not the wanted
+  // result: a computed, quoted or decorated member holding an arrow is not read
+  // as one itself (null).
   for (const first of ["a", "a: string", "a?: string[]", "a: 'x'", `a: "it's"`, "a: 'x' | 'y'", "a: string // it's", "a: T<U> /* 'q */", "a: 1"])
     for (const [second, name] of [
       ["b = () => 2", "C.b 3-3"],
