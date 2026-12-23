@@ -3,7 +3,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
 import test from "node:test";
 import { initializeProject, inspectProject } from "../scripts/lib/head-core.mjs";
@@ -24,6 +24,7 @@ import {
   projectNativeObservations,
 } from "../scripts/lib/session/native-session-observations.mjs";
 import { probeClaudeProcesses } from "../scripts/lib/session/native-session-process.mjs";
+import { withLocalMutation } from "../scripts/lib/storage/project-mutation-lock.mjs";
 import { localContinuityCommand } from "./helpers/session-continuity-process.mjs";
 import {
   captureUserPrompt,
@@ -120,7 +121,7 @@ const laterThan = async (time) => {
   while (Date.now() <= Date.parse(time)) await new Promise((resolve) => setTimeout(resolve, 2));
 };
 
-test("last seen: a repeated event moves the time, adds no row and leaves the observation file as it is", async (t) => {
+test("last seen: a repeated event moves the time and the count, adds no row and leaves the observation file as it is", async (t) => {
   const f = fixture(t),
     see = (id) => f.store.observe({ root: f.root, caller, observation: observed(f.root, id) });
   await see("one");
@@ -130,12 +131,13 @@ test("last seen: a repeated event moves the time, adds no row and leaves the obs
     [one, two] = await shown(f);
   assert.equal(one.lastSeenAt, one.receivedAt);
   assert.equal(two.lastSeenAt, two.receivedAt);
+  assert.deepEqual([one.seenCount, two.seenCount], [1, 1]);
   await laterThan(two.receivedAt);
   assert.deepEqual(await see("one"), { retained: true, replay: true });
   const [repeated, untouched, ...rest] = await shown(f);
   assert.deepEqual(rest, []);
   assert.ok(Date.parse(repeated.lastSeenAt) > Date.parse(two.receivedAt));
-  assert.deepEqual({ ...repeated, lastSeenAt: one.lastSeenAt }, one);
+  assert.deepEqual({ ...repeated, lastSeenAt: one.lastSeenAt }, { ...one, seenCount: 2 });
   assert.deepEqual(untouched, two);
   assert.deepEqual(fs.readFileSync(files.snapshot), written);
 });
@@ -175,15 +177,31 @@ test("last seen: where the two files disagree the time is unknown and the observ
     });
     assert.deepEqual(
       await shown(f),
-      before.map((row, i) => (whole || i === 0 ? { ...row, lastSeenAt: "unknown" } : row)),
+      before.map((row, i) => (whole || i === 0 ? { ...row, lastSeenAt: "unknown", seenCount: "unknown" } : row)),
       name,
     );
-    // The next event of that kind gives the time back, for that row only.
+    // The next event of that kind gives the time back, for that row only. The
+    // count starts again, except where only the time was not usable.
     await f.store.observe({ root: f.root, caller, observation: observed(f.root, "one") });
     const [one, two] = await shown(f);
     assert.notEqual(one.lastSeenAt, "unknown", name);
+    assert.equal(one.seenCount, name.startsWith("a time") ? 2 : 1, name);
     assert.equal(two.lastSeenAt, whole ? "unknown" : before[1].lastSeenAt, name);
   }
+});
+
+test("last seen: an event with an id replaces its row and goes on counting; another event under the same key starts at one", async (t) => {
+  const f = fixture(t),
+    see = (name, eventId) => f.store.observe({ root: f.root, caller, observation: observed(f.root, "one", name), eventId });
+  await see("UserPromptSubmit", "event-1");
+  await see("UserPromptSubmit", "event-2");
+  assert.deepEqual(await see("UserPromptSubmit", "event-2"), { retained: true, replay: true });
+  const [prompt, ...others] = await shown(f);
+  assert.deepEqual(others, []);
+  assert.deepEqual([prompt.event, prompt.seenCount, prompt.lastSeenAt], ["UserPromptSubmit", 2, prompt.receivedAt]);
+  await see("Stop", "event-3");
+  const [stop] = await shown(f);
+  assert.deepEqual([stop.event, stop.seenCount], ["Stop", 1]);
 });
 
 test("last seen: a side file of a newer version is left as it is", async (t) => {
@@ -197,10 +215,10 @@ test("last seen: a side file of a newer version is left as it is", async (t) => 
   assert.deepEqual(await see("two"), { retained: true, replay: false });
   assert.equal(fs.readFileSync(lastSeen, "utf8"), newer);
   assert.deepEqual(
-    (await shown(f)).map((row) => [row.requestId, row.lastSeenAt]),
+    (await shown(f)).map((row) => [row.requestId, row.lastSeenAt, row.seenCount]),
     [
-      ["one", "unknown"],
-      ["two", "unknown"],
+      ["one", "unknown", "unknown"],
+      ["two", "unknown", "unknown"],
     ],
   );
 });
@@ -792,13 +810,14 @@ test("host-c: a clear that found no link leaves none for a later conversation of
   }
 });
 
-test("host-c: a start seen in another process keeps the waiting clear; an unseen start or any end elsewhere costs the link", async (t) => {
+test("host-c: a start seen in another process keeps the waiting clear; what else costs a rightful link is known", async (t) => {
   const elsewhere = async () => ({ ...clearInstance(), pid: 54321 }),
     cases = [
-      ["a new conversation", "SessionStart", { source: "startup" }, elsewhere, true],
-      ["a start after its own clear", "SessionStart", { source: "clear" }, elsewhere, true],
+      ["a new conversation elsewhere", "SessionStart", { source: "startup" }, elsewhere, true],
+      ["a start after a clear elsewhere", "SessionStart", { source: "clear" }, elsewhere, true],
       ["a start without a process identity", "SessionStart", { source: "startup" }, async () => null, false],
-      ["an end", "SessionEnd", { reason: "other" }, elsewhere, false],
+      ["an end elsewhere", "SessionEnd", { reason: "other" }, elsewhere, false],
+      ["the new conversation ends before its start Hook has linked it", "SessionEnd", { reason: "clear", session_id: "new-native" }, elsewhere, false],
     ];
   for (const [name, hook_event_name, fields, processObserver, kept] of cases) {
     const f = fixture(t),
@@ -810,6 +829,28 @@ test("host-c: a start seen in another process keeps the waiting clear; an unseen
     await runSessionHostHook(clearOptions(f, "new-native"));
     assert.equal(clearAdapter(f, "new-native").read({ root: f.root }).sessionId ?? null, kept ? chosen.sessionId : null, name);
   }
+});
+
+test("host-c: a record whose file is locked by another Hook stays as it is after a short wait", async (t) => {
+  const f = fixture(t),
+    chosen = createHeadSession({ root: f.root, purpose: "The locked record" });
+  select(clearAdapter(f, "old-native"), f.root, chosen.sessionId);
+  await runSessionHostHook(clearOptions(f, "old-native", true));
+  const file = hintFile(f),
+    record = fs.readFileSync(file, "utf8");
+  const end = () => {
+    const output = spawnSync(process.execPath, [path.join(pluginRoot, "scripts/session-host-hook.mjs"), "--runtime", "claude", "--observe-only"], {
+      env: { ...process.env, ...f.environment, CLAUDE_CONFIG_DIR: path.join(f.base, "synthetic-claude") },
+      input: JSON.stringify({ hook_event_name: "SessionEnd", reason: "other", cwd: f.root, session_id: "elsewhere" }),
+      encoding: "utf8",
+    });
+    assert.equal(output.status, 0, output.stderr);
+  };
+  withLocalMutation({ directory: path.join(path.dirname(file), "writer.lock"), timeoutMs: 0 }, end);
+  assert.equal(fs.readFileSync(file, "utf8"), record);
+  // The same end without the lock.
+  end();
+  assert.equal(JSON.parse(fs.readFileSync(file, "utf8")).rows[0].state, "ambiguous");
 });
 
 test("host-c: tampered/missing sources and oversized hint cache never replace explicit selection", async (t) => {

@@ -498,6 +498,9 @@ happens if the new conversation is itself cleared or closed before its start Hoo
 has finished. In the other direction a gap remains: if every Hook in between is
 stopped before this step, or cannot get the lock of the hint file within 200 ms,
 the hint can still wait its ten minutes and be used by a later conversation.
+For example: X is cleared, the start Hook of Y is stopped, Z is resumed and
+cleared and both of its Hooks are stopped too. The next conversation then gets
+the Session of X.
 
 The existing command Hook limits remain one second for SessionEnd and ten
 seconds for SessionStart. Optional clear observation/linkage shares an absolute

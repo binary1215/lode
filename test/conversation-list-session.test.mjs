@@ -12,8 +12,8 @@ import {
   registerOpenCodePresence,
 } from "../scripts/lib/session/conversation-messaging.mjs";
 import { createSessionHostAdapter } from "../scripts/lib/session/session-host-adapter.mjs";
-import { withSessionRoute } from "../scripts/lib/session/session-routing.mjs";
-import { recordSessionWorkEvidence } from "../scripts/lib/session/session-work-context.mjs";
+import { startSessionId } from "../scripts/lib/session/session-host-context-projection.mjs";
+import { nothingSavedLine } from "../scripts/lib/session/start-lines.mjs";
 import { createNativeSessionHostBridge } from "../scripts/lib/session/session-native-host.mjs";
 import { fixture, snapshot } from "./helpers/session-work-linkage-fixture.mjs";
 
@@ -45,16 +45,21 @@ function setup(t) {
     const identity = hookConversationIdentity(runtime, event(...ids));
     assert(registerConversationPresence({ root: f.root, identity, channel: { kind: `${runtime}-prompt` }, environment }), `${runtime} ${ids}`);
   };
-  // A start with nothing saved is one plain sentence that names no Session. Each
-  // Session holds a record here, so that every start names the one it resolved.
-  for (const sessionId of [defaultId, f.session.sessionId])
-    withSessionRoute(f.root, sessionId, () => recordSessionWorkEvidence({ root: f.root, input: { summary: `A record of ${sessionId}` } }));
+  // The Session that a start resolved, whatever form the start has: with nothing
+  // saved it is one plain sentence that names none. It comes from the entry that
+  // the start is made from, and a start that does name a Session has to agree.
+  const resolved = async (text, ...caller) => {
+    const sessionId = startSessionId(await adapter(...caller).enter({ root: f.root }));
+    if (text === nothingSavedLine()) assert.notEqual(sessionId, null, "only a selected Session can have nothing saved here");
+    else assert.equal(JSON.parse(text).logicalSessionId, sessionId);
+    return sessionId;
+  };
   const startSession = async (runtime, ...ids) => {
     const output = await sessionStartContext({ runtime, event: event(...ids), environment });
-    return output.hookSpecificOutput ? JSON.parse(output.hookSpecificOutput.additionalContext).logicalSessionId : undefined;
+    return output.hookSpecificOutput ? resolved(output.hookSpecificOutput.additionalContext, runtime, ...ids) : undefined;
   };
   const rows = () => Object.fromEntries(listProjectConversations({ root: f.root, environment }).conversations.map((row) => [row.address, row]));
-  return { ...f, environment, defaultId, adapter, bind, register, startSession, rows };
+  return { ...f, environment, defaultId, adapter, bind, register, resolved, startSession, rows };
 }
 const bindingFiles = (f) =>
   fs
@@ -143,7 +148,7 @@ test("OpenCode rows name the Session its request context resolves, for a main an
     for (const { id } of sessions) {
       const output = { system: [] };
       await hooks["experimental.chat.system.transform"]({ sessionID: id, model: {} }, output);
-      assert.equal(JSON.parse(output.system[0]).logicalSessionId, rows[`opencode:${id}`].session.sessionId, id);
+      assert.equal(await f.resolved(output.system[0], "opencode", id), rows[`opencode:${id}`].session.sessionId, id);
     }
   } finally {
     await hooks.dispose();

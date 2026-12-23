@@ -190,9 +190,10 @@ function readSnapshot(loc) {
   if (edges.length > 2 || new Set(edges.map((r) => r.observation.edge.relation)).size !== edges.length) fail();
   return state;
 }
-// When an event that is already recorded was last received. This has a file of
-// its own: a reader up to 0.3.0-beta.146 refuses the whole snapshot for one
-// unknown field or another version, and it does not open this file.
+// When a recorded event was last received and how often, counted from the first
+// time this file has an entry for it. It has a file of its own: a reader up to
+// 0.3.0-beta.146 refuses the whole snapshot for one unknown field or another
+// version, and it does not open this file.
 const lastSeenFile = (loc) => path.join(loc.directory, "last-seen.json");
 function readLastSeen(loc) {
   const { lastSeenDigest, ...body } = JSON.parse(safeFile(lastSeenFile(loc), NATIVE_OBSERVATION_LIMITS.bytes));
@@ -205,7 +206,9 @@ function readLastSeen(loc) {
     body.rows.length > NATIVE_OBSERVATION_LIMITS.slots ||
     body.rows.some(
       (r) =>
-        !keys(r, ["key", "sequence", "at"]) ||
+        !keys(r, ["key", "sequence", "at", "count"]) ||
+        !Number.isSafeInteger(r.count) ||
+        r.count < 1 ||
         !isDigest(r.key) ||
         !Number.isSafeInteger(r.sequence) ||
         typeof r.at !== "string" ||
@@ -228,6 +231,9 @@ function anotherLastSeenVersion(loc) {
 // another sequence. Entries of rows that are gone are dropped here. A failure
 // costs the time only, never the observation. A damaged file is replaced; one
 // that a newer version wrote is left as it is.
+//
+// `seen` holds the row this event was received for and the row that it repeats,
+// which has another sequence when an event with an id replaced it.
 function writeLastSeen(loc, snapshotRows, seen, revalidate) {
   try {
     let entries = [];
@@ -237,9 +243,10 @@ function writeLastSeen(loc, snapshotRows, seen, revalidate) {
       /* Missing or unreadable: the times that it held stay unknown. */
       if (anotherLastSeenVersion(loc)) return;
     }
+    const entryOf = (row) => row && entries.find((e) => e.key === row.key && e.sequence === row.sequence);
     const rows = snapshotRows.flatMap((row) => {
-      const at = seen.get(row.key) || entries.find((e) => e.key === row.key && e.sequence === row.sequence)?.at;
-      return at ? [{ key: row.key, sequence: row.sequence, at }] : [];
+      if (row.key !== seen.key) return entryOf(row) || [];
+      return { key: row.key, sequence: row.sequence, at: seen.at, count: (entryOf(seen.repeats)?.count || 0) + 1 };
     });
     const file = lastSeenFile(loc);
     if (fs.existsSync(file) && !fs.lstatSync(file).isFile()) return;
@@ -255,15 +262,15 @@ export function createNativeObservationStore({ environment = process.env } = {})
     read({ root, caller }) {
       return readSnapshot(location(root, caller, environment));
     },
-    // The time for each row of a snapshot that was read before, by row key. A row
-    // is left out when the two files do not agree on it.
+    // The time and count for each row of a snapshot that was read before, by row
+    // key. A row is left out when the two files do not agree on it.
     readLastSeen({ root, caller, snapshot }) {
       try {
         const entries = readLastSeen(location(root, caller, environment));
         return new Map(
           snapshot.rows.flatMap((row) => {
             const entry = entries.find((e) => e.key === row.key && e.sequence === row.sequence);
-            return entry && Date.parse(entry.at) >= Date.parse(row.receivedAt) ? [[row.key, entry.at]] : [];
+            return entry && Date.parse(entry.at) >= Date.parse(row.receivedAt) ? [[row.key, entry]] : [];
           }),
         );
       } catch {
@@ -323,9 +330,9 @@ export function createNativeObservationStore({ environment = process.env } = {})
           rows: [...(old?.rows || [])],
           replay: old?.replay || [],
         };
-        const seen = new Map();
+        let seen = null;
         const keepLastSeen = () => {
-          if (seen.size && (deadlineAt === null || Date.now() < deadlineAt)) writeLastSeen(loc, payload.rows, seen, () => location(root, caller, environment));
+          if (seen && (deadlineAt === null || Date.now() < deadlineAt)) writeLastSeen(loc, payload.rows, seen, () => location(root, caller, environment));
         };
         for (const candidate of [observation, ...additionalObservations]) {
           const key = slotKey(candidate),
@@ -336,8 +343,9 @@ export function createNativeObservationStore({ environment = process.env } = {})
           if (candidate.kind === "edge" && payload.rows.some((r) => r.observation.kind === "edge" && r.observation.edge.relation === candidate.edge.relation))
             continue;
           const receivedAt = new Date().toISOString();
-          if (candidate.kind === "event") seen.set(key, receivedAt);
-          if (existing && (candidate.kind === "edge" || json(existing.observation) === json(candidate)) && !eventId) continue;
+          const repeats = existing && json(existing.observation) === json(candidate);
+          if (candidate.kind === "event") seen = { key, at: receivedAt, repeats: repeats ? existing : null };
+          if (existing && (candidate.kind === "edge" || repeats) && !eventId) continue;
           payload.sequence++;
           if (!Number.isSafeInteger(payload.sequence)) fail();
           payload.rows = payload.rows.filter((r) => r.key !== key);
@@ -641,7 +649,8 @@ export async function projectNativeObservations({ root, caller, environment = pr
     .map(({ key, sequence, receivedAt, observation }) => ({
       receivedSequence: sequence,
       receivedAt,
-      lastSeenAt: lastSeen.get(key) || "unknown",
+      lastSeenAt: lastSeen.get(key)?.at ?? "unknown",
+      seenCount: lastSeen.get(key)?.count ?? "unknown",
       ...observation,
     }));
   if (caller.runtime === "claude" && observations.some((o) => o.instance)) {
