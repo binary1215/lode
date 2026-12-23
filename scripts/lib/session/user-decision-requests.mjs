@@ -8,7 +8,6 @@ import { withProjectMutation } from "../storage/project-mutation-lock.mjs";
 import { resolveProjectStorage } from "../storage/project-storage-format.mjs";
 import {
   assertUserDecisionRevisionAllowed,
-  assertUserDecisionRouteAllowed,
   createUserDecisionRequest,
   createUserDecisionRevision,
   isUserDecisionRequestId,
@@ -268,7 +267,10 @@ export function raiseUserDecisionRequest({ root = ".", input, conversation = nul
     if (content.supersedes) {
       const old = storedRequest(store, content.supersedes, "The superseded request");
       if (old.replacedBy.length)
-        fail(`The request ${old.requestId} was already replaced by ${replacement(old)}. Supersede that one instead.`, "USER_DECISION_ALREADY_REPLACED");
+        fail(
+          `The request ${old.requestId} was already replaced by ${replacement(old)}. Continue there; once that one is closed, supersede it instead.`,
+          "USER_DECISION_ALREADY_REPLACED",
+        );
       if (["open", "presented"].includes(old.state))
         fail("An open request cannot be superseded. Answer or withdraw the earlier one first.", "USER_DECISION_SUPERSEDES_OPEN");
     }
@@ -305,7 +307,6 @@ export function reviseUserDecisionRequest({ root = ".", requestId, follows, kind
         "USER_DECISION_CHAIN_MOVED",
       );
     assertUserDecisionRevisionAllowed({ request, revisions, kind, sessionId });
-    assertUserDecisionRouteAllowed({ request, kind, sessionRoute });
     for (const other of content.together ?? []) readableRequest(store, other, "The request presented together");
     const created = createUserDecisionRevision({
       request,

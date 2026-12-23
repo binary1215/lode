@@ -25,12 +25,8 @@ export const USER_DECISION_FOLDER = "user-decisions";
 export const USER_DECISION_CLASSES = Object.freeze(["ordinary", "protected"]);
 export const USER_DECISION_KINDS = Object.freeze(["presented", "answered", "coordinator-answered", "withdrawn", "waiting-work"]);
 // How the recording call came to its Session. Kept in every record, because it
-// cannot be added later.
+// cannot be added later. Readers show it; no route is refused.
 export const USER_DECISION_ROUTES = Object.freeze(["verified-host-selection", "explicit", "project-default"]);
-// The one place that says which routes may record the user's answer to a protected
-// request. To accept only a selection the Host verified, leave only that entry. It
-// is asked when an answer is recorded, never when one is read.
-const PROTECTED_ANSWER_ROUTES = USER_DECISION_ROUTES;
 export const USER_DECISION_STATES = Object.freeze(["open", "presented", "answered", "coordinator-answered", "withdrawn", "conflict", "replaced"]);
 // Characters are UTF-16 units.
 export const USER_DECISION_LIMITS = Object.freeze({
@@ -211,7 +207,8 @@ export function assertUserDecisionRevisionAllowed({ request, revisions, kind, se
     fail("This decision request is closed and takes no further record. Raise a new request that supersedes it.", "USER_DECISION_CLOSED");
   if (decisionClass === "protected" && kind === "coordinator-answered")
     fail("A protected decision needs the user's own answer; a coordinating conversation cannot decide it.", "USER_DECISION_PROTECTED");
-  if (decisionClass === "protected" && kind === "answered" && sessionId !== request.sessionId) refuseRelayedAnswer();
+  if (decisionClass === "protected" && kind === "answered" && sessionId !== request.sessionId)
+    fail("The user answers a protected question in the conversation that raised it. A relayed answer is not recorded.", "USER_DECISION_PROTECTED");
   if (kind === "coordinator-answered" && !to)
     fail("This request names no coordinating Session, so only the user can answer it.", "USER_DECISION_RECORDER_REFUSED");
   if (![to, kind === "coordinator-answered" ? null : request.sessionId].filter(Boolean).includes(sessionId))
@@ -219,12 +216,6 @@ export function assertUserDecisionRevisionAllowed({ request, revisions, kind, se
       `Only ${kind === "coordinator-answered" ? "the coordinating Session" : "the raising or the coordinating Session"} may record "${kind}" for this request.`,
       "USER_DECISION_RECORDER_REFUSED",
     );
-}
-const refuseRelayedAnswer = () =>
-  fail("The user answers a protected question in the conversation that raised it. A relayed answer is not recorded.", "USER_DECISION_PROTECTED");
-// Asked by the writer only, so that a later change of the routes leaves stored answers readable.
-export function assertUserDecisionRouteAllowed({ request, kind, sessionRoute }) {
-  if (request.content.decisionClass === "protected" && kind === "answered" && !PROTECTED_ANSWER_ROUTES.includes(sessionRoute)) refuseRelayedAnswer();
 }
 
 function sealed(payload, idField, digestField) {

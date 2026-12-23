@@ -140,7 +140,8 @@ Import adds what the target does not have and never replaces a record:
 Archived requests are in the imported Session's folder, under
 `imports/<bundle-id>/user-decisions/`. They are not in use: what the target
 recorded is what Lode shows. The result names each archived request and the
-reason.
+reason. If both sides recorded the same thing at different times, the bundle's
+copy is archived too, and the reason says that both say the same.
 
 A request can also be in conflict in the source: two copies of the Project
 recorded different things for it. It arrives in a new folder with both records. A
