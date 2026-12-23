@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fail } from "../core/errors.mjs";
 import { resolveProjectStorage } from "../storage/project-storage-format.mjs";
+import { formatEarlierDecision } from "./cli-presentation.mjs";
 import { identityFromCaller } from "./conversation-messaging.mjs";
 import { readSessionWorkEvidenceOwner } from "./session-work-context.mjs";
 import { raiseUserDecisionRequest, readUserDecisionRequests, reviseUserDecisionRequest } from "./user-decision-requests.mjs";
@@ -93,10 +94,13 @@ const recorder = (record, session) => ({
 const withoutRoute = ({ recordedThrough: _inRecordedBy, ...answer }) => answer;
 // One request without its record envelopes; `history` only when one is asked for.
 function view(item, session, { history = false } = {}) {
-  const { request, revisions, answer } = item;
+  const { request, revisions, answer, ends = null, replacedBy = null } = item;
+  // An unreadable request that a later one replaced has no readable record.
+  if (!request) return { requestId: item.requestId, state: item.state, closed: item.closed, replacedBy };
   const { to, waitingWork: _raisedWith, ...content } = request.content;
   const last = (kind) => revisions.findLast((revision) => revision.content.kind === kind);
-  const withdrawn = item.state === "withdrawn" ? last("withdrawn") : null;
+  const withdrawn = answer || ends ? null : last("withdrawn");
+  const closing = answer ? last(answer.by === "user" ? "answered" : "coordinator-answered") : null;
   return {
     requestId: item.requestId,
     state: item.state,
@@ -108,7 +112,19 @@ function view(item, session, { history = false } = {}) {
     raisedBy: recorder(request, session),
     to: session(to),
     waitingWork: item.waitingWork,
-    answer: answer ? { ...withoutRoute(answer), recordedBy: recorder(last(item.state), session) } : null,
+    answer: answer ? { ...withoutRoute(answer), recordedBy: recorder(closing, session) } : null,
+    ...(replacedBy ? { replacedBy } : {}),
+    ...(ends
+      ? {
+          ends: ends.map(({ recordedThrough: _route, ...end }) => ({
+            ...end,
+            recordedBy: recorder(
+              revisions.find((revision) => revision.revisionId === end.recordId),
+              session,
+            ),
+          })),
+        }
+      : {}),
     ...(withdrawn ? { withdrawn: { reason: withdrawn.content.reason, recordedAt: withdrawn.recordedAt, recordedBy: recorder(withdrawn, session) } } : {}),
     ...(history
       ? {
@@ -140,6 +156,17 @@ export function listUserDecisions({ root, request_id = null, closed = false, to 
   return { ...rest, readAt: new Date().toISOString(), requests: requests.map((item) => view(item, session, { history: Boolean(request_id) })), unreadable };
 }
 
+// A question asked before is refused with the earlier request; a refusal carries
+// text only, so what was recorded then is added to it.
+function raise(call) {
+  try {
+    return raiseUserDecisionRequest(call);
+  } catch (error) {
+    if (error.request) error.message += `\n${formatEarlierDecision(view(error.request, sessionNames(call.root)), new Date().toISOString()).trimEnd()}`;
+    throw error;
+  }
+}
+
 export function updateUserDecision({ root, action, ...given }, { caller = null } = {}) {
   const fields = Object.fromEntries(Object.entries(given).filter(([, value]) => value !== undefined));
   checkArguments(action, Object.keys(fields));
@@ -147,9 +174,7 @@ export function updateUserDecision({ root, action, ...given }, { caller = null }
   const from = { root, conversation: identityFromCaller(caller)?.address ?? null };
   const input = recordInput(authored);
   const result =
-    action === "raise"
-      ? raiseUserDecisionRequest({ ...from, input })
-      : reviseUserDecisionRequest({ ...from, requestId, follows, kind: action.replaceAll("_", "-"), input });
+    action === "raise" ? raise({ ...from, input }) : reviseUserDecisionRequest({ ...from, requestId, follows, kind: action.replaceAll("_", "-"), input });
   return { ...result, action, readAt: new Date().toISOString(), request: view(result.request, sessionNames(root)) };
 }
 

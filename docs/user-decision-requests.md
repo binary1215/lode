@@ -26,15 +26,17 @@ Only the question is required. A request can also say why it is needed now, the
 options, a recommendation (always shown as advice), what goes on without the
 answer, and which to-dos wait for it. The state of those to-dos is read when the
 request is shown, so finishing one changes the view without a change to the
-request. A to-do that cannot be found is shown as not found.
+request. A to-do that cannot be found is shown as not found. If a work record of its
+Session cannot be read, the view says that the state may be older or is unknown.
 
 A request names the Session that raised it. It can name the coordinating Session
 it is raised to; without one, the conversation keeps the question for you itself.
 
 It is either `ordinary` or `protected`. A protected question is one that Lode
 takes only from your own current reply, such as a Product Canon review, a
-ReviewDecision or a Conformance Finding disposition. Recording the answer to one
-does not carry the decision out; its own operation still does.
+ReviewDecision or a Conformance Finding disposition. The record of such a question
+decides nothing: the decision is made through its own operation, in the
+conversation that applies it.
 
 ## States
 
@@ -48,7 +50,26 @@ does not carry the decision out; its own operation still does.
 
 The last three close the request, and nothing more is added to it. They can follow
 `open` directly: you may answer before anyone noted that the question was put to
-you. If you change your mind, that is a new request which names the closed one.
+you.
+
+**Asking again.** If you change your mind, or the same question comes up on a new
+occasion, that is a new request which names the earlier one. The earlier one is
+then shown as replaced, with the question that replaced it, and counts as closed.
+Lode refuses to record a question a second time when the earlier one is no longer
+open, so an old answer is never taken for a new one. Only while it is still open
+does recording it again return the same request.
+
+**Two copies of a Project.** The records are files that Git merges like any others.
+If two copies each added something to one request, both records arrive and the
+request is shown as `conflict`, with both ends. Lode picks neither and adds nothing
+more to it; it still counts as waiting. A new request that names it settles the
+question. When both copies recorded the same thing after the same record, Git
+reports a conflict in that one file, because only the time differs. Either side is
+right.
+
+**Unreadable.** A request with a damaged or missing record, or with a record that
+breaks the rules below, is listed as unreadable and not counted as waiting. A new
+request can replace it too.
 
 ## Who records what
 
@@ -110,7 +131,9 @@ lode-agent decision answered <project> --request <id> --follows <id> --user-word
 
 `--follows` names the record the new one continues; every answer of these commands
 shows it. If another conversation wrote in between, the command is refused and
-tells you to read again, so two conversations never overwrite each other.
+tells you to read again, so two conversations never overwrite each other. A new
+question that replaces an earlier one is raised with `--input` and names it in
+`supersedes`.
 
 The answer is read from a UTF-8 file, or from standard input with
 `--user-words-file -`, because a shell can change quotes, line ends and special

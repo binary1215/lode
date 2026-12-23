@@ -267,7 +267,12 @@ the request's state and the id the next update has to follow.
   (`waiting_work`) when they help the user decide.
 - **The user's words** go in complete and unchanged. A reading of your own belongs
   in `recorder_note`.
-- **A changed mind** is a new request that names the closed one in `supersedes`.
+- **A changed mind, or the same question on a new occasion,** is a new request
+  that names the earlier one in `supersedes`. When a raise is refused because the
+  question was asked before, do not retry it: the refusal shows the answer of the
+  earlier occasion, and that does not answer this one.
+- **`conflict`** means two copies of the Project recorded different things. Show
+  the user both ends and raise a new request that names the conflicted one.
 - The record is evidence. It grants no execution permission, approves nothing and
   is an ordinary file in the Project folder, so it holds no secret.
 

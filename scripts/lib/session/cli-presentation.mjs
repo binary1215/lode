@@ -1616,6 +1616,8 @@ const DECISION_STATES = Object.freeze({
   answered: "answered by the user",
   "coordinator-answered": "decided by the coordinating conversation, not the user",
   withdrawn: "withdrawn",
+  conflict: "two copies of the Project recorded different things; neither counts, and the user still has to decide",
+  replaced: "replaced by a later question",
 });
 const TODO_STATES = Object.freeze({ "not-found": "not found", unreadable: "cannot be read", conflict: "has two current versions" });
 function timeBetween(from, to) {
@@ -1636,36 +1638,67 @@ const decisionSession = (session) => (session.purpose ? `"${compactText(inertTer
 const SESSION_ROUTES = Object.freeze({ explicit: " (through an explicit Session route)", "project-default": " (through the default Session)" });
 const decisionRecorder = (session) => `${decisionSession(session)}${SESSION_ROUTES[session.sessionRoute] ?? ""}`;
 
+// What closed a request, or one end of a conflict. The user's words are always
+// quoted whole and apart from what a conversation wrote.
+function decisionOutcome({ userWords, recorderNote, answer, reason }, kind) {
+  if (kind === "answered")
+    return [
+      "   The user's words, as the recording conversation conveyed them:",
+      ...decisionQuote(userWords),
+      ...(recorderNote ? decisionLines("Note of the recording conversation, not the user's words", recorderNote) : []),
+    ];
+  if (kind === "coordinator-answered")
+    return [...decisionLines("Decided by the coordinating conversation, not the user", answer), ...decisionLines("Its reason", reason)];
+  return kind === "withdrawn" ? decisionLines("Withdrawn because", reason) : [];
+}
+const answerKind = (answer) => (answer.by === "user" ? "answered" : "coordinator-answered");
+const replacedLines = (request) =>
+  (request.replacedBy ?? []).flatMap((later) => decisionLines("Replaced by the question", `${later.question} (${later.requestId})`));
+
 // One request for a person: the question first, the ids last.
 function formatDecisionRequest(request, readAt, mark) {
   const { state, answer, withdrawn } = request;
+  if (request.question === undefined)
+    return [
+      `${mark} A question that cannot be read`,
+      `   State: ${DECISION_STATES[state] ?? state}`,
+      ...replacedLines(request),
+      `   Ids: request ${request.requestId}\n`,
+    ].join("\n");
   const [question, ...more] = decisionText(request.question).split("\n");
   const lines = [`${mark} ${question}`, ...more.map((line) => `   ${line}`)];
-  if (state === "answered") lines.push("   The user's words, as the recording conversation conveyed them:", ...decisionQuote(answer.userWords));
-  if (state === "answered" && answer.recorderNote)
-    lines.push(...decisionLines("Note of the recording conversation, not the user's words", answer.recorderNote));
-  if (state === "coordinator-answered")
-    lines.push(...decisionLines("Decided by the coordinating conversation, not the user", answer.answer), ...decisionLines("Its reason", answer.reason));
-  if (withdrawn) lines.push(...decisionLines("Withdrawn because", withdrawn.reason));
+  lines.push(...replacedLines(request));
+  if (request.replacedBy?.length && (answer || withdrawn)) lines.push("   What was recorded before it was replaced:");
+  if (answer) lines.push(...decisionOutcome(answer, answerKind(answer)));
+  if (withdrawn) lines.push(...decisionOutcome(withdrawn, "withdrawn"));
+  for (const [index, end] of (request.ends ?? []).entries())
+    lines.push(
+      `   End ${index + 1}: ${DECISION_STATES[end.kind] ?? "a changed list of waiting to-dos"}; recorded by ${decisionRecorder(end.recordedBy)}, ${end.recordedAt}`,
+      ...decisionOutcome(end.content, end.kind),
+    );
   lines.push(
     `   State: ${DECISION_STATES[state] ?? state}${request.closed ? "" : `; waiting for ${timeBetween(request.recordedAt, readAt)}`}`,
     `   Raised by ${decisionRecorder(request.raisedBy)}${request.to ? `, to ${decisionSession(request.to)}` : ""}`,
   );
   const closing = answer?.recordedBy ?? withdrawn?.recordedBy;
   if (closing) lines.push(`   Recorded by ${decisionRecorder(closing)}, ${answer?.recordedAt ?? withdrawn.recordedAt}`);
-  if (request.decisionClass === "protected" && !request.closed)
-    lines.push("   Protected: only the user's own answer counts, and its own operation carries the decision out.");
+  if (request.decisionClass === "protected")
+    lines.push(
+      request.closed
+        ? "   Protected: this record decides nothing. The decision is made through its own operation, in the conversation that applies it."
+        : "   Protected: only the user's own answer counts, and its own operation carries the decision out.",
+    );
   if (request.whyNow) lines.push(...decisionLines("Why now", request.whyNow));
   for (const option of request.options ?? [])
     lines.push(...decisionLines("Option", option.description ? `${option.name}: ${option.description}` : option.name));
   if (request.recommendation) lines.push(...decisionLines("Recommendation (advice, not a decision)", request.recommendation));
   for (const todo of request.waitingWork)
     lines.push(
-      `   ${request.closed ? "Waited" : "Waits"} for the answer: ${todo.status === "found" ? `${decisionText(todo.task)} (${todo.todoStatus})` : `${todo.todoId} (${TODO_STATES[todo.status] ?? todo.status})`}`,
+      `   ${request.closed ? "Waited" : "Waits"} for the answer: ${todo.status === "found" ? `${decisionText(todo.task)} (${todo.todoStatus})` : `${todo.todoId} (${TODO_STATES[todo.status] ?? todo.status})`}${todo.mayBeOlder ? "; a work record of this Session could not be read, so this may be older" : ""}`,
     );
   for (const item of request.canContinue ?? []) lines.push(...decisionLines(request.closed ? "Went on meanwhile" : "Goes on meanwhile", item));
   lines.push(
-    `   Ids: request ${request.requestId}; ${request.closed ? "closed, takes no further record" : `the next update follows ${request.chainEnd}`}; raised by ${request.raisedBy.sessionId}${request.to ? `, to ${request.to.sessionId}` : ""}${request.supersedes ? `; replaces ${request.supersedes}` : ""}`,
+    `   Ids: request ${request.requestId}; ${request.closed ? "closed, takes no further record" : request.ends ? "takes no further record; a new request names this one in supersedes" : `the next update follows ${request.chainEnd}`}; raised by ${request.raisedBy.sessionId}${request.to ? `, to ${request.to.sessionId}` : ""}${request.supersedes ? `; replaces ${request.supersedes}` : ""}`,
   );
   return `${lines.join("\n")}\n`;
 }
@@ -1678,15 +1711,20 @@ const DECISION_RECORDED = Object.freeze({
   withdrawn: "The question is withdrawn.",
   waiting_work: "The list of waiting to-dos is recorded.",
 });
+// What a refused raise says about the earlier request: its own occasion, not an
+// answer to the question asked now.
+export const formatEarlierDecision = (request, readAt) =>
+  `The earlier occasion, which does not answer the question now:\n${formatDecisionRequest(request, readAt, "-")}`;
 function formatUserDecision(value) {
   if (value?.status === "session_selection_unresolved") return formatUnavailableSession(value);
   if (value?.request)
     return `${value.persisted ? DECISION_RECORDED[value.action] : "This record already existed; nothing was written."}\n${formatDecisionRequest(value.request, value.readAt, "-")}`;
-  const { requests, unreadable, counts, next } = value;
+  const { requests, unreadable, strayFiles = [], counts, next } = value;
   const shown = requests.length < counts.matching ? ` This page shows ${requests.length} of ${counts.matching} matching requests.` : "";
   let text = `${counts.open ? `Questions waiting for the user's decision in this Project: ${counts.open}.` : "No question is waiting for the user's decision in this Project."}${shown}\n`;
   for (const [index, request] of requests.entries()) text += formatDecisionRequest(request, value.readAt, `${index + 1}.`);
   for (const item of unreadable) text += `Cannot be read: ${inertTerminalText(item.path)} (${item.reasonCode}): ${inertTerminalText(item.reason)}\n`;
+  for (const { path: stray } of strayFiles) text += `Not a request, left alone: ${inertTerminalText(stray)}\n`;
   if (next) text += `More requests follow; read on with after ${next}\n`;
   return text;
 }
