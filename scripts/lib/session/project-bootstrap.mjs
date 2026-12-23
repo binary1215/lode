@@ -255,10 +255,23 @@ function contextReadiness({ coreState, productState, onboardingInspection = null
   };
 }
 
+const recordedPluginRoot = (projectInspection) => projectInspection?.installation?.pluginRoot || null;
+const matchesActivePluginRoot = (recorded) => (recorded == null ? null : path.resolve(recorded) === activePluginRoot);
+
+// Only status and doctor show it: the folder of the program that answers, and the
+// one the Project records, which stays behind after an update until a resume.
+// Without an inspection the recorded folder was not read, and the answer omits it.
+export function withPluginFolder(value, projectInspection) {
+  const recordedPath = recordedPluginRoot(projectInspection);
+  return {
+    ...value,
+    pluginFolder: { path: activePluginRoot, ...(projectInspection ? { recordedPath, recordedMatches: matchesActivePluginRoot(recordedPath) } : {}) },
+  };
+}
+
 function runtimeProjection(projectInspection = null) {
   const configuredPackageVersion = projectInspection?.installation?.packageVersion || null;
-  const configuredRoot = projectInspection?.installation?.pluginRoot || null;
-  const configuredRootMatchesLoaded = configuredRoot == null ? null : path.resolve(configuredRoot) === activePluginRoot;
+  const configuredRootMatchesLoaded = matchesActivePluginRoot(recordedPluginRoot(projectInspection));
   const state =
     configuredPackageVersion == null
       ? "version-unrecorded"
@@ -887,17 +900,17 @@ function missingDefaultSessionProjection(root, error) {
 
 export async function inspectProjectExperience({ root = ".", recoveryOverride = null } = {}) {
   const location = inspectProjectLocationExperience({ root });
-  if (location) return location;
+  if (location) return withPluginFolder(location);
   let project;
   try {
     project = inspectProject(root);
   } catch (error) {
     const projection = missingDefaultSessionProjection(root, error);
-    if (projection) return projection;
+    if (projection) return withPluginFolder(projection);
     throw error;
   }
-  if (project.status !== "ready") return projectExperience(project, null, recoveryOverride);
-  return projectExperience(project, await inspectOptionalOnboarding({ root }), recoveryOverride);
+  const onboarding = project.status === "ready" ? await inspectOptionalOnboarding({ root }) : null;
+  return withPluginFolder(projectExperience(project, onboarding, recoveryOverride), project);
 }
 
 function conversationLocationExperience(root) {

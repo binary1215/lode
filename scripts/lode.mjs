@@ -9,7 +9,7 @@ import { removedCommandError } from "./lib/core/removed-names.mjs";
 import { nearName } from "./lib/core/mcp-argument-validation.mjs";
 import { commandEntry, isManagedMutation, requireOperationSurface, requireSurface } from "./lib/session/managed-maintenance-surface.mjs";
 import { withSessionCallContext, sessionCallRequiresBinding, sessionSelectionUnresolved } from "./lib/session/session-routing.mjs";
-import { inspectProjectLocationExperience } from "./lib/session/project-bootstrap.mjs";
+import { inspectProjectLocationExperience, withPluginFolder } from "./lib/session/project-bootstrap.mjs";
 import { formatCliError, formatCliResult } from "./lib/session/cli-presentation.mjs";
 import { readSessionWorkList } from "./lib/session/session-work-context.mjs";
 import { readBoundedWorkerDispatch } from "./lib/worker/bounded-worker-dispatch.mjs";
@@ -476,7 +476,7 @@ async function runSpelledCommand(
     if (argv.lastIndexOf("--session") !== index) throw new Error("Only one logical Session route may be selected.");
     requireOperationSurface(parsed.command, entry.surface);
     const location = inspectProjectLocationExperience({ root: parsed.root, sessionId: index >= 0 ? parsed.options.session : undefined });
-    if (location) return location;
+    if (location) return withPluginFolder(location);
   }
   if (index >= 0 || sessionContext) {
     if (argv.lastIndexOf("--session") !== index) throw new Error("Only one logical Session route may be selected.");
@@ -512,7 +512,8 @@ async function runSpelledCommand(
       return withSessionCallContext({ root: parsed.root, sessionId: index >= 0 ? parsed.options.session : undefined, context: sessionContext }, operation);
     } catch (error) {
       if (error.code !== "SESSION_SELECTION_LOST") throw error;
-      return sessionSelectionUnresolved(parsed.root, { includeProjectFacts: ["status", "doctor", "conversation-enter"].includes(parsed.command) });
+      const unresolved = sessionSelectionUnresolved(parsed.root, { includeProjectFacts: ["status", "doctor", "conversation-enter"].includes(parsed.command) });
+      return ["status", "doctor"].includes(parsed.command) ? withPluginFolder(unresolved) : unresolved;
     }
   }
   return await runRoutedCommand(argv, {
