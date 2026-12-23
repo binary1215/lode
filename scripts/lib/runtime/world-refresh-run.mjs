@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { failWith } from "../core/errors.mjs";
 import { atomicWriteText } from "../core/fs-atomic.mjs";
 import { sha256Hex } from "../core/digest.mjs";
-import { publicHintText } from "../lode-artifact-composition.mjs";
+import { publicHintCall, publicHintText } from "../lode-artifact-composition.mjs";
 import { resolveProjectStorage } from "../storage/project-storage-format.mjs";
 import { inspectRefreshWriterLease, withRefreshWriterLease } from "../world/refresh-writer-lease.mjs";
 import { resolveRuntimeOperationalStateRoot } from "./runtime-execution-lease.mjs";
@@ -184,7 +184,7 @@ export function boundedRefreshAnswer(answer) {
     receipt,
     leftOut: {
       limitCharacters: WORLD_REFRESH_ANSWER_CHARACTERS,
-      readAloneWith: { name: "lode_incremental_refresh_receipt", argument: "refresh_receipt_id" },
+      readAloneWith: publicHintCall("lode_incremental_refresh_receipt", { refresh_receipt_id: refreshReceiptId }),
       refreshReceiptId,
       receiptCharacters: JSON.stringify(answer.receipt).length,
       changedPaths: Object.fromEntries(["added", "changed", "removed"].map((kind) => [kind, observedChanges[kind].length])),
