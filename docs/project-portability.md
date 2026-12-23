@@ -123,7 +123,11 @@ the memory files by hand.
 
 A Project can hold questions that wait for the user's decision. A bundle carries
 those the selected Session raised, was asked to coordinate, or cites in its work
-records. Each one travels whole: the question, the user's recorded words and what
+records. If one of these was replaced by a newer request, the newer one travels
+too, so that an old answer never arrives as if it still stood. A newer request may
+come from another Session and hold what it wrote and the user's later words.
+
+Each request travels whole: the question, the user's recorded words and what
 other Sessions added to it. The notice before the export names these requests,
 so look at them before you give a bundle to someone else. The export result says
 how many requests of other Sessions stayed behind and which could not be read.
