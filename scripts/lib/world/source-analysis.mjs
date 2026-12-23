@@ -417,7 +417,9 @@ const NOT_TYPE_WORDS = new Set([
 // closing bracket, a word that cannot stand in a type (function, class,
 // return, …), or a word on a later line whose line does not end in a type
 // operator (| & : < ? = . => or a word such as extends, keyof, is) ends the
-// type: then -1. What ends it otherwise depends on until:
+// type: then -1. So does anything else there that cannot go on with a type: a
+// "#name", a decorator, a "[" or a quoted name of the next member. What ends it
+// otherwise depends on until:
 // - "body" (a function's return type): the index of the body's "{"; a "="
 //   not followed by ">" gives -1.
 // - "arrow" (an arrow's return type): the index of a top-level "=>"; a "{"
@@ -429,12 +431,25 @@ function typeEnd(masked, text, brackets, index, until) {
   // The last token at depth 0: an operator character, "=>", a word, or the
   // closer of a group skipped whole.
   let previous = ":";
+  // Whether the type is complete before a token on a later line.
+  const complete = () => newline && !"|&:<?=.".includes(previous) && previous !== "=>" && !TYPE_OPERATOR_WORDS.has(previous);
   for (; index < masked.length; index += 1) {
     const character = masked[index];
     if (character === "\n") newline = true;
-    if (isBlank(character)) continue;
+    if (isBlank(character)) {
+      // A comment or a string is blank in the masked text: a string is a token.
+      const token = isBlank(text[index]) ? null : blankedToken(text, index);
+      if (!token) continue;
+      if (token.string) {
+        if (complete()) return -1;
+        newline = false;
+        previous = "string";
+      } else if (text.slice(index, token.end).includes("\n")) newline = true;
+      index = token.end - 1;
+      continue;
+    }
     if (character === "(" || character === "[") {
-      if (brackets[index] < 0) return -1;
+      if (brackets[index] < 0 || complete()) return -1;
       index = brackets[index];
       previous = ")";
     } else if (character === "<") {
@@ -463,16 +478,45 @@ function typeEnd(masked, text, brackets, index, until) {
       while (end < masked.length && /[\w$]/.test(masked[end])) end += 1;
       const word = masked.slice(index, end);
       if (NOT_TYPE_WORDS.has(word)) return -1;
-      if (newline && !"|&:<?=.".includes(previous) && previous !== "=>" && !TYPE_OPERATOR_WORDS.has(previous)) return -1;
+      if (complete()) return -1;
       newline = false;
       previous = word;
       index = end - 1;
     } else {
+      if (complete() && !"|&?:.>".includes(character)) return -1;
       newline = false;
       previous = character;
     }
   }
   return -1;
+}
+
+// The first code character from index on, or -1 when a string stands before it
+// (a quoted name of the next member: blank in the masked text).
+function codeAfter(masked, text, index) {
+  for (; index < masked.length && isBlank(masked[index]); index += 1) {
+    if (isBlank(text[index])) continue;
+    const token = blankedToken(text, index);
+    if (!token || token.string) return -1;
+    index = token.end - 1;
+  }
+  return index;
+}
+
+// The comment or string that starts at index of the text (its first character):
+// { string, end }, end just after it, or null for anything else.
+function blankedToken(text, index) {
+  const until = (mark, from) => {
+    const end = text.indexOf(mark, from);
+    return end < 0 ? text.length : end;
+  };
+  if (text.startsWith("//", index)) return { string: false, end: until("\n", index) };
+  if (text.startsWith("/*", index)) return { string: false, end: Math.min(text.length, until("*/", index + 2) + 2) };
+  const quote = text[index];
+  if (quote !== "'" && quote !== '"' && quote !== "`") return null;
+  let end = index + 1;
+  while (end < text.length && text[end] !== quote) end += text[end] === "\\" ? 2 : 1;
+  return { string: true, end: Math.min(text.length, end + 1) };
 }
 
 // The header after a function's name (index just after the name):
@@ -515,11 +559,17 @@ function bindingValue(masked, text, brackets, index) {
   return functionValue(masked, text, brackets, index + 1);
 }
 
-// What a value is, read from index (just after its "=" or ":"): the answers of bindingValue.
+// What a value is, read from index (just after its "=" or ":"): the answers of
+// bindingValue. A value that starts with a bracket group and is no arrow
+// ("(() => {…})()") is { kind: "other", group: true }.
 function functionValue(masked, text, brackets, index) {
   index = skipBlanks(masked, index);
   const word = (at) => /^[A-Za-z_$][\w$]*/.exec(masked.slice(at, at + 64))?.[0] || "";
-  if (word(index) === "async" && /[\s(<]/.test(masked[index + 5] || "")) index = skipBlanks(masked, index + 5);
+  if (word(index) === "async" && /[\s(<]/.test(masked[index + 5] || "")) {
+    const after = skipBlanks(masked, index + 5);
+    // "async => 1" is an arrow whose parameter is called async.
+    if (masked[after] !== "=") index = after;
+  }
   if (word(index) === "function") {
     let after = skipBlanks(masked, index + 8);
     if (masked[after] === "*") after = skipBlanks(masked, after + 1);
@@ -538,9 +588,9 @@ function functionValue(masked, text, brackets, index) {
     let after = skipBlanks(masked, brackets[index] + 1);
     if (masked[after] === ":") {
       after = typeEnd(masked, text, brackets, after + 1, "arrow");
-      if (after < 0) return { kind: "other" };
+      if (after < 0) return { kind: "other", group: true };
     }
-    return masked[after] === "=" && masked[after + 1] === ">" ? { kind: "arrow", arrowEnd: after + 2 } : { kind: "other" };
+    return masked[after] === "=" && masked[after + 1] === ">" ? { kind: "arrow", arrowEnd: after + 2 } : { kind: "other", group: true };
   }
   const parameter = word(index);
   if (parameter) {
@@ -723,38 +773,47 @@ function javascriptMembers(text, masked, declarations, classOpens, sites, contex
   const literalOpens = new Map();
   for (const match of literalCandidates) if (depths.get(match.index) === 0) literalOpens.set(match.index + match[0].length - 1, match[1]);
   const brackets = partnersOf(context, masked);
-  // Every name directly inside a "{" (not in a bracket group within it, so a
-  // parameter with a default is not a member) that pattern accepts, with what
-  // it holds when that is a function: read(match) gives the value.
-  const functionsIn = (open, pattern, starts, read, oldPattern) => {
+  // The names directly inside a "{" (not in a bracket group within it, so a
+  // parameter with a default is not a member) that hold a function. valueOf
+  // (index, after) gives the value of the name at index, after being the first
+  // code character behind the name, or null when no member starts there.
+  // oldPattern is the reading before this one: it stays for a parameter list
+  // that does not close, a function whose body is not found, and a value in
+  // brackets ("cache = (() => {…})()"), as it does for a binding.
+  let braces = null;
+  const functionsIn = (open, namePattern, valueOf, oldPattern) => {
+    braces ??= bracePartners(masked);
     const found = [];
-    const close = matchingBrace(masked, open);
-    const end = close < 0 ? masked.length : close;
+    const end = braces[open] < 0 ? masked.length : braces[open];
     for (let index = open + 1; index < end; index += 1) {
-      if (brackets[index] > index) {
-        index = brackets[index];
+      const partner = masked[index] === "{" ? braces[index] : brackets[index];
+      if (partner > index && partner < end) {
+        index = partner;
         continue;
       }
       if (!/[\w$#]/.test(masked[index])) continue;
-      pattern.lastIndex = index;
-      const match = /[\w$.#]/.test(masked[index - 1]) ? null : pattern.exec(masked);
-      const value = match && starts(index) ? read(match) : null;
+      namePattern.lastIndex = index;
+      const name = /[\w$.#]/.test(masked[index - 1]) ? null : namePattern.exec(masked)?.[0];
+      const after = name ? codeAfter(masked, text, index + name.length) : -1;
+      const value = after >= 0 ? valueOf(index, after) : null;
+      const before = found.length;
       if (value?.kind === "arrow") {
         const body = skipBlanks(masked, value.arrowEnd);
-        found.push({ index, name: match[1], open: masked[body] === "{" ? body : -1, valueEnd: value.arrowEnd });
-      } else if (value?.kind === "function") found.push({ index, name: match[1], open: value.header.open ?? -1, valueEnd: pattern.lastIndex });
-      else if (value?.kind === "unclosed") {
-        // A parameter list that does not close: the old reading, if it had one.
+        found.push({ index, name, open: masked[body] === "{" ? body : -1, valueEnd: value.arrowEnd });
+      } else if (value?.header?.status === "body") found.push({ index, name, open: value.header.open, valueEnd: value.header.open });
+      else if (value && (value.kind !== "other" || value.group)) {
         oldPattern.lastIndex = index;
         const old = oldPattern.exec(masked);
         if (old) {
-          context.rangeFallbacks = (context.rangeFallbacks ?? 0) + 1;
+          if (value.kind === "unclosed") context.rangeFallbacks = (context.rangeFallbacks ?? 0) + 1;
           const body = skipBlanks(masked, oldPattern.lastIndex);
           const bodyOpen = old[0].endsWith("=>") ? (masked[body] === "{" ? body : -1) : masked.indexOf("{", oldPattern.lastIndex);
-          found.push({ index, name: old[1], open: bodyOpen, valueEnd: oldPattern.lastIndex });
+          found.push({ index, name, open: bodyOpen, valueEnd: oldPattern.lastIndex });
         }
       }
-      while (index + 1 < end && /[\w$]/.test(masked[index + 1])) index += 1;
+      // Behind what was read as this member; its type can hold names too.
+      if (found.length > before) index = Math.max(index, found.at(-1).valueEnd - 1);
+      else while (index + 1 < end && /[\w$]/.test(masked[index + 1])) index += 1;
     }
     return found;
   };
@@ -768,10 +827,9 @@ function javascriptMembers(text, masked, declarations, classOpens, sites, contex
   for (const [open, literal] of literalOpens)
     for (const member of functionsIn(
       open,
-      /([A-Za-z_$][\w$]*)\s*:/y,
-      afterBraceOrComma,
-      (match) => functionValue(masked, text, brackets, match.index + match[0].length),
-      /([A-Za-z_$][\w$]*)\s*:\s*(?:async\s*)?(?:function\b|\([^)]*\)\s*=>|[A-Za-z_$][\w$]*\s*=>)/y,
+      /[A-Za-z_$][\w$]*/y,
+      (index, after) => (masked[after] === ":" && afterBraceOrComma(index) ? functionValue(masked, text, brackets, after + 1) : null),
+      /[A-Za-z_$][\w$]*\s*:\s*(?:async\s*)?(?:function\b|\([^)]*\)\s*=>|[A-Za-z_$][\w$]*\s*=>)/y,
     ))
       keyMembers.push({ ...member, literal });
   // A class body "{" belongs to the class whose declaration starts last (the
@@ -788,10 +846,12 @@ function javascriptMembers(text, masked, declarations, classOpens, sites, contex
   for (const [open, ownerClass] of [...classOf].sort((a, b) => a[0] - b[0]))
     for (const field of functionsIn(
       open,
-      /(#?[A-Za-z_$][\w$]*)\s*[?!]?(?=\s*[:=])/y,
-      (index) => startsMember(masked, index),
-      (match) => bindingValue(masked, text, brackets, match.index + match[0].length),
-      /(#?[A-Za-z_$][\w$]*)\s*(?::[^=;{}()]+)?=\s*(?:async\s*)?(?:function\b|\([^)]*\)\s*=>|[A-Za-z_$][\w$]*\s*=>)/y,
+      /#?[A-Za-z_$][\w$]*/y,
+      (index, after) => {
+        if (masked[after] === "?" || masked[after] === "!") after = skipBlanks(masked, after + 1);
+        return (masked[after] === ":" || masked[after] === "=") && startsMember(masked, index) ? bindingValue(masked, text, brackets, after) : null;
+      },
+      /#?[A-Za-z_$][\w$]*\s*(?::[^=;{}()]+)?=\s*(?:async\s*)?(?:function\b|\([^)]*\)\s*=>|[A-Za-z_$][\w$]*\s*=>)/y,
     ))
       fields.push({ ...field, ownerClass });
   const owners = innermostBraces(

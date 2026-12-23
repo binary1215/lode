@@ -375,4 +375,41 @@ test("what stands inside a parameter list or on the next line is no member", () 
   );
   assert.deepEqual(symbols(lines("class C {", "  a: string", "  b = () => 2", "}")), ["C 1-4", "C.b 3-3"]);
   assert.deepEqual(symbols(lines("class C {", "  a: string;", "  b = () => 2;", "}")), ["C 1-4", "C.b 3-3"]);
+  // Every way the next member can start, after every way the type can end.
+  for (const first of ["a", "a: string", "a?: string[]", "a: 'x'", `a: "it's"`, "a: 'x' | 'y'", "a: string // it's", "a: T<U> /* 'q */", "a: 1"])
+    for (const [second, name] of [
+      ["b = () => 2", "C.b 3-3"],
+      ["#b = () => 2", "C.#b 3-3"],
+      ["static b = () => 2", "C.b 3-3"],
+      ["[k] = () => 2", null],
+      ["'b' = () => 2", null],
+      ["@dec b = () => 2", null],
+      ["*b() { return 2; }", "C.b 3-3"],
+    ])
+      assert.deepEqual(symbols(lines("class C {", `  ${first}`, `  ${second}`, "}")), ["C 1-4", ...(name ? [name] : [])], `${first} / ${second}`);
+  // A type that goes on over lines still belongs to its member, and gives none of its own.
+  for (const [type, last] of [
+    ["\n    Handler", 3],
+    ["\n    | 'x'\n    | Handler", 4],
+    [" 'x' // note's\n   ", 3],
+    [" A.\n    B", 3],
+  ])
+    assert.deepEqual(symbols(lines("class C {", `  f:${type} = () => 2;`, "}")), [`C 1-${last + 1}`, `C.f 2-${last}`], type);
+});
+
+test("a field or key whose value is an immediately invoked arrow stays a member", (t) => {
+  const built = build(t, {
+    "a.js": lines("export function build() {", "  return 1;", "}", "export class C {", "  static cache = (() => {", "    return build();", "  })();", "}"),
+  });
+  assert.deepEqual(callsOf(built, "a.js#C.cache"), ["a.js#build"]);
+  const plain = symbols(lines("class C {", "  f = () => {", "    return 1;", "  };", "}"));
+  assert.deepEqual(plain, ["C 1-5", "C.f 2-4"]);
+  for (const value of ["(() => {", "((x) => {", "(async () => {"])
+    assert.deepEqual(symbols(lines("class C {", `  f = ${value}`, "    return 1;", "  })();", "}")), plain, value);
+  assert.deepEqual(symbols(lines("const api = {", "  value: (() => {", "    return 1;", "  })(),", "  next: async => 1,", "};")), [
+    "api.next 5-5",
+    "api.value 2-4",
+  ]);
+  // As read before: a call that takes an arrow is no member.
+  assert.deepEqual(symbols(lines("class C {", "  f = wrap(() => 1);", "}")), ["C 1-3"]);
 });
