@@ -62,6 +62,30 @@ const lockOwner = (f) => {
   }
 };
 
+// Starts what `start` starts so that its refresh stops right after it took the writer lock,
+// where it loads the code of the refresh. It goes on when the file is removed, or when the
+// process that started it is gone, so a test that fails leaves nothing waiting.
+function held(f, start) {
+  const file = path.join(f.base, "hold"),
+    before = process.env.NODE_OPTIONS,
+    code = `import fs from "node:fs";
+      import { registerHooks } from "node:module";
+      const parent = process.ppid, pause = new Int32Array(new SharedArrayBuffer(4));
+      registerHooks({ resolve(name, context, next) {
+        if (name === "../world/incremental-refresh.mjs" && context.parentURL.endsWith("/world-refresh-run.mjs"))
+          while (fs.existsSync(${JSON.stringify(file)}) && process.ppid === parent) Atomics.wait(pause, 0, 0, 20);
+        return next(name, context);
+      } });`;
+  fs.writeFileSync(file, "");
+  process.env.NODE_OPTIONS = `--import data:text/javascript,${encodeURIComponent(code)}`;
+  try {
+    return { started: start(), release: () => fs.rmSync(file) };
+  } finally {
+    if (before === undefined) delete process.env.NODE_OPTIONS;
+    else process.env.NODE_OPTIONS = before;
+  }
+}
+
 // What the command answers on this tree; the store is put back as it was before it.
 async function commandThenBack(f, options = {}) {
   const copy = path.join(f.base, "store");
@@ -162,7 +186,8 @@ test("a refresh that takes longer than the wait is running, never done, and its 
   await buildWorldModel({ root: f.root });
   f.edit(3);
   const command = await commandThenBack(f);
-  const started = await startWorldRefresh({ root: f.root, waitMs: 1 });
+  const first = held(f, () => startWorldRefresh({ root: f.root, waitMs: 1 })),
+    started = await first.started;
   assert.equal(started.status, "running");
   assert.equal(started.receipt, null);
   assert.match(started.nextStep, /not done.*incremental_refresh_status/);
@@ -172,6 +197,7 @@ test("a refresh that takes longer than the wait is running, never done, and its 
     code: "REFRESH_WRITER_BUSY",
     message: /incremental_refresh_status/,
   });
+  first.release();
   await until(() => !alive(pid), "the end of the refresh");
   const ended = await inspectWorldRefresh({ root: f.root });
   assert.equal(ended.status, "current");
@@ -190,11 +216,12 @@ test("a refresh whose process ended says so, leaves the World as it was, and the
   await failOnce();
   assert.equal((await lastRun()).status, "failed");
   let child;
-  const interrupted = startWorldRefresh({ root: f.root, waitMs: LONG, onProcess: (event) => (child = event.pid) });
+  const { started: interrupted, release } = held(f, () => startWorldRefresh({ root: f.root, waitMs: LONG, onProcess: (event) => (child = event.pid) }));
   const refusal = assert.rejects(interrupted, { code: "WORLD_REFRESH_PROCESS_ENDED" });
   await until(() => lockOwner(f), "the writer lock");
   process.kill(child, "SIGKILL");
   await refusal;
+  release();
   const left = await inspectWorldRefresh({ root: f.root });
   assert.equal(left.status, "not-refreshed");
   assert.equal(left.currentWorldModelId, snapshot.worldModelId);
@@ -237,14 +264,16 @@ test("the end of the server ends the refresh on Windows and leaves it running el
   await buildWorldModel({ root: f.root });
   f.edit(5);
   const module = pathToFileURL(path.join(pluginRoot, "scripts/lib/runtime/world-refresh-run.mjs")).href;
-  const server = spawn(
-    process.execPath,
-    [
-      "--input-type=module",
-      "-e",
-      `const { startWorldRefresh } = await import(${JSON.stringify(module)}); await startWorldRefresh({ root: ${JSON.stringify(f.root)} });`,
-    ],
-    { stdio: "ignore" },
+  const { started: server } = held(f, () =>
+    spawn(
+      process.execPath,
+      [
+        "--input-type=module",
+        "-e",
+        `const { startWorldRefresh } = await import(${JSON.stringify(module)}); await startWorldRefresh({ root: ${JSON.stringify(f.root)} });`,
+      ],
+      { stdio: "ignore" },
+    ),
   );
   const pid = await until(() => lockOwner(f), "the writer lock");
   server.kill("SIGKILL");
