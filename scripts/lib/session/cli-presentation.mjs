@@ -1613,11 +1613,15 @@ function formatMemory(value) {
 }
 
 // The whole receipt is in the structured content; a large change lists many paths there.
-function formatWorldRefresh({ status, nextStep, files, worldModel, receipt, documents }) {
+function formatWorldRefresh({ status, nextStep, files, worldModel, receipt, receiptCoverage, documents }) {
   const lines = [`World: ${status}. ${nextStep}`];
   if (files) lines.push(`Files analyzed: ${files.analyzed}; reused: ${files.reused}; removed: ${files.removed}.`);
   if (worldModel) lines.push(`World snapshot: ${worldModel.worldModelId}`);
   if (receipt) lines.push(`Refresh receipt: ${receipt.refreshReceiptId}`);
+  if (receiptCoverage) {
+    const { added, changed, removed } = receiptCoverage.changedPaths;
+    lines.push(`Refresh receipt: ${receiptCoverage.refreshReceiptId} (not included here). Paths added: ${added}; changed: ${changed}; removed: ${removed}.`);
+  }
   if (documents) lines.push(`World documents: ${documents.status}${documents.reasonCode ? ` (${documents.reasonCode})` : ""}`);
   return `${lines.join("\n")}\n`;
 }

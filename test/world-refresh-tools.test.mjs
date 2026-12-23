@@ -6,7 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { initializeProject, inspectProject } from "../scripts/lib/session/lode-core.mjs";
-import { formatCliResult } from "../scripts/lib/session/cli-presentation.mjs";
+import { formatCliResult, formatMcpToolContent } from "../scripts/lib/session/cli-presentation.mjs";
 import { runCommand } from "../scripts/lode.mjs";
 import { dispatch } from "../scripts/mcp-server.mjs";
 
@@ -75,4 +75,14 @@ test("the command line says in words that a refresh is running", () => {
   const summary = "A refresh or rebuild of the World is running and not done. Its result is not known yet; ask again later.";
   const shown = formatCliResult("world-refresh-status", { status: "running", startedAt: "2026-12-23T00:00:00.000Z", processId: 1, summary });
   assert.match(shown, /^World: running\.\nState\n  \| A refresh or rebuild of the World is running and not done\./);
+});
+
+test("the text answer names a receipt that was left out and counts its paths", () => {
+  const text = formatMcpToolContent("lode_world_refresh", {
+    status: "refreshed",
+    nextStep: "Done.",
+    receipt: null,
+    receiptCoverage: { refreshReceiptId: "refresh-receipt-1", changedPaths: { added: 3, changed: 2, removed: 1 } },
+  });
+  assert.equal(text, "World: refreshed. Done.\nRefresh receipt: refresh-receipt-1 (not included here). Paths added: 3; changed: 2; removed: 1.\n");
 });
