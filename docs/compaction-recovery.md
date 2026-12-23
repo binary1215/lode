@@ -195,6 +195,11 @@ Everything else is kept and stays labeled `unverified`, because the event does
 not say who wrote it. That includes scheduled prompts and `/loop` in Claude
 Code. Codex marks none of its deliveries.
 
+If Claude Code ever puts typed words after such a message or notification in
+the same delivery, they are not kept either. Claude Code adds a note of its own
+after a message, and nothing tells that note from typed words. Whether it joins
+the two in one event is not documented and was not established.
+
 Each excerpt shows when it was captured, so an old one is not mistaken for the
 latest request. An excerpt stored by an earlier version says `time unknown`.
 

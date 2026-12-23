@@ -205,6 +205,7 @@ const notTyped = {
     "[SYSTEM NOTIFICATION - NOT USER INPUT]\nAn automated event.\n\n<task-notification>\n<task-id>b1</task-id>\n</task-notification>",
     "<system-reminder>\nA note\n</system-reminder>",
     '<system-reminder id="1">\nOne </system-reminder> inside\n</system-reminder id="1">\n<system-reminder>\nTwo\n</system-reminder>\n',
+    '<system-reminder id="1">\nA note\n</system-reminder>',
     '<system-reminder>\nA note\n</system-reminder>\nAnother Claude session sent a message:\n<cross-session-message from="other">\nDone\n</cross-session-message>',
     lodeMessage,
   ],
@@ -242,6 +243,8 @@ test("a delivery its envelope marks as not typed by a person is no prompt refere
     for (const text of typed[runtime]) assert.equal(possiblyTypedPrompt(runtime, text), text, `${runtime}: ${text}`);
   }
   assert.equal(possiblyTypedPrompt("claude", "<system-reminder>\nA note\n</system-reminder>\nFix the parser"), "\nFix the parser");
+  for (const close of ["</system-reminder>", '</system-reminder id="1">'])
+    assert.equal(possiblyTypedPrompt("claude", `<system-reminder id="1">\nA note\n${close}\nFix the parser`), "\nFix the parser");
 });
 
 test("the three places hold prompts a person may have typed, whatever a Host delivers in between", async (t) => {
