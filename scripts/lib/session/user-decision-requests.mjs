@@ -268,7 +268,10 @@ export function raiseUserDecisionRequest({ root = ".", input, conversation = nul
     if (content.supersedes) {
       const old = storedRequest(store, content.supersedes, "The superseded request");
       if (old.replacedBy.length)
-        fail(`The request ${old.requestId} was already replaced by ${replacement(old)}. Supersede that one instead.`, "USER_DECISION_ALREADY_REPLACED");
+        fail(
+          `The request ${old.requestId} was already replaced by ${replacement(old)}. Continue there; once that one is closed, supersede it instead.`,
+          "USER_DECISION_ALREADY_REPLACED",
+        );
       if (["open", "presented"].includes(old.state))
         fail("An open request cannot be superseded. Answer or withdraw the earlier one first.", "USER_DECISION_SUPERSEDES_OPEN");
     }
