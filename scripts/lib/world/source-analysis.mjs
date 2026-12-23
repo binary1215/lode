@@ -512,7 +512,12 @@ function bindingValue(masked, text, brackets, index) {
     if (index < 0) return { kind: "other" };
   }
   if (masked[index] !== "=" || masked[index + 1] === "=" || masked[index + 1] === ">") return { kind: "other" };
-  index = skipBlanks(masked, index + 1);
+  return functionValue(masked, text, brackets, index + 1);
+}
+
+// What a value is, read from index (just after its "=" or ":"): the answers of bindingValue.
+function functionValue(masked, text, brackets, index) {
+  index = skipBlanks(masked, index);
   const word = (at) => /^[A-Za-z_$][\w$]*/.exec(masked.slice(at, at + 64))?.[0] || "";
   if (word(index) === "async" && /[\s(<]/.test(masked[index + 5] || "")) index = skipBlanks(masked, index + 5);
   if (word(index) === "function") {
@@ -717,16 +722,58 @@ function javascriptMembers(text, masked, declarations, classOpens, sites, contex
   );
   const literalOpens = new Map();
   for (const match of literalCandidates) if (depths.get(match.index) === 0) literalOpens.set(match.index + match[0].length - 1, match[1]);
-  // Key members ("key: (...) =>", "key: function"), looked for only inside
-  // those literals.
-  const keyMembers = [];
-  const keyPattern = /([A-Za-z_$][\w$]*)\s*:\s*(?:async\s*)?(?:function\b|\([^)]*\)\s*=>|[A-Za-z_$][\w$]*\s*=>)/g;
-  for (const open of literalOpens.keys()) {
+  const brackets = partnersOf(context, masked);
+  // Every name directly inside a "{" (not in a bracket group within it, so a
+  // parameter with a default is not a member) that pattern accepts, with what
+  // it holds when that is a function: read(match) gives the value.
+  const functionsIn = (open, pattern, starts, read, oldPattern) => {
+    const found = [];
     const close = matchingBrace(masked, open);
-    keyPattern.lastIndex = open + 1;
-    for (let match = keyPattern.exec(masked); match && (close < 0 || match.index < close); match = keyPattern.exec(masked))
-      if (!(match.index > 0 && /[\w$.#]/.test(masked[match.index - 1]))) keyMembers.push(match);
-  }
+    const end = close < 0 ? masked.length : close;
+    for (let index = open + 1; index < end; index += 1) {
+      if (brackets[index] > index) {
+        index = brackets[index];
+        continue;
+      }
+      if (!/[\w$#]/.test(masked[index])) continue;
+      pattern.lastIndex = index;
+      const match = /[\w$.#]/.test(masked[index - 1]) ? null : pattern.exec(masked);
+      const value = match && starts(index) ? read(match) : null;
+      if (value?.kind === "arrow") {
+        const body = skipBlanks(masked, value.arrowEnd);
+        found.push({ index, name: match[1], open: masked[body] === "{" ? body : -1, valueEnd: value.arrowEnd });
+      } else if (value?.kind === "function") found.push({ index, name: match[1], open: value.header.open ?? -1, valueEnd: pattern.lastIndex });
+      else if (value?.kind === "unclosed") {
+        // A parameter list that does not close: the old reading, if it had one.
+        oldPattern.lastIndex = index;
+        const old = oldPattern.exec(masked);
+        if (old) {
+          context.rangeFallbacks = (context.rangeFallbacks ?? 0) + 1;
+          const body = skipBlanks(masked, oldPattern.lastIndex);
+          const bodyOpen = old[0].endsWith("=>") ? (masked[body] === "{" ? body : -1) : masked.indexOf("{", oldPattern.lastIndex);
+          found.push({ index, name: old[1], open: bodyOpen, valueEnd: oldPattern.lastIndex });
+        }
+      }
+      while (index + 1 < end && /[\w$]/.test(masked[index + 1])) index += 1;
+    }
+    return found;
+  };
+  // Key members ("key: (...) =>", "key: function"), directly in those literals.
+  const keyMembers = [];
+  const afterBraceOrComma = (index) => {
+    let previous = index - 1;
+    while (previous >= 0 && isBlank(masked[previous])) previous -= 1;
+    return masked[previous] === "{" || masked[previous] === ",";
+  };
+  for (const [open, literal] of literalOpens)
+    for (const member of functionsIn(
+      open,
+      /([A-Za-z_$][\w$]*)\s*:/y,
+      afterBraceOrComma,
+      (match) => functionValue(masked, text, brackets, match.index + match[0].length),
+      /([A-Za-z_$][\w$]*)\s*:\s*(?:async\s*)?(?:function\b|\([^)]*\)\s*=>|[A-Za-z_$][\w$]*\s*=>)/y,
+    ))
+      keyMembers.push({ ...member, literal });
   // A class body "{" belongs to the class whose declaration starts last (the
   // innermost one when two resolve to the same "{").
   const classOf = new Map();
@@ -736,20 +783,20 @@ function javascriptMembers(text, masked, declarations, classOpens, sites, contex
       if (!classOf.has(open) || classOf.get(open).startIndex < declaration.startIndex) classOf.set(open, declaration);
     }
   // Class fields holding a function ("name = (...) =>", "static name = async
-  // function", "#name = x =>"), directly in a class body.
+  // function", "#name = x =>", "name: Type = (...): Type =>"), directly in a class body.
   const fields = [];
-  const fieldPattern = /(#?[A-Za-z_$][\w$]*)\s*(?::[^=;{}()]+)?=\s*(?:async\s*)?(?:function\b|\([^)]*\)\s*=>|[A-Za-z_$][\w$]*\s*=>)/g;
-  for (const open of [...classOf.keys()].sort((a, b) => a - b)) {
-    const close = matchingBrace(masked, open);
-    fieldPattern.lastIndex = open + 1;
-    for (let match = fieldPattern.exec(masked); match && (close < 0 || match.index < close); match = fieldPattern.exec(masked))
-      if (!(match.index > 0 && /[\w$.#]/.test(masked[match.index - 1])) && startsMember(masked, match.index)) fields.push(match);
-  }
+  for (const [open, ownerClass] of [...classOf].sort((a, b) => a[0] - b[0]))
+    for (const field of functionsIn(
+      open,
+      /(#?[A-Za-z_$][\w$]*)\s*[?!]?(?=\s*[:=])/y,
+      (index) => startsMember(masked, index),
+      (match) => bindingValue(masked, text, brackets, match.index + match[0].length),
+      /(#?[A-Za-z_$][\w$]*)\s*(?::[^=;{}()]+)?=\s*(?:async\s*)?(?:function\b|\([^)]*\)\s*=>|[A-Za-z_$][\w$]*\s*=>)/y,
+    ))
+      fields.push({ ...field, ownerClass });
   const owners = innermostBraces(
     masked,
-    [...new Set([...sites.map((site) => site.nameIndex), ...keyMembers.map((match) => match.index), ...fields.map((match) => match.index)])].sort(
-      (a, b) => a - b,
-    ),
+    [...new Set(sites.map((site) => site.nameIndex))].sort((a, b) => a - b),
   );
   // Class bodies for in-memory readers (withMaskedText): body "{" and class.
   context.classBodies = [...classOf].map(([open, declaration]) => ({ open, qualifiedName: declaration.qualifiedName }));
@@ -773,21 +820,9 @@ function javascriptMembers(text, masked, declarations, classOpens, sites, contex
     if (!ownerClass && literal === undefined) continue;
     push(site.name, ownerClass ? ownerClass.qualifiedName : literal, site.startIndex, memberSignatureStart(masked, site.startIndex), site.open, site.close + 1);
   }
-  for (const match of keyMembers) {
-    const literal = literalOpens.get(owners.get(match.index));
-    if (literal === undefined) continue;
-    let previous = match.index - 1;
-    while (previous >= 0 && isBlank(masked[previous])) previous -= 1;
-    if (masked[previous] !== "{" && masked[previous] !== ",") continue;
-    const matchEnd = match.index + match[0].length;
-    let open = -1;
-    if (match[0].endsWith("=>")) {
-      let body = matchEnd;
-      while (isBlank(masked[body])) body += 1;
-      if (masked[body] === "{") open = body;
-    } else open = masked.indexOf("{", matchEnd);
+  for (const { index, name, open, valueEnd, literal } of keyMembers) {
     const close = open >= 0 ? matchingBrace(masked, open) : -1;
-    let endIndex = close >= 0 ? close + 1 : matchEnd;
+    let endIndex = close >= 0 ? close + 1 : valueEnd;
     if (close < 0) {
       // An expression body runs to the next "," or closing bracket of the literal.
       let depth = 0;
@@ -800,20 +835,11 @@ function javascriptMembers(text, masked, declarations, classOpens, sites, contex
         } else if (character === "," && depth === 0) break;
       }
     }
-    push(match[1], literal, match.index, match.index, close >= 0 ? open : endIndex, endIndex);
+    push(name, literal, index, index, close >= 0 ? open : endIndex, endIndex);
   }
-  for (const match of fields) {
-    const ownerClass = classOf.get(owners.get(match.index));
-    if (!ownerClass) continue;
-    const matchEnd = match.index + match[0].length;
-    let open = -1;
-    if (match[0].endsWith("=>")) {
-      let body = matchEnd;
-      while (isBlank(masked[body])) body += 1;
-      if (masked[body] === "{") open = body;
-    } else open = masked.indexOf("{", matchEnd);
+  for (const { index, name, open, valueEnd, ownerClass } of fields) {
     const close = open >= 0 ? matchingBrace(masked, open) : -1;
-    let endIndex = close >= 0 ? close + 1 : matchEnd;
+    let endIndex = close >= 0 ? close + 1 : valueEnd;
     if (close < 0) {
       // An expression body runs to a ";", a line end or a closing bracket of
       // the class body; it starts at the first non-blank after "=>".
@@ -828,7 +854,7 @@ function javascriptMembers(text, masked, declarations, classOpens, sites, contex
         } else if (depth === 0 && (character === ";" || character === "\n")) break;
       }
     }
-    push(match[1], ownerClass.qualifiedName, match.index, memberSignatureStart(masked, match.index), close >= 0 ? open : endIndex, endIndex);
+    push(name, ownerClass.qualifiedName, index, memberSignatureStart(masked, index), close >= 0 ? open : endIndex, endIndex);
   }
   return members;
 }
@@ -1003,7 +1029,9 @@ function sourceDependencies(text, language, base, context) {
     for (const match of text.matchAll(/\b(?:from\s+|import\s*\(|require\s*\()\s*["']([^"']+)["']/g))
       add(match[1], "module", context.lineAt(text, match.index || 0));
   } else if (language === "python") {
-    for (const match of text.matchAll(/^\s*(?:from|import)\s+([A-Za-z_][\w.]*)/gm)) add(match[1], "module", context.lineAt(text, match.index || 0));
+    const modules = [...text.matchAll(/^\s*from\s+([A-Za-z_][\w.]*)/gm)].map((match) => ({ specifier: match[1], index: match.index }));
+    for (const { specifier, index } of [...modules, ...pythonImportedModules(text)].sort((left, right) => left.index - right.index))
+      add(specifier, "module", context.lineAt(text, index));
   }
   if (base === "package.json") {
     try {
@@ -1014,6 +1042,57 @@ function sourceDependencies(text, language, base, context) {
     } catch {}
   }
   return dependencies.sort((left, right) => compareText(left.kind, right.kind) || compareText(left.specifier, right.specifier));
+}
+
+// The rest of a Python statement from start: to the end of its line, a line
+// continued with a backslash joined to the next, comments dropped.
+function pythonStatementRest(text, start) {
+  let end = start;
+  for (;;) {
+    const lineEnd = text.indexOf("\n", end) < 0 ? text.length : text.indexOf("\n", end);
+    const line = text.slice(end, lineEnd).replace(/#.*/, "");
+    if (!/\\\s*$/.test(line) || lineEnd === text.length) {
+      end = lineEnd;
+      break;
+    }
+    end = lineEnd + 1;
+  }
+  return text
+    .slice(start, end)
+    .replace(/\\\s*\n/g, " ")
+    .replace(/#[^\n]*/g, " ");
+}
+
+// The index of the ")" that closes an import list opened before start, outside
+// comments ("a,  # first (old)"); the text's end when there is none.
+function pythonListEnd(text, start) {
+  for (let index = start; index < text.length; index += 1) {
+    if (text[index] === ")") return index;
+    if (text[index] === "#") {
+      index = text.indexOf("\n", index);
+      if (index < 0) break;
+    }
+  }
+  return text.length;
+}
+
+// The modules of every "import a, b.c as d" statement, in order:
+// { specifier, alias, index }. After the first, a part counts only when it is
+// a name and nothing else, so a sentence that starts with "import" adds none.
+function pythonImportedModules(text) {
+  const modules = [];
+  for (const match of text.matchAll(/^\s*import\s+([A-Za-z_][\w.]*)(?:\s+as\s+([A-Za-z_][\w]*))?/gm)) {
+    const index = match.index;
+    modules.push({ specifier: match[1], alias: match[2], index });
+    const rest = pythonStatementRest(text, index + match[0].length).split(";")[0];
+    if (!/^\s*,/.test(rest)) continue;
+    for (const part of rest.split(",").slice(1)) {
+      const item = /^\s*([A-Za-z_][\w.]*)(?:\s+as\s+([A-Za-z_]\w*))?\s*$/.exec(part);
+      if (!item) break;
+      modules.push({ specifier: item[1], alias: item[2], index });
+    }
+  }
+  return modules;
 }
 
 function extractImportBindings(text, language) {
@@ -1060,31 +1139,13 @@ function extractImportBindings(text, language) {
     // line continued with a backslash. Comments are dropped.
     for (const match of text.matchAll(/^\s*from\s+([.A-Za-z_][\w.]*)\s+import[ \t]+/gm)) {
       const start = match.index + match[0].length;
-      let clause;
-      if (text[start] === "(") {
-        const close = text.indexOf(")", start);
-        clause = text.slice(start + 1, close < 0 ? text.length : close);
-      } else {
-        let end = start;
-        for (;;) {
-          const lineEnd = text.indexOf("\n", end) < 0 ? text.length : text.indexOf("\n", end);
-          const line = text.slice(end, lineEnd).replace(/#.*/, "");
-          if (!/\\\s*$/.test(line) || lineEnd === text.length) {
-            end = lineEnd;
-            break;
-          }
-          end = lineEnd + 1;
-        }
-        clause = text.slice(start, end).replace(/\\\s*\n/g, " ");
-      }
-      clause = clause.replace(/#[^\n]*/g, " ");
+      const clause = text[start] === "(" ? text.slice(start + 1, pythonListEnd(text, start + 1)).replace(/#[^\n]*/g, " ") : pythonStatementRest(text, start);
       for (const item of clause.split(",")) {
         const parts = item.trim().split(/\s+as\s+/);
         if (parts[0]) add(parts[1] || parts[0], parts[0], match[1]);
       }
     }
-    for (const match of text.matchAll(/^\s*import\s+([A-Za-z_][\w.]*)(?:\s+as\s+([A-Za-z_][\w]*))?/gm))
-      add(match[2] || match[1].split(".")[0], "*", match[1], true);
+    for (const { specifier, alias } of pythonImportedModules(text)) add(alias || specifier.split(".")[0], "*", specifier, true);
   }
   return bindings.sort(
     (left, right) => compareText(left.local, right.local) || compareText(left.specifier, right.specifier) || compareText(left.imported, right.imported),

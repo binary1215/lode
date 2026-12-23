@@ -7,6 +7,7 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { buildProductGraph } from "../scripts/lib/world/product-graph.mjs";
+import { analyzeSourceFile, extractSourceDependencies } from "../scripts/lib/world/source-analysis.mjs";
 
 const RULES = { schemaVersion: 1, kind: "LodeProductGraphEntryRules", rules: [] };
 const lines = (...items) => `${items.join("\n")}\n`;
@@ -252,4 +253,78 @@ test("a name in an import list over lines is not a use of it", (t) => {
   // The line after the statement is still read.
   assert.equal(uses("from m import (", "    a,", "    b,", ")", "table = [a]").length, 1);
   assert.equal(uses("from m import a", "table = [a]").length, 1);
+});
+
+// ---------- what a Python file imports ----------
+
+const M = lines("def a():", "    return 1", "def b():", "    return 2");
+const callsOf = (built, from) => built.edges.filter((edge) => edge.startsWith(`call ${from} -> `)).map((edge) => edge.split(" -> ")[1]);
+const imported = (text) => extractSourceDependencies(text, "python", "u.py").map((item) => item.specifier);
+
+test("every module of one import statement is read", (t) => {
+  const calls = (statement, call = "m.a()") => callsOf(build(t, { "u.py": lines(statement, "def f():", `    ${call}`), "m.py": M }), "u.py#f");
+  assert.deepEqual(calls("import os, m"), ["m.py#a"]);
+  assert.deepEqual(calls("import os\nimport m"), ["m.py#a"]);
+  assert.deepEqual(calls("import os, sys as s, m as other  # both", "other.a()"), ["m.py#a"]);
+  assert.deepEqual(calls("import os, \\\n    m"), ["m.py#a"]);
+  assert.deepEqual(calls("import os, m; x = 1"), ["m.py#a"]);
+  assert.deepEqual(imported("import os, shutil as s, a.b\nimport json\n"), ["a.b", "json", "os", "shutil"]);
+  // A sentence that starts with the word gives nothing past its first word.
+  assert.deepEqual(imported('"""\nimport tables, charts and maps\n"""\n'), ["tables"]);
+});
+
+test("a bracket in a comment does not end an import list", (t) => {
+  const calls = (...statement) => callsOf(build(t, { "u.py": lines(...statement, "def f():", "    b()"), "m.py": M }), "u.py#f");
+  assert.deepEqual(calls("from m import (", "    a,  # first (old)", "    b,", ")"), ["m.py#b"]);
+  assert.deepEqual(calls("from m import (", "    a,  # first", "    b,", ")"), ["m.py#b"]);
+  assert.deepEqual(calls("from m import (  # the names :)", "    a, b)"), ["m.py#b"]);
+});
+
+// ---------- functions held by a class field or a key ----------
+
+const symbols = (text, language = "typescript") =>
+  analyzeSourceFile(text, language, language === "typescript" ? "a.ts" : "a.js", { maxSymbols: 1000 })
+    .symbols.map((symbol) => `${symbol.qualifiedName} ${symbol.line}-${symbol.endLine}`)
+    .sort();
+
+test("a class field holding an arrow is a member whatever its types and parameters", (t) => {
+  const field = (head) =>
+    build(t, {
+      "a.ts": lines("function g() {", "  return 1;", "}", "export class C {", `  save${head} {`, "    const inner = () => g();", "    inner();", "  };", "}"),
+    });
+  const plain = field(" = (x: string) =>");
+  assert.deepEqual(callsOf(plain, "a.ts#C.save"), ["a.ts#C.inner"]);
+  for (const head of [
+    " = (x: string): void =>",
+    " = async (x: string): Promise<void> =>",
+    ": Handler = (x: string) =>",
+    ": (x: string) => void = (x) =>",
+    "!: Handler = (x: string) =>",
+    " = (x = make(1), y = 2) =>",
+    " = <T>(x: T): T =>",
+    " = function (x = {}): void",
+  ]) {
+    const built = field(head);
+    assert.deepEqual(built.ids, plain.ids, head);
+    assert.deepEqual(built.edges, plain.edges, head);
+  }
+});
+
+test("a key holding an arrow is a member whatever its types and parameters", () => {
+  const plain = symbols(lines("const api = {", "  run: (x) => {", "    return x;", "  },", "  stop: (x) => x,", "};"));
+  assert.deepEqual(plain, ["api.run 2-4", "api.stop 5-5"]);
+  assert.deepEqual(
+    symbols(lines("const api = {", "  run: (x: string): void => {", "    return x;", "  },", "  stop: (x = make(1)): number => x,", "};")),
+    plain,
+  );
+});
+
+test("what stands inside a parameter list or on the next line is no member", () => {
+  assert.deepEqual(symbols(lines("class C {", "  m(x, y = () => 1) {", "    return y;", "  }", "}"), "javascript"), ["C 1-5", "C.m 2-4"]);
+  assert.deepEqual(
+    symbols(lines("const api = {", "  m(a, cb: (x) => void) {", "    return cb;", "  },", "};")).filter((item) => item.startsWith("api.")),
+    ["api.m 2-4"],
+  );
+  assert.deepEqual(symbols(lines("class C {", "  a: string", "  b = () => 2", "}")), ["C 1-4", "C.b 3-3"]);
+  assert.deepEqual(symbols(lines("class C {", "  a: string;", "  b = () => 2;", "}")), ["C 1-4", "C.b 3-3"]);
 });
