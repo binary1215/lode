@@ -174,7 +174,7 @@ export function boundedRefreshAnswer(answer) {
   if (!answer.receipt || JSON.stringify(answer).length <= WORLD_REFRESH_ANSWER_CHARACTERS) return answer;
   const { observedChanges, ...receipt } = answer.receipt,
     { refreshReceiptId } = receipt,
-    action = `Read them with ${publicHintText("lode_incremental_refresh_receipt")}, receipt ${refreshReceiptId}.`;
+    action = `Read them with ${publicHintText("lode_incremental_refresh_receipt")}, receipt ${refreshReceiptId}, or on the command line with world-refresh-read <project> --receipt ${refreshReceiptId}.`;
   return {
     ...answer,
     receipt,

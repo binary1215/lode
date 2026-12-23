@@ -182,7 +182,7 @@ A refresh can take minutes in a large repository, so it runs in a process of its
 | `rebuilt` | There was no World and it was built. |
 | `running` | The work is not done. The conversation can go on; ask `lode_projection` (`incremental_refresh_status`) later how it ended. |
 
-A receipt names every changed path. When the answer would be longer than 64 Ki characters (65,536), it leaves out only those paths: `receipt` then has no `observedChanges`, and `receiptCoverage` says how many paths were added, changed and removed. Everything else stays, such as `executionDrift`, which says whether running work or a waiting review needs attention. Read the paths with `lode_projection` (`incremental_refresh_receipt`) or `world-refresh-read`. The status is shortened in the same way. The refresh itself is complete, and the stored receipt is whole.
+A receipt names every changed path. When the answer would be longer than 64 Ki characters (65,536), it leaves out only those paths: `receipt` then has no `observedChanges`, and `receiptCoverage` says how many paths were added, changed and removed. Everything else stays, such as `executionDrift`, which says whether running work or a waiting review needs attention. Read the paths with `lode_projection` (`incremental_refresh_receipt`) or, on the command line, with `world-refresh-read`. The receipt itself has no limit: a conversation may not be able to take a very long one from its Host, and then the command line is the way to read it. The status is shortened in the same way. The refresh itself is complete, and the stored receipt is whole.
 
 The same status operation, and `world-refresh-status` on the command line, tell three situations apart:
 

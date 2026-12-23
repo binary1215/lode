@@ -184,7 +184,7 @@ node scripts/lode.mjs world-docs-refresh-read <project> --receipt post-refresh-p
 | `rebuilt` | World가 없어서 새로 만들었습니다. |
 | `running` | 아직 끝나지 않았습니다. 대화를 계속하다가 나중에 `lode_projection` (`incremental_refresh_status`)로 어떻게 끝났는지 확인하세요. |
 
-영수증에는 바뀐 경로가 모두 들어 있습니다. 답이 64 Ki자(65,536자)보다 길어지면 그 경로만 뺍니다. 이때 `receipt`에는 `observedChanges`가 없고, `receiptCoverage`에 추가·변경·삭제된 경로의 개수가 있습니다. 나머지는 그대로 있습니다. 예를 들어 `executionDrift`는 진행 중인 작업이나 기다리는 검토를 살펴야 하는지 알려 줍니다. 빠진 경로는 `lode_projection` (`incremental_refresh_receipt`)이나 `world-refresh-read`로 읽습니다. 상태 답도 같은 방식으로 줄입니다. 새로 고침은 끝까지 마친 것이며, 저장된 영수증에는 빠진 것이 없습니다.
+영수증에는 바뀐 경로가 모두 들어 있습니다. 답이 64 Ki자(65,536자)보다 길어지면 그 경로만 뺍니다. 이때 `receipt`에는 `observedChanges`가 없고, `receiptCoverage`에 추가·변경·삭제된 경로의 개수가 있습니다. 나머지는 그대로 있습니다. 예를 들어 `executionDrift`는 진행 중인 작업이나 기다리는 검토를 살펴야 하는지 알려 줍니다. 빠진 경로는 `lode_projection` (`incremental_refresh_receipt`)이나 명령줄의 `world-refresh-read`로 읽습니다. 영수증 자체에는 길이 제한이 없습니다. 아주 긴 영수증은 Host에 따라 대화에서 받지 못할 수 있으니, 그때는 명령줄에서 읽으세요. 상태 답도 같은 방식으로 줄입니다. 새로 고침은 끝까지 마친 것이며, 저장된 영수증에는 빠진 것이 없습니다.
 
 이 상태 작업과 명령줄의 `world-refresh-status`는 세 경우를 구분합니다.
 
