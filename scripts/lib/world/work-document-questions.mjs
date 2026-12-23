@@ -45,7 +45,7 @@ export function readDocumentQuestions({ root, storage, projectId, preparedOn }) 
   const items = readable.map(({ requestId, request, revisions, state, closed, stateSince, chainEnd }) => {
     const { waitingWork: first = [], to = null, supersedes = null, ...asked } = request.content;
     const waiting = revisions.findLast((revision) => revision.content.kind === "waiting-work")?.content.waitingWork ?? first;
-    const closing = closed ? revisions.findLast((revision) => revision.content.kind === state) : null;
+    const ends = closed ? [revisions.findLast((revision) => revision.content.kind === state)] : [];
     return {
       requestId,
       requestDigest: request.requestDigest,
@@ -53,6 +53,7 @@ export function readDocumentQuestions({ root, storage, projectId, preparedOn }) 
       records: revisions.length + 1,
       raisedAt: request.recordedAt,
       raisedBy: party(request.sessionId),
+      raisedThrough: request.sessionRoute,
       to: party(to),
       asked,
       supersedes: supersedes && { requestId: supersedes, question: questionOf.get(supersedes) ?? null },
@@ -61,7 +62,13 @@ export function readDocumentQuestions({ root, storage, projectId, preparedOn }) 
       stateSince,
       // What waits on an answer matters until there is one.
       waitingWork: closed ? [] : waiting.map(work),
-      closing: closing && { ...closing.content, source: closing.source, recordedAt: closing.recordedAt, recordedBy: party(closing.sessionId) },
+      ends: ends.map((record) => ({
+        ...record.content,
+        source: record.source,
+        recordedAt: record.recordedAt,
+        recordedBy: party(record.sessionId),
+        sessionRoute: record.sessionRoute,
+      })),
     };
   });
   const oldest = (field) => (a, b) => Date.parse(a[field]) - Date.parse(b[field]) || (a.requestId < b.requestId ? -1 : 1);
@@ -104,15 +111,48 @@ function waitingWork(items) {
   count(["unreadable"], "기록을 읽지 못한 일");
   return lines;
 }
+// How a record was made is said only where nobody verified the conversation.
+const ROUTES = { explicit: "세션을 직접 지정해 기록함", "project-default": "기본 세션으로 기록함" };
+const madeBy = (record) =>
+  [recordedTime(record.recordedAt), `${conversation(record.recordedBy)}에서 기록함`, ROUTES[record.sessionRoute]].filter(Boolean).join(", ");
+// One record as a person reads it, also when it is only one end of a chain that split.
+function outcome(record) {
+  if (record.kind === "answered")
+    return [
+      `사용자의 답 (${madeBy(record)})`,
+      // A text block shows every character as it was given: list numbers, signs
+      // and line breaks in an answer are not taken for formatting.
+      fencedText(record.userWords.replace(/\r\n?/g, "\n")),
+      ...(record.recorderNote ? [`기록한 대화의 메모 (사용자의 말이 아닙니다)\n\n${quoted(record.recorderNote)}`] : []),
+    ];
+  if (record.kind === "coordinator-answered")
+    return [
+      `사용자의 답이 아닙니다. 질문을 모으는 대화가 정했습니다 (${madeBy(record)}).`,
+      `정한 내용\n\n${quoted(record.answer)}`,
+      `이유\n\n${quoted(record.reason)}`,
+    ];
+  if (record.kind === "withdrawn") return [`답을 받기 전에 거둬들였습니다 (${madeBy(record)}).`, `이유\n\n${quoted(record.reason)}`];
+  if (record.kind === "presented") return [`사용자에게 물었습니다 (${madeBy(record)}).`];
+  return [`답을 기다리는 일을 고쳤습니다 (${madeBy(record)}).`];
+}
+const named = (question) => (question ? title(question) : "읽지 못한 질문");
+const stateWords = (item) =>
+  item.state === "conflict" ? "기록이 두 갈래로 갈림" : item.state === "presented" ? `${day(item.stateSince)}에 사용자에게 물음` : "아직 사용자에게 묻지 않음";
 function openQuestion(item, preparedOn) {
   const { asked } = item,
     list = (label, lines) => (lines.length ? [`${label}\n\n${lines.join("\n")}`] : []);
   return [
     ...heading(item),
     `질문한 대화: ${conversation(item.raisedBy)}${item.to ? ` · 질문을 모으는 대화: ${conversation(item.to)}` : ""}`,
-    `${waited(item.raisedAt, preparedOn)} · ${item.state === "presented" ? `${day(item.stateSince)}에 사용자에게 물음` : "아직 사용자에게 묻지 않음"}`,
-    ...(asked.decisionClass === "protected" ? ["이 질문의 답은 질문한 대화에서 직접 해 주세요. 다른 대화가 대신 전할 수 없습니다."] : []),
-    ...(item.supersedes ? [`이전 질문을 다시 묻습니다${item.supersedes.question ? `: ${title(item.supersedes.question)}` : "."}`] : []),
+    `${waited(item.raisedAt, preparedOn)} · ${stateWords(item)}`,
+    asked.decisionClass === "protected" ? "보호된 결정입니다. 질문한 대화에서 직접 답해 주세요. 다른 대화가 전해 준 답은 쓰지 않습니다." : "일반 결정입니다.",
+    ...(item.supersedes ? [`이전 질문을 다시 묻습니다: ${named(item.supersedes.question)}`] : []),
+    ...(item.state === "conflict"
+      ? [
+          "두 곳에서 따로 기록한 내용이 합쳐져 어느 쪽이 맞는지 알 수 없습니다. 아래에 모두 적었고 하나를 고르지 않았습니다. 새 질문으로 다시 물으면 정리됩니다.",
+          ...item.ends.flatMap(outcome),
+        ]
+      : []),
     ...(asked.whyNow ? [`지금 묻는 이유\n\n${quoted(asked.whyNow)}`] : []),
     ...list(
       "고를 수 있는 것",
@@ -123,30 +163,19 @@ function openQuestion(item, preparedOn) {
     ...list("답이 없어도 계속하는 일", (asked.canContinue ?? []).map(bullet)),
   ].join("\n\n");
 }
-const askedBy = (item) => `질문한 대화: ${conversation(item.raisedBy)} · ${day(item.raisedAt)}에 물음`;
 function closedQuestion(item) {
-  const { closing } = item,
-    at = recordedTime(closing.recordedAt),
-    by = conversation(closing.recordedBy);
-  if (item.state === "answered")
-    return [
-      ...heading(item),
-      // A text block shows every character as it was given: list numbers, signs
-      // and line breaks in an answer are not taken for formatting.
-      `사용자의 답 (${at}, ${by}에서 옮겨 적음)`,
-      fencedText(closing.userWords.replace(/\r\n?/g, "\n")),
-      ...(closing.recorderNote ? [`옮겨 적은 대화의 메모 (사용자의 말이 아닙니다)\n\n${quoted(closing.recorderNote)}`] : []),
-      askedBy(item),
-    ].join("\n\n");
-  if (item.state === "coordinator-answered")
-    return [
-      ...heading(item),
-      `사용자의 답이 아닙니다. 질문을 모으는 대화가 정했습니다 (${at}, ${by}).`,
-      `정한 내용\n\n${quoted(closing.answer)}`,
-      `이유\n\n${quoted(closing.reason)}`,
-      askedBy(item),
-    ].join("\n\n");
-  return [...heading(item), `답을 받기 전에 거둬들였습니다 (${at}, ${by}).`, `이유\n\n${quoted(closing.reason)}`, askedBy(item)].join("\n\n");
+  // An earlier question that cannot be read is known only by the one that replaced it.
+  if (!item.asked) return ["### 읽지 못한 이전 질문", `다음 질문으로 바뀌었습니다: ${named(item.replacedBy.question)}`].join("\n\n");
+  return [
+    ...heading(item),
+    ...(item.replacedBy ? [`다음 질문으로 바뀌었습니다: ${named(item.replacedBy.question)}`] : []),
+    ...(item.replacedBy && item.ends.length ? ["아래는 바뀌기 전의 기록입니다."] : []),
+    ...item.ends.flatMap(outcome),
+    ...(item.asked.decisionClass === "protected"
+      ? ["보호된 결정입니다. 이 기록만으로 정해지는 것은 없습니다. 결정은 그것을 적용하는 대화에서 정해진 절차로 따로 합니다."]
+      : ["일반 결정입니다."]),
+    `질문한 대화: ${conversation(item.raisedBy)} · ${day(item.raisedAt)}에 기록함`,
+  ].join("\n\n");
 }
 
 // The two parts of the page Lode keeps current. Each begins with its own heading.
@@ -174,6 +203,7 @@ export function renderQuestionRegions(questions) {
     ...section("사용자가 답한 질문", "answered"),
     ...section("사용자 대신 대화가 정한 질문", "coordinator-answered"),
     ...section("거둬들인 질문", "withdrawn"),
+    ...section("새 질문으로 바뀐 질문", "replaced"),
   ];
   return {
     waiting: [
@@ -206,10 +236,12 @@ export function renderQuestionEvidence(questions) {
         `마지막 기록: ${item.chainEnd} · 기록 ${item.records}개`,
         `상태: ${item.state} · ${item.stateSince}`,
         `구분: ${item.asked.decisionClass}`,
-        `질문한 세션: ${item.raisedBy.sessionId} · ${item.raisedAt}`,
+        `질문한 세션: ${item.raisedBy.sessionId} · ${item.raisedAt} · ${item.raisedThrough}`,
         ...(item.to ? [`질문을 모으는 세션: ${item.to.sessionId}`] : []),
         ...(item.supersedes ? [`다시 묻는 이전 질문: ${item.supersedes.requestId}`] : []),
-        ...(item.closing ? [`닫은 세션: ${item.closing.recordedBy.sessionId} · ${item.closing.recordedAt}`, `출처 표시: ${item.closing.source}`] : []),
+        ...item.ends.map(
+          (record) => `끝 기록: ${record.kind} · ${record.recordedBy.sessionId} · ${record.recordedAt} · ${record.sessionRoute} · ${record.source}`,
+        ),
         ...item.waitingWork.map(
           (work) => `기다리는 작업: ${work.sessionId} / ${work.todoId} · ${work.todoStatus ?? work.status}${work.reasonCode ? ` · ${work.reasonCode}` : ""}`,
         ),

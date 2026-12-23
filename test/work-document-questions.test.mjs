@@ -135,7 +135,7 @@ test("the page: what waits first, then the user's words, a conversation's own de
     "질문한 대화: 로그인 화면 만들기 · 질문을 모으는 대화: 전체 일정 조율",
     "2026-12-21부터 기다리는 중 (2026-12-23까지 2일) · 2026-12-21에 사용자에게 물음",
     "2026-12-20부터 기다리는 중 (2026-12-23까지 3일) · 아직 사용자에게 묻지 않음",
-    "이 질문의 답은 질문한 대화에서 직접 해 주세요.",
+    "보호된 결정입니다. 질문한 대화에서 직접 답해 주세요.",
     "- 세 번 — 더 엄격함\n- 다섯 번",
     "참고용이며 정해진 것이 아닙니다)\n\n> 다섯 번",
     "- 로그인 화면 문구 정하기 — 기다리는 중\n- 기록에서 찾지 못한 일 1개",
@@ -143,7 +143,7 @@ test("the page: what waits first, then the user's words, a conversation's own de
     // Every character of the answer, in a block that nothing in it can close.
     "````text\n" + words.replace("\r\n", "\n") + "\n````",
     "사용자의 말이 아닙니다)\n\n> 이메일 계정으로 이해했습니다",
-    "사용자의 답이 아닙니다. 질문을 모으는 대화가 정했습니다",
+    "사용자의 답이 아닙니다. 질문을 모으는 대화가 정했습니다 (2026-12-20 09:00 UTC, 전체 일정 조율에서 기록함, 세션을 직접 지정해 기록함).",
     "이유\n\n> 월요일에 이미 정한 내용",
     "이유\n\n> 코드에 이미 답이 있음",
   ])
@@ -305,7 +305,7 @@ test("a page that would grow too long leaves whole questions out and says how ma
     raisedBy: { purpose: "" },
     raisedAt: "2026-12-20T09:00:00Z",
     state: "answered",
-    closing: { userWords: "가".repeat(16000), recordedAt: "2026-12-20T09:00:00Z", recordedBy: { purpose: null } },
+    ends: [{ kind: "answered", userWords: "가".repeat(16000), recordedAt: "2026-12-20T09:00:00Z", recordedBy: { purpose: null } }],
   });
   const { finished } = renderQuestionRegions({ closed: Array.from({ length: 10 }, (_, number) => item(number)) });
   const shown = finished.split("가".repeat(16000)).length - 1;
