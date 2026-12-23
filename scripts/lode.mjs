@@ -69,7 +69,8 @@ export function usage({ all = false, surface = "ordinary" } = {}) {
   const continuityName = ARTIFACT_COMPOSITION.identity === "head" ? "head-continuity" : "lode-continuity";
   const allCommands = [
     `${cliDisplay} init <project> [--runtime claude,codex,opencode] [--profile core|product] [--copied-project verified-copy] [--input <onboarding.json>] [--instruction-integration link|preserve] [--write-root-instructions]`,
-    `${cliDisplay} resume <project> [--runtime claude,codex,opencode] [--add-runtime claude|codex|opencode] [--profile core|product] [--copied-project verified-copy] [--input <onboarding.json>] [--instruction-integration link|preserve] [--write-root-instructions]`,
+    `${cliDisplay} resume <project> [--runtime claude,codex,opencode] [--profile core|product] [--copied-project verified-copy] [--input <onboarding.json>] [--instruction-integration link|preserve] [--write-root-instructions]`,
+    `${cliDisplay} resume <project> --add-runtime <claude|codex|opencode> [--write-root-instructions]`,
     `${cliDisplay} --version`,
     `${cliDisplay} status <project>`,
     `${cliDisplay} doctor <project>`,

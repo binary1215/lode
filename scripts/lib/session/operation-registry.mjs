@@ -451,7 +451,7 @@ export const OPERATIONS = Object.freeze([
             type: "string",
             enum: ["claude", "codex", "opencode"],
             description:
-              "Resume only: add this one Host to the Hosts the Project is set up for, when the user wants it. Writes the Project's own record and creates only files that are missing; never changes an existing root file. No step removes a Host.",
+              "Resume only: add this one Host to the Hosts the Project is set up for, when the user wants it. In a call of its own, without the product profile or instruction_integration. Writes the Project's own record and creates only files that are missing; never changes an existing root file. No step removes a Host.",
           },
           mode: {
             type: "string",
