@@ -1,0 +1,123 @@
+# User decision requests
+
+A user decision request is a question that you, the user, have to decide, written
+down by a conversation so that it is not lost. It stays in the Project when the
+conversation is compacted, ends or hands its work to another one, and it keeps
+your answer in your own words.
+
+**Recording a request does not ask you.** Nothing appears on your screen because a
+request was written. You see the question when a conversation puts it to you, or
+when you open one of the views named below.
+
+## When a conversation records one
+
+- The question must outlive the conversation's context, for example because the
+  work goes on for a long time without the answer.
+- The question travels to another conversation, for example from a member to the
+  [coordinating conversation](role-coordination.md#several-conversations-for-one-outcome).
+
+A question asked and answered in the same exchange needs no record. Nothing is
+recorded per turn, and Lode never makes a request out of what it reads: a
+conversation writes each one on purpose.
+
+## What it says
+
+Only the question is required. A request can also say why it is needed now, the
+options, a recommendation (always shown as advice), what goes on without the
+answer, and which to-dos wait for it. The state of those to-dos is read when the
+request is shown, so finishing one changes the view without a change to the
+request. A to-do that cannot be found is shown as not found.
+
+A request names the Session that raised it. It can name the coordinating Session
+it is raised to; without one, the conversation keeps the question for you itself.
+
+It is either `ordinary` or `protected`. A protected question is one that Lode
+takes only from your own current reply, such as a Product Canon review, a
+ReviewDecision or a Conformance Finding disposition. Recording the answer to one
+does not carry the decision out; its own operation still does.
+
+## States
+
+| State | Meaning |
+| --- | --- |
+| `open` | Recorded. Nobody has said that it was put to you. |
+| `presented` | A conversation recorded that it put the question to you. |
+| `answered` | Your answer is recorded, in your words. |
+| `coordinator-answered` | The coordinating conversation decided it itself and gave its reason. This is not your decision, and every view says so. |
+| `withdrawn` | The question no longer needs an answer. The reason is recorded. |
+
+The last three close the request, and nothing more is added to it. If you change
+your mind, that is a new request which names the closed one.
+
+## Who records what
+
+| Record | Session that may write it |
+| --- | --- |
+| Put to you (`presented`) | The coordinating Session the request names, otherwise the raising Session |
+| Your answer (`answered`) | Ordinary: the coordinating or the raising Session. Protected: only the raising Session |
+| Decided by the coordinating conversation (`coordinator-answered`) | The coordinating Session, never for a protected question |
+| Withdrawn (`withdrawn`) | The raising or the coordinating Session |
+| Changed list of waiting to-dos (`waiting-work`) | The raising Session |
+
+Lode refuses a record from any other Session. This is a consistency check, not a
+proof of identity: a call can name any Session. It keeps an answer that was passed
+on from ending up in a protected question by accident.
+
+## Your words
+
+Your answer is stored exactly as it was given: no trimming, no changed line ends,
+nothing shortened. Views show it first and in full. A note by the conversation that
+recorded it is kept apart and labelled as a note.
+
+Lode cannot know that the words are yours. The record says that a conversation
+conveyed them, which one and when.
+
+## Where you see it
+
+- **Ask for it.** "Which questions are waiting for me?" A conversation reads them
+  with `lode_user_decision_list`.
+- **When a conversation starts**, it is told how many requests concern it, not
+  what they ask.
+- **In the [Graph Explorer](graph-explorer.md)**, on the status tab. The page is a
+  copy from the moment it was made.
+- **In [published documents](work-document-projection.md)**, when you publish the
+  Project to Notion or Obsidian.
+
+None of these is live, and none of them alerts you.
+
+## On the command line
+
+```text
+lode-agent decision list <project>
+lode-agent decision raise <project> --question "Ship the export in this release?"
+lode-agent decision presented <project> --request <id> --follows <id>
+lode-agent decision answered <project> --request <id> --follows <id> --user-words-file <file>
+```
+
+`--follows` names the record the new one continues; every answer of these commands
+shows it. If another conversation wrote in between, the command is refused and
+tells you to read again, so two conversations never overwrite each other.
+
+The answer is read from a UTF-8 file, or from standard input with
+`--user-words-file -`, because a shell can change quotes, line ends and special
+characters in a command. `lode-agent help-all` lists the other commands and their
+options.
+
+A conversation uses `lode_user_decision_update` for the same steps. A subagent can
+read the requests but not change them.
+
+## Files
+
+The records are ordinary JSON files under `.lode/user-decisions/`, one folder per
+request. Each file is written once and never changed; an answer is a new file. Do
+not put a password, key or token into a question or an answer: Git tracks these
+files unless you ignore them, and they travel with the Project folder.
+
+An export carries the requests that the exported Session raised or that are raised
+to it, with their answers. See [Project portability](project-portability.md).
+
+## What it does not do
+
+A request is evidence (plane P3). It grants no permission to act, approves
+nothing, changes no direction and replaces none of the reviews Lode requires. It
+does not stop other work, and Lode does not chase an answer.

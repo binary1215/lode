@@ -93,7 +93,8 @@ out here; Lode's are in the rule surface audit.
 - **Decisions gathered for the user.** The original's manager conversation gathers
   questions and shows them on a live board. Lode has
   [written guidance](role-coordination.md#several-conversations-for-one-outcome)
-  for a coordinating conversation, but no board and no record of open questions.
+  for a coordinating conversation and keeps the open questions as
+  [records](user-decision-requests.md), but it has no live board.
 - **Antigravity.** The original supports it. Lode does not.
 
 ## What Lode added and why

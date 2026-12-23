@@ -31,27 +31,35 @@ question: the subject, why now, the options if there are any, a recommendation,
 what waits on the answer and what it keeps doing meanwhile. It does not ask the
 other members, and it continues the work that does not depend on the answer. You
 can also answer in the member conversation; that is your answer, and the member
-tells the coordinating conversation.
+tells the coordinating conversation. The question is kept as a
+[user decision request](user-decision-requests.md), so it is still there after
+either conversation loses its context. Recording it does not ask you: you see it
+when a conversation puts it to you or when you open a view.
 
 **What reaches you.** The coordinating conversation decides choices of method
 itself and answers them with its reason, labelled as its own choice. It brings you
 only what changes the result or the direction, is hard to undo, or leaves the
 machine, gathered together with each decision shown separately.
 
-**How your answer travels.** It is passed on word for word, in quotes, with the
-question it answered. Nothing is summarized and no scope is added. For an ordinary
-decision (scope, order, a choice among the options presented) the member may go
-ahead, and it records the decision and where the answer came from in its own
-checkpoint or work evidence. If the answer does not clearly match the question,
-the member does not go ahead and raises it again.
+**How your answer travels.** It is recorded in the request in your own words and
+passed on word for word, in quotes, with the question it answered. Nothing is
+summarized and no scope is added. For an ordinary decision (scope, order, a choice
+among the options presented) the member reads the recorded answer and may go ahead,
+and it records what it did with it in its own checkpoint or work evidence. If the
+answer does not clearly match the question, the member does not go ahead and
+raises it again.
 
 **What never travels this way.** A Product Canon review, a ReviewDecision, a
 Conformance Finding disposition and every other decision Lode requires from your
-own current reply are not taken from a relayed answer.
+own current reply are not taken from a relayed answer. The member asks you in its
+own conversation and records your answer there itself; the decision is still
+carried out only by its own operation.
 
 A message from another conversation is still evidence. A relay carries your quoted
 words and no authority beyond them, and the coordinating conversation's own choice
-is not your decision. This is guidance for the conversations; no code enforces it.
+is not your decision. This is guidance for the conversations; no code enforces it,
+apart from the checks on the record that
+[user decision requests](user-decision-requests.md#who-records-what) describes.
 
 ## Optional exact endpoint attachment
 
