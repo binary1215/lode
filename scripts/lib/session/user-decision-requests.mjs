@@ -225,10 +225,13 @@ function publish(project, relative, bytes) {
   const file = copiedProjectFile(project.root, relative);
   fs.mkdirSync(path.dirname(file), { recursive: true });
   atomicCreateArtifact(copiedProjectFile(project.root, relative), bytes);
+  return relative;
 }
-function result(project, item, { record, persisted }) {
+// `added` is the path of the file this call wrote; without it the record was there before.
+function result(project, item, { record, added = null }) {
+  const persisted = added !== null;
   // A failed index refresh loses an optimization, never the record.
-  const graphIndex = persisted ? noteProjectGraphChange(project.root) : null;
+  const graphIndex = persisted ? noteProjectGraphChange(project.root, [added]) : null;
   return {
     status: persisted ? "user_decision_recorded" : "user_decision_reused",
     persisted,
@@ -285,7 +288,7 @@ export function raiseUserDecisionRequest({ root = ".", input, conversation = nul
       earlier = find(store, created.id);
     if (earlier) {
       if (!["open", "presented"].includes(earlier.state)) refuseAskedBefore(earlier);
-      return result(project, earlier, { record: earlier.request, persisted: false });
+      return result(project, earlier, { record: earlier.request });
     }
     if (content.to) {
       try {
@@ -302,8 +305,8 @@ export function raiseUserDecisionRequest({ root = ".", input, conversation = nul
       if (["open", "presented"].includes(old.state))
         fail("An open request cannot be superseded. Answer or withdraw the earlier one first.", "USER_DECISION_SUPERSEDES_OPEN");
     }
-    publish(project, userDecisionFile(project.directory, created.id), created.bytes);
-    return result(project, written(project, created.id), { record: created.record, persisted: true });
+    const added = publish(project, userDecisionFile(project.directory, created.id), created.bytes);
+    return result(project, written(project, created.id), { record: created.record, added });
   });
 }
 
@@ -322,7 +325,7 @@ export function reviseUserDecisionRequest({ root = ".", requestId, follows, kind
     const repeated = revisions.find(
       (revision) => revision.follows.id === follows && revision.sessionId === sessionId && canonicalJson(revision.content) === canonicalJson(content),
     );
-    if (repeated) return result(project, item, { record: repeated, persisted: false });
+    if (repeated) return result(project, item, { record: repeated });
     if (item.replacedBy.length) fail(`This request was replaced by ${replacement(item)} and takes no further record. Record it there.`, "USER_DECISION_CLOSED");
     if (item.state === "conflict")
       fail(
@@ -346,7 +349,7 @@ export function reviseUserDecisionRequest({ root = ".", requestId, follows, kind
       content,
       recordedAt: new Date().toISOString(),
     });
-    publish(project, userDecisionFile(project.directory, requestId, created.id), created.bytes);
-    return result(project, written(project, requestId), { record: created.record, persisted: true });
+    const added = publish(project, userDecisionFile(project.directory, requestId, created.id), created.bytes);
+    return result(project, written(project, requestId), { record: created.record, added });
   });
 }

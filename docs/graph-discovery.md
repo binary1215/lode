@@ -220,7 +220,8 @@ since, is found by any word in it: the question, the options, the user's answer.
 Each file under `.lode/user-decisions` is one node (`UserDecisionRequest` or
 `UserDecisionRequestRevision`). It is linked to the request it belongs to, to the
 record before it, and to the Session that raised the question and the one it is
-addressed to.
+addressed to. When two copies of a Project each added a record after the same one
+and git merged them, both are nodes.
 
 The node carries the stored record. The graph does not work out whether a request
 is still open or what waits on it; the list of decision requests and the Graph
