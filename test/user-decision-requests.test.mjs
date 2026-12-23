@@ -204,6 +204,7 @@ test("a question asked again after it was settled is refused, not answered with 
     () => p.raise(input),
     (error) =>
       refused("USER_DECISION_ASKED_BEFORE", new RegExp(`earlier occasion, ${request.requestId}, has the state "answered"`))(error) &&
+      error.requestId === request.requestId &&
       !error.message.includes("this once"),
   );
   assert.deepEqual(snapshot(path.join(p.root, ".lode/user-decisions")), before);
