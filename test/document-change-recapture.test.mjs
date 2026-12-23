@@ -190,6 +190,64 @@ for (const [name, content] of [
   });
 }
 
+test("a lower model version is refused only when it would drop stored Policies", async (t) => {
+  const { schemaVersion, ...content } = model("Deliver a message."),
+    stored = {
+      schemaVersion: 2,
+      ...content,
+      capabilities: model("Deliver.").capabilities,
+      features: [{ key: "send", name: "Send", capabilityKeys: ["delivery"] }],
+      policies: [
+        { key: "keep-receipts", name: "Keep receipts", statement: "Receipts are kept.", appliesTo: [{ kind: "Feature", key: "send" }], governedBy: [] },
+      ],
+    },
+    next = { ...stored, capabilities: content.capabilities },
+    { policies, ...withoutPolicies } = next;
+  for (const [name, before, resulting, refused] of [
+    ["lower version with a stored Policy", stored, { ...withoutPolicies, schemaVersion }, true],
+    ["lower version with nothing to lose", { ...stored, policies: [] }, { ...withoutPolicies, schemaVersion }, false],
+    ["the stored version without the Policy", stored, { ...next, policies: [] }, false],
+  ]) {
+    const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "lode-document-version-")));
+    t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+    t.after(() => fs.rmSync(`${root}-review.json`, { force: true }));
+    initializeProject({ root, pluginRoot, runtimes: ["codex"] });
+    const layout = path.join(root, inspectProject(root).storage.directory),
+      canon = path.join(layout, "context", "product-model.json");
+    fs.writeFileSync(canon, `${JSON.stringify(before, null, 2)}\n`);
+    await buildWorldModel({ root });
+    await materializeWorldMarkdownProjection({ root });
+    fs.appendFileSync(path.join(layout, "generated", "knowledge", "index.md"), "\nDeliver a message.\n");
+    const { candidateSetId } = (await captureWorldMarkdownChanges({ root, persist: true })).candidateSet,
+      input = `${root}-review.json`,
+      files = () => fs.readdirSync(layout, { recursive: true }).sort(),
+      review = (resultingProductModel) => {
+        fs.writeFileSync(input, JSON.stringify({ candidateSetId, disposition: "accept-all", rationale: "Adopt.", apply: true, resultingProductModel }));
+        return cli("world-docs-review", root, "--input", input, "--json");
+      };
+    const bytes = fs.readFileSync(canon, "utf8"),
+      listed = files(),
+      answer = review(resulting);
+    if (refused) {
+      assert.notEqual(answer.status, 0, name);
+      assert.match(answer.text, /DOCUMENT_CHANGE_PRODUCT_MODEL_VERSION_LOSS/);
+      assert.match(answer.text, /remove 1 stored Policy: keep-receipts\..*Hand in a Product Model of schemaVersion 2/);
+      assert.equal(fs.readFileSync(canon, "utf8"), bytes);
+      assert.deepEqual(files(), listed, "a refusal writes no file");
+      assert.equal((await inspectDocumentChangeReviewStatus({ root, candidateSetId })).status, "awaiting-review");
+    }
+    const applied = refused ? review(next) : answer;
+    assert.equal(applied.json.status, "applied", name + applied.text);
+    const { model: result } = readProductModelCanon({ projectRoot: root, storage: inspectProject(root).storage });
+    assert.equal(result.capabilities[0].description, "Deliver a message.");
+    assert.deepEqual(
+      [result.schemaVersion, result.policies?.map((policy) => policy.key)],
+      refused ? [2, ["keep-receipts"]] : [resulting.schemaVersion, resulting.policies],
+      name,
+    );
+  }
+});
+
 test("the commands refuse the build and capture an emptied page and an added empty one", async (t) => {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "lode-document-emptied-")));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));

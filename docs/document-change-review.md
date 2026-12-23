@@ -76,6 +76,7 @@ Supported dispositions are `accept-all`, `accept-selection`, and `reject`.
 - `accept-selection` requires a non-empty unique subset and rejects the complement;
 - `reject` forbids accepted candidates and a resulting Product Model;
 - accepting dispositions require a complete Product Model that differs from current Canon;
+- a Product Model of a lower `schemaVersion` than the stored one is refused when the stored one has Policies, because version 1 cannot hold them (`DOCUMENT_CHANGE_PRODUCT_MODEL_VERSION_LOSS`). The refusal names the Policies and writes nothing. To remove a Policy on purpose, hand in a model of the stored version without it. When there is no Policy to lose, the lower version is accepted;
 - `apply` defaults to `true`; `false` records a review that must later be applied explicitly.
 
 The full target model is deliberate. It prevents arbitrary Markdown text, headings, links, or generated layout from becoming an implicit Product Canon patch.

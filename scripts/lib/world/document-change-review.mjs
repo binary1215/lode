@@ -785,6 +785,20 @@ export async function applyDocumentChangeReview({
   );
 }
 
+// A Product Model of a lower schema version has no place for what only the stored
+// version holds. The approval names the new model alone, so what would go unseen
+// is refused; the stored version without it removes it on purpose.
+function assertNothingLostByVersion(stored, next) {
+  if (next.schemaVersion >= stored.schemaVersion || !stored.policies?.length) return;
+  const keys = stored.policies.map((policy) => policy.key),
+    named = keys.slice(0, 10).join(", ") + (keys.length > 10 ? ` and ${keys.length - 10} more` : "");
+  fail(
+    `The resulting Product Model has schemaVersion ${next.schemaVersion}, which cannot hold Policies; accepting it would remove ${keys.length} stored ${keys.length === 1 ? "Policy" : "Policies"}: ${named}. ` +
+      `Nothing was written. Hand in a Product Model of schemaVersion ${stored.schemaVersion}: with these policies to keep them, or without them to remove them on purpose.`,
+    "DOCUMENT_CHANGE_PRODUCT_MODEL_VERSION_LOSS",
+  );
+}
+
 export async function reviewDocumentChanges({
   root = ".",
   candidateSetId,
@@ -878,6 +892,7 @@ export async function reviewDocumentChanges({
             "DOCUMENT_CHANGE_CANON_CHANGE_REQUIRED",
           );
         }
+        assertNothingLostByVersion(currentCanon.model, nextModel);
       }
       const review = verifyDocumentChangeReviewDecision(
         buildReviewDecision(
