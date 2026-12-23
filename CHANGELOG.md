@@ -48,6 +48,17 @@ Host/MCP reload.
   that one too: after a plugin update until you resume the Project, or when two
   Hosts each have their own copy of the plugin. In the second case nothing needs
   to be done, and the follow-up now says so.
+- Added: when an automatic Project connection leaves a work record out, the
+  answer to the save says so in `notPublishedBy`, with the connection and the
+  to-dos not chosen for it. The work record itself is saved all the same. The
+  field can name a connection whose vault has the record nevertheless, because
+  another connection to that vault published it.
+- Added: Lode refuses to publish what a save prepared to a connection it was not
+  prepared for, or from another Session
+  (`PROJECT_DOCUMENT_TARGET_NOT_PREPARED`). To publish to that connection, ask
+  Lode to prepare the Project documents for it. When a connection's list or
+  place changes while a publication is under way, the rest is refused and the
+  answer says what to do.
 - Changed: a conversation that starts with nothing saved gets one plain sentence
   instead of a block of JSON, on Claude Code, Codex and OpenCode. As soon as
   anything is saved or needs attention, the start is what it was.
@@ -75,6 +86,25 @@ Host/MCP reload.
   `HEAD_AGENT_OPERATIONAL_STATE_ROOT` name different folders, the start says so
   in one sentence and names the older variable to remove. Until then memory and
   Lode's state for the conversation are not read.
+- Changed: an automatic Project connection with a to-do list publishes only what
+  its list admits. A connection saved earlier with `projectDocuments: true` and
+  a list that is not empty published every work record; from this version it
+  narrows to the list. A record is published when it names to-dos and all of
+  them are on the list. A record that also names another to-do, or names none,
+  is left out. To publish everything again, empty the list. Nothing already
+  published is removed. Each connection goes by its own list, also when several
+  publish to one vault: a record that no list there takes whole does not appear
+  in it. The work list, Lode's explanations and the page "질문과 답" stay within
+  the lists as well. The Product model's documents are always published. Project
+  documents that you ask Lode to prepare and publish still hold all the selected
+  work.
+- Changed: after a connection's list grows, saving a record on the new to-do
+  again publishes it, and the next publication through that connection also
+  lists earlier work on the to-do that another connection has published.
+  Changing a list publishes nothing by itself. At the first publication after
+  the update, the page "질문과 답" of a connection with a list loses questions
+  it showed before that its list does not admit; older versions did not record
+  which questions a page showed.
 - Fixed: a Project that was moved, copied or imported could no longer be read
   once Lode had added a root file to it. It now takes root files and a Host, and
   a Project already left unreadable this way reads again. 0.3.0-beta.146 and
@@ -131,6 +161,17 @@ Host/MCP reload.
 - Fixed: a push to `main` that changed only `hooks/`, `legacy/`, `CONTRIBUTING`,
   `SECURITY` or one of the format settings did not start the workflow that
   checks and publishes. It is now set to start for these too.
+- Tests: five waits in the two-worker tests of `test/local-worker-host.test.mjs`
+  no longer end after a fixed 15 or 30 seconds; each waits for what it checks
+  and fails with its own sentence when the job ended first or the job's own
+  limit has passed. What the tests assert is unchanged. Still on the wall clock:
+  the 12-second deadline of one test in `test/runtime-codex-proposal.test.mjs`,
+  which failed once on a slow runner in the publish run of 0.3.0-beta.146, and
+  four single status reads in the worker tests.
+- Going back to an earlier version: it refuses an unfinished automatic
+  publication made by this one as a damaged record
+  (`WORK_DOCUMENT_RECORD_TAMPER`), though nothing is damaged. Save the record
+  again there; that version publishes without regard to the list.
 - Note on the 0.3.0-beta.146 entry, which is left as published: it named one
   limit of the record index for the state of a to-do that waits for an answer,
   and there were two more. A damaged work record was also not seen once another
@@ -147,7 +188,10 @@ Host/MCP reload.
   and start Hooks at a real `/clear` nor the real form of the deliveries is
   established. That a refresh goes on after the conversation's server ends on
   Linux and macOS rests on the test run, not on a run by hand. The push filter
-  is checked against the tracked files, not by a real push.
+  is checked against the tracked files, not by a real push. Automatic
+  connections were tested on Windows with temporary folders in place of a vault,
+  not with a real Obsidian or Notion; the rule is under "Which work an automatic
+  connection publishes" in `docs/work-document-projection.md`.
 
 ## 0.3.0-beta.146 — publication tracked separately
 
