@@ -118,7 +118,7 @@ An active Run is not stopped or mutated by refresh. Its Run record, ExecutionCon
 
 A Run can start before there is a World. Its Capsule then names no SourceSnapshot, so there is nothing to compare: `pinnedSourceSnapshotId` is null, and `driftDetected` is true because a World exists now that the Run did not have.
 
-A pending ResultPacket likewise remains frozen for Fresh Lode review. Refresh evidence may inform review, but cannot rewrite the result or its accepted execution inputs.
+A pending ResultPacket likewise remains frozen for Fresh Lode review. The refresh compares nothing for it: both pinned identities are null, and `driftDetected` is always true, also when nothing changed. Refresh evidence may inform review, but cannot rewrite the result or its accepted execution inputs.
 
 ## Immutable artifacts
 

@@ -120,7 +120,7 @@ exact changed-path expectation은 관찰된 added, changed, removed path의 합�
 
 Run은 World가 생기기 전에도 시작할 수 있습니다. 그런 Run의 Capsule에는 SourceSnapshot이 없어 비교할 것이 없습니다. 이때 `pinnedSourceSnapshotId`는 null이고, 그 Run에 없던 World가 지금은 있으므로 `driftDetected`는 true입니다.
 
-pending ResultPacket도 마찬가지로 Fresh Lode review를 위해 동결된 상태로 유지됩니다. 새로 고침 evidence는 review에 정보를 제공할 수 있지만 result 또는 그 result가 수락한 execution input을 재작성할 수 없습니다.
+pending ResultPacket도 마찬가지로 Fresh Lode review를 위해 동결된 상태로 유지됩니다. 새로 고침은 이 결과에 대해서는 아무것도 비교하지 않습니다. 고정된 identity 두 개는 모두 null이고, 바뀐 것이 없어도 `driftDetected`는 항상 true입니다. 새로 고침 evidence는 review에 정보를 제공할 수 있지만 result 또는 그 result가 수락한 execution input을 재작성할 수 없습니다.
 
 ## 불변 아티팩트
 
