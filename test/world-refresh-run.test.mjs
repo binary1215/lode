@@ -1,0 +1,164 @@
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import test from "node:test";
+import { pathToFileURL } from "node:url";
+import { initializeProject, inspectProject } from "../scripts/lib/session/lode-core.mjs";
+import { buildWorldModel, readWorldModel } from "../scripts/lib/world/world-model.mjs";
+import { refreshWorldModel } from "../scripts/lib/world/incremental-refresh.mjs";
+import { inspectWorldRefresh, startWorldRefresh } from "../scripts/lib/runtime/world-refresh-run.mjs";
+
+const pluginRoot = path.resolve(import.meta.dirname, "..");
+const LONG = 600_000;
+
+function project(t) {
+  const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "lode-refresh-run-")));
+  const saved = Object.fromEntries(["LODE_AGENT_OPERATIONAL_STATE_ROOT", "HEAD_AGENT_OPERATIONAL_STATE_ROOT"].map((name) => [name, process.env[name]]));
+  for (const name of Object.keys(saved)) process.env[name] = path.join(base, "operational");
+  t.after(() => {
+    for (const [name, value] of Object.entries(saved))
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    fs.rmSync(base, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+  });
+  const root = path.join(base, "it's a 프로젝트 (v2)");
+  fs.mkdirSync(root);
+  initializeProject({ root, pluginRoot, runtimes: ["codex", "claude", "opencode"] });
+  const source = path.join(root, "kept.py");
+  fs.writeFileSync(source, "def kept_value():\n    return 1\n");
+  fs.writeFileSync(path.join(root, "other.py"), "def other_value():\n    return 1\n");
+  return {
+    base,
+    root,
+    source,
+    store: path.join(root, inspectProject(root).storage.directory),
+    edit: (value) => fs.writeFileSync(source, `def kept_value():\n    return ${value}\n`),
+  };
+}
+
+const alive = (pid) => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+};
+async function until(check, what) {
+  for (const end = Date.now() + LONG; Date.now() < end; await new Promise((resolve) => setTimeout(resolve, 10))) {
+    const value = await check();
+    if (value) return value;
+  }
+  throw new Error(`Never seen: ${what}`);
+}
+const lockOwner = (f) => {
+  try {
+    return JSON.parse(fs.readFileSync(path.join(f.store, "refresh/writer.lock/owner.json"), "utf8")).pid;
+  } catch {
+    return null;
+  }
+};
+
+// What the command answers on this tree; the store is put back as it was before it.
+async function commandThenBack(f, options = {}) {
+  const copy = path.join(f.base, "store");
+  fs.cpSync(f.store, copy, { recursive: true });
+  const command = await refreshWorldModel({ root: f.root, triggerKind: "manual", ...options });
+  fs.rmSync(f.store, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+  fs.cpSync(copy, f.store, { recursive: true });
+  return command;
+}
+
+test("a refresh from a conversation gives the receipt of the command, and builds the World when there is none", async (t) => {
+  const f = project(t);
+  await assert.rejects(startWorldRefresh({ root: f.root, waitMs: LONG, expectedChangedPaths: ["kept.py"] }), { code: "WORLD_MODEL_NOT_BUILT" });
+  const refused = await inspectWorldRefresh({ root: f.root });
+  assert.equal(refused.status, "not-built");
+  assert.equal(refused.lastRun.status, "failed");
+  assert.equal(refused.lastRun.outcome.reasonCode, "WORLD_MODEL_NOT_BUILT");
+
+  const built = await startWorldRefresh({ root: f.root, waitMs: LONG });
+  assert.equal(built.status, "rebuilt");
+  assert.equal(built.receipt, null);
+  assert.equal(built.worldModel.worldModelId, (await readWorldModel({ root: f.root })).snapshot.worldModelId);
+  assert.equal((await inspectWorldRefresh({ root: f.root })).lastRun.outcome.status, "rebuilt");
+
+  f.edit(2);
+  const command = await commandThenBack(f, { expectedChangedPaths: ["kept.py"] });
+  const answer = await startWorldRefresh({ root: f.root, waitMs: LONG, expectedChangedPaths: ["kept.py"] });
+  assert.equal(answer.status, "refreshed");
+  assert.deepEqual(answer.receipt, command.receipt);
+  assert.deepEqual(answer.worldModel, command.worldModel);
+  assert.equal(answer.files.analyzed, 1);
+
+  assert.equal((await startWorldRefresh({ root: f.root, waitMs: LONG })).status, "unchanged");
+  await assert.rejects(startWorldRefresh({ root: f.root, waitMs: LONG, expectedChangedPaths: ["other.py"] }), { code: "REFRESH_CHANGE_EXPECTATION_MISMATCH" });
+  const after = await inspectWorldRefresh({ root: f.root });
+  assert.equal(after.status, "current");
+  assert.equal(after.lastRun.outcome.reasonCode, "REFRESH_CHANGE_EXPECTATION_MISMATCH");
+  // A later refresh by the command makes that answer old news.
+  await refreshWorldModel({ root: f.root, triggerKind: "manual" });
+  assert.equal((await inspectWorldRefresh({ root: f.root })).lastRun, undefined);
+});
+
+test("a refresh that takes longer than the wait is running, never done, and its end can be read afterwards", async (t) => {
+  const f = project(t);
+  await buildWorldModel({ root: f.root });
+  f.edit(3);
+  const command = await commandThenBack(f);
+  const started = await startWorldRefresh({ root: f.root, waitMs: 1 });
+  assert.equal(started.status, "running");
+  assert.equal(started.receipt, null);
+  assert.match(started.nextStep, /not done.*incremental_refresh_status/);
+  const pid = await until(() => lockOwner(f), "the writer lock");
+  assert.equal((await inspectWorldRefresh({ root: f.root })).status, "running");
+  await assert.rejects(startWorldRefresh({ root: f.root, waitMs: LONG }), { code: "REFRESH_WRITER_BUSY" });
+  await until(() => !alive(pid), "the end of the refresh");
+  const ended = await inspectWorldRefresh({ root: f.root });
+  assert.equal(ended.status, "current");
+  assert.equal(ended.lastRun.status, "finished");
+  assert.equal(ended.lastRun.outcome.refreshReceiptId, ended.receipt.refreshReceiptId);
+  assert.deepEqual(ended.receipt, command.receipt);
+});
+
+test("a refresh whose process ended says so, leaves the World as it was, and the next one works", async (t) => {
+  const f = project(t);
+  const { snapshot } = await buildWorldModel({ root: f.root });
+  f.edit(4);
+  let child;
+  const interrupted = startWorldRefresh({ root: f.root, waitMs: LONG, onProcess: (event) => (child = event.pid) });
+  const refusal = assert.rejects(interrupted, { code: "WORLD_REFRESH_PROCESS_ENDED" });
+  await until(() => lockOwner(f), "the writer lock");
+  process.kill(child, "SIGKILL");
+  await refusal;
+  const left = await inspectWorldRefresh({ root: f.root });
+  assert.equal(left.status, "not-refreshed");
+  assert.equal(left.currentWorldModelId, snapshot.worldModelId);
+  assert.equal(left.lastRun.status, "ended-without-receipt");
+  assert.equal(left.lastRun.outcome, null);
+  assert.equal((await startWorldRefresh({ root: f.root, waitMs: LONG })).status, "refreshed");
+  assert.equal((await inspectWorldRefresh({ root: f.root })).lastRun.status, "finished");
+});
+
+test("the end of the server ends the refresh on Windows and leaves it running elsewhere", async (t) => {
+  const f = project(t);
+  await buildWorldModel({ root: f.root });
+  f.edit(5);
+  const module = pathToFileURL(path.join(pluginRoot, "scripts/lib/runtime/world-refresh-run.mjs")).href;
+  const server = spawn(
+    process.execPath,
+    [
+      "--input-type=module",
+      "-e",
+      `const { startWorldRefresh } = await import(${JSON.stringify(module)}); await startWorldRefresh({ root: ${JSON.stringify(f.root)} });`,
+    ],
+    { stdio: "ignore" },
+  );
+  const pid = await until(() => lockOwner(f), "the writer lock");
+  server.kill("SIGKILL");
+  await until(() => !alive(pid), "the end of the refresh");
+  const { lastRun } = await inspectWorldRefresh({ root: f.root });
+  assert.equal(lastRun.status, process.platform === "win32" ? "ended-without-receipt" : "finished");
+});
