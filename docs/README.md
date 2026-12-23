@@ -154,8 +154,9 @@ This adds one Host to the list and creates only files that are missing: `.mcp.js
 for Claude Code when the plugin does not already serve the Project, and the root
 instruction files when you also pass `--write-root-instructions`. It changes no root
 file that is there and no settings outside the Project. Naming a Host that is already
-in the list adds nothing and says so. Add the Host in a call of its own, without
-`--profile product` or `--instruction-integration`. Lode has no step that removes a Host.
+in the list adds nothing and says so. Run it as its own step, without
+`--profile product` or `--instruction-integration`; together with one of them it is
+refused and nothing is changed. Lode has no step that removes a Host.
 
 If a Project was moved, copied or imported and Lode added a Host or a root file to it
 afterwards, 0.3.0-beta.145 and older cannot read it: they refuse and change nothing.

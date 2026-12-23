@@ -70,7 +70,7 @@ export function usage({ all = false, surface = "ordinary" } = {}) {
   const allCommands = [
     `${cliDisplay} init <project> [--runtime claude,codex,opencode] [--profile core|product] [--copied-project verified-copy] [--input <onboarding.json>] [--instruction-integration link|preserve] [--write-root-instructions]`,
     `${cliDisplay} resume <project> [--runtime claude,codex,opencode] [--profile core|product] [--copied-project verified-copy] [--input <onboarding.json>] [--instruction-integration link|preserve] [--write-root-instructions]`,
-    `${cliDisplay} resume <project> --add-runtime <claude|codex|opencode> [--write-root-instructions]`,
+    `${cliDisplay} resume <project> --add-runtime <claude|codex|opencode> [--write-root-instructions]  # run it as its own step, without --profile product or --instruction-integration`,
     `${cliDisplay} --version`,
     `${cliDisplay} status <project>`,
     `${cliDisplay} doctor <project>`,
