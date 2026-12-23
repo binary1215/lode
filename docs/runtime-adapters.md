@@ -68,6 +68,20 @@ and structured data; omitted rows are counted. These bounds limit operational
 cost, not semantic sufficiency or the existing Capsule/P3 expansion contracts.
 No daemon, whole-caller registry, transcript scan or process census is added.
 
+Each shown observation has two times. `receivedAt` is when Lode first recorded
+it; `lastSeenAt` is when the same event last reached Lode, or `"unknown"`. It
+says when a Hook last ran, not when work was last done: a Hook that does not run
+leaves the time as it was. The last-seen times are in `last-seen.json` beside the
+snapshot, so 0.3.0-beta.146 and older, which refuse a snapshot with a field they
+do not know, still read and extend it. They write no last-seen time, so an event
+that only they received again keeps the earlier one. `lastSeenAt` is
+`"unknown"` when the side file is missing, unreadable or has no matching entry,
+for example for observations recorded before this file existed; the observation
+itself is always shown. Lode does not export either file with a Project.
+The cost, measured on one busy Windows PC with 64 observations: a repeated event
+takes about 25–33 ms instead of 17–23 ms, and about 8 KB are stored beside a
+snapshot of about 30 KB.
+
 Supported Codex own first metadata (source-shaped against upstream commit
 `8c076942cb70fba8e5c4732c23f1faabc4aed484`) can supply explicit fork/parent edges.
 Shared-root child membership is not a direct-parent edge. The mapping captured

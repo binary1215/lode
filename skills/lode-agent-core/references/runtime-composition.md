@@ -103,6 +103,8 @@ observations; `lode_project_status` may include `nativeContext`, whose caller
 can differ from the requested Session. Read them as at-check facts:
 
 - receipt order is not causality or a complete census;
+- `lastSeenAt` is when the same event last reached Lode, or `"unknown"`; it is
+  not the time of the last work;
 - `Stop`/`SubagentStop` means a response end, not success; a caller-level
   `SessionEnd` does not finish its tasks;
 - Claude's exact PID/birth check means only hosting-process presence, not child

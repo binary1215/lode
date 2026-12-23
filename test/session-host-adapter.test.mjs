@@ -513,16 +513,17 @@ test("real hidden Node command consumes official-style startup stdin and exits; 
     rootDigest: sha(fs.realpathSync(root)),
     callerDigest: sha(JSON.stringify(["codex", "command-native", null])),
   };
-  const snapshotFile = path.join(operational, "native-observations", sha(JSON.stringify(owner)), "snapshot.json");
+  const snapshotFile = path.join(operational, "native-observations", sha(JSON.stringify(owner)), "snapshot.json"),
+    lastSeenFile = path.join(path.dirname(snapshotFile), "last-seen.json");
   assert.deepEqual(
-    exactFiles().filter(([file]) => file !== snapshotFile),
+    exactFiles().filter(([file]) => ![snapshotFile, lastSeenFile].includes(file)),
     before,
-    "Only the exact caller's optional P5 snapshot may be added; canonical and binding bytes/mtime/mode stay unchanged.",
+    "Only the exact caller's optional P5 snapshot and its last-seen times may be added; canonical and binding bytes/mtime/mode stay unchanged.",
   );
-  assert.equal(exactFiles().length, before.length + 1, "No lock or additional operational artifact remains.");
+  assert.equal(exactFiles().length, before.length + 2, "No lock or additional operational artifact remains.");
   const raw = fs.readFileSync(snapshotFile, "utf8");
   assert.ok(Buffer.byteLength(raw) <= NATIVE_OBSERVATION_LIMITS.bytes);
-  assert.doesNotMatch(raw, /synthetic-private-/u);
+  assert.doesNotMatch(raw + fs.readFileSync(lastSeenFile, "utf8"), /synthetic-private-/u);
   const after = exactFiles();
   // The store reader verifies schema, owner, digest, slot/replay bounds and row keys.
   const state = createNativeObservationStore({ environment }).read({ root, caller: { runtime: "codex", nativeSessionId: "command-native", agentId: null } });

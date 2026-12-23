@@ -190,10 +190,74 @@ function readSnapshot(loc) {
   if (edges.length > 2 || new Set(edges.map((r) => r.observation.edge.relation)).size !== edges.length) fail();
   return state;
 }
+// When an event that is already recorded was last received. This has a file of
+// its own: a reader up to 0.3.0-beta.146 refuses the whole snapshot for one
+// unknown field or another version, and it does not open this file.
+const lastSeenFile = (loc) => path.join(loc.directory, "last-seen.json");
+function readLastSeen(loc) {
+  const { lastSeenDigest, ...body } = JSON.parse(safeFile(lastSeenFile(loc), NATIVE_OBSERVATION_LIMITS.bytes));
+  if (
+    !keys(body, ["kind", "version", "owner", "rows"]) ||
+    body.kind !== "NativeObservationLastSeen" ||
+    body.version !== 1 ||
+    json(body.owner) !== json(loc.owner) ||
+    !Array.isArray(body.rows) ||
+    body.rows.length > NATIVE_OBSERVATION_LIMITS.slots ||
+    body.rows.some(
+      (r) =>
+        !keys(r, ["key", "sequence", "at"]) ||
+        !isDigest(r.key) ||
+        !Number.isSafeInteger(r.sequence) ||
+        typeof r.at !== "string" ||
+        !Number.isFinite(Date.parse(r.at)),
+    ) ||
+    lastSeenDigest !== sha(json(body))
+  )
+    fail();
+  return body.rows;
+}
+// An entry speaks for one exact row: a row replaced under the same key has
+// another sequence. Entries of rows that are gone are dropped here. A failure
+// costs the time only, never the observation.
+function writeLastSeen(loc, snapshotRows, seen) {
+  try {
+    let entries = [];
+    try {
+      entries = readLastSeen(loc);
+    } catch {
+      /* Missing or unreadable: the times that it held stay unknown. */
+    }
+    const rows = snapshotRows.flatMap((row) => {
+      const at = seen.get(row.key) || entries.find((e) => e.key === row.key && e.sequence === row.sequence)?.at;
+      return at ? [{ key: row.key, sequence: row.sequence, at }] : [];
+    });
+    const file = lastSeenFile(loc);
+    if (fs.existsSync(file) && !fs.lstatSync(file).isFile()) return;
+    const body = { kind: "NativeObservationLastSeen", version: 1, owner: loc.owner, rows };
+    atomicWriteArtifact(file, json({ ...body, lastSeenDigest: sha(json(body)) }) + "\n");
+  } catch {
+    /* The reader says that the time is unknown. */
+  }
+}
 export function createNativeObservationStore({ environment = process.env } = {}) {
   return Object.freeze({
     read({ root, caller }) {
       return readSnapshot(location(root, caller, environment));
+    },
+    // The time for each row of a snapshot that was read before, by row key. A row
+    // is left out when the two files do not agree on it.
+    readLastSeen({ root, caller, snapshot }) {
+      try {
+        const entries = readLastSeen(location(root, caller, environment));
+        return new Map(
+          snapshot.rows.flatMap((row) => {
+            const entry = entries.find((e) => e.key === row.key && e.sequence === row.sequence);
+            return entry && Date.parse(entry.at) >= Date.parse(row.receivedAt) ? [[row.key, entry.at]] : [];
+          }),
+        );
+      } catch {
+        return new Map();
+      }
     },
     async observe({ root, caller, observation, additionalObservations = [], eventId = null, deadlineAt = null }) {
       if (
@@ -248,6 +312,10 @@ export function createNativeObservationStore({ environment = process.env } = {})
           rows: [...(old?.rows || [])],
           replay: old?.replay || [],
         };
+        const seen = new Map();
+        const keepLastSeen = () => {
+          if (seen.size && (deadlineAt === null || Date.now() < deadlineAt)) writeLastSeen(loc, payload.rows, seen);
+        };
         for (const candidate of [observation, ...additionalObservations]) {
           const key = slotKey(candidate),
             existing = payload.rows.find((r) => r.key === key);
@@ -256,13 +324,18 @@ export function createNativeObservationStore({ environment = process.env } = {})
           // permission to retarget a historical source. At most two edge rows.
           if (candidate.kind === "edge" && payload.rows.some((r) => r.observation.kind === "edge" && r.observation.edge.relation === candidate.edge.relation))
             continue;
+          const receivedAt = new Date().toISOString();
+          if (candidate.kind === "event") seen.set(key, receivedAt);
           if (existing && (candidate.kind === "edge" || json(existing.observation) === json(candidate)) && !eventId) continue;
           payload.sequence++;
           if (!Number.isSafeInteger(payload.sequence)) fail();
           payload.rows = payload.rows.filter((r) => r.key !== key);
-          payload.rows.push({ key, sequence: payload.sequence, receivedAt: new Date().toISOString(), observation: candidate });
+          payload.rows.push({ key, sequence: payload.sequence, receivedAt, observation: candidate });
         }
-        if (payload.sequence === (old?.sequence || 0) && !eventId) return { retained: true, replay: true };
+        if (payload.sequence === (old?.sequence || 0) && !eventId) {
+          keepLastSeen();
+          return { retained: true, replay: true };
+        }
         if (eventId) payload.replay = [...payload.replay, { id: eventId, digest: eventDigest }].slice(-NATIVE_OBSERVATION_LIMITS.replay);
         const encode = () => json({ ...payload, snapshotDigest: sha(json(payload)) }) + "\n";
         while (payload.rows.length > NATIVE_OBSERVATION_LIMITS.slots || Buffer.byteLength(encode()) > NATIVE_OBSERVATION_LIMITS.bytes) {
@@ -274,6 +347,7 @@ export function createNativeObservationStore({ environment = process.env } = {})
         checkDeadline();
         location(root, caller, environment); // Revalidate the optional path before publication.
         atomicWriteArtifact(loc.file, encode());
+        keepLastSeen();
         return { retained: true, replay: false };
       } finally {
         fs.closeSync(fd);
@@ -522,9 +596,12 @@ export function readRelatedNativeWorkContext({ root, caller, childSessionId, env
 }
 
 export async function projectNativeObservations({ root, caller, environment = process.env, processProbe = null } = {}) {
-  let snapshot = null;
+  let snapshot = null,
+    lastSeen = new Map();
   try {
-    snapshot = createNativeObservationStore({ environment }).read({ root, caller });
+    const store = createNativeObservationStore({ environment });
+    snapshot = store.read({ root, caller });
+    if (snapshot) lastSeen = store.readLastSeen({ root, caller, snapshot });
   } catch {
     /* Optional corrupt/missing. */
   }
@@ -532,7 +609,12 @@ export async function projectNativeObservations({ root, caller, environment = pr
   const observations = (snapshot?.rows || [])
     .filter((r) => r.observation.kind === "event")
     .slice(-NATIVE_OBSERVATION_LIMITS.displayed)
-    .map(({ sequence, receivedAt, observation }) => ({ receivedSequence: sequence, receivedAt, ...observation }));
+    .map(({ key, sequence, receivedAt, observation }) => ({
+      receivedSequence: sequence,
+      receivedAt,
+      lastSeenAt: lastSeen.get(key) || "unknown",
+      ...observation,
+    }));
   if (caller.runtime === "claude" && observations.some((o) => o.instance)) {
     try {
       const probe = processProbe || (await import("./native-session-process.mjs")).probeClaudeProcesses;
