@@ -155,7 +155,7 @@ export const observationCoverageSchema = {
 export const observationBindingSchema = {
   type: "object",
   properties: {
-    adapter_key: { const: "head.structured-host-observation" },
+    adapter_key: { enum: ["lode.structured-host-observation", "head.structured-host-observation"] },
     adapter_version: { const: "0.1.0" },
     source_scope_digest: { type: "string", pattern: "^[a-f0-9]{64}$" },
     credential_reference_names: { type: "array", maxItems: 16, uniqueItems: true, items: { type: "string", pattern: "^[A-Z][A-Z0-9_]{2,127}$" } },

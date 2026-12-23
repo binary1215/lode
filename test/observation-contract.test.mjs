@@ -26,6 +26,7 @@ import { recordProductHypothesis, recordProductSignal } from "../scripts/lib/wor
 import { buildWorldModel, inspectWorldModelStatus, readWorldModel } from "../scripts/lib/world/world-model.mjs";
 import { runCommand } from "../scripts/head.mjs";
 import { dispatch as dispatchMcp, operationCatalogTools as mcpTools } from "../scripts/mcp-server.mjs";
+import { seedLegacyProject } from "./helpers/legacy-project-fixture.mjs";
 
 const pluginRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const testParent = process.env.HEAD_AGENT_TEST_TMP || os.tmpdir();
@@ -392,6 +393,50 @@ test("exposes the JSON event-file reference adapter through the advanced Host CL
   });
   assert.equal(replay.status, "existing");
 });
+
+for (const directory of [".lode", ".head"]) {
+  test(`every adapter key that observation-sources lists is accepted by the ingest of the same ${directory} Project`, async (t) => {
+    let root;
+    if (directory === ".lode") root = fixture().root;
+    else {
+      root = fs.mkdtempSync(path.join(testParent, "head-agent-observation-legacy-"));
+      seedLegacyProject(root, pluginRoot);
+    }
+    const hostRoot = fs.mkdtempSync(path.join(testParent, "head-agent-observation-host-"));
+    t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+    t.after(() => fs.rmSync(hostRoot, { recursive: true, force: true }));
+    assert.equal(inspectProject(root).storage.directory, directory);
+    const name = directory.slice(1);
+
+    const viaCli = await runCommand(["observation-sources", root]);
+    const viaMcp = await dispatchMcp({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "tools/call",
+      params: { name: "lode_observation_sources", arguments: { project_root: root } },
+    });
+    assert.deepEqual(viaMcp.result.structuredContent.adapters, viaCli.adapters);
+    const keys = viaCli.adapters.map((item) => item.adapterKey);
+    assert.deepEqual(keys, [`${name}.structured-host-observation`, `${name}.json-event-file-observation`]);
+    assert.equal(viaCli.protocol.name, `${name}-agent-core-observation`);
+
+    const type = descriptor("example.release.health", [{ key: "healthy", type: "boolean", required: true }], ["event"]);
+    const structured = await ingestStructuredObservation({
+      root,
+      binding: { ...binding(), adapterKey: keys[0] },
+      descriptor: type,
+      input: input({ suffix: "listed", subjectType: "example.release", payload: { healthy: true } }),
+    });
+    assert.equal(structured.status, "recorded");
+    const eventFile = path.join(hostRoot, "event.json");
+    fs.writeFileSync(eventFile, JSON.stringify(event({ eventKey: "listed", subjectType: "example.release", payload: { healthy: true } })));
+    const configFile = path.join(hostRoot, "source.json");
+    fs.writeFileSync(configFile, JSON.stringify({ binding: { ...fileBinding(), adapterKey: keys[1] }, descriptor: type, eventFile }));
+    assert.equal((await runCommand(["observation-file-ingest", root, "--input", configFile])).status, "recorded");
+    const schema = mcpTools.find((tool) => tool.name === "lode_observation_ingest").inputSchema.properties.binding.properties.adapter_key;
+    assert.ok(schema.enum.includes(keys[0]), "the published schema of the ingest allows the listed key");
+  });
+}
 
 test("preflights the local project before a Host adapter can perform external collection", async () => {
   const missingRoot = path.join(testParent, `head-agent-observation-missing-${crypto.randomUUID()}`);
