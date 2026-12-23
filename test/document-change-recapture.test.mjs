@@ -190,6 +190,33 @@ for (const [name, content] of [
   });
 }
 
+test("the commands refuse the build and capture an emptied page and an added empty one", async (t) => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "lode-document-emptied-")));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  fs.writeFileSync(path.join(root, "service.mjs"), "export function deliver() { return true; }\n");
+  initializeProject({ root, pluginRoot, runtimes: ["codex"] });
+  await buildWorldModel({ root });
+  assert.equal(cli("world-docs-build", root, "--json").status, 0);
+  const pages = path.join(root, inspectProject(root).storage.directory, "generated", "knowledge"),
+    built = fs.readFileSync(path.join(pages, "index.md"), "utf8");
+  fs.writeFileSync(path.join(pages, "index.md"), "");
+  fs.writeFileSync(path.join(pages, "added.md"), "");
+  const refused = cli("world-docs-build", root, "--json");
+  assert.notEqual(refused.status, 0);
+  assert.match(refused.text, /capture DocumentChangeCandidates before rebuilding/);
+  const captured = cli("world-docs-capture", root, "--json");
+  assert.equal(captured.status, 0, captured.text);
+  assert.deepEqual(
+    captured.json.candidateSet.candidates
+      .map((candidate) => [candidate.relativePath, candidate.changeType, candidate.baseContent, candidate.proposedContent])
+      .sort(([left], [right]) => (left < right ? -1 : 1)),
+    [
+      ["added.md", "added", null, ""],
+      ["index.md", "modified", built, ""],
+    ],
+  );
+});
+
 test("reject on the latest of two captures reconciles and leaves Canon unchanged", async (t) => {
   const { root, layout, sets, latest, pageB } = await recaptured(t, 2);
   const canon = readProductModelCanon({ storage: layout, projectRoot: root }).model.productModelId;
