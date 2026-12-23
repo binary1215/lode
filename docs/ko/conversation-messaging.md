@@ -27,6 +27,20 @@
 
 전달된 메시지는 여전히 증거입니다. 인용된 사용자의 말만 담을 뿐 그 이상의 권한이 없습니다. [한 결과를 위한 여러 대화](role-coordination.md#한-결과를-위한-여러-대화)를 참고하세요.
 
+## 목록의 대화가 어느 Session에서 일하는지
+
+`lode_conversation_list`의 각 행에는 `session` 항목이 있습니다. 그 대화가 선택한 논리 Session이며, 그 대화가 시작할 때 스스로 확인하는 값과 같습니다. 메시지를 보내기 전에 발견한 내용이나 질문이 어느 Session의 것인지 알 수 있습니다. 이 값을 읽을 때는 잠금을 잡지 않고, 아무것도 쓰지 않으며, 이 대화나 상대 대화의 Session을 선택하지도 않습니다.
+
+| `status` | `sessionId` | 의미 |
+| --- | --- | --- |
+| `bound` / `default` | 있음 | 그 대화가 선택한 Session입니다. `default`는 Project의 기본 Session입니다. |
+| `absent` | 없음 | 아직 Session을 선택하지 않았습니다. 새 대화는 이 상태로 시작합니다. |
+| `pending` | 없음 | 선택을 시작했지만 확정되지 않았습니다. |
+| `lost` | 없음 | 이전 선택을 잃었습니다. |
+| `unavailable` | 없음 | 저장된 선택을 읽을 수 없거나 그 Session을 열 수 없습니다. 이유는 `reasonCode`에 있습니다. 다른 행에는 영향이 없습니다. |
+
+하위 에이전트는 자기 행과 자기 선택을 따로 가지며, 부모의 선택을 쓰지 않습니다. 이 항목은 어느 Session을 선택했는지만 알려 줄 뿐 그 대화가 무엇을 하고 있는지는 알려 주지 않으며, 연락할 권한도 주지 않습니다. 다른 운영 상태 폴더에 저장된 선택은 여기서 보이지 않아 `absent`로 나옵니다.
+
 ## 등록과 조회
 
 Claude/Codex의 SessionStart 중 source가 `startup`이나 `resume`인 경우 초기화된 Project를 Host 전용 registry에 등록합니다. 그래서 resume한 세션은 지금 실행 중인 프로세스의 채널을 기록합니다. OpenCode는 플러그인 lifecycle로 등록합니다. SessionStart `clear`·`compact`는 같은 프로세스를 이어 가므로 등록하지 않습니다. SessionStart `fork`도 등록하지 않으므로, fork한 세션은 직접 메시지를 보내기 전까지 목록에 나오지 않고 보내면 다음 프롬프트 수신으로 등록됩니다. 관측 전용 Hook(UserPromptSubmit·Stop·PreCompact 등)은 등록하지 않습니다. 등록·key 잠금이 사용 중이면 기다리지 않습니다. 메시징을 위한 새 승인·bind·save·초기화 의식은 없습니다.

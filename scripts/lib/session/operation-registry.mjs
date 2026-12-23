@@ -5498,7 +5498,7 @@ export const OPERATIONS = Object.freeze([
     tool: {
       name: "lode_conversation_list",
       description:
-        "List other live conversations for this same project across Claude Code, Codex, and OpenCode. Each row has a send address and whether it is reachable now.",
+        "List other live conversations for this same project across Claude Code, Codex, and OpenCode. Each row has a send address, whether it is reachable now, and the logical Session it has selected, if any.",
       inputSchema: {
         type: "object",
         properties: {

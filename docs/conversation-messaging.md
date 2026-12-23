@@ -25,6 +25,20 @@ A member sends a question for you to the coordinating conversation instead of as
 
 The relayed message is still evidence: it carries your quoted words and no authority beyond them. See [several conversations for one outcome](role-coordination.md#several-conversations-for-one-outcome).
 
+## Which Session a listed conversation works in
+
+Each row of `lode_conversation_list` has a `session` field: the logical Session that conversation has selected, as its own start resolves it. This tells you which Session a finding or a question belongs to before you send anything. Reading it takes no lock, writes nothing and selects nothing for you or for the other conversation.
+
+| `status` | `sessionId` | Meaning |
+| --- | --- | --- |
+| `bound` / `default` | present | The conversation selected this Session; `default` is the Project's default one. |
+| `absent` | none | It has not selected a Session. A new conversation starts this way. |
+| `pending` | none | A selection was begun and not confirmed. |
+| `lost` | none | An earlier selection was lost. |
+| `unavailable` | none | The stored selection cannot be read, or its Session cannot be opened; `reasonCode` says why. Other rows are not affected. |
+
+A subagent has its own row and its own selection, never its parent's. The field says which Session was selected, not what the conversation is doing, and it gives no permission to contact it. A selection stored under another operational-state folder is not visible here and shows as `absent`.
+
 ## Registration and observation
 
 Claude/Codex SessionStart with source `startup` or `resume` registers an initialized Project in a Host-private registry, so a resumed session records its own running process's channel; OpenCode registers through its plugin lifecycle. SessionStart `clear` and `compact` keep the same process and publish nothing. SessionStart `fork` publishes nothing either, so a forked session is not listed until it sends a message itself, which registers it for its next prompt. Observation-only Hooks (UserPromptSubmit, Stop, PreCompact and the others) do not register. Registration does not block on a busy registration/key lock. There is no new approval, bind, save or initialization ritual for messaging.
