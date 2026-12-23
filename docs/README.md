@@ -154,9 +154,11 @@ This adds one Host to the list and creates only files that are missing: `.mcp.js
 for Claude Code when the plugin does not already serve the Project, and the root
 instruction files when you also pass `--write-root-instructions`. It changes no root
 file that is there and no settings outside the Project. Naming a Host that is already
-in the list adds nothing and says so. Lode has no step that removes a Host. A Project
-that was moved, copied or imported cannot take another Host yet; Lode refuses that and
-leaves its record as it was. Add the Host before you move the Project.
+in the list adds nothing and says so. Lode has no step that removes a Host.
+
+If a Project was moved, copied or imported and Lode added a Host or a root file to it
+afterwards, 0.3.0-beta.145 and older cannot read it: they refuse and change nothing.
+When two Hosts on one PC run different plugin versions, update both first.
 
 You can work in the Project from a Host that is not in the list. When Claude Code or
 Codex asks for status there, the answer says in one sentence (`hostSetup`) what is

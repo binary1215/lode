@@ -391,7 +391,7 @@ function discoveryMeanwhile(onboardingInspection) {
   const search = publicHintText("lode_project_graph");
   return worldIsAbsent(onboardingInspection)
     ? `Until then ${search} answers from the Project's records (Sessions, work, direction) and finds nothing about code; read the source files for that.`
-    : `Until then ${search} still finds files and names from the last World and marks all code as not current; it gives no relations between code and does not find files added since.`;
+    : `Until then ${search} still answers from the last World. If a file changed since, it marks all code as not current and gives no relations between code; files added since are not found.`;
 }
 
 function entrypoint(action, onboardingInspection = null) {

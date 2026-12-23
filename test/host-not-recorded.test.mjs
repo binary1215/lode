@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
+import { sha256Hex } from "../scripts/lib/core/digest.mjs";
 import { hostNotRecordedText } from "../scripts/lib/core/refusal-text.mjs";
 import { buildRuntimeInvocationAuthorization } from "../scripts/lib/runtime/runtime-invocation-lifecycle.mjs";
 import { convergeProjectInstallation, initializeProject, inspectProject } from "../scripts/lib/session/lode-core.mjs";
@@ -12,6 +13,9 @@ import { formatCliResult } from "../scripts/lib/session/cli-presentation.mjs";
 import { initializeOrResumeProject, inspectProjectExperience } from "../scripts/lib/session/project-bootstrap.mjs";
 import { createNativeSessionHostBridge } from "../scripts/lib/session/session-native-host.mjs";
 import { runCommand } from "../scripts/lode.mjs";
+import { createLodeSession, withSessionRoute } from "../scripts/lib/session/session-routing.mjs";
+import { exportProjectBundle, importProjectBundle } from "../scripts/lib/storage/project-portability.mjs";
+import { resolveProjectStorage } from "../scripts/lib/storage/project-storage-format.mjs";
 import { dispatch } from "../scripts/mcp-server.mjs";
 import { pluginRoot } from "./helpers/session-work-linkage-fixture.mjs";
 
@@ -169,23 +173,75 @@ test("an added Host is used as one that was there from the start", async (t) => 
   });
 });
 
-test("a Project that got a Host can move; a moved Project keeps the record that proves its identity", async (t) => {
+// The records that prove where a Project comes from do not fix its Hosts or its
+// root files. Everything else in project.json is still compared with them.
+test("a moved, copied or imported Project takes a Host and stays readable", async (t) => {
   const base = fs.realpathSync(fs.mkdtempSync(path.join(pluginRoot, ".qa-host-move-")));
   t.after(() => fs.rmSync(base, { recursive: true, force: true }));
-  const at = (name) => path.join(base, name);
-  fs.mkdirSync(at("one"));
-  initializeProject({ root: at("one"), pluginRoot, runtimes: ["codex"], writeRootInstructionFiles: false });
-  await add(at("one"), "claude");
-  fs.renameSync(at("one"), at("two"));
-  const moved = await initializeOrResumeProject({ root: at("two"), pluginRoot });
-  assert.deepEqual([moved.status, moved.projectLocation.status, moved.project.runtimes], ["core_ready", "relocated", ["claude", "codex"]]);
-  // Its earlier records name the same Hosts, so a change would make it unreadable: refused before any write.
-  const before = files(at("two"));
-  for (const options of [{ addRuntime: "opencode" }, { writeRootInstructionFiles: true }]) {
-    await assert.rejects(initializeOrResumeProject({ root: at("two"), pluginRoot, ...options }), { code: "PROJECT_LOCATION_RECORD_FIXED" });
-    assert.deepEqual(changed(before, files(at("two"))), []);
-  }
-  assert.equal((await inspectProjectExperience({ root: at("two") })).status, "core_ready");
+  const at = (name) => path.join(base, name),
+    start = (name) => {
+      fs.mkdirSync(at(name));
+      initializeProject({ root: at(name), pluginRoot, runtimes: ["codex"], writeRootInstructionFiles: false });
+      return at(name);
+    },
+    // Writes project.json by hand and records its new digest.
+    rewrite = (root, change) => {
+      const file = path.join(root, ".lode/project.json"),
+        manifestFile = path.join(root, ".lode/generated/manifest.json"),
+        manifest = JSON.parse(fs.readFileSync(manifestFile, "utf8"));
+      fs.writeFileSync(file, `${JSON.stringify({ ...projectJson(root), ...change }, null, 2)}\n`);
+      manifest.managed.find((entry) => entry.path === ".lode/project.json").sha256 = sha256Hex(fs.readFileSync(file));
+      fs.writeFileSync(manifestFile, `${JSON.stringify(manifest, null, 2)}\n`);
+    },
+    ready = async (root, runtimes) => {
+      const { status, project } = await inspectProjectExperience({ root });
+      assert.deepEqual([status, project.runtimes], ["core_ready", runtimes]);
+    };
+
+  const moved = at("moved");
+  fs.renameSync(start("here"), moved);
+  const added = await add(moved, "claude");
+  assert.deepEqual([added.projectLocation.status, added.runtimeAddition.status], ["relocated", "added"], "in the call that adopts the folder");
+  await initializeOrResumeProject({ root: moved, pluginRoot, writeRootInstructionFiles: true });
+  await ready(moved, ["claude", "codex"]);
+  assert.equal((await add(moved, "opencode")).runtimeAddition.status, "added");
+  const again = at("moved-again");
+  fs.renameSync(moved, again);
+  assert.equal((await initializeOrResumeProject({ root: again, pluginRoot })).projectLocation.status, "relocated");
+  await ready(again, ["claude", "codex", "opencode"]);
+
+  // A copy whose origin cannot be proved, adopted by the user's choice.
+  const source = start("source"),
+    copied = at("copied");
+  rewrite(source, { projectRoot: path.join(base, "elsewhere") });
+  fs.renameSync(source, copied);
+  const adopted = await add(copied, "claude", { copiedProject: "verified-copy" });
+  assert.deepEqual([adopted.projectLocation.status, adopted.runtimeAddition.status], ["verified-copy-adopted", "added"]);
+  await ready(copied, ["claude", "codex"]);
+
+  const origin = start("origin"),
+    { sessionId } = createLodeSession({ root: origin, purpose: "Carried" }),
+    { bundleRoot } = withSessionRoute(origin, sessionId, () => exportProjectBundle({ root: origin, destination: at("bundle"), environment: {} })),
+    imported = at("imported");
+  fs.mkdirSync(imported);
+  importProjectBundle({ root: imported, bundleRoot, pluginRoot, environment: {} });
+  await withSessionRoute(imported, sessionId, async () => {
+    assert.equal((await add(imported, "claude")).runtimeAddition.status, "added");
+    await ready(imported, ["claude", "codex"]);
+  });
+
+  for (const [root, code] of [
+    [again, "PROJECT_LOCATION_IDENTITY_MISMATCH"],
+    [copied, "PROJECT_COPY_ADMISSION_INVALID"],
+    [imported, "PROJECT_PORTABLE_ADMISSION_INVALID"],
+  ])
+    for (const change of [{ createdAt: "2020-01-01T00:00:00.000Z" }, { authority: { lode: "everything", user: "nothing" } }, { another: "field" }]) {
+      const kept = projectJson(root);
+      rewrite(root, change);
+      assert.throws(() => resolveProjectStorage(root), { code }, `${path.basename(root)}: ${Object.keys(change)}`);
+      rewrite(root, { another: undefined, ...kept });
+      assert.doesNotThrow(() => resolveProjectStorage(root));
+    }
 });
 
 test("a refused or failed addition changes nothing", async (t) => {

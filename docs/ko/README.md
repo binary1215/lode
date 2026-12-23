@@ -149,8 +149,10 @@ node <plugin-root>/scripts/lode.mjs resume C:\path\to\project --add-runtime clau
 않으면 Claude Code용 `.mcp.json`을 만들고, `--write-root-instructions`를 함께 쓰면 루트
 지시 파일도 만듭니다. 이미 있는 루트 파일과 Project 밖의 설정은 바꾸지 않습니다. 이미 목록에
 있는 Host를 적으면 아무것도 더하지 않고 그렇다고 알려 줍니다. Host를 빼는 단계는 없습니다.
-옮기거나 복사하거나 가져온 Project에는 아직 Host를 더할 수 없습니다. 이때 Lode는 요청을
-거절하고 기록을 그대로 둡니다. Project를 옮기기 전에 Host를 먼저 더하세요.
+
+옮기거나 복사하거나 가져온 Project에 Lode가 그 뒤 Host나 루트 파일을 더했다면
+0.3.0-beta.145 이하 버전은 그 Project를 읽지 못합니다. 거절할 뿐 아무것도 바꾸지 않습니다.
+한 PC에서 두 Host의 플러그인 버전이 다르면 둘 다 먼저 업데이트하세요.
 
 목록에 없는 Host에서도 Project 작업은 계속할 수 있습니다. Claude Code나 Codex가 그런
 Project의 상태를 물으면, 무엇이 다르고 어떻게 더하는지 한 문장(`hostSetup`)으로 알려

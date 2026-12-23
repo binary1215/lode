@@ -1,5 +1,6 @@
 import { worldSnapshotFile, graphSnapshotFile, readFixtureSnapshot, writeFixtureSnapshot } from "./helpers/snapshot-storage-fixture.mjs";
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -43,9 +44,10 @@ function authority(root, layout) {
   );
 }
 
-async function approvedFixture(t) {
+async function approvedFixture(t, prepare = () => {}) {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(pluginRoot, ".qa-onboarding-world-")));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  prepare(root);
   fs.mkdirSync(path.join(root, "src"));
   fs.writeFileSync(path.join(root, "README.md"), "# Delivery service\n");
   fs.writeFileSync(path.join(root, "src/delivery.mjs"), "export function deliver(message) { return { delivered: message }; }\n");
@@ -118,6 +120,21 @@ async function proposal(root) {
   };
 }
 
+test("a commit alone makes the World stale, and a graph search still answers it in full", async (t) => {
+  const git = (cwd, ...args) => execFileSync("git", ["-c", "user.name=Test", "-c", "user.email=test@example.invalid", ...args], { cwd, stdio: "pipe" });
+  const { root } = await approvedFixture(t, (cwd) => {
+    git(cwd, "init", "-q");
+    git(cwd, "commit", "-q", "--allow-empty", "-m", "first");
+  });
+  const before = await search(root, "deliver");
+  assert(before.includes("src/delivery.mjs") && !before.includes("domain-not-current"));
+  git(root, "commit", "-q", "--allow-empty", "-m", "second");
+  const status = await statusParity(root);
+  assert.equal(status.nextAction.entrypoint.worldOperation, "incremental-refresh");
+  const after = await search(root, "deliver");
+  assert(after.includes("src/delivery.mjs") && !after.includes("domain-not-current"), "no file changed, so nothing is marked");
+});
+
 test("accepted and refreshed Worlds support mapping and exact Context without changing approval history", async (t) => {
   for (const changeSource of [false, true]) {
     const { root, layout, request, accepted } = await approvedFixture(t);
@@ -126,7 +143,10 @@ test("accepted and refreshed Worlds support mapping and exact Context without ch
       fs.appendFileSync(path.join(root, "README.md"), "\nCurrent delivery documentation.\n");
       const stale = await statusParity(root);
       assert.equal(stale.nextAction.entrypoint.worldOperation, "incremental-refresh");
-      assert.match(stale.nextAction.summary, /Until then lode_project_graph still finds files and names from the last World and marks all code as not current/);
+      assert.match(
+        stale.nextAction.summary,
+        /Until then lode_project_graph still answers from the last World\. If a file changed since, it marks all code as not current/,
+      );
       fs.writeFileSync(path.join(root, "src/added.mjs"), "export function addedLater() {}\n");
       const found = await search(root, "deliver");
       assert(found.includes("src/delivery.mjs") && found.includes("domain-not-current"), "a file that did not change is found and marked");

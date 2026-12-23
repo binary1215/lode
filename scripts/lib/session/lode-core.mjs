@@ -22,7 +22,6 @@ import { SCHEMA_VERSION, SUPPORTED_RUNTIMES } from "../core/core-contract.mjs";
 import { sha256Hex as sha256 } from "../core/digest.mjs";
 import { failWith } from "../core/errors.mjs";
 import { runtimeMismatchText } from "../core/refusal-text.mjs";
-import { verifyProjectLocation } from "../storage/project-location-proof.mjs";
 import { escapesRoot } from "../core/path-safety.mjs";
 export { SCHEMA_VERSION, SUPPORTED_RUNTIMES, coreContract } from "../core/core-contract.mjs";
 
@@ -431,19 +430,6 @@ export function managedDriftRefusal(inspected) {
   );
 }
 
-// A Project that was moved, copied or imported keeps its earlier records as proof
-// of its identity. Refuse before writing when its new record would not pass that proof.
-function assertLocationKeepsProject(projectRoot, storage, project) {
-  try {
-    verifyProjectLocation(projectRoot, storage.directory, project);
-  } catch {
-    fail(
-      "This Project was moved, copied or imported, and Lode cannot change its recorded Hosts or root files without losing the proof of where it came from. That record was not changed; ordinary work is not blocked.",
-      "PROJECT_LOCATION_RECORD_FIXED",
-    );
-  }
-}
-
 // `addRuntime` names one Host to add to the Project's list. It is recorded, and
 // its files are written, by the rules initialization uses; nothing is removed.
 export function convergeProjectInstallation({
@@ -564,7 +550,6 @@ export function convergeProjectInstallation({
     project.runtimes = currentRuntimes;
     project.integrations[added] = addedIntegration;
   }
-  if (inspected.project.location && json(project) !== json(inspected.project)) assertLocationKeepsProject(projectRoot, storage, project);
   // Synchronous optional Host observation AFTER readiness/runtime/identity/input
   // preflight. No existing pure refusal can leave a P5 pending selection.
   if (onValidatedSessionSelection)
