@@ -615,6 +615,67 @@ test("host-c: expiry never renews on replay; ambiguous clears and agent/root cha
   }
 });
 
+test("host-c: a clear that found no link leaves none for a later conversation of the same process", async (t) => {
+  // One process holds one conversation after another: X is cleared and its end
+  // recorded, but the start after it gets no link. W is the last to start.
+  const none = async () => null,
+    slow = ({ deadlineAt }) => new Promise((resolve) => setTimeout(resolve, Math.max(0, deadlineAt - Date.now()) + 20, null));
+  const sequences = {
+    "Z resumed and cleared, no process identity": async (run) => {
+      await run("y", "start", none);
+      await run("z", "resume", none);
+      await run("z", "end", none);
+    },
+    "Z cleared, its query takes the whole second, no other Hook ran": async (run) => await run("z", "end", slow),
+    "Y has no Session and is cleared": async (run) => {
+      await run("y", "start", none);
+      await run("y", "end");
+    },
+    "Y is left without a clear": async (run) => await run("y", "leave", none),
+    "only the start of Y ran": async (run) => await run("y", "start", none),
+  };
+  for (const [name, between] of Object.entries({ ...sequences, control: async () => {} }))
+    for (const registered of [true, false]) {
+      const f = fixture(t),
+        chosen = createHeadSession({ root: f.root, purpose: "The Session of X" }),
+        another = createHeadSession({ root: f.root, purpose: "The Session of Z" }),
+        sessions = path.join(f.base, "synthetic-claude", "sessions"),
+        label = `${name}, registry entry: ${registered}`;
+      fs.mkdirSync(sessions, { recursive: true });
+      f.environment.CLAUDE_CONFIG_DIR = path.dirname(sessions);
+      select(clearAdapter(f, "x"), f.root, chosen.sessionId);
+      select(clearAdapter(f, "z"), f.root, another.sessionId);
+      const run = async (id, kind, processObserver = async () => clearInstance()) => {
+        if (registered) fs.writeFileSync(path.join(sessions, `${clearInstance().pid}.json`), JSON.stringify({ sessionId: id }));
+        const event = clearEvent(f, id, ["end", "leave"].includes(kind));
+        if (kind === "resume") event.source = "resume";
+        if (kind === "leave") event.reason = "resume";
+        await runSessionHostHook({ runtime: "claude", event, environment: f.environment, processObserver });
+      };
+      await run("x", "end");
+      await between(run);
+      await run("w", "start");
+      const binding = clearAdapter(f, "w").read({ root: f.root });
+      if (name === "control") assert.equal(binding.sessionId, chosen.sessionId, label);
+      else assert.equal(binding.status, "absent", label);
+    }
+});
+
+test("host-c: an end in one Claude Code process keeps the waiting clear of another", async (t) => {
+  const f = fixture(t),
+    chosen = createHeadSession({ root: f.root, purpose: "The other window" }),
+    sessions = path.join(f.base, "synthetic-claude", "sessions");
+  fs.mkdirSync(sessions, { recursive: true });
+  f.environment.CLAUDE_CONFIG_DIR = path.dirname(sessions);
+  fs.writeFileSync(path.join(sessions, `${clearInstance().pid}.json`), JSON.stringify({ sessionId: "old-native" }));
+  select(clearAdapter(f, "old-native"), f.root, chosen.sessionId);
+  await runSessionHostHook(clearOptions(f, "old-native", true));
+  for (const processObserver of [async () => null, async () => ({ ...clearInstance(), pid: 54321 })])
+    await runSessionHostHook({ ...clearOptions(f, "elsewhere", true), processObserver });
+  await runSessionHostHook(clearOptions(f, "new-native"));
+  assert.equal(clearAdapter(f, "new-native").read({ root: f.root }).sessionId, chosen.sessionId);
+});
+
 test("host-c: tampered/missing sources and oversized hint cache never replace explicit selection", async (t) => {
   for (const variant of ["hint-digest", "hint-size", "cache-size", "old-missing", "old-digest", "clear-row", "clear-snapshot"]) {
     const f = fixture(t),

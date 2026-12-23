@@ -396,6 +396,17 @@ export async function observeNativeHook({ runtime, event, environment = process.
   } catch {
     return { retained: false };
   }
+  const clearStart = clearTransition && event.hook_event_name === "SessionStart";
+  const voidPassed = async () => {
+    try {
+      const { voidPassedClearHints } = await import("./session-clear-handoff.mjs");
+      voidPassedClearHints({ root, caller, instance: observation.instance, environment, deadlineAt: hookDeadlineAt });
+    } catch {
+      /* Optional: the record keeps its own checks and its expiry. */
+    }
+  };
+  // Before the process query, which may take all the time an end has.
+  if (runtime === "claude" && ["SessionStart", "SessionEnd"].includes(event.hook_event_name) && !clearStart) await voidPassed();
   if (runtime === "claude" && (["SessionStart", "UserPromptSubmit"].includes(event.hook_event_name) || clearTransition)) {
     try {
       const probe = processObserver || (await import("./native-session-process.mjs")).observeClaudeProcess;
@@ -455,6 +466,8 @@ export async function observeNativeHook({ runtime, event, environment = process.
     } catch {
       /* An unavailable carrier link never changes P2 or blocks native work. */
     }
+  // The start after /clear that got no link leaves none for a later one.
+  if (clearStart && !clearHandoff) await voidPassed();
   const outcome = { retained };
   if (clearHandoff) Object.defineProperty(outcome, "clearHandoff", { value: clearHandoff });
   return outcome;

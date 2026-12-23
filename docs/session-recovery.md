@@ -483,6 +483,15 @@ Consumption precedes binding, so a partial write is not automatically retried. T
 binding inventory search, new logical Session, P2 direction change or effect
 replay. Existing explicit selection and ordinary work remain available.
 
+A hint belongs to the first start after its `/clear` and to no later one. Any
+other conversation that starts, resumes or ends in the same Claude Code process
+makes it ambiguous, also when that event could not verify the process or had no
+Session of its own. An unverified event reads the CLI registry entry of the
+hint's process instead: the hint stays only if that entry names a third
+conversation, as it does for a `/clear` in another window. This happens before the
+process query, so an end that runs out of time has already done it. If every Hook
+in between is stopped before that point, the hint can still wait its ten minutes.
+
 The existing command Hook limits remain one second for SessionEnd and ten
 seconds for SessionStart. Optional clear observation/linkage shares an absolute
 deadline of at most one second, capped by the remaining command budget. Project
