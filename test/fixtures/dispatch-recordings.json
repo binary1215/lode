@@ -3831,7 +3831,7 @@
    },
    "calls": [
     {
-     "fn": "incremental-refresh#inspectIncrementalRefresh",
+     "fn": "world-refresh-run#inspectWorldRefresh",
      "args": [
       {
        "root": "<root>"
@@ -12151,6 +12151,96 @@
    ],
    "outcome": {
     "ok": true
+   }
+  },
+  {
+   "surface": "mcp",
+   "tool": "lode_world_refresh",
+   "input": {
+    "project_root": "<root>"
+   },
+   "calls": [
+    {
+     "fn": "world-refresh-run#startWorldRefresh",
+     "args": [
+      {
+       "root": "<root>",
+       "expectedChangedPaths": null,
+       "triggerEvidenceIds": [],
+       "parentSourceSnapshotIds": []
+      }
+     ]
+    }
+   ],
+   "outcome": {
+    "error": -32000,
+    "message": "Cannot destructure property 'status' of 'undefined' as it is undefined."
+   }
+  },
+  {
+   "surface": "mcp",
+   "tool": "lode_world_refresh",
+   "input": {
+    "project_root": "<root>",
+    "expected_changed_paths": [
+     "sample-expected_changed_paths"
+    ],
+    "trigger_evidence_ids": [
+     "sample-trigger_evidence_ids"
+    ],
+    "parent_source_snapshot_ids": [
+     "sample-parent_source_snapshot_ids"
+    ]
+   },
+   "calls": [
+    {
+     "fn": "world-refresh-run#startWorldRefresh",
+     "args": [
+      {
+       "root": "<root>",
+       "expectedChangedPaths": [
+        "sample-expected_changed_paths"
+       ],
+       "triggerEvidenceIds": [
+        "sample-trigger_evidence_ids"
+       ],
+       "parentSourceSnapshotIds": [
+        "sample-parent_source_snapshot_ids"
+       ]
+      }
+     ]
+    }
+   ],
+   "outcome": {
+    "error": -32000,
+    "message": "Cannot destructure property 'status' of 'undefined' as it is undefined."
+   }
+  },
+  {
+   "surface": "mcp",
+   "tool": "lode_world_refresh",
+   "input": {
+    "project_root": "<root>",
+    "expected_changed_paths": [],
+    "trigger_evidence_ids": [],
+    "parent_source_snapshot_ids": []
+   },
+   "calls": [
+    {
+     "fn": "world-refresh-run#startWorldRefresh",
+     "args": [
+      {
+       "root": "<root>",
+       "expectedChangedPaths": [],
+       "triggerEvidenceIds": [],
+       "parentSourceSnapshotIds": []
+      }
+     ]
+    }
+   ],
+   "outcome": {
+    "error": -32000,
+    "message": "Cannot destructure property 'status' of 'undefined' as it is undefined."
    }
   },
   {
@@ -22254,7 +22344,7 @@
    ],
    "calls": [
     {
-     "fn": "incremental-refresh#inspectIncrementalRefresh",
+     "fn": "world-refresh-run#inspectWorldRefresh",
      "args": [
       {
        "root": "<root>"

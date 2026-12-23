@@ -1612,8 +1612,19 @@ function formatMemory(value) {
   return `${value.status === "added" ? "Added" : "Removed"} ${value.item.id}: ${value.item.text}\n${formatMemoryLayer(value.memory)}`;
 }
 
+// The whole receipt is in the structured content; a large change lists many paths there.
+function formatWorldRefresh({ status, nextStep, files, worldModel, receipt, documents }) {
+  const lines = [`World: ${status}. ${nextStep}`];
+  if (files) lines.push(`Files analyzed: ${files.analyzed}; reused: ${files.reused}; removed: ${files.removed}.`);
+  if (worldModel) lines.push(`World snapshot: ${worldModel.worldModelId}`);
+  if (receipt) lines.push(`Refresh receipt: ${receipt.refreshReceiptId}`);
+  if (documents) lines.push(`World documents: ${documents.status}${documents.reasonCode ? ` (${documents.reasonCode})` : ""}`);
+  return `${lines.join("\n")}\n`;
+}
+
 export function formatMcpToolContent(name, value) {
   name = resolveOperation(name)?.semanticName ?? name;
+  if (name === "lode_world_refresh") return formatWorldRefresh(value);
   if (["lode_memory_list", "lode_memory_update"].includes(name)) return formatMemory(value);
   if (["lode_product_graph_build", "lode_product_graph_check", "lode_product_graph_baseline", "lode_product_graph_query"].includes(name))
     return formatProductGraph(value) ?? JSON.stringify(value);
@@ -1804,6 +1815,11 @@ function formatWorldSummary(command, value) {
   const fact = (label, content) => {
     if (content != null && content !== "") lines.push(terminalBlock(label, content).trimEnd());
   };
+  if (command === "world-refresh-status") {
+    fact("State", value?.summary);
+    fact("Last run", value?.lastRun?.summary);
+    fact("Last run outcome", value?.lastRun?.outcome?.message);
+  }
   fact("World snapshot", snapshot?.worldModelId || value?.worldModelId || value?.worldModel?.worldModelId || value?.currentWorldModelId);
   fact("World freshness", value?.worldModelStatus || (command === "world-status" ? value?.status : null));
   fact("Graph snapshot", snapshot?.temporalProvenanceGraph?.graphSnapshotId || value?.graphSnapshotId || value?.worldModel?.graphSnapshotId);

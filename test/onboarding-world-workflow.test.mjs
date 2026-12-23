@@ -147,6 +147,7 @@ test("accepted and refreshed Worlds support mapping and exact Context without ch
         stale.nextAction.summary,
         /Until then lode_project_graph still answers from the last World\. If a file changed since, it marks all code as not current/,
       );
+      assert.deepEqual([stale.nextAction.entrypoint.mcpTool, stale.nextAction.entrypoint.mcpArguments], ["lode_world", { action: "refresh" }]);
       fs.writeFileSync(path.join(root, "src/added.mjs"), "export function addedLater() {}\n");
       const found = await search(root, "deliver");
       assert(found.includes("src/delivery.mjs") && found.includes("domain-not-current"), "a file that did not change is found and marked");
@@ -230,8 +231,15 @@ test("missing World guidance executes a rebuild and converges without reapproval
     assert.equal(status.nextAction.entrypoint.cli, "node <plugin-root>/scripts/lode.mjs world-index <project>");
     assert.equal((await inspectConversationalOnboarding({ root })).nextAction, "refresh_or_reconcile_world");
     assert.deepEqual(bytes(root), beforeRead);
-    const command = status.nextAction.entrypoint.cli.split(" ")[2];
-    await runCommand([command, root]);
+    const { cli, mcpTool, mcpArguments } = status.nextAction.entrypoint;
+    // Either way named by status does it: the command, or the tool in a conversation.
+    if (missing === "directory") await runCommand([cli.split(" ")[2], root]);
+    else {
+      const call = { name: mcpTool, arguments: { ...mcpArguments, project_root: root } };
+      const { result, error } = await dispatch({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "lode_tools_call", arguments: call } });
+      assert.equal(error, undefined);
+      assert.equal(result.structuredContent.status, "rebuilt");
+    }
     assert.equal((await statusParity(root)).status, "product_ready");
     assert.equal((await initializeOrResumeProject({ root, pluginRoot, profile: "product" })).status, "product_ready");
     assert.equal((await reviewOnboarding(request)).status, "onboarding_ready");
