@@ -60,13 +60,13 @@ function readableRequest(store, requestId, label = "The decision request") {
 
 // The current to-dos of the Sessions a request names, by sessionTodoReader. One
 // reading looks at each Session and each to-do once.
-export function waitingTodoReader(project) {
+export function waitingTodoReader(project, { recordLimit = Infinity } = {}) {
   const sessions = new Map(),
     seen = new Map();
   const none = { task: null, todoStatus: null, open: null, mayBeOlder: false };
   const open = (sessionId) => {
     try {
-      return sessionTodoReader(readSessionWorkEvidenceOwner({ root: project.root, sessionId, storage: project.storage }));
+      return sessionTodoReader(readSessionWorkEvidenceOwner({ root: project.root, sessionId, storage: project.storage }), { recordLimit });
     } catch (error) {
       const answer =
         error.code === "SESSION_NOT_FOUND"
@@ -131,7 +131,9 @@ const orderKey = (chain) => `${new Date(chain.request.recordedAt).toISOString()}
 // and needs no Session. A request that cannot be read is named in `unreadable`;
 // it never stops the others. Without `requestId` closed requests are left out
 // unless `includeClosed` is set. `readTodos` is true, false, or a function that
-// says for which requests the to-dos are read.
+// says for which requests the to-dos are read. With `todoRecordLimit`, a to-do of a
+// Session that has more work records and that the record index does not cover comes
+// back as "not-read", without reading any of them.
 export function readUserDecisionRequests({
   root = ".",
   requestId = null,
@@ -141,8 +143,11 @@ export function readUserDecisionRequests({
   limit = 20,
   after = null,
   readTodos = true,
+  todoRecordLimit = null,
 } = {}) {
   if (limit !== null && (!Number.isInteger(limit) || limit < 1 || limit > 200)) fail("limit must be between 1 and 200.", "USER_DECISION_INPUT_INVALID");
+  if (todoRecordLimit !== null && (!Number.isInteger(todoRecordLimit) || todoRecordLimit < 0))
+    fail("todoRecordLimit must be a whole number.", "USER_DECISION_INPUT_INVALID");
   if (requestId !== null && !isUserDecisionRequestId(requestId)) fail("requestId must be a decision request ID.", "USER_DECISION_INPUT_INVALID");
   if (after !== null && (typeof after !== "string" || !isUserDecisionRequestId(after.split("/")[1])))
     fail("after must be the `next` value of an earlier page.", "USER_DECISION_INPUT_INVALID");
@@ -160,7 +165,7 @@ export function readUserDecisionRequests({
     .map((item) => ({ item, key: orderKey(item) }));
   const rest = matching.filter(({ key }) => !after || key > after),
     page = limit === null ? rest : rest.slice(0, limit),
-    lookup = waitingTodoReader(project);
+    lookup = waitingTodoReader(project, { recordLimit: todoRecordLimit ?? Infinity });
   return {
     kind: "UserDecisionRequestProjection",
     authorityPlane: "P4",
