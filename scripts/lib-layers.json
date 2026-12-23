@@ -273,6 +273,8 @@
     "tool-result-shapes.mjs": "core",
     "tool-schemas.mjs": "core",
     "tools-read-chain.mjs": "core",
+    "user-decision-record.mjs": "storage",
+    "user-decision-requests.mjs": "session",
     "user-prompt-reference.mjs": "session",
     "windows-exact-process-query.mjs": "runtime",
     "windows-process-query-wire.mjs": "runtime",
