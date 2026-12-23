@@ -148,19 +148,19 @@ export const explorerStatus = (() => {
       });
     }
     // A request that a readable request supersedes is replaced and closed,
-    // also when it was in conflict or could not be read. When several name the
-    // same one, the last recorded is shown, whatever the order of the nodes.
+    // also when it was in conflict or could not be read. Several can name the
+    // same one after a merge of two copies: all are shown, oldest first.
     const byTime = (a, b) => compare(a.recordedAt || "", b.recordedAt || "") || compare(a.id, b.id);
     const replaced = new Map();
     for (const later of all.filter((item) => item.supersedes && item.supersedes !== item.id).sort(byTime)) {
-      replaced.set(later.supersedes, { id: later.id, question: later.question, recordedAt: later.recordedAt });
+      replaced.set(later.supersedes, [...(replaced.get(later.supersedes) || []), { id: later.id, question: later.question, recordedAt: later.recordedAt }]);
     }
     for (const [id, replacedBy] of replaced) {
       const earlier = all.find((item) => item.id === id);
       if (earlier) Object.assign(earlier, { state: "replaced", closed: true, replacedBy });
       else if (unreadable.delete(id)) all.push({ id, state: "replaced", closed: true, replacedBy, question: null, closing: null, ends: null });
     }
-    const closedAt = (item) => item.closing?.recordedAt || item.replacedBy?.recordedAt || "";
+    const closedAt = (item) => item.closing?.recordedAt || item.replacedBy?.at(-1).recordedAt || "";
     return {
       open: all.filter((item) => !item.closed).sort(byTime),
       closed: all.filter((item) => item.closed).sort((a, b) => compare(closedAt(b), closedAt(a)) || compare(a.id, b.id)),
@@ -236,9 +236,10 @@ export const explorerStatus = (() => {
         }
     // A to-do's current revision, by the rule the saved records' own reader
     // uses: the one no later revision of the same Session follows. Two such
-    // revisions are a conflict, not a choice by time. A record that could not be
-    // read, or whose body is only partly in the copy, may hold the to-do, so
-    // "not found" is not said then.
+    // revisions are a conflict, not a choice by time. While a work record of the
+    // Session cannot be read, what the readable ones show may be older (older),
+    // and a to-do none of them shows is "unreadable", never "not found". The same
+    // goes for a to-do missing from a body that is only partly in the copy.
     const excluded = (snapshot?.graph?.integrity?.excluded || []).map((item) => item.path || "").filter((path) => path.includes("/work-evidence/"));
     const unread = (sessionId) => excluded.some((path) => !path.includes("/by-id/") || path.includes(`/by-id/${sessionId}/`));
     const currentTodo = (sessionId, todoId) => {
@@ -246,9 +247,11 @@ export const explorerStatus = (() => {
       const last = own.flatMap((record) =>
         record.todos.filter((todo) => todo.todoId === todoId && !successors.has(`${record.id}#todo/${todoId}`)).map((todo) => ({ record, todo })),
       );
-      if (last.length === 1) return { sessionId, todoId, status: last[0].todo.status, task: last[0].todo.task, recordId: last[0].record.id };
-      if (last.length > 1) return { sessionId, todoId, status: "conflict", task: last[0].todo.task, recordId: null };
-      return { sessionId, todoId, status: unread(sessionId) || own.some((record) => record.partial || !record.bodyIncluded) ? "unreadable" : "not-found", task: null, recordId: null };
+      const older = unread(sessionId);
+      if (last.length === 1) return { sessionId, todoId, status: last[0].todo.status, task: last[0].todo.task, recordId: last[0].record.id, older };
+      if (last.length > 1) return { sessionId, todoId, status: "conflict", task: last[0].todo.task, recordId: null, older };
+      const unknown = older || own.some((record) => record.partial || !record.bodyIncluded);
+      return { sessionId, todoId, status: unknown ? "unreadable" : "not-found", task: null, recordId: null, older: false };
     };
     // The first later revision that ends the item: completed (finished) or
     // cancelled, directly or through later open revisions.

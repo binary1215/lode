@@ -343,7 +343,7 @@
     const row = el("div", { className: "item" }, badge(t(`todo_${item.status.replaceAll("-", "_")}`), known && !["completed", "cancelled"].includes(item.status) ? "pending" : "neutral"));
     row.append(known ? authored(item.task, "item-text") : el("code", { text: item.todoId }));
     if (item.recordId) row.append(button(t("showRecord"), () => openRecord(item.recordId)));
-    return row;
+    return item.older ? el("div", {}, row, el("div", { className: "hint", text: t("todoOlder") })) : row;
   }
 
   // One closing record, or one end of a conflict: what it says, then who
@@ -413,7 +413,7 @@
   function closedDecision(request) {
     const box = el("div", { className: "decision" }, questionLine(request));
     if (request.question !== null) box.append(raisedLine(request, t("raisedAt", localTime(request.recordedAt))), el("div", { className: "row-marks" }, classBadge(request)));
-    if (request.replacedBy) box.append(...labelled("replacedBy", authored(request.replacedBy.question)));
+    if (request.replacedBy) box.append(el("h3", { text: t("replacedBy", request.replacedBy.length) }), ...request.replacedBy.map((by) => authored(by.question, "replacing")));
     if (request.closing) box.append(decisionEnd(request.closing));
     if (request.ends) box.append(el("p", { text: t("conflictNote") }), ...request.ends.map(decisionEnd));
     if (request.decisionClass === "protected") box.append(el("p", { text: t("protectedNote") }));

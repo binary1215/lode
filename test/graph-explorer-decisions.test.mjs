@@ -168,7 +168,7 @@ test("a request a readable request supersedes is replaced and closed, whatever i
     ["r-next", "r-new", "r-found"],
   );
   assert.deepEqual(
-    decisions.closed.map((item) => [item.id, item.state, item.replacedBy.id]),
+    decisions.closed.map((item) => [item.id, item.state, item.replacedBy.map((by) => by.id).join()]),
     [
       ["r-lost", "replaced", "r-found"],
       ["r-fork", "replaced", "r-next"],
@@ -183,7 +183,7 @@ test("a request a readable request supersedes is replaced and closed, whatever i
   assert.match(text, /Replaced by a newer requestQuestion r-new.*Old words/s, "an answer it had stays readable");
 });
 
-test("which of several replacing requests is shown does not depend on the order of the nodes", () => {
+test("every request that replaces one is shown, oldest first, whatever the order of the nodes", () => {
   const nodes = [
     request("r-old", "2026-12-20T08:00:00.000Z", {}),
     revision("o1", "r-old", "r-old", "withdrawn", "2026-12-20T09:00:00.000Z", { reason: "x" }),
@@ -194,8 +194,14 @@ test("which of several replacing requests is shown does not depend on the order 
   ];
   for (const order of [nodes, [...nodes].reverse(), [...nodes].sort((a, b) => (a.nodeId < b.nodeId ? -1 : 1))]) {
     const { decisions } = explorerStatus.model(snapshotOf(order));
-    assert.deepEqual(Object.fromEntries(decisions.closed.map((item) => [item.id, item.replacedBy.id])), { "r-old": "r-a", "r-lost": "r-e" });
+    assert.deepEqual(Object.fromEntries(decisions.closed.map((item) => [item.id, item.replacedBy.map((by) => by.id)])), {
+      "r-old": ["r-b", "r-c", "r-a"],
+      "r-lost": ["r-d", "r-e"],
+    });
   }
+  const root = explorerDom(snapshotOf(nodes)).ids.get("view-status");
+  for (const element of descendants(root)) if (element.tagName === "details") element.open = true;
+  assert.match(visibleText(root), /Replaced by 3 newer requestsQuestion r-bQuestion r-cQuestion r-a/);
 });
 
 test("the last waiting-work list counts, two latest to-do versions are a conflict, and a partly copied record is not called not found", () => {
@@ -223,6 +229,26 @@ test("the last waiting-work list counts, two latest to-do versions are a conflic
     ]),
   );
   assert.equal(partial.decisions.open[0].waitingWork[0].status, "unreadable");
+});
+
+test("beside a work record that cannot be read, a to-do keeps its state as possibly older and a missing one is unreadable", () => {
+  const snap = snapshotOf([
+    work("w1", "2026-12-20T08:00:00.000Z", [todo("t-a", "waiting", "Name the file")]),
+    request("r1", "2026-12-20T09:00:00.000Z", { waitingWork: [{ todoId: "t-a" }, { todoId: "t-gone" }, { todoId: "t-far", sessionId: COORDINATOR }] }),
+  ]);
+  snap.graph.integrity = {
+    excluded: [{ path: `.lode/sessions/by-id/${RAISER}/work-evidence/work-evidence-1.json`, reasonCode: "INVALID_SESSION_WORK_EVIDENCE" }],
+  };
+  assert.deepEqual(
+    explorerStatus.model(snap).decisions.open[0].waitingWork.map((item) => [item.todoId, item.status, item.older]),
+    [
+      ["t-a", "waiting", true],
+      ["t-gone", "unreadable", false],
+      ["t-far", "not-found", false],
+    ],
+  );
+  const text = visibleText(explorerDom(snap).ids.get("view-status"));
+  assert.match(text, /WaitingName the fileShow recordA work record of this Session could not be read; this may be older\.Could not be read in this copyt-gone/);
 });
 
 test("a gap, a circle, a record after the closing one, an unknown kind or a damaged file gives no state; the rest of the tab is there", () => {

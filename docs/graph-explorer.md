@@ -42,7 +42,8 @@ The file opens on **Status**. Tabs next to it switch, without loading anything, 
   recording conversation wrote them down, an answer of the coordinating conversation
   marked as not the user's, the reason a request was withdrawn, or the newer request that
   replaced it. A closed protected request says that the record decides nothing. Requests
-  that could not be read are counted, and no state is guessed for them. None of this
+  that could not be read are counted, and no state is guessed for them. When a work
+  record of a session could not be read, its tasks are marked as possibly older. None of this
   changes the counts or a pending item. Without a request neither part is there.
 - **Product graph** reads the existing [product graph](product-graph-usage.md)
   build; the export never builds it. The first block says when `graph.json` was
