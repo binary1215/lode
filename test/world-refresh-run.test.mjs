@@ -121,7 +121,7 @@ test("a finished refresh stays finished and its answer short, however many files
     assert.equal(answer.status, "refreshed");
     assert.equal(answer.receipt.executionDrift.requiredHeadAction, "review-result-against-recorded-contract-and-current-drift");
     assert.deepEqual(answer.receiptCoverage.changedPaths, { added, changed: 0, removed: 0 });
-    assert.match(answer.nextStep, new RegExp(`incremental_refresh_receipt.*${answer.receiptCoverage.refreshReceiptId}`));
+    assert.match(answer.nextStep, new RegExp(`incremental_refresh_receipt.*world-refresh-read <project> --receipt ${answer.receiptCoverage.refreshReceiptId}`));
     assert.ok(JSON.stringify(answer).length <= WORLD_REFRESH_ANSWER_CHARACTERS);
     return answer;
   };
