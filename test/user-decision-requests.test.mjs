@@ -134,6 +134,22 @@ test("what waits is read from the to-dos, without any write to the request", (t)
   assert.deepEqual(p.list({ readTodos: false }).requests[0].waitingWork[0], { todoId: "todo-build", sessionId: p.member });
   const gone = p.raise({ question: "Elsewhere?", waitingWork: [{ todoId: "todo-x", sessionId: "session-12345678-1234-1234-1234-123456789abc" }] });
   assert.equal(gone.request.waitingWork[0].status, "not-found");
+  // Something else under a record's name, or a record past its bound, is a record that cannot be read.
+  const other = path.join(path.dirname(done.file), `work-evidence-${"0".repeat(24)}.json`);
+  for (const put of [() => fs.mkdirSync(other), () => fs.writeFileSync(other, " ".repeat(64 * 1024 + 1))]) {
+    put();
+    const { waitingWork } = p.one(request.requestId);
+    assert.deepEqual(
+      waitingWork.map(({ status, mayBeOlder }) => [status, mayBeOlder]),
+      [
+        ["found", true],
+        ["unreadable", false],
+        ["not-found", false],
+      ],
+    );
+    assert.equal(waitingWork[1].reasonCode, "SESSION_WORK_REFERENCE_UNAVAILABLE");
+    fs.rmSync(other, { recursive: true });
+  }
   fs.appendFileSync(done.file, "x");
   assert.deepEqual(seen()[0], ["found", "Build the thing", "waiting", true]);
   assert.equal(p.one(request.requestId).waitingWork[0].mayBeOlder, true);
