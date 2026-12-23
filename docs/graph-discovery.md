@@ -328,7 +328,7 @@ do not each perform an uncoordinated global refresh.
 | Existing surface | What it does | What it does not do |
 | --- | --- | --- |
 | `lode_project_graph_index` / `graph-index` | Refreshes the replaceable inventory of existing verified records and observations; reuses identical input | Does not extract new repository code relations or infer a feature |
-| `world-refresh` | Refreshes an already active World, including its supported code relations and revision evidence | Does not activate missing Product/World capability or grant approval |
+| `lode_world` (`refresh`) / `world-refresh` | Refreshes an already active World, including its supported code relations and revision evidence | Does not activate missing Product/World capability or grant approval |
 | `lode_world` (`model`), `lode_projection` (`incremental_refresh_status`), `lode_world` (`query`) / `world-query` | Reads freshness/refresh evidence or bounded affected relations | Does not trigger a World refresh |
 
 Core initialization/resume and supported source/observation persistence already

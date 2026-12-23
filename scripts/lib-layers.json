@@ -300,6 +300,7 @@
     "workspace-host-coordination.mjs": "worker",
     "workspace-host-export-driver.mjs": "worker",
     "world-model-store.mjs": "world",
-    "world-model.mjs": "world"
+    "world-model.mjs": "world",
+    "world-refresh-run.mjs": "runtime"
   }
 }

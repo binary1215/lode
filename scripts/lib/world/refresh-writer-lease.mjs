@@ -258,9 +258,15 @@ async function withRefreshWriterLeaseUncoordinated({ projectRoot, projectId, lea
 export function inspectRefreshWriterLease({ projectRoot, projectId, storage = null }) {
   const directory = leaseDirectory(projectRoot, storage);
   if (!fs.existsSync(directory)) return { status: "idle", leaseDirectory: directory };
-  const owner = verifyOwner(readOwner(projectRoot, storage), { projectId, storage });
+  const stored = readOwner(projectRoot, storage);
+  // A release removes the owner first and its directory next; between the two nothing is held.
+  if (!stored && !(fs.existsSync(directory) && fs.readdirSync(directory).length)) return { status: "idle", leaseDirectory: directory };
+  const owner = verifyOwner(stored, { projectId, storage });
+  const state = processState(owner.pid);
   return {
-    status: processState(owner.pid) === "alive" ? "active" : "stale-or-unknown",
+    status: state === "alive" ? "active" : "stale-or-unknown",
+    // Known only for a process of this computer: the next refresh recovers such a lease by itself.
+    ownerEnded: state === "absent" && owner.hostIdentity === HOST,
     leaseDirectory: directory,
     owner: { pid: owner.pid, startedAt: owner.startedAt, protocol: owner.protocol },
   };
