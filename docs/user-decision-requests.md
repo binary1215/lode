@@ -46,28 +46,42 @@ does not carry the decision out; its own operation still does.
 | `coordinator-answered` | The coordinating conversation decided it itself and gave its reason. This is not your decision, and every view says so. |
 | `withdrawn` | The question no longer needs an answer. The reason is recorded. |
 
-The last three close the request, and nothing more is added to it. If you change
-your mind, that is a new request which names the closed one.
+The last three close the request, and nothing more is added to it. They can follow
+`open` directly: you may answer before anyone noted that the question was put to
+you. If you change your mind, that is a new request which names the closed one.
 
 ## Who records what
 
 | Record | Session that may write it |
 | --- | --- |
-| Put to you (`presented`) | The coordinating Session the request names, otherwise the raising Session |
-| Your answer (`answered`) | Ordinary: the coordinating or the raising Session. Protected: only the raising Session |
+| Put to you (`presented`) | The raising Session or the coordinating Session the request names |
+| Your answer (`answered`) | Ordinary: the raising or the coordinating Session. Protected: only the raising Session |
 | Decided by the coordinating conversation (`coordinator-answered`) | The coordinating Session, never for a protected question |
 | Withdrawn (`withdrawn`) | The raising or the coordinating Session |
-| Changed list of waiting to-dos (`waiting-work`) | The raising Session |
+| Changed list of waiting to-dos (`waiting-work`) | The raising or the coordinating Session |
 
-Lode refuses a record from any other Session. This is a consistency check, not a
-proof of identity: a call can name any Session. It keeps an answer that was passed
-on from ending up in a protected question by accident.
+Lode refuses a record from any other Session, and applies the same rules again
+when it reads. A record that breaks one, for example because a file was written by
+hand, makes that request unreadable; the others are still listed.
+
+**What the check on protected questions does not prove.** It keeps an answer that
+was passed on from ending up in a protected question by accident. It does not show
+that you answered in the conversation that asked:
+
+- Two conversations can work in one Session, a conversation without a Session of
+  its own is counted to the default Session, and after `/clear` or compaction the
+  Session is still the same one.
+- A call can name any Session. Each record says how its Session was determined, and
+  the list shows when it was named in the call or is the default Session.
+- The conversation that raises the question says whether it is protected. If it
+  says nothing, the question is ordinary.
 
 ## Your words
 
 Your answer is stored exactly as it was given: no trimming, no changed line ends,
-nothing shortened. Views show it first and in full. A note by the conversation that
-recorded it is kept apart and labelled as a note.
+nothing shortened. An answer that is too long, or that is not valid text, is
+refused instead of being changed. Views show your words first and in full. A note
+by the conversation that recorded them is kept apart and labelled as a note.
 
 Lode cannot know that the words are yours. The record says that a conversation
 conveyed them, which one and when.
@@ -100,8 +114,9 @@ tells you to read again, so two conversations never overwrite each other.
 
 The answer is read from a UTF-8 file, or from standard input with
 `--user-words-file -`, because a shell can change quotes, line ends and special
-characters in a command. `lode-agent help-all` lists the other commands and their
-options.
+characters in a command. PowerShell adds a line end to text it passes on through
+standard input, so a file is the exact way there. `lode-agent help-all` lists the
+other commands and their options.
 
 A conversation uses `lode_user_decision_update` for the same steps. A subagent can
 read the requests but not change them.
@@ -113,8 +128,8 @@ request. Each file is written once and never changed; an answer is a new file. D
 not put a password, key or token into a question or an answer: Git tracks these
 files unless you ignore them, and they travel with the Project folder.
 
-An export carries the requests that the exported Session raised or that are raised
-to it, with their answers. See [Project portability](project-portability.md).
+An export carries the requests that the exported Session raised, that are raised
+to it, or that its work records cite, with their answers. See [Project portability](project-portability.md).
 
 ## What it does not do
 
