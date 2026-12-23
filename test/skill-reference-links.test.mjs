@@ -38,7 +38,8 @@ function prose(markdown) {
 }
 
 function anchors(markdown) {
-  const found = new Set([...prose(markdown).matchAll(/\bid="([^"]+)"/g)].map((match) => match[1]));
+  const tags = prose(markdown).replace(/`+[^`\n]*`+/g, "");
+  const found = new Set([...tags.matchAll(/<[a-z][^<>]*\sid="([^"]+)"/gi)].map((match) => match[1]));
   for (const line of prose(markdown).split("\n")) {
     const heading = line.match(/^ {0,3}#{1,6}\s+(.+?)(?:\s+#+)?\s*$/);
     if (!heading) continue;
@@ -57,8 +58,11 @@ function anchors(markdown) {
 function readLinks(file, root) {
   const markdown = prose(fs.readFileSync(file, "utf8")).replace(/`+[^`\n]*`+/g, "");
   const checked = [];
-  const problems = [];
-  for (const match of markdown.matchAll(/\[[^\]\n]*\]\(([^\s)]+)\)/g)) {
+  // Forms this test and the packager do not follow; write an inline link instead.
+  const problems = [...markdown.matchAll(/^ {0,3}\[[^\]\n]+\]:\s*\S+|\]\(<[^\n]*|\bhref="(?![a-z][a-z0-9+.-]*:)[^"]*"/gim)].map(
+    ([form]) => `Unread link form: ${form}`,
+  );
+  for (const match of markdown.matchAll(/\[(?:[^\]\n]|\n(?!\s*\n))*\]\(([^\s)]+)\)/g)) {
     const target = match[1];
     if (/^[a-z][a-z0-9+.-]*:/i.test(target)) continue;
     checked.push(target);
@@ -183,6 +187,27 @@ test("wrong fragments and fenced example headings do not pass as real anchors", 
     fs.writeFileSync(source, `[handoff](reference.md#${fragment})\n`);
     assert.throws(() => verifyLinks(source, root), /Missing anchor/);
   }
+});
+
+test("an id counts only inside a real tag, and a link text may run over a line break", (t) => {
+  const { root, source, reference } = fixture(t);
+  fs.appendFileSync(reference, '\n<a id="real"></a>\n`<a id="quoted">`\n<a data-id="other"></a>\n');
+  fs.writeFileSync(source, "[one\ntwo](reference.md#real)\n");
+  assert.deepEqual(verifyLinks(source, root), ["reference.md#real"]);
+  for (const fragment of ["quoted", "other"]) {
+    fs.writeFileSync(source, `[one\ntwo](reference.md#${fragment})\n`);
+    assert.throws(() => verifyLinks(source, root), /Missing anchor/);
+  }
+});
+
+test("a link form that the packager does not follow fails", (t) => {
+  const { root, source } = fixture(t);
+  for (const form of ["[one]: reference.md", "[one](<reference.md>)", '<a href="reference.md">one</a>']) {
+    fs.writeFileSync(source, `${form}\n`);
+    assert.throws(() => verifyLinks(source, root), /Unread link form/);
+  }
+  fs.writeFileSync(source, '<a href="https://example.com/">one</a>\n');
+  assert.deepEqual(verifyLinks(source, root), []);
 });
 
 test("directories and escaping paths are not valid reference files", (t) => {

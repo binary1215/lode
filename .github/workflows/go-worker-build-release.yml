@@ -27,6 +27,9 @@ on:
       - "LICENSE"
       - ".gitattributes"
       - ".gitignore"
+      - ".prettierrc"
+      - ".prettierignore"
+      - ".editorconfig"
       - ".github/workflows/**"
   pull_request:
     branches:

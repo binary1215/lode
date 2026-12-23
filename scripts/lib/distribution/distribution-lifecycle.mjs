@@ -10,7 +10,7 @@ import { historicalArtifactServerName } from "../../../compat/head/artifact-comp
 import { renamePath } from "../core/fs-atomic.mjs";
 
 const DISTRIBUTION_PROTOCOL = "0.1.0";
-export const INCLUDE_ENTRIES = [
+const INCLUDE_ENTRIES = [
   ".codex-plugin",
   ".mcp.json",
   "LICENSE",
@@ -267,7 +267,9 @@ function stageArtifactComposition(stageRoot, identity) {
     }
   }
   // Documents outside the Skills keep their wording; only a link into a renamed
-  // Skill folder has to follow it, or the package ships a dead link.
+  // Skill folder has to follow it, or the package ships a dead link. This reads
+  // the inline form ](skills/...) only, also inside code; the link test refuses
+  // reference definitions, relative href and ](<...>).
   const targetFolder = new Map(Object.entries(source.skills).map(([role, name]) => [name, target.skills[role]]));
   for (const relative of walkRegularFiles(stageRoot)) {
     if (path.extname(relative).toLowerCase() !== ".md" || relative.split(path.sep)[0] === "skills") continue;
