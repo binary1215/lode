@@ -394,6 +394,15 @@ test("exposes the JSON event-file reference adapter through the advanced Host CL
   assert.equal(replay.status, "existing");
 });
 
+test("observation-sources lists the older names where there is no Project to follow", (t) => {
+  const folder = fs.mkdtempSync(path.join(testParent, "head-agent-observation-no-project-"));
+  t.after(() => fs.rmSync(folder, { recursive: true, force: true }));
+  const file = path.join(folder, "file.txt");
+  fs.writeFileSync(file, "");
+  for (const root of [undefined, folder, file, path.join(folder, "missing")])
+    assert.equal(inspectObservationSources({ root }).adapters[0].adapterKey, "head.structured-host-observation", String(root));
+});
+
 for (const directory of [".lode", ".head"]) {
   test(`every adapter key that observation-sources lists is accepted by the ingest of the same ${directory} Project`, async (t) => {
     let root;

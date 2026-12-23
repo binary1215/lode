@@ -475,7 +475,7 @@ export function inspectObservationSources(
   const configured = registry == null ? null : registry.inspect({ root, typeKey, adapterKey, availabilityState, limit, projectionId, cursor });
   // Without a Host registry the names still follow the Project's own storage:
   // its ingest accepts only these.
-  const owner = storage ?? (root && fs.existsSync(root) ? resolveProjectStorage(root) : null);
+  const owner = storage ?? (root && fs.statSync(root, { throwIfNoEntry: false })?.isDirectory() ? resolveProjectStorage(root) : null);
   const format = configured ? familyFormatForOriginal("lode-agent-core-observation", configured) : formatForVerifiedOwner(owner);
   return {
     status: "available",
