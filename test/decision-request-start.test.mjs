@@ -11,7 +11,9 @@ import { createLodeSession, withSessionRoute } from "../scripts/lib/session/sess
 import { recordSessionWorkEvidence } from "../scripts/lib/session/session-work-context.mjs";
 import { raiseUserDecisionRequest, reviseUserDecisionRequest } from "../scripts/lib/session/user-decision-requests.mjs";
 import { sessionStartContext } from "../scripts/session-host-hook.mjs";
+import { startDecisionRequests } from "../scripts/lib/session/decision-request-start.mjs";
 import { exact, fixture, snapshot } from "./helpers/session-work-linkage-fixture.mjs";
+import { CHAINS, chainProject } from "./helpers/user-decision-chains.mjs";
 
 // Synthetic Host events; whether a real Host shows this text to its model is
 // not established here. The environment is passed on, never set in this process.
@@ -125,6 +127,43 @@ test("a request that cannot be read is counted as such and hides no other", asyn
   assert.deepEqual(await f.part("member"), { of: "session", waiting: { count: 1, oldest: whole.recordedAt, ids: [whole.requestId] }, unreadable: 1 });
   fs.writeFileSync(path.join(folder, "notes.txt"), "not a request");
   assert.deepEqual(await f.part("other"), { of: "session", unreadable: 1 });
+  fs.renameSync(folder, `${folder}-moved`);
+  fs.writeFileSync(folder, "a file where the folder belongs");
+  assert.deepEqual(await f.part("other"), { of: "session", folderUnreadable: true });
+});
+
+test("the shared request chains count as the record reader and the views count them", (t) => {
+  for (const chain of CHAINS) {
+    const p = chainProject(t, chain),
+      part = (sessionId) => startDecisionRequests({ root: p.root, sessionId }),
+      named = (matches) => Object.keys(chain.expected).filter((name) => matches(chain.expected[name])),
+      waiting = named(({ closed }) => closed === false),
+      unreadable = named(({ state }) => state === "unreadable").length,
+      rest = unreadable ? { unreadable } : {};
+    const seen = part(p.coordinator);
+    assert.equal(seen?.waiting?.count ?? 0, waiting.length, chain.name);
+    assert.deepEqual([...(seen?.waiting?.ids ?? [])].sort(), waiting.map((name) => p.ids.get(name)).sort(), chain.name);
+    assert.equal(seen?.unreadable ?? 0, unreadable, chain.name);
+    assert.equal(part(null)?.waiting?.count ?? 0, waiting.length, chain.name);
+    // Every question was raised to the coordinator, and no closed one names an open to-do.
+    assert.deepEqual(part(p.raiser), unreadable ? { of: "session", ...rest } : null, chain.name);
+  }
+});
+
+test("a closed question goes by the to-do state that can still be read", (t) => {
+  const state = (todos, damage, waitingWork) => {
+    const p = chainProject(t, {
+      todos,
+      requests: { q: { waitingWork } },
+      steps: [["q", "answered", "raiser", { userWords: "A" }]],
+      damage,
+    });
+    return startDecisionRequests({ root: p.root, sessionId: p.raiser })?.closedWithOpenTodo?.count ?? 0;
+  };
+  assert.equal(state({ kept: ["pending"] }, [], ["kept"]), 1);
+  assert.equal(state({ lost: ["pending"] }, [["break-work", "lost"]], ["lost"]), 0, "unreadable");
+  assert.equal(state({ older: ["pending", "completed"] }, [["break-work", "older"]], ["older"]), 1, "shown by an older record that can be read");
+  assert.equal(state({ lost: ["pending"], kept: ["pending"] }, [["break-work", "lost"]], ["lost", "kept"]), 1);
 });
 
 test("the part is there when the rest of the start fills its limit, also when current direction alone does", async (t) => {

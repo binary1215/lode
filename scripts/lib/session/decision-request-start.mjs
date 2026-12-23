@@ -18,29 +18,23 @@ export function startDecisionRequests({ root, sessionId = null } = {}) {
     // Most Projects have no such folder, and then no reader is loaded.
     if (![".lode", ".head"].some((directory) => fs.existsSync(path.join(root, directory, USER_DECISION_FOLDER)))) return null;
     const { readUserDecisionRequests } = require("./user-decision-requests.mjs");
-    const { requests, unreadable: notRead } = readUserDecisionRequests({ root, includeClosed: Boolean(sessionId), limit: null, readTodos: false });
-    // A stray file in the folder is not a request.
-    const unreadable = notRead.filter((item) => item.requestId);
+    // To-dos are looked up only for this Session's closed requests.
+    const closedHere = (request) => request.closed && request.raisedBy === sessionId;
+    const { requests, counts, folderProblem } = readUserDecisionRequests({ root, includeClosed: Boolean(sessionId), limit: null, readTodos: closedHere });
     const waiting = requests.filter((request) => !request.closed && (!sessionId || (request.to ?? request.raisedBy) === sessionId));
-    const mayBeUsed = requests.some((request) => request.closed && request.raisedBy === sessionId && request.waitingWork.length);
-    const closed = mayBeUsed ? closedWithOpenTodo(readUserDecisionRequests, { root, sessionId }) : [];
-    if (!waiting.length && !closed.length && !unreadable.length) return null;
+    // A to-do with two current versions still counts as open; one that is missing
+    // or cannot be read keeps no closed request here.
+    const closed = requests.filter((request) => closedHere(request) && request.waitingWork.some((todo) => todo.open || todo.status === "conflict"));
+    if (!waiting.length && !closed.length && !counts.unreadable && !folderProblem) return null;
     const ids = (list) => (sessionId ? { ids: list.slice(0, MAX_IDS).map((request) => request.requestId) } : {});
     return {
       of: sessionId ? "session" : "project",
       ...(waiting.length ? { waiting: { count: waiting.length, oldest: waiting[0].recordedAt, ...ids(waiting) } } : {}),
       ...(closed.length ? { closedWithOpenTodo: { count: closed.length, ...ids(closed) } } : {}),
-      ...(unreadable.length ? { unreadable: unreadable.length } : {}),
+      ...(counts.unreadable ? { unreadable: counts.unreadable } : {}),
+      ...(folderProblem ? { folderUnreadable: true } : {}),
     };
   } catch {
     return null;
   }
-}
-
-// A to-do with two current versions still counts as open; one that is missing
-// or cannot be read keeps no closed request here.
-function closedWithOpenTodo(readUserDecisionRequests, { root, sessionId }) {
-  return readUserDecisionRequests({ root, raisedBy: sessionId, includeClosed: true, limit: null }).requests.filter(
-    (request) => request.closed && request.waitingWork.some((todo) => todo.open || todo.status === "conflict"),
-  );
 }

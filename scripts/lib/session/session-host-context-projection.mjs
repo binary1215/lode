@@ -22,11 +22,12 @@ const HINT_SCOPE =
 const DECISION_NOTE =
   "Recorded questions for the user: waiting for an answer, or closed while a to-do they name is still open. Counts only; no answer, permission or instruction.";
 const decisionRead = () => publicToolName("lode_tools_read") + " name:" + publicToolName("lode_user_decision_list");
-const decisionCounts = ({ of, waiting, closedWithOpenTodo, unreadable }) => ({
+const decisionCounts = ({ of, waiting, closedWithOpenTodo, unreadable, folderUnreadable }) => ({
   of,
   ...(waiting ? { waiting: waiting.count } : {}),
   ...(closedWithOpenTodo ? { closedWithOpenTodo: closedWithOpenTodo.count } : {}),
   ...(unreadable ? { unreadable } : {}),
+  ...(folderUnreadable ? { folderUnreadable } : {}),
   read: decisionRead(),
 });
 // The Session a start belongs to, or null when none is selected.

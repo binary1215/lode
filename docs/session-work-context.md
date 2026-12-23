@@ -574,7 +574,10 @@ small `decisionRequests` part. It is there only when it concerns the conversatio
   instruction, and `userDecisionRequired` keeps its own meaning.
 - A to-do with two current versions counts as open. One that cannot be found or
   read keeps no closed question here.
-- Requests that cannot be read are counted separately, and the others still show.
+- Requests that cannot be read are counted separately, and the others still show. If
+  the whole folder cannot be read, the part says that.
+- A question that a newer one replaced counts as closed. A question whose records
+  disagree after two copies of the Project were merged still waits.
 - **Its place.** The bare counts belong to the smallest start context, so they stay
   even when the current direction alone fills the limit. The time, ids and
   explanation come after direction, purpose and checkpoint, and before to-dos and
