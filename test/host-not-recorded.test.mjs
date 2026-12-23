@@ -229,6 +229,16 @@ test("a moved, copied or imported Project takes a Host and stays readable", asyn
     await ready(imported, ["claude", "codex"]);
   });
 
+  // Without a route: the bundle carries the default Session and no Product onboarding state.
+  const plain = at("plain"),
+    carried = exportProjectBundle({ root: start("plain-origin"), destination: at("plain-bundle"), environment: {} });
+  fs.mkdirSync(plain);
+  importProjectBundle({ root: plain, bundleRoot: carried.bundleRoot, pluginRoot, environment: {} });
+  assert.equal((await initializeOrResumeProject({ root: plain, pluginRoot })).installationAction, "current");
+  assert.equal((await add(plain, "claude")).runtimeAddition.status, "added");
+  assert.equal((await add(plain, "claude")).runtimeAddition.status, "already-listed");
+  assert(!fs.existsSync(path.join(plain, ".lode/onboarding")), "resume starts no Product onboarding");
+
   for (const [root, code] of [
     [again, "PROJECT_LOCATION_IDENTITY_MISMATCH"],
     [copied, "PROJECT_COPY_ADMISSION_INVALID"],

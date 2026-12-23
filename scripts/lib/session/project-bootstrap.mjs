@@ -87,6 +87,9 @@ function onboardingSummary(inspected) {
       candidateCount: null,
       verification: "unverified",
     };
+  // No onboarding state is recorded: a legacy or an imported Project.
+  if (inspected.status === "migration_required")
+    return { status: inspected.status, phase: inspected.migration.phase, candidateSetId: null, candidateCount: null };
   const latestReviewDecisionId = inspected.state.latestReviewDecisionId ?? inspected.state.reviewDecisionId ?? null;
   return {
     status: inspected.status,
