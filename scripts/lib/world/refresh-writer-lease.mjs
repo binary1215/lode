@@ -157,7 +157,7 @@ function recoverDeadOwner(projectRoot, projectId, storage = null) {
     return true;
   }
   const owner = verifyOwner(readOwner(projectRoot, storage), { projectId, storage });
-  if (owner.hostIdentity !== HOST) fail("Refresh writer owner is from another or unverified Host.", "REFRESH_WRITER_BUSY");
+  if (owner.hostIdentity !== HOST) fail("The lock for refreshing this World was taken by another or unverified computer.", "REFRESH_WRITER_BUSY");
   const state = processState(owner.pid);
   if (state !== "absent") {
     fail(`Refresh writer is already active or cannot be proven absent (pid ${owner.pid}).`, "REFRESH_WRITER_BUSY");
