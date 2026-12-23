@@ -140,8 +140,9 @@ test("last seen: a repeated event moves the time, adds no row and leaves the obs
   assert.deepEqual(fs.readFileSync(files.snapshot), written);
 });
 
-test("last seen: a reader up to 0.3.0-beta.146 accepts the observation file", async (t) => {
-  // That reader refuses the whole file for another version or one unknown field.
+test("last seen: the observation file keeps exactly the version and fields that older readers require", async (t) => {
+  // A reader up to 0.3.0-beta.146 refuses the whole file for another version or
+  // one unknown field. This checks the file; it does not run an old reader.
   const f = fixture(t);
   for (const id of ["one", "two", "one"]) await f.store.observe({ root: f.root, caller, observation: observed(f.root, id) });
   const { snapshotDigest, ...body } = JSON.parse(fs.readFileSync(observationFiles(f).snapshot, "utf8"));
@@ -156,7 +157,7 @@ test("last seen: where the two files disagree the time is unknown and the observ
   const cases = {
     "no side file": (file) => fs.unlinkSync(file),
     "a side file that is not JSON": (file) => fs.writeFileSync(file, "{"),
-    "a side file changed by hand": (file) => fs.writeFileSync(file, fs.readFileSync(file, "utf8").replace('"version":1', '"version":2')),
+    "a side file changed by hand": (file) => fs.writeFileSync(file, fs.readFileSync(file, "utf8").replace('"lastSeenDigest":"', '"lastSeenDigest":"0')),
     "a row without an entry": (file, write) => write((rows) => rows.slice(1)),
     "an entry for an earlier row of the same key": (file, write) => write((rows) => rows.map((r, i) => (i ? r : { ...r, sequence: r.sequence + 7 }))),
     "a time before the first one": (file, write) => write((rows) => rows.map((r, i) => (i ? r : { ...r, at: "2020-01-01T00:00:00.000Z" }))),
@@ -183,6 +184,25 @@ test("last seen: where the two files disagree the time is unknown and the observ
     assert.notEqual(one.lastSeenAt, "unknown", name);
     assert.equal(two.lastSeenAt, whole ? "unknown" : before[1].lastSeenAt, name);
   }
+});
+
+test("last seen: a side file of a newer version is left as it is", async (t) => {
+  const f = fixture(t),
+    see = (id) => f.store.observe({ root: f.root, caller, observation: observed(f.root, id) });
+  await see("one");
+  const { lastSeen } = observationFiles(f),
+    newer = JSON.stringify({ kind: "NativeObservationLastSeen", version: 2, times: ["not known here"] });
+  fs.writeFileSync(lastSeen, newer);
+  assert.deepEqual(await see("one"), { retained: true, replay: true });
+  assert.deepEqual(await see("two"), { retained: true, replay: false });
+  assert.equal(fs.readFileSync(lastSeen, "utf8"), newer);
+  assert.deepEqual(
+    (await shown(f)).map((row) => [row.requestId, row.lastSeenAt]),
+    [
+      ["one", "unknown"],
+      ["two", "unknown"],
+    ],
+  );
 });
 
 test("last seen: an entry without an observation shows nothing, and a side file that cannot be written costs only the time", async (t) => {
@@ -728,63 +748,68 @@ test("host-c: expiry never renews on replay; ambiguous clears and agent/root cha
 
 test("host-c: a clear that found no link leaves none for a later conversation of the same process", async (t) => {
   // One process holds one conversation after another: X is cleared and its end
-  // recorded, but the start after it gets no link. W is the last to start.
+  // recorded, but the start after it gets no link. W is the last to start. Each
+  // step between them is also run alone, as if every other Hook had been stopped.
   const none = async () => null,
     slow = ({ deadlineAt }) => new Promise((resolve) => setTimeout(resolve, Math.max(0, deadlineAt - Date.now()) + 20, null));
   const sequences = {
-    "Z resumed and cleared, no process identity": async (run) => {
+    "Y starts, Z is resumed and cleared, none with a process identity": async (run) => {
       await run("y", "start", none);
       await run("z", "resume", none);
       await run("z", "end", none);
     },
-    "Z cleared, its query takes the whole second, no other Hook ran": async (run) => await run("z", "end", slow),
-    "Y has no Session and is cleared": async (run) => {
-      await run("y", "start", none);
-      await run("y", "end");
-    },
-    "Y is left without a clear": async (run) => await run("y", "leave", none),
-    "only the start of Y ran": async (run) => await run("y", "start", none),
+    "only the start of Y": async (run) => await run("y", "start", none),
+    "only the resume of Z": async (run) => await run("z", "resume", none),
+    "only the resume of Z, with its process": async (run) => await run("z", "resume"),
+    "only the clear of Z, its query takes the whole second": async (run) => await run("z", "end", slow),
+    "only the clear of Y, which has no Session, with its process": async (run) => await run("y", "end"),
+    "only the end of Y, without a clear": async (run) => await run("y", "leave", none),
   };
-  for (const [name, between] of Object.entries({ ...sequences, control: async () => {} }))
-    for (const registered of [true, false]) {
-      const f = fixture(t),
-        chosen = createHeadSession({ root: f.root, purpose: "The Session of X" }),
-        another = createHeadSession({ root: f.root, purpose: "The Session of Z" }),
-        sessions = path.join(f.base, "synthetic-claude", "sessions"),
-        label = `${name}, registry entry: ${registered}`;
-      fs.mkdirSync(sessions, { recursive: true });
-      f.environment.CLAUDE_CONFIG_DIR = path.dirname(sessions);
-      select(clearAdapter(f, "x"), f.root, chosen.sessionId);
-      select(clearAdapter(f, "z"), f.root, another.sessionId);
-      const run = async (id, kind, processObserver = async () => clearInstance()) => {
-        if (registered) fs.writeFileSync(path.join(sessions, `${clearInstance().pid}.json`), JSON.stringify({ sessionId: id }));
-        const event = clearEvent(f, id, ["end", "leave"].includes(kind));
-        if (kind === "resume") event.source = "resume";
-        if (kind === "leave") event.reason = "resume";
-        await runSessionHostHook({ runtime: "claude", event, environment: f.environment, processObserver });
-      };
-      await run("x", "end");
-      await between(run);
-      await run("w", "start");
-      const binding = clearAdapter(f, "w").read({ root: f.root });
-      if (name === "control") assert.equal(binding.sessionId, chosen.sessionId, label);
-      else assert.equal(binding.status, "absent", label);
-    }
+  for (const [name, between] of Object.entries({ ...sequences, control: async () => {} })) {
+    const f = fixture(t),
+      chosen = createHeadSession({ root: f.root, purpose: "The Session of X" }),
+      another = createHeadSession({ root: f.root, purpose: "The Session of Z" }),
+      sessions = path.join(f.base, "synthetic-claude", "sessions");
+    // The CLI's own entry of the process names none of the callers throughout:
+    // when the CLI writes it is not known, so nothing here may depend on it.
+    fs.mkdirSync(sessions, { recursive: true });
+    f.environment.CLAUDE_CONFIG_DIR = path.dirname(sessions);
+    fs.writeFileSync(path.join(sessions, `${clearInstance().pid}.json`), JSON.stringify({ sessionId: "another-conversation" }));
+    select(clearAdapter(f, "x"), f.root, chosen.sessionId);
+    select(clearAdapter(f, "z"), f.root, another.sessionId);
+    const run = async (id, kind, processObserver = async () => clearInstance()) => {
+      const event = clearEvent(f, id, ["end", "leave"].includes(kind));
+      if (kind === "resume") event.source = "resume";
+      if (kind === "leave") event.reason = "resume";
+      await runSessionHostHook({ runtime: "claude", event, environment: f.environment, processObserver });
+    };
+    await run("x", "end");
+    await between(run);
+    await run("w", "start");
+    const binding = clearAdapter(f, "w").read({ root: f.root });
+    if (name === "control") assert.equal(binding.sessionId, chosen.sessionId, name);
+    else assert.equal(binding.status, "absent", name);
+  }
 });
 
-test("host-c: an end in one Claude Code process keeps the waiting clear of another", async (t) => {
-  const f = fixture(t),
-    chosen = createHeadSession({ root: f.root, purpose: "The other window" }),
-    sessions = path.join(f.base, "synthetic-claude", "sessions");
-  fs.mkdirSync(sessions, { recursive: true });
-  f.environment.CLAUDE_CONFIG_DIR = path.dirname(sessions);
-  fs.writeFileSync(path.join(sessions, `${clearInstance().pid}.json`), JSON.stringify({ sessionId: "old-native" }));
-  select(clearAdapter(f, "old-native"), f.root, chosen.sessionId);
-  await runSessionHostHook(clearOptions(f, "old-native", true));
-  for (const processObserver of [async () => null, async () => ({ ...clearInstance(), pid: 54321 })])
-    await runSessionHostHook({ ...clearOptions(f, "elsewhere", true), processObserver });
-  await runSessionHostHook(clearOptions(f, "new-native"));
-  assert.equal(clearAdapter(f, "new-native").read({ root: f.root }).sessionId, chosen.sessionId);
+test("host-c: a start seen in another process keeps the waiting clear; an unseen start or any end elsewhere costs the link", async (t) => {
+  const elsewhere = async () => ({ ...clearInstance(), pid: 54321 }),
+    cases = [
+      ["a new conversation", "SessionStart", { source: "startup" }, elsewhere, true],
+      ["a start after its own clear", "SessionStart", { source: "clear" }, elsewhere, true],
+      ["a start without a process identity", "SessionStart", { source: "startup" }, async () => null, false],
+      ["an end", "SessionEnd", { reason: "other" }, elsewhere, false],
+    ];
+  for (const [name, hook_event_name, fields, processObserver, kept] of cases) {
+    const f = fixture(t),
+      chosen = createHeadSession({ root: f.root, purpose: "The other window" });
+    select(clearAdapter(f, "old-native"), f.root, chosen.sessionId);
+    await runSessionHostHook(clearOptions(f, "old-native", true));
+    const event = { hook_event_name, cwd: f.root, session_id: "elsewhere", ...fields };
+    await runSessionHostHook({ runtime: "claude", event, environment: f.environment, processObserver });
+    await runSessionHostHook(clearOptions(f, "new-native"));
+    assert.equal(clearAdapter(f, "new-native").read({ root: f.root }).sessionId ?? null, kept ? chosen.sessionId : null, name);
+  }
 });
 
 test("host-c: tampered/missing sources and oversized hint cache never replace explicit selection", async (t) => {

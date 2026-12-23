@@ -8,7 +8,6 @@ import { resolveRuntimeOperationalStateRoot } from "../runtime/runtime-execution
 import { safeSessionPath } from "./session-paths.mjs";
 import { withLocalMutation, withProjectMutation } from "../storage/project-mutation-lock.mjs";
 import { atomicWriteArtifact } from "../core/fs-atomic.mjs";
-import { registeredConversation } from "./native-session-process.mjs";
 import { sha256Hex } from "../core/digest.mjs";
 
 // The adapter brings the recovery code with it. An end that only voids an older
@@ -160,12 +159,11 @@ export function nativeClearHandoffPending({ root, caller, environment = process.
   }
 }
 // A waiting record belongs to the next start after /clear in its process, and to
-// no later one. Every other start or end of a conversation in that process, one
-// that stores nothing included, therefore makes it ambiguous. This runs without
-// the process query, which can use up an end Hook's whole second: the CLI's
-// entry of the recorded process says whether it has gone on to this caller. A
-// record without a readable entry is not trusted either: no link is better than
-// a link to another conversation's Session.
+// no later one. Another conversation's start or end makes it ambiguous, unless
+// `instance` shows that it came from another process. Without an instance it
+// may have come from this one, and no link is better than a link to another
+// conversation's Session. The CLI's own entry of the recorded process does not
+// decide here: nothing establishes when the CLI writes it.
 export function voidPassedClearHints({ root, caller, instance = null, environment = process.env, deadlineAt = null } = {}) {
   try {
     const loc = location(root, caller, null, environment, false);
@@ -173,9 +171,7 @@ export function voidPassedClearHints({ root, caller, instance = null, environmen
     const passed = () =>
       readHints(loc).filter((hint) => {
         if (hint.state !== "pending" || hint.expiresAt <= Date.now() || hint.oldNativeId === caller.nativeSessionId) return false;
-        if (validInstance(instance)) return same(instanceKey(hint.instance), instanceKey(instance));
-        const now = registeredConversation(hint.instance.pid, environment);
-        return now === null || now === caller.nativeSessionId;
+        return !validInstance(instance) || same(instanceKey(hint.instance), instanceKey(instance));
       });
     if (!passed().length) return 0;
     const timeoutMs = Math.max(0, Math.min(VOID_LOCK_MS, deadlineAt === null ? VOID_LOCK_MS : deadlineAt - Date.now()));

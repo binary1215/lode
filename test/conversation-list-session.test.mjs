@@ -12,6 +12,8 @@ import {
   registerOpenCodePresence,
 } from "../scripts/lib/session/conversation-messaging.mjs";
 import { createSessionHostAdapter } from "../scripts/lib/session/session-host-adapter.mjs";
+import { withSessionRoute } from "../scripts/lib/session/session-routing.mjs";
+import { recordSessionWorkEvidence } from "../scripts/lib/session/session-work-context.mjs";
 import { createNativeSessionHostBridge } from "../scripts/lib/session/session-native-host.mjs";
 import { fixture, snapshot } from "./helpers/session-work-linkage-fixture.mjs";
 
@@ -43,6 +45,10 @@ function setup(t) {
     const identity = hookConversationIdentity(runtime, event(...ids));
     assert(registerConversationPresence({ root: f.root, identity, channel: { kind: `${runtime}-prompt` }, environment }), `${runtime} ${ids}`);
   };
+  // A start with nothing saved is one plain sentence that names no Session. Each
+  // Session holds a record here, so that every start names the one it resolved.
+  for (const sessionId of [defaultId, f.session.sessionId])
+    withSessionRoute(f.root, sessionId, () => recordSessionWorkEvidence({ root: f.root, input: { summary: `A record of ${sessionId}` } }));
   const startSession = async (runtime, ...ids) => {
     const output = await sessionStartContext({ runtime, event: event(...ids), environment });
     return output.hookSpecificOutput ? JSON.parse(output.hookSpecificOutput.additionalContext).logicalSessionId : undefined;

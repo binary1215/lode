@@ -86,28 +86,25 @@ export function processBirth(pid, { platform = process.platform, spawnSyncImpl =
 export const WINDOWS_QUERY_END = "#lode-native-process-query-end";
 const WINDOWS_QUERY_READER = `$taskIn=[Console]::In;$taskText=[Text.StringBuilder]::new();while(($taskLine=$taskIn.ReadLine()) -ne $null -and $taskLine -ne '${WINDOWS_QUERY_END}'){[void]$taskText.Append($taskLine).Append([char]10)};& ([scriptblock]::Create($taskText.ToString()))`;
 export const NATIVE_PROCESS_LIMITS = Object.freeze({ depth: 8, known: 16, timeoutMs: 1500, outputBytes: 64 * 1024 });
-// The conversation that the CLI's own registry entry of this process names now,
-// or null when there is no readable entry.
-export function registeredConversation(pid, environment) {
+function registry(pid, nativeSessionId, environment) {
   const config = environment.CLAUDE_CONFIG_DIR || path.join(os.homedir(), ".claude");
-  if (!path.isAbsolute(config)) return null;
+  if (!path.isAbsolute(config)) return false;
   const directory = path.join(config, "sessions"),
     file = path.join(directory, `${pid}.json`);
   let current = path.parse(file).root;
   try {
     for (const part of file.slice(current.length).split(path.sep)) {
       current = path.join(current, part);
-      if (fs.lstatSync(current).isSymbolicLink()) return null;
+      if (fs.lstatSync(current).isSymbolicLink()) return false;
     }
     const stat = fs.lstatSync(file);
-    if (!stat.isFile() || stat.size > 8192) return null;
+    if (!stat.isFile() || stat.size > 8192) return false;
     const value = JSON.parse(fs.readFileSync(file, "utf8"));
-    return typeof value?.sessionId === "string" && (value.pid === undefined || value.pid === pid) ? value.sessionId : null;
+    return value && value.sessionId === nativeSessionId && (value.pid === undefined || value.pid === pid);
   } catch {
-    return null;
+    return false;
   }
 }
-const registry = (pid, nativeSessionId, environment) => registeredConversation(pid, environment) === nativeSessionId;
 function linuxRow(pid) {
   try {
     const stat = fs.readFileSync(`/proc/${pid}/stat`, "utf8"),

@@ -483,14 +483,21 @@ Consumption precedes binding, so a partial write is not automatically retried. T
 binding inventory search, new logical Session, P2 direction change or effect
 replay. Existing explicit selection and ordinary work remain available.
 
-A hint belongs to the first start after its `/clear` and to no later one. Any
-other conversation that starts, resumes or ends in the same Claude Code process
-makes it ambiguous, also when that event could not verify the process or had no
-Session of its own. An unverified event reads the CLI registry entry of the
-hint's process instead: the hint stays only if that entry names a third
-conversation, as it does for a `/clear` in another window. This happens before the
-process query, so an end that runs out of time has already done it. If every Hook
-in between is stopped before that point, the hint can still wait its ten minutes.
+A hint belongs to the first start after its `/clear` and to no later one. Two
+kinds of events of another conversation in the same Project make it ambiguous,
+because the process may have moved on: every end, and every start that is not
+verified to come from another process. This holds also when that conversation has
+no Session. An end does this before the process query, so one that runs out of
+time has usually done it. Lode does not rely on the CLI registry entry here,
+because it is not known when Claude Code writes that entry.
+
+The price is a link that is sometimes missing. If another window ends a
+conversation in the same Project, or starts one unverified, in the moment between
+the end and the start of a `/clear`, the new conversation gets no link. The same
+happens if the new conversation is itself cleared or closed before its start Hook
+has finished. In the other direction a gap remains: if every Hook in between is
+stopped before this step, or cannot get the lock of the hint file within 200 ms,
+the hint can still wait its ten minutes and be used by a later conversation.
 
 The existing command Hook limits remain one second for SessionEnd and ten
 seconds for SessionStart. Optional clear observation/linkage shares an absolute
