@@ -406,7 +406,7 @@ test("a question asked before is refused with its old answer marked as the earli
   assert.match(text, /supersedes/);
   assert.match(
     text,
-    /The earlier occasion, which does not answer the question now:\n- Ship the export now\?\n[^\n]*user's words[^\n]*\n {5}\| Yes,\n {5}\| this once/,
+    /The earlier occasion does not answer the question now\.\nThe user's words then, as the recording conversation conveyed them:\n {5}\| Yes,\n {5}\| this once\nRead it whole with lode_user_decision_list and request_id user-decision-/,
   );
   assert.deepEqual(snapshot(p.root), before);
   await assert.rejects(runCommand(["decision", "raise", p.root, "--question", "Ship the export now?", "--session", p.member]), {
@@ -426,6 +426,28 @@ test("a question asked before is refused with its old answer marked as the earli
     { action: "raise", question: "A third time?", supersedes: first.request.requestId, session_id: p.member },
     "USER_DECISION_ALREADY_REPLACED",
   );
+});
+
+test("a refusal quotes only the start of a long earlier answer and says so", async (t) => {
+  const p = project(t),
+    longest = [];
+  for (const [question, user_words] of [
+    ["One long line?", `${"가".repeat(499)}😀${"x".repeat(15400)}THE END`],
+    ["Many short lines?", "\nx".repeat(8000)],
+  ]) {
+    const content = { question, why_now: "w".repeat(2000), recommendation: "r".repeat(1000) };
+    const asked = await p.raise(content);
+    await p.next(asked, "answered", { user_words, recorder_note: "n".repeat(2000) });
+    const text = await p.refused(UPDATE, { action: "raise", ...content, session_id: p.member }, "USER_DECISION_ASKED_BEFORE");
+    assert.equal(text.includes(`(shortened: the first 500 of ${user_words.length} characters):`), true);
+    assert.equal(text.includes(asked.request.requestId), true);
+    assert.match(text, /has the state "answered" since \d{4}-/);
+    assert.equal(/THE END|w{9}|r{9}|n{9}|[\uD800-\uDFFF]/.test(text), false);
+    longest.push(text.length);
+    const shown = await p.call(LIST, { request_id: asked.request.requestId });
+    assert.equal(shown.requests[0].answer.userWords, user_words);
+  }
+  assert.ok(Math.max(...longest) < 4000, `${longest}`);
 });
 
 test("an unreadable request is not called settled, and once replaced it leaves the list", async (t) => {

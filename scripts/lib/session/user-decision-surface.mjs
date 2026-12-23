@@ -197,13 +197,13 @@ function named(names, record) {
 }
 
 // A question asked before is refused with the earlier request; a refusal carries
-// text only, so what was recorded then is added to it.
+// text only, so the start of what was recorded then is added to it.
 function raise(call) {
   try {
     return raiseUserDecisionRequest(call);
   } catch (error) {
     const [earlier] = error.requestId ? readUserDecisionRequests({ root: call.root, requestId: error.requestId }).requests : [];
-    if (earlier) error.message += `\n${formatEarlierDecision(view(earlier, sessionNames(call.root)), new Date().toISOString()).trimEnd()}`;
+    if (earlier) error.message += `\n${formatEarlierDecision(view(earlier, sessionNames(call.root)))}`;
     throw error;
   }
 }

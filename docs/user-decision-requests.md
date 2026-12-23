@@ -28,6 +28,9 @@ answer, and which to-dos wait for it. The state of those to-dos is read when the
 request is shown, so finishing one changes the view without a change to the
 request. A to-do that cannot be found is shown as not found. If a work record of its
 Session cannot be read, the view says that the state may be older or is unknown.
+Lode usually checks this through its record index. If a damaged record names none of
+the to-dos shown and its file kept its size, the index can miss the damage; reading
+the records themselves finds it.
 
 A request names the Session that raised it. It can name the coordinating Session
 it is raised to; without one, the conversation keeps the question for you itself.
@@ -104,7 +107,8 @@ that you answered in the conversation that asked:
 
 Your answer is stored exactly as it was given: no trimming, no changed line ends,
 nothing shortened. An answer that is too long, or that is not valid text, is
-refused instead of being changed. Views show your words in full. A note
+refused instead of being changed. Views show your words in full; only when Lode
+refuses to record a question again does it quote just the start and say so. A note
 by the conversation that recorded them is kept apart and labelled as a note.
 
 Lode cannot know that the words are yours. The record says that a conversation

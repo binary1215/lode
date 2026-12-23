@@ -1703,10 +1703,30 @@ const DECISION_RECORDED = Object.freeze({
   withdrawn: "The question is withdrawn.",
   waiting_work: "The list of waiting to-dos is recorded.",
 });
-// What a refused raise says about the earlier request: its own occasion, not an
-// answer to the question asked now.
-export const formatEarlierDecision = (request, readAt) =>
-  `The earlier occasion, which does not answer the question now:\n${formatDecisionRequest(request, readAt, "-")}`;
+// What a refused raise adds about the earlier request: its own occasion, not an
+// answer to the question asked now. Only the start of a long answer, marked so: a
+// Host can drop the middle of a long refusal. The list shows every word.
+const EARLIER_WORDS = 500;
+export function formatEarlierDecision({ requestId, answer, withdrawn }) {
+  const [label, said] = answer
+    ? answer.by === "user"
+      ? ["The user's words then, as the recording conversation conveyed them", answer.userWords]
+      : ["Decided then by the coordinating conversation, not the user", answer.answer]
+    : withdrawn
+      ? ["Withdrawn then because", withdrawn.reason]
+      : [];
+  const lines = ["The earlier occasion does not answer the question now."];
+  if (said) {
+    const short = said.length > EARLIER_WORDS;
+    lines.push(
+      `${label}${short ? ` (shortened: the first ${EARLIER_WORDS} of ${said.length} characters)` : ""}:`,
+      // A pair of surrogates cut in two would not be a character.
+      ...decisionQuote(short ? said.slice(0, EARLIER_WORDS).replace(/[\uD800-\uDBFF]$/, "") : said),
+    );
+  }
+  lines.push(`Read it whole with lode_user_decision_list and request_id ${requestId}, on the command line decision list --request.`);
+  return lines.join("\n");
+}
 function formatUserDecision(value) {
   if (value?.status === "session_selection_unresolved") return formatUnavailableSession(value);
   if (value?.request)
