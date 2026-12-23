@@ -34,7 +34,7 @@ function project(t) {
     root,
     source,
     store: path.join(root, inspectProject(root).storage.directory),
-    clearLocalState: () => fs.rmSync(path.join(base, "operational"), { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }),
+    clearLocalState: () => fs.rmSync(path.join(base, "operational"), { recursive: true, maxRetries: 20, retryDelay: 100 }),
     edit: (value) => fs.writeFileSync(source, `def kept_value():\n    return ${value}\n`),
   };
 }
@@ -111,7 +111,7 @@ test("a finished refresh stays finished and its answer short, however many files
   const stateFile = path.join(f.store, "sessions/current.json"),
     pendingReview = { runId: "run-waiting", wholePlanId: `whole-plan-${"a".repeat(24)}`, resultPacketId: `result-packet-${"b".repeat(24)}` };
   fs.writeFileSync(stateFile, JSON.stringify({ ...JSON.parse(fs.readFileSync(stateFile, "utf8")), pendingReview }));
-  const folder = path.join(f.root, "a-folder-with-a-long-name-for-many-files");
+  const folder = path.join(f.root, "a-folder-with-a-long-name-for-많은-files");
   fs.mkdirSync(folder);
   let total = 0;
   const refreshWith = async (added) => {
@@ -120,32 +120,41 @@ test("a finished refresh stays finished and its answer short, however many files
     const answer = await startWorldRefresh({ root: f.root, waitMs: LONG });
     assert.equal(answer.status, "refreshed");
     assert.equal(answer.receipt.executionDrift.requiredHeadAction, "review-result-against-recorded-contract-and-current-drift");
-    assert.deepEqual(answer.receiptCoverage.changedPaths, { added, changed: 0, removed: 0 });
-    assert.match(answer.nextStep, new RegExp(`incremental_refresh_receipt.*world-refresh-read <project> --receipt ${answer.receiptCoverage.refreshReceiptId}`));
+    assert.deepEqual(answer.leftOut.changedPaths, { added, changed: 0, removed: 0 });
+    assert.match(answer.nextStep, new RegExp(`incremental_refresh_receipt.*world-refresh-read <project> --receipt ${answer.leftOut.refreshReceiptId}`));
     assert.ok(JSON.stringify(answer).length <= WORLD_REFRESH_ANSWER_CHARACTERS);
     return answer;
   };
-  const { receipt: shown, receiptCoverage: coverage } = await refreshWith(1_000);
+  const { receipt: shown, leftOut } = await refreshWith(1_000);
   const status = await inspectWorldRefresh({ root: f.root });
   assert.equal(status.status, "current");
   assert.equal(status.lastRun.status, "finished");
   assert.deepEqual(status.receipt, shown);
-  assert.deepEqual(status.receiptCoverage, coverage);
-  const { receipt } = await readIncrementalRefreshReceipt({ root: f.root, refreshReceiptId: coverage.refreshReceiptId });
+  assert.deepEqual(status.leftOut, leftOut);
+  const { receipt } = await readIncrementalRefreshReceipt({ root: f.root, refreshReceiptId: leftOut.refreshReceiptId });
   assert.equal(receipt.observedChanges.added.length, 1_000);
   assert.deepEqual({ ...shown, observedChanges: receipt.observedChanges }, receipt);
-  assert.equal(JSON.stringify(receipt).length, coverage.totalCharacters);
+  assert.equal(JSON.stringify(receipt).length, leftOut.receiptCharacters);
   // Its receipt is longer than one megabyte.
-  assert.ok((await refreshWith(10_000)).receiptCoverage.totalCharacters > 1024 * 1024);
+  assert.ok((await refreshWith(10_000)).leftOut.receiptCharacters > 1024 * 1024);
 });
 
 test("an answer of 64 Ki characters keeps its paths and one more character leaves them out", () => {
   const answer = (path) => ({ status: "refreshed", receipt: { refreshReceiptId: "one", observedChanges: { added: [path], changed: [], removed: [] } } });
-  const fits = answer("가".repeat(65_536 - JSON.stringify(answer("")).length));
+  const fits = answer("가".repeat(WORLD_REFRESH_ANSWER_CHARACTERS - JSON.stringify(answer("")).length));
   assert.equal(boundedRefreshAnswer(fits), fits);
-  const bounded = boundedRefreshAnswer(answer(`${fits.receipt.observedChanges.added[0]}가`));
-  assert.deepEqual(bounded.receipt, { refreshReceiptId: "one" });
-  assert.deepEqual(bounded.receiptCoverage.changedPaths, { added: 1, changed: 0, removed: 0 });
+  const long = answer(`${fits.receipt.observedChanges.added[0]}가`),
+    { action, ...leftOut } = boundedRefreshAnswer(long).leftOut;
+  assert.equal(WORLD_REFRESH_ANSWER_CHARACTERS, 65_536);
+  assert.deepEqual(boundedRefreshAnswer(long).receipt, { refreshReceiptId: "one" });
+  assert.deepEqual(leftOut, {
+    limitCharacters: 65_536,
+    readAloneWith: { name: "lode_incremental_refresh_receipt", argument: "refresh_receipt_id" },
+    refreshReceiptId: "one",
+    receiptCharacters: JSON.stringify(long.receipt).length,
+    changedPaths: { added: 1, changed: 0, removed: 0 },
+  });
+  assert.match(action, /incremental_refresh_receipt.*world-refresh-read <project> --receipt one/);
 });
 
 test("a refresh that takes longer than the wait is running, never done, and its end can be read afterwards", async (t) => {
@@ -175,6 +184,11 @@ test("a refresh whose process ended says so, leaves the World as it was, and the
   const f = project(t);
   const { snapshot } = await buildWorldModel({ root: f.root });
   f.edit(4);
+  const lastRun = async () => (await inspectWorldRefresh({ root: f.root })).lastRun,
+    failOnce = () =>
+      assert.rejects(startWorldRefresh({ root: f.root, waitMs: LONG, expectedChangedPaths: ["other.py"] }), { code: "REFRESH_CHANGE_EXPECTATION_MISMATCH" });
+  await failOnce();
+  assert.equal((await lastRun()).status, "failed");
   let child;
   const interrupted = startWorldRefresh({ root: f.root, waitMs: LONG, onProcess: (event) => (child = event.pid) });
   const refusal = assert.rejects(interrupted, { code: "WORLD_REFRESH_PROCESS_ENDED" });
@@ -188,20 +202,34 @@ test("a refresh whose process ended says so, leaves the World as it was, and the
   assert.equal(left.lastRun.outcome, null);
   // Told by the lock in the Project, not by this computer's own record.
   f.clearLocalState();
-  assert.equal((await inspectWorldRefresh({ root: f.root })).lastRun.status, "ended-without-receipt");
-  // The same lock, but taken on another computer by a process whose number is alive here.
+  assert.equal((await lastRun()).status, "ended-without-receipt");
+  // The same lock under another computer's name, whether its process number is alive here or not.
   const ownerFile = path.join(f.store, "refresh/writer.lock/owner.json"),
     owner = fs.readFileSync(ownerFile, "utf8");
-  fs.writeFileSync(ownerFile, JSON.stringify({ ...JSON.parse(owner), hostIdentity: "0".repeat(16), pid: process.pid }));
-  const elsewhere = await inspectWorldRefresh({ root: f.root });
-  assert.equal(elsewhere.status, "not-refreshed");
-  assert.equal(elsewhere.lastRun.status, "held-by-another-computer");
-  await assert.rejects(startWorldRefresh({ root: f.root, waitMs: LONG }), { code: "REFRESH_WRITER_BUSY" });
+  for (const pid of [process.pid, JSON.parse(owner).pid]) {
+    fs.writeFileSync(ownerFile, JSON.stringify({ ...JSON.parse(owner), hostIdentity: "0".repeat(16), pid }));
+    const elsewhere = await inspectWorldRefresh({ root: f.root });
+    assert.equal(elsewhere.status, "not-refreshed");
+    assert.equal(elsewhere.lastRun.status, "held-under-another-computer-name");
+    assert.match(elsewhere.lastRun.summary, /another computer took it, or this one was renamed.*cannot be seen from here/);
+    await assert.rejects(startWorldRefresh({ root: f.root, waitMs: LONG }), {
+      code: "REFRESH_WRITER_BUSY",
+      message: /another or unverified Host\. .*incremental_refresh_status\) says what is known about it\.$/,
+    });
+  }
+  // What the document tells a user to do with such a lock.
+  fs.rmSync(path.dirname(ownerFile), { recursive: true });
+  await failOnce();
+  assert.equal((await lastRun()).status, "failed");
+  f.clearLocalState();
+  assert.equal(await lastRun(), undefined);
+  // The interrupted lock itself: the next refresh takes it over.
+  fs.mkdirSync(path.dirname(ownerFile));
   fs.writeFileSync(ownerFile, owner);
   assert.equal((await startWorldRefresh({ root: f.root, waitMs: LONG })).status, "refreshed");
-  assert.equal((await inspectWorldRefresh({ root: f.root })).lastRun.status, "finished");
+  assert.equal((await lastRun()).status, "finished");
   f.clearLocalState();
-  assert.equal((await inspectWorldRefresh({ root: f.root })).lastRun, undefined);
+  assert.equal(await lastRun(), undefined);
 });
 
 test("the end of the server ends the refresh on Windows and leaves it running elsewhere", async (t) => {
