@@ -664,6 +664,13 @@ function updateProjectGraphIndex(root, changedPaths) {
     )
   )
     return refreshProjectGraphIndex({ root });
+  // A work record that is gone or was written since that index: its old row is not
+  // carried over unread, or this newer index would vouch for it.
+  const indexedAt = fs.statSync(indexFile).mtimeMs;
+  const writtenSince = previous.entries.filter(
+    ({ path: relative }) => sessionWorkPath(relative) && !(fs.lstatSync(path.join(projectRoot, relative), { throwIfNoEntry: false })?.mtimeMs < indexedAt),
+  );
+  changedPaths = [...new Set([...changedPaths, ...writtenSince.map((entry) => entry.path)])];
   const entries = new Map(previous.entries.map((entry) => [entry.path, entry]));
   const changedBytes = new Map(),
     workContext = createSessionWorkReadContext(projectRoot, storage);
