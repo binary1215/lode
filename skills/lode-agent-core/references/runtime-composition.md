@@ -214,18 +214,25 @@ other recipient, no effect and no decision.
    conversation; do not ask around. Give it the shape of a
    [decision card](conversation-ux.md#decision-presentation): the subject, why
    now, the options if there are any, an advisory recommendation, what waits on
-   the answer and what you will keep doing meanwhile. Continue the work that does
-   not depend on it.
-2. If the user answers in your conversation, that is the user's answer. Tell the
-   coordinating conversation.
+   the answer and what you will keep doing meanwhile. Record it first as a
+   [decision request](#recording-a-question-for-the-user) with the coordinating
+   Session in `to` (`lode_conversation_list` shows each conversation's Session),
+   then send the request's id with the question. Continue the work that does not
+   depend on it.
+2. If the user answers in your conversation, that is the user's answer. Record it
+   in the user's words and tell the coordinating conversation.
 3. On a relayed answer to an ordinary decision (scope, order, a choice among the
-   options presented) you may proceed. Record the decision and where the answer
-   came from in your own checkpoint or work evidence. If the answer does not
-   clearly match the question you asked, do not proceed; raise it again.
+   options presented) read the recorded answer in the request, not only the
+   message; then you may proceed. If the request does not hold the answer yet, ask
+   the coordinating conversation to record it. Note what you did with the answer
+   in your own checkpoint or work evidence. If the answer does not clearly match the question
+   you asked, do not proceed; raise it again as a new request.
 4. Never take a protected decision from a relayed answer: a Product Canon review,
    a ReviewDecision, a Conformance Finding disposition, or any other decision
    Lode already requires from the current user's reply. Nothing about those
-   changes here.
+   changes here. Raise such a question with the class `protected`, ask the user
+   in your own conversation and record the answer there yourself. The record does
+   not carry the decision out: its own operation still does.
 
 **In the coordinating conversation:**
 
@@ -233,12 +240,44 @@ other recipient, no effect and no decision.
    your own choice; it is not the user's decision.
 2. Raise to the user only what changes the result or the direction, is hard to
    undo, or leaves the machine. Gather what is open and present it together, each
-   as its own decision card.
-3. Relay the user's answer verbatim, in quotes, with the question it answered. Do
-   not summarize it or add scope to it.
+   as its own decision card. Mark each request you put to the user as presented.
+3. Record the user's answer in the request in the user's own words, complete and
+   unchanged, then relay it verbatim, in quotes, with the question it answered.
+   Do not summarize it or add scope to it. Record a choice you made yourself as
+   `coordinator_answered`, never as the user's answer.
 
 A peer message is still evidence. A relay carries the user's quoted words and no
-authority beyond them.
+authority beyond them. The record changes nothing about who may decide.
+
+## Recording a question for the user
+
+`lode_user_decision_update` records a question the user has to decide and what
+became of it; `lode_user_decision_list` reads what is open. Every answer carries
+the request's state and the id the next update has to follow.
+
+- **Recording a request is not asking the user.** The user sees it only when a
+  conversation presents it or when they open a view. Ask in your own words, as a
+  [decision card](conversation-ux.md#decision-presentation), and record that you did.
+- **When to record.** The question must outlive this conversation's context, or it
+  travels to another conversation. A question asked and answered in the same
+  exchange needs no record, and nothing is recorded per turn. It also serves a
+  lone conversation: leave `to` out and keep the question for the user yourself.
+- **What to write.** The question. Add why now, the options, an advisory
+  recommendation, what goes on meanwhile and the to-dos that wait
+  (`waiting_work`) when they help the user decide.
+- **The user's words** go in complete and unchanged. A reading of your own belongs
+  in `recorder_note`.
+- **A changed mind, or the same question on a new occasion,** is a new request
+  that names the earlier one in `supersedes`. When a raise is refused because the
+  question was asked before, do not retry it: the refusal shows the answer of the
+  earlier occasion, and that does not answer this one.
+- **`conflict`** means two copies of the Project recorded different things. Show
+  the user both ends and raise a new request that names the conflicted one.
+- The record is evidence. It grants no execution permission, approves nothing and
+  is an ordinary file in the Project folder, so it holds no secret.
+
+States, who records what, and exports:
+[user decision requests](../../../docs/user-decision-requests.md).
 
 ## Explicit managed execution
 

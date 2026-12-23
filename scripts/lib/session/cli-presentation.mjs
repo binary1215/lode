@@ -1610,8 +1610,148 @@ function formatMemory(value) {
   return `${value.status === "added" ? "Added" : "Removed"} ${value.item.id}: ${value.item.text}\n${formatMemoryLayer(value.memory)}`;
 }
 
+const DECISION_STATES = Object.freeze({
+  open: "no conversation has recorded that it was put to the user",
+  presented: "put to the user, no answer recorded",
+  answered: "answered by the user",
+  "coordinator-answered": "decided by the coordinating conversation, not the user",
+  withdrawn: "withdrawn",
+  conflict: "two copies of the Project recorded different things; neither counts, and the user still has to decide",
+  replaced: "replaced by a later question",
+});
+const TODO_STATES = Object.freeze({ "not-found": "not found", unreadable: "cannot be read", conflict: "has two current versions" });
+function timeBetween(from, to) {
+  const minutes = Math.max(0, Math.floor((Date.parse(to) - Date.parse(from)) / 60000));
+  const [count, unit] = minutes < 60 ? [minutes, "minute"] : minutes < 2880 ? [Math.floor(minutes / 60), "hour"] : [Math.floor(minutes / 1440), "day"];
+  return minutes < 1 ? "less than a minute" : `${count} ${unit}${count === 1 ? "" : "s"}`;
+}
+const decisionText = (value) => inertTerminalText(String(value).replaceAll("\r\n", "\n"));
+const decisionLines = (label, value) => {
+  const [first, ...rest] = decisionText(value).split("\n");
+  return [`   ${label}: ${first}`, ...rest.map((line) => `     ${line}`)];
+};
+const decisionQuote = (value) =>
+  decisionText(value)
+    .split("\n")
+    .map((line) => `     | ${line}`);
+const decisionSession = (session) => (session.purpose ? `"${compactText(inertTerminalText(session.purpose), 160)}"` : "a Session without a stated purpose");
+const SESSION_ROUTES = Object.freeze({ explicit: " (through an explicit Session route)", "project-default": " (through the default Session)" });
+const decisionRecorder = (session) => `${decisionSession(session)}${SESSION_ROUTES[session.sessionRoute] ?? ""}`;
+
+// What closed a request, or one end of a conflict. The user's words are always
+// quoted whole and apart from what a conversation wrote.
+function decisionOutcome({ userWords, recorderNote, answer, reason }, kind) {
+  if (kind === "answered")
+    return [
+      "   The user's words, as the recording conversation conveyed them:",
+      ...decisionQuote(userWords),
+      ...(recorderNote ? decisionLines("Note of the recording conversation, not the user's words", recorderNote) : []),
+    ];
+  if (kind === "coordinator-answered")
+    return [...decisionLines("Decided by the coordinating conversation, not the user", answer), ...decisionLines("Its reason", reason)];
+  return kind === "withdrawn" ? decisionLines("Withdrawn because", reason) : [];
+}
+const replacedLines = (request) =>
+  (request.replacedBy ?? []).flatMap((later) => decisionLines("Replaced by the question", `${later.question} (${later.requestId})`));
+
+// One request for a person: the question first, the ids last.
+function formatDecisionRequest(request, readAt, mark) {
+  const { state, answer, withdrawn } = request;
+  const [question, ...more] = decisionText(request.question).split("\n");
+  const lines = [`${mark} ${question}`, ...more.map((line) => `   ${line}`)];
+  lines.push(...replacedLines(request));
+  if (request.replacedBy?.length && (answer || withdrawn || request.ends)) lines.push("   What was recorded on the earlier occasion:");
+  if (answer) lines.push(...decisionOutcome(answer, answer.by === "user" ? "answered" : "coordinator-answered"));
+  if (withdrawn) lines.push(...decisionOutcome(withdrawn, "withdrawn"));
+  for (const [index, end] of (request.ends ?? []).entries())
+    lines.push(
+      `   End ${index + 1}: ${DECISION_STATES[end.kind] ?? "a changed list of waiting to-dos"}; recorded by ${decisionRecorder(end.recordedBy)}, ${end.recordedAt}`,
+      ...decisionOutcome(end, end.kind),
+    );
+  lines.push(
+    `   State: ${DECISION_STATES[state] ?? state}${request.closed ? "" : `; waiting for ${timeBetween(request.recordedAt, readAt)}`}`,
+    `   Raised by ${decisionRecorder(request.raisedBy)}${request.to ? `, to ${decisionSession(request.to)}` : ""}`,
+  );
+  const closing = answer?.recordedBy ?? withdrawn?.recordedBy;
+  if (closing) lines.push(`   Recorded by ${decisionRecorder(closing)}, ${answer?.recordedAt ?? withdrawn.recordedAt}`);
+  if (request.decisionClass === "protected")
+    lines.push(
+      request.closed
+        ? "   Protected: this record decides nothing. The decision is made through its own operation, in the conversation that applies it."
+        : "   Protected: only the user's own answer counts, and its own operation carries the decision out.",
+    );
+  if (request.whyNow) lines.push(...decisionLines("Why now", request.whyNow));
+  for (const option of request.options ?? [])
+    lines.push(...decisionLines("Option", option.description ? `${option.name}: ${option.description}` : option.name));
+  if (request.recommendation) lines.push(...decisionLines("Recommendation (advice, not a decision)", request.recommendation));
+  for (const todo of request.waitingWork)
+    lines.push(
+      `   ${request.closed ? "Waited" : "Waits"} for the answer: ${todo.status === "found" ? `${decisionText(todo.task)} (${todo.todoStatus})` : `${todo.todoId} (${TODO_STATES[todo.status] ?? todo.status})`}${todo.mayBeOlder ? "; a work record of this Session could not be read, so this may be older" : ""}`,
+    );
+  for (const item of request.canContinue ?? []) lines.push(...decisionLines(request.closed ? "Went on meanwhile" : "Goes on meanwhile", item));
+  lines.push(
+    `   Ids: request ${request.requestId}; ${request.closed ? "closed, takes no further record" : request.ends ? "takes no further record; a new request names this one in supersedes" : `the next update follows ${request.chainEnd}`}; raised by ${request.raisedBy.sessionId}${request.to ? `, to ${request.to.sessionId}` : ""}${request.supersedes ? `; replaces ${request.supersedes}` : ""}`,
+  );
+  return `${lines.join("\n")}\n`;
+}
+
+const DECISION_RECORDED = Object.freeze({
+  raise: "The question is recorded. The user has not been asked by this; a conversation has to present it.",
+  presented: "Recorded that the question was put to the user.",
+  answered: "The user's answer is recorded. This carries nothing out and grants no permission.",
+  coordinator_answered: "The coordinating conversation's own choice is recorded. It is not the user's decision.",
+  withdrawn: "The question is withdrawn.",
+  waiting_work: "The list of waiting to-dos is recorded.",
+});
+// What a refused raise adds about the earlier request: its own occasion, not an
+// answer to the question asked now. Only the start of a long answer, marked so: a
+// Host can drop the middle of a long refusal. The list shows every word.
+const EARLIER_WORDS = 500;
+export function formatEarlierDecision({ requestId, answer, withdrawn }) {
+  const [label, said] = answer
+    ? answer.by === "user"
+      ? ["The user's words then, as the recording conversation conveyed them", answer.userWords]
+      : ["Decided then by the coordinating conversation, not the user", answer.answer]
+    : withdrawn
+      ? ["Withdrawn then because", withdrawn.reason]
+      : [];
+  const lines = ["The earlier occasion does not answer the question now."];
+  if (said) {
+    const short = said.length > EARLIER_WORDS;
+    lines.push(
+      `${label}${short ? ` (shortened: the first ${EARLIER_WORDS} of ${said.length} characters)` : ""}:`,
+      // A pair of surrogates cut in two would not be a character.
+      ...decisionQuote(short ? said.slice(0, EARLIER_WORDS).replace(/[\uD800-\uDBFF]$/, "") : said),
+    );
+  }
+  lines.push(`Read it whole with lode_user_decision_list and request_id ${requestId}, on the command line decision list --request.`);
+  return lines.join("\n");
+}
+function formatUserDecision(value) {
+  if (value?.status === "session_selection_unresolved") return formatUnavailableSession(value);
+  if (value?.request)
+    return `${value.persisted ? DECISION_RECORDED[value.action] : "This record already existed; nothing was written."}\n${formatDecisionRequest(value.request, value.readAt, "-")}`;
+  const { requests, leftOut, unreadable, strayFiles, counts, next } = value;
+  const shown = requests.length < counts.matching ? ` This page shows ${requests.length} of ${counts.matching} matching requests.` : "";
+  if (value.folderProblem)
+    return `The recorded questions cannot be read, so it is not known whether one is waiting: ${inertTerminalText(value.folderProblem.path)} (${value.folderProblem.reasonCode}): ${inertTerminalText(value.folderProblem.reason)}\n`;
+  const none = counts.unreadable
+    ? "None of the questions that can be read is waiting for the user's decision."
+    : "No question is waiting for the user's decision in this Project.";
+  let text = `${counts.open ? `Questions waiting for the user's decision in this Project: ${counts.open}.` : none}${shown}\n`;
+  for (const [index, request] of requests.entries()) text += formatDecisionRequest(request, value.readAt, `${index + 1}.`);
+  if (leftOut)
+    text += `Left out because this answer would be too long (${leftOut.requests.length}). Read each alone with request_id, on the command line --request:\n${leftOut.requests.map(({ requestId, state }) => `   ${requestId}: ${DECISION_STATES[state] ?? state}\n`).join("")}`;
+  for (const item of unreadable)
+    text += `${[`Cannot be read: ${inertTerminalText(item.file ?? item.path)} (${item.reasonCode}): ${inertTerminalText(item.reason)}`, ...replacedLines(item)].join("\n")}\n`;
+  for (const { path: stray } of strayFiles) text += `Not a request, left alone: ${inertTerminalText(stray)}\n`;
+  if (next) text += `More requests follow; read on with after ${next}\n`;
+  return text;
+}
+
 export function formatMcpToolContent(name, value) {
   name = resolveOperation(name)?.semanticName ?? name;
+  if (["lode_user_decision_list", "lode_user_decision_update"].includes(name)) return formatUserDecision(value);
   if (["lode_memory_list", "lode_memory_update"].includes(name)) return formatMemory(value);
   if (["lode_product_graph_build", "lode_product_graph_check", "lode_product_graph_baseline", "lode_product_graph_query"].includes(name))
     return formatProductGraph(value) ?? JSON.stringify(value);
@@ -1733,6 +1873,7 @@ export function formatCliResult(command, value, presentation = {}) {
     return `${JSON.stringify(value)}
 `;
   if (["memory-list", "memory-add", "memory-remove"].includes(command)) return formatMemory(value);
+  if (command.startsWith("decision-")) return formatUserDecision(value);
   if (command === "runtime-invocation-read") return formatPreparedRuntimeRead(value);
   if (value?.status === "session_selection_unresolved") return formatUnavailableSession(value, { doctor: command === "doctor" });
   if (command === "worker-prepare") return formatWorkerPreparation(value);

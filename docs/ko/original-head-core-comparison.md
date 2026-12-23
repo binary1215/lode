@@ -84,8 +84,8 @@ Lode 값은 `node scripts/audit-metrics.mjs`에서 왔습니다([규칙 표면
   그 대화를 다시 쓸 때까지 메시지가 기다리거나 `unreachable`로 보고됩니다.
 - **사용자의 결정 모으기.** 원본의 관리자 대화는 질문을 모아 실시간 현황판에 보여
   줍니다. Lode에는 조율 대화를 위한
-  [지침](role-coordination.md#한-결과를-위한-여러-대화)이 있지만 현황판도, 열린 질문의
-  기록도 없습니다.
+  [지침](role-coordination.md#한-결과를-위한-여러-대화)이 있고 열린 질문을
+  [기록](user-decision-requests.md)으로 남기지만, 실시간 현황판은 없습니다.
 - **Antigravity.** 원본은 지원하고 Lode는 지원하지 않습니다.
 
 ## Lode가 더한 것과 이유
