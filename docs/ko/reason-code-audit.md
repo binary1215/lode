@@ -3,7 +3,7 @@
 # 거절 코드 감사
 
 조사일: 2026-11-12, 0.3.0-beta.115(`main` b466613) 기준. 모든 수치와
-문서화된 코드 목록은 메모리용 코드 열여섯 개를 더한 0.3.0-beta.145 기준으로 다시
+문서화된 코드 목록은 사용자 결정 요청용 코드 스물한 개를 더한 0.3.0-beta.146 기준으로 다시
 뽑았습니다. 스크립트는 이 보고서 자체는 세지 않습니다.
 
 이 감사는 `REASON_CODES`(`scripts/lib/core/errors.mjs`)에 있는 거절 코드마다,
@@ -38,17 +38,17 @@
 
 | 항목 | 코드 수 |
 | --- | --- |
-| `REASON_CODES` 항목 | 2,584 |
-| 배포 코드나 Go에서 사용 | 370 |
-| — 직접 비교 | 166 |
+| `REASON_CODES` 항목 | 2,605 |
+| 배포 코드나 Go에서 사용 | 380 |
+| — 직접 비교 | 170 |
 | — prefix 분기에 포함 | 20 |
 | — 맵의 키로만 사용 | 25 |
-| — 배열이나 `Set`에만 나열 | 169 |
+| — 배열이나 `Set`에만 나열 | 175 |
 | — Go 소스에 등장 | 5 |
-| 영문 문서·스킬에 문서화 | 58(스킬 10) |
-| 테스트·검증기가 단언 | 864 |
-| **조용한 코드** | **2,190**(85%) |
-| — 조용하지만 테스트가 단언 | 611 |
+| 영문 문서·스킬에 문서화 | 59(스킬 10) |
+| 테스트·검증기가 단언 | 884 |
+| **조용한 코드** | **2,200**(84%) |
+| — 조용하지만 테스트가 단언 | 621 |
 | — 조용하고 단언도 없음 | 1,579 |
 | 옛 `HEAD_*` 표기를 아직 함께 돌려줌 | 121 |
 
@@ -74,13 +74,13 @@
 | `INVALID_*` | 574 | 59 | 4 | 514 | 97 |
 | `CODEX_*` | 180 | 13 | 0 | 167 | 71 |
 | `PRODUCT_*` | 123 | 20 | 12 | 98 | 25 |
-| `PROJECT_*` | 123 | 39 | 3 | 83 | 22 |
+| `PROJECT_*` | 123 | 39 | 4 | 82 | 22 |
 | `RUNTIME_*` | 92 | 10 | 1 | 82 | 29 |
 | `ARCADEDB_*` | 83 | 12 | 0 | 71 | 15 |
 | `DOCUMENT_*` | 78 | 6 | 2 | 71 | 11 |
 | `ONBOARDING_*` | 75 | 8 | 3 | 67 | 11 |
 | `WORKER_*` | 61 | 18 | 0 | 43 | 24 |
-| `SESSION_*` | 48 | 17 | 2 | 31 | 16 |
+| `SESSION_*` | 48 | 18 | 2 | 30 | 15 |
 | `SNAPSHOT_*` | 46 | 13 | 1 | 32 | 16 |
 | `SOURCE_*` | 45 | 23 | 0 | 22 | 7 |
 | `UNSUPPORTED_*` | 42 | 6 | 0 | 36 | 8 |
@@ -101,6 +101,7 @@
 | `BOUNDED_*` | 26 | 6 | 0 | 20 | 8 |
 | `COMPACTION_*` | 25 | 6 | 0 | 19 | 8 |
 | `NATIVE_*` | 25 | 2 | 2 | 21 | 8 |
+| `USER_*` | 25 | 10 | 0 | 15 | 13 |
 | `GC_*` | 22 | 0 | 0 | 22 | 4 |
 | `WORLD_*` | 22 | 5 | 3 | 17 | 5 |
 | `OBSERVATION_*` | 21 | 7 | 0 | 14 | 2 |
@@ -114,18 +115,18 @@
 | (`INVALID_*` prefix) | 514 |
 | `MISMATCH` | 387 |
 | `CONFLICT` | 105 |
-| `INVALID` | 90 |
+| `INVALID` | 91 |
 | `REQUIRED` | 85 |
 | `ERROR` | 85 |
 | `MISSING` | 66 |
 | `UNAVAILABLE` | 60 |
 | `DRIFT` | 57 |
 | `FOUND` | 51 |
-| `LIMIT` | 41 |
+| `LIMIT` | 40 |
 
 ## 문서화된 코드
 
-영문 문서나 스킬이 이름을 밝힌 코드는 58개(스킬 10개)이며, 에이전트가 이 값으로 분기할 수 있습니다.
+영문 문서나 스킬이 이름을 밝힌 코드는 59개(스킬 10개)이며, 에이전트가 이 값으로 분기할 수 있습니다.
 - `CHAIN_BUILD_CHANGED`, `CHAIN_TOOL_NOT_CHAINABLE`,
   `CHAIN_TOOL_REFUSED`, `COMPUTE_OUTPUT_LIMIT`
 - `CONFORMANCE_RESOLUTION_STALE`, `CONVERSATION_ENTRY_BASIS_CHANGED`,
@@ -147,14 +148,15 @@
 - `PRODUCT_GRAPH_NOT_BUILT`, `PRODUCT_GRAPH_NOT_REPRODUCIBLE`,
   `PRODUCT_GRAPH_QUERY_BASIS_CHANGED`, `PRODUCT_GRAPH_RUN_LIMIT`
 - `PRODUCT_GRAPH_RUN_TARGET_MISSING`, `PRODUCT_GRAPH_SOURCE_TOO_LARGE`,
-  `PROJECT_NOT_READY`, `PROJECT_RELOCATION_AVAILABLE`
-- `PROJECT_RELOCATION_PENDING`, `RECOVERY_BASIS_NOT_HELD`,
-  `REFRESH_WRITER_BUSY`, `RUNTIME_ADAPTER_CONTROL_NOT_ENABLED`
-- `RUN_RESULT_LEGACY_INTEGRATION_PENDING`, `SESSION_PATH_ESCAPE`,
-  `SESSION_SELECTION_LOST`, `SINGLE_SESSION_ENTRY_AVAILABLE`
-- `SNAPSHOT_GIT_EXECUTABLE_UNAVAILABLE`, `STORAGE_VERSION_MISMATCH`,
-  `WORK_DOCUMENT_NAME_OCCUPIED`, `WORLD_MODEL_CANON_BASIS_CONFLICT`
-- `WORLD_MODEL_SNAPSHOT_MISSING`, `WORLD_MODEL_SNAPSHOT_RELEASED`
+  `PROJECT_GRAPH_RECORD_LIMIT`, `PROJECT_NOT_READY`
+- `PROJECT_RELOCATION_AVAILABLE`, `PROJECT_RELOCATION_PENDING`,
+  `RECOVERY_BASIS_NOT_HELD`, `REFRESH_WRITER_BUSY`
+- `RUNTIME_ADAPTER_CONTROL_NOT_ENABLED`, `RUN_RESULT_LEGACY_INTEGRATION_PENDING`,
+  `SESSION_PATH_ESCAPE`, `SESSION_SELECTION_LOST`
+- `SINGLE_SESSION_ENTRY_AVAILABLE`, `SNAPSHOT_GIT_EXECUTABLE_UNAVAILABLE`,
+  `STORAGE_VERSION_MISMATCH`, `WORK_DOCUMENT_NAME_OCCUPIED`
+- `WORLD_MODEL_CANON_BASIS_CONFLICT`, `WORLD_MODEL_SNAPSHOT_MISSING`,
+  `WORLD_MODEL_SNAPSHOT_RELEASED`
 
 ## 병합 후보
 
@@ -162,13 +164,13 @@
 그대로 둡니다. 설계 4.6에 따라 예전 코드는 2개 마이너 버전 동안 응답의 별도 필드로 함께
 돌려줍니다.
 
-1. **그대로 둘 것.** 사용되는 370개와 문서화된 58개는 그대로 둡니다. prefix 분기 네
+1. **그대로 둘 것.** 사용되는 380개와 문서화된 59개는 그대로 둡니다. prefix 분기 네
    묶음 안에서는 최소한 prefix를 유지합니다.
 2. **1차 후보.** 테스트가 단언하지 않는 조용한 코드 1,579개입니다. 영역마다 마지막
    단어가 같은 코드를 영역 코드 하나로 묶습니다. 예를 들어 `PRODUCT_*_MISMATCH`는
    `PRODUCT_MISMATCH`로, `CODEX_*_INVALID`는 `CODEX_INVALID`로 묶습니다. 테스트는 바뀌지
    않고, 레지스트리 목록과 코드를 내는 곳만 바뀝니다.
-3. **2차 후보.** 테스트가 단언하는 조용한 코드 611개입니다. 묶는 방식은 같지만, 테스트
+3. **2차 후보.** 테스트가 단언하는 조용한 코드 621개입니다. 묶는 방식은 같지만, 테스트
    단언마다 영역 코드나 예전 코드 필드로 옮겨야 합니다.
 4. **`INVALID_*`(574개).** 가장 큰 묶음이고 대부분 입력이나 기록의 형태 검사입니다.
    `INVALID_INPUT`(호출 입력)과 `INVALID_RECORD`(저장된 기록) 두 개로 대부분을 덮을 수

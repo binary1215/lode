@@ -5,6 +5,7 @@ import { documentFailure as fail, readDocumentValue } from "./work-document-stor
 import { createDocumentEffectWriter } from "./work-document-effect-writer.mjs";
 import { createObsidianWorkDocumentAdapter, encodeLinkSegment, sameDocumentText, safeVaultName } from "./work-document-destinations.mjs";
 import { readProductModelCanon } from "./product-model.mjs";
+import { QUESTIONS_PAGE, renderQuestionEvidence, renderQuestionRegions } from "./work-document-questions.mjs";
 
 // Layout v2: Lode/<product>/<feature group>/<feature>/ with readable names.
 // Human documents carry no management lines; the evidence document beside them
@@ -537,6 +538,9 @@ export function openDocumentTree({ store, key, target, adapter, permissionDigest
           .sort((a, b) => a.name.localeCompare(b.name))
           .map((doc) => `- ${anchor(from, doc, doc.display || doc.name)} — ${ENTITY_FIELDS[doc.entityKind][1]}`),
       );
+    // Named here and not among the folders: it is one document beside the product document.
+    const questions = state.documents.questions;
+    if (folder.kind === "product" && questions?.id) items.unshift(`- ${anchor(from, questions, QUESTIONS_PAGE.name)} — ${QUESTIONS_PAGE.label}`);
     return `## 구성\n\n${items.length ? items.join("\n") : "아직 없습니다."}`;
   };
   const resultsOf = (folder) =>
@@ -564,7 +568,7 @@ export function openDocumentTree({ store, key, target, adapter, permissionDigest
     if (!parents.length && folder.parent) parents = [state.folders[folder.parent]];
     return parents.length ? `상위: ${parents.map((parent) => anchor(from, folderDoc(parent.key), displayName(parent))).join(" · ")}` : null;
   };
-  let extras = { narratives: new Map(), records: null };
+  let extras = { narratives: new Map(), records: null, questions: null };
   let recordsRegion = null;
   const narrativeSections = (kind, entityKey) => {
     const fresh = extras.narratives.get(kind + "/" + entityKey),
@@ -988,9 +992,53 @@ export function openDocumentTree({ store, key, target, adapter, permissionDigest
         ].join("\n\n") + "\n",
     };
   };
+  // One page for the questions that wait for the user and the answers to them. It
+  // is made only when the Project holds such a record, and it stays once made. Its
+  // name is not reserved: whoever takes a name first keeps it.
+  const renderQuestions = () => {
+    const doc = state.documents.questions,
+      regions = renderQuestionRegions(extras.questions);
+    return {
+      text:
+        [
+          `# ${QUESTIONS_PAGE.name}`,
+          "대화가 사용자에게 묻기로 하고 기록해 둔 질문과 그 답입니다. 이 문서에 답을 적으면 Lode가 읽지 못합니다. 답은 대화에서 해 주세요.",
+          regions.waiting,
+          regions.finished,
+          `상위: ${anchor(doc, folderDoc("product"), displayName(state.folders.product))}`,
+          `---\n\n${anchor(doc, state.documents["questions:ev"], "근거 문서")}`,
+        ].join("\n\n") + "\n",
+      regions,
+    };
+  };
+  const renderQuestionsEvidence = () => ({
+    text:
+      [
+        `# ${QUESTIONS_PAGE.name} 근거`,
+        management([`사람용 문서: ${identity("questions")}`, `근거 문서: ${identity("questions:ev")}`, `프로젝트: ${owner.projectId}`]),
+        renderQuestionEvidence(extras.questions),
+        anchor(state.documents["questions:ev"], state.documents.questions, "사람용 문서"),
+      ].join("\n\n") + "\n",
+  });
+  const publishQuestions = async () => {
+    const folder = await ensureFolder("product");
+    if (!state.documents.questions) {
+      const name = allocate(folder.files, "questions", QUESTIONS_PAGE.name, folderDir(folder), ".md", (candidate) =>
+        Boolean(folder.dirs[lower(candidate + ".md")]),
+      );
+      const evidence = allocate(folder.evidenceFiles, "questions:ev", name + " 근거", folderDir(folder) + "/근거", ".md");
+      declare("questions", { folder: "product", role: "questions", name });
+      declare("questions:ev", { folder: "product", role: "evidence", name: evidence });
+      save();
+    }
+    await create("questions:ev", renderQuestionsEvidence);
+    await create("questions", renderQuestions);
+    await refresh("questions:ev", { whole: renderQuestionsEvidence() });
+    await refresh("questions", { whole: renderQuestions() });
+  };
   // Ordered steps for one full Project publication: entities first so feature
   // documents can link to them, then the folder tree from the product down.
-  const projectSteps = ({ records }) => {
+  const projectSteps = ({ records, questions }) => {
     const steps = [{ kind: "folder", key: "product" }];
     for (const [kind, [field]] of Object.entries(ENTITY_FIELDS))
       for (const value of canon[field] || []) steps.push({ kind: "entity", entityKind: kind, key: value.key });
@@ -1005,6 +1053,7 @@ export function openDocumentTree({ store, key, target, adapter, permissionDigest
     for (const feature of [...canon.features].sort((a, b) => a.key.localeCompare(b.key))) steps.push({ kind: "folder", key: "feature:" + feature.key });
     steps.push({ kind: "folder", key: "unclassified" });
     if (records) steps.push({ kind: "folder", key: "records" });
+    if (questions || state.documents.questions) steps.push({ kind: "questions" });
     for (const [kind, [field]] of Object.entries(ENTITY_FIELDS))
       for (const value of canon[field] || []) steps.push({ kind: "entity", entityKind: kind, key: value.key });
     steps.push({ kind: "folder", key: "product", final: true });
@@ -1027,6 +1076,7 @@ export function openDocumentTree({ store, key, target, adapter, permissionDigest
       await refresh(docKey + ":ev", { whole: renderEntityEvidence(step.entityKind, step.key) });
       return;
     }
+    if (step.kind === "questions") return publishQuestions();
     await ensureFolder(step.key);
     await refresh("doc:" + step.key, { whole: renderFolder(step.key) });
     await refresh("ev:" + step.key, { whole: renderFolderEvidence(step.key) });

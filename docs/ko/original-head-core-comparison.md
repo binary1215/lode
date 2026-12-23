@@ -4,7 +4,7 @@
 
 비교일: 2026-12-22.
 
-- Lode: 버전 0.3.0-beta.145. Lode 값은 2026-12-23에, 이 버전을 내기 전의 코드에서
+- Lode: 버전 0.3.0-beta.146. Lode 값은 2026-12-23에, 이 버전을 내기 전의 코드에서
   쟀습니다.
 - 원본: [`Won6314/head-agent-core`](https://github.com/Won6314/head-agent-core)의
   `context-0.11.0` 브랜치, 커밋
@@ -84,8 +84,8 @@ Lode 값은 `node scripts/audit-metrics.mjs`에서 왔습니다([규칙 표면
   그 대화를 다시 쓸 때까지 메시지가 기다리거나 `unreachable`로 보고됩니다.
 - **사용자의 결정 모으기.** 원본의 관리자 대화는 질문을 모아 실시간 현황판에 보여
   줍니다. Lode에는 조율 대화를 위한
-  [지침](role-coordination.md#한-결과를-위한-여러-대화)이 있지만 현황판도, 열린 질문의
-  기록도 없습니다.
+  [지침](role-coordination.md#한-결과를-위한-여러-대화)이 있고 열린 질문을
+  [기록](user-decision-requests.md)으로 남기지만, 실시간 현황판은 없습니다.
 - **Antigravity.** 원본은 지원하고 Lode는 지원하지 않습니다.
 
 ## Lode가 더한 것과 이유
@@ -110,7 +110,7 @@ Lode 값은 `node scripts/audit-metrics.mjs`에서 왔습니다([규칙 표면
   instructions를 로드합니다. Lode는 짧은 진입 문단을 로드하고, 절차의 세부는 필요할 때
   읽는 Skill과 참조로 옮깁니다.
 - **도구 표면.** 원본은 도구 열 개를 나열합니다. Lode는 기본 23개를 나열하고,
-  discovery는 카탈로그 52개를 나열하며 그중 19개는 기본 목록에도 있습니다.
+  discovery는 카탈로그 54개를 나열하며 그중 19개는 기본 목록에도 있습니다.
 - **Host.** 원본은 OpenCode를 빼고 Antigravity를 더했습니다. Lode는 Claude Code, Codex,
   OpenCode를 지원합니다.
 - **메모리.** 두 쪽 모두 작업 세션과 프로젝트에 크기가 정해진 작은 메모리를 두고, 항목

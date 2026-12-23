@@ -71,6 +71,11 @@ function schemaSpawn(_command, args) {
   return child;
 }
 
+// Hooks added with t.after run in the order they were added. When one test builds
+// several fixtures, each must therefore put back the value from before the first
+// one, not the value it found.
+const stateRootBeforeTest = new WeakMap();
+
 async function fixture(t, { timeoutMs = 6000, taskKey = "fresh-proposal", nativePrefix = false, effort = undefined, authorizedEffort = effort } = {}) {
   const parent = fs.realpathSync(process.env.LODE_AGENT_TEST_TMP || process.env.HEAD_AGENT_TEST_TMP || os.tmpdir());
   const directory = fs.mkdtempSync(path.join(parent, "head-fresh-proposal-"));
@@ -79,7 +84,8 @@ async function fixture(t, { timeoutMs = 6000, taskKey = "fresh-proposal", native
     codexHome = path.join(directory, "codex-home"),
     operational = path.join(directory, "operational");
   for (const item of [root, bin, codexHome, operational]) fs.mkdirSync(item);
-  const previous = process.env[RUNTIME_OPERATIONAL_STATE_ENV];
+  if (!stateRootBeforeTest.has(t)) stateRootBeforeTest.set(t, process.env[RUNTIME_OPERATIONAL_STATE_ENV]);
+  const previous = stateRootBeforeTest.get(t);
   process.env[RUNTIME_OPERATIONAL_STATE_ENV] = operational;
   t.after(() => {
     if (previous === undefined) delete process.env[RUNTIME_OPERATIONAL_STATE_ENV];

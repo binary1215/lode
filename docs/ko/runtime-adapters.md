@@ -409,8 +409,9 @@ turn을 반환하는 ephemeral paginated fork, 생성 후 ephemeral 이력 조�
 `native-prefix-patch-proposal`을 정의합니다. 기존 fresh 구성과 선택한 seed
 바이트를 결속하며 기존 Lode/provider session·호출자 proof·임의 rollout 경로를
 받지 않습니다. 고정 생성자 `createCodexNativePrefixProposalTransport`가 같은
-소유 연결에서 직접 legacy 원본을 만듭니다. 프로세스 시작부터 goals와 모델 호출
-도구를 끕니다. Seed turn 한 번이 선택 context 수신을 확인하고 직접 관측한 종료
+소유 연결에서 직접 legacy 원본을 만듭니다. 그대로 쓰는 fresh 구성이 프로세스
+시작부터 goals를 비롯한 기능과 설정을 끕니다. 그것으로 무엇이 확인되고 무엇이
+확인되지 않는지는 아래 fresh 구성 설명에 있습니다. Seed turn 한 번이 선택 context 수신을 확인하고 직접 관측한 종료
 항목이 원본 이력과 일치해야 합니다. Ephemeral fork 응답이 정확히 같은 prefix를
 반환한 뒤 명시적 child turn 한 번만 패치를 제안합니다. Goal continuation 연기,
 child 이력 조회, child goal 조회는 요청하지 않습니다.
@@ -479,9 +480,19 @@ Session 결과는 일반 Lode 근거로 남으며 Run이 필수로 바뀌지 않
 Codex-home 지시 digest를 동결합니다. 기존 home 지시는 승인된 입력 범위에서만
 정확한 바이트와 provider의 첫 비어 있지 않은 파일 우선순위에 따라 포함하며,
 몰래 제외하거나 자동 승인하지 않습니다. 활성 지시가 바뀌면 기저를 새로 선택해야
-합니다. 이 구성은 모델이 호출할 수 있는 도구·위임·hook·plugin·skill·MCP·web을
-끄고 상속 등록을 명시적으로 닫으며 미선택 지시나 custom provider endpoint를
-거부합니다. Provider의 고정 인증·설정용 네트워크 운영은 별도의 P5 기반 동작이며
+합니다. 이 구성은 정해진 목록의 Codex 기능을 끕니다. shell 도구, 이미지 도구, 위임,
+hook, plugin, app, memory, goals가 여기에 들어갑니다. Web 검색은 `disabled`로
+설정하고, skill과 상속된 MCP 등록은 이름마다 끕니다. Lode는 turn을 시작하기 전에 실효
+설정을 다시 읽어, 다른 점이 있거나 미선택 지시나 custom provider endpoint가 있으면
+거부합니다.
+
+**이것으로 모델에 어떤 도구가 제공되는지까지 확인되지는 않습니다.** 그것은 Codex와
+provider가 정하며, 이 구성뿐 아니라 provider가 보내는 모델 정보에 따라서도 달라질 수
+있습니다. Lode는 turn이 진행되는 동안 `userMessage`, `agentMessage`, `reasoning`
+유형의 항목만 허용합니다. 다른 유형의 항목이 보이면 turn을 멈추고 그 제안을 받지
+않습니다. Server의 행동 요청은 거부합니다. Codex가 이런 항목이나 요청으로 알리지 않는
+도구 사용은 이 검사로 볼 수 없습니다. Thread는 읽기 전용으로, 명령의 네트워크 접근 없이
+시작합니다. Provider의 고정 인증·설정용 네트워크 운영은 별도의 P5 기반 동작이며
 모델의 네트워크 접근이나 credential·작업 자료 노출 허가가 아닙니다. 이 프로세스에만
 적용하며 계정 자격 증명이나 저장 설정을 수정하지 않습니다.
 

@@ -8,10 +8,12 @@ import test from "node:test";
 import { initializeProject } from "../scripts/lib/session/lode-core.mjs";
 import { createHeadSession, withSessionRoute } from "../scripts/lib/session/session-routing.mjs";
 import { recordSessionWorkEvidence } from "../scripts/lib/session/session-work-context.mjs";
+import { raiseUserDecisionRequest, reviseUserDecisionRequest } from "../scripts/lib/session/user-decision-requests.mjs";
 import { projectDocumentStore, workDocumentStore } from "../scripts/lib/world/work-document-store.mjs";
 import { configureWorkDocuments, prepareWorkDocuments, publishWorkDocuments, workDocumentStatus } from "../scripts/lib/world/work-document-publication.mjs";
 import { prepareProjectDocuments, publishProjectDocuments, projectDocumentStatus } from "../scripts/lib/world/project-document-publication.mjs";
-import { readableName } from "../scripts/lib/world/work-document-tree.mjs";
+import { documentTreeKey, openDocumentTree, readableName } from "../scripts/lib/world/work-document-tree.mjs";
+import { readDocumentQuestions } from "../scripts/lib/world/work-document-questions.mjs";
 import { createDocumentEffectWriter } from "../scripts/lib/world/work-document-effect-writer.mjs";
 import { createNotionWorkDocumentAdapter, documentDestinationIdentity } from "../scripts/lib/world/work-document-destinations.mjs";
 import { workDocumentHash } from "../scripts/lib/world/work-document-source.mjs";
@@ -515,7 +517,7 @@ function notion() {
       }
       const { old_str, new_str } = call.body.update_content.content_updates[0];
       if (page.markdown.split(old_str).length !== 2) return { status: 400, body: { object: "error" } };
-      page.markdown = page.markdown.replace(old_str, new_str);
+      page.markdown = page.markdown.replace(old_str, () => new_str);
       if (fault.losePatchId === page.id) {
         fault.losePatchId = null;
         throw Object.assign(new Error("Synthetic lost update"), { code: "ECONNRESET" });
@@ -590,6 +592,109 @@ test("Notion: the same tree as pages with file-name titles, 근거 pages, and no
         `${page.title} -> ${link[1]}`,
       );
   }
+});
+
+// Publication leaves the page of questions out of Notion for now (the next test). This
+// one sends it through the Notion path all the same, step by step, beside a vault. What
+// the page says and escapes is tested in work-document-questions.test.mjs. This server
+// gives back the text it was sent; the real one may not.
+test("Notion: the page of questions is created with its 근거 page and updated in place", async (t) => {
+  const f = fixture(t, { model: null }),
+    fake = notion(),
+    { caller } = f.store,
+    vaultTarget = { id: "vault", kind: "obsidian", vaultRoot: f.vault };
+  const trees = [
+    [notionTarget(fake), fake.adapter()],
+    [vaultTarget, { kind: "obsidian", identity: "vault" }],
+  ].map(([target, adapter]) => {
+    const key = documentTreeKey(caller.projectId, documentDestinationIdentity(target));
+    return { adapter, tree: openDocumentTree({ store: f.store, key, target, adapter, permissionDigest: workDocumentHash(["scope", target.id]) }) };
+  });
+  const publish = async () => {
+    const questions = readDocumentQuestions({ root: caller.root, storage: caller.storage, projectId: caller.projectId, preparedOn: "2026-12-23" });
+    for (const { adapter, tree } of trees) {
+      tree.setExtras({ questions });
+      for (const step of tree.projectSteps({ questions })) {
+        adapter.beginPublication?.();
+        await tree.runProjectStep(step);
+      }
+      assert.deepEqual(tree.report.personEdited, []);
+    }
+  };
+  const as = (run) => withSessionRoute(f.root, f.sessionId, run).request,
+    page = () => titled(fake, titled(fake, fake.parent, "샘플 제품").id, "질문과 답"),
+    evidence = () => titled(fake, titled(fake, titled(fake, fake.parent, "샘플 제품").id, "근거").id, "질문과 답 근거"),
+    unlink = (text) => text.replace(/\]\([^)]+\)/g, "]()"),
+    same = () => assert.equal(unlink(page().markdown), unlink(read(f.vault, "Lode/샘플 제품/질문과 답.md")), "the page says what the vault's says");
+  await publish();
+  assert.equal(page(), undefined, "no question, no page");
+
+  const text = "%%숨김%% ==표시== ~~지움~~ $x$ ^이름\n- 하나\n+ 둘\n3. 셋\n7) 일곱\n===";
+  const request = as(() =>
+    raiseUserDecisionRequest({ root: f.root, input: { question: text, whyNow: text, options: [{ name: text }], recommendation: text } }),
+  );
+  await publish();
+  const { id } = page(),
+    evidenceId = evidence().id;
+  assert.ok(page().markdown.includes("> \\%\\%숨김\\%\\% \\=\\=표시\\=\\= \\~\\~지움\\~\\~ \\$x\\$ \\^이름\n> \\- 하나\n> \\+ 둘\n> 3\\. 셋\n> 7\\) 일곱"));
+  assert.ok(titled(fake, fake.parent, "샘플 제품").markdown.includes(`https://www.notion.so/${id.replaceAll("-", "")}`), "the product page links to it");
+  same();
+
+  const words = `$& $1 $$ ${text}\n${"긴 답입니다. ".repeat(1900)}끝`;
+  as(() => reviseUserDecisionRequest({ root: f.root, requestId: request.requestId, follows: request.chainEnd, kind: "answered", input: { userWords: words } }));
+  const before = fake.calls.length;
+  await publish();
+  assert.equal(page().id, id);
+  assert.equal(evidence().id, evidenceId);
+  assert.ok(page().markdown.includes(`\`\`\`text\n${words}\n\`\`\``), "the whole answer, as it was given");
+  assert.ok(evidence().markdown.includes("상태: answered"));
+  same();
+  const writes = fake.calls.slice(before).filter((call) => call.method !== "GET");
+  assert.ok(writes.length && writes.every((call) => call.method === "PATCH"), "nothing was created again");
+  assert.equal(writes.filter((call) => call.url.includes(id)).length, 1, "one change for the page");
+});
+
+test("a Project with a vault and Notion: the page of questions goes to the vault, and Notion stays as it was", async (t) => {
+  const model = { ...sampleModel(), featureGroups: [] };
+  model.features = model.features.slice(2);
+  const f = fixture(t, { model }),
+    fake = notion(),
+    project = { projectDocuments: true };
+  f.connect([
+    { ...notionTarget(fake), ...project },
+    { id: "vault", kind: "obsidian", vaultRoot: f.vault, automatic: false, todoIds: [], ...project },
+  ]);
+  let call;
+  const publish = async () => {
+    const { projectionId } = await prepareProjectDocuments({ root: f.root, sessionId: f.sessionId });
+    call = () =>
+      publishProjectDocuments({ root: f.root, sessionId: f.sessionId, projectionId, targetIds: ["notion", "vault"], adapters: { notion: fake.adapter() } });
+    let out;
+    for (let count = 0; count < 30; count++) {
+      out = await call();
+      if (out.status !== "continuation-required") break;
+    }
+    assert.equal(out.status, "published", JSON.stringify(out));
+    return out.destinations;
+  };
+  const pages = () => [...fake.pages.values()].map(({ id, title, markdown }) => ({ id, title, markdown }));
+  for (const destination of await publish()) assert.equal(destination.notice, undefined, "no question, nothing to say");
+  const before = pages(),
+    { request } = withSessionRoute(f.root, f.sessionId, () => raiseUserDecisionRequest({ root: f.root, input: { question: "어느 서버인가요?" } }));
+  const answer = () =>
+    withSessionRoute(f.root, f.sessionId, () =>
+      reviseUserDecisionRequest({ root: f.root, requestId: request.requestId, follows: request.chainEnd, kind: "answered", input: { userWords: "첫 번째" } }),
+    );
+  for (const change of [() => {}, answer]) {
+    change();
+    const [onNotion, inVault] = await publish();
+    assert.match(onNotion.notice, /shown in Obsidian targets and in the Graph Explorer for now/);
+    assert.equal(inVault.notice, undefined);
+    assert.equal((await call()).destinations[0].notice, onNotion.notice, "also when the finished publication is asked for again");
+    assert.deepEqual(pages(), before, "no page, no link, no other text");
+    assert.ok(read(f.vault, "Lode/샘플 제품/샘플 제품.md").includes("[질문과 답]"));
+  }
+  assert.ok(read(f.vault, "Lode/샘플 제품/질문과 답.md").includes("첫 번째"));
 });
 
 // Repeats a publication while it only reports bounded continuation.

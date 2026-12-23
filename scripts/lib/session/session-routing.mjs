@@ -45,6 +45,13 @@ const cliProjectCalls = new Map(
     "memory-list": "lode_memory_list",
     "memory-add": "lode_memory_update",
     "memory-remove": "lode_memory_update",
+    "decision-list": "lode_user_decision_list",
+    "decision-raise": "lode_user_decision_update",
+    "decision-presented": "lode_user_decision_update",
+    "decision-answered": "lode_user_decision_update",
+    "decision-coordinator-answered": "lode_user_decision_update",
+    "decision-withdrawn": "lode_user_decision_update",
+    "decision-waiting-work": "lode_user_decision_update",
     "session-create": "lode_session_create",
     "world-query": "lode_world_query",
     "world-history": "lode_git_history",
@@ -78,6 +85,7 @@ const selectedSessionCalls = new Set([
   "lode_session_work_read",
   "lode_memory_list",
   "lode_memory_update",
+  "lode_user_decision_update",
   "lode_work_document_configure",
   "lode_work_document_prepare",
   "lode_work_document_publish",
@@ -160,6 +168,14 @@ export function routedSessionId(root) {
   return read(defaultSessionStatePath(base, resolveProjectStorage(base)))?.sessionId ?? null;
 }
 
+// How the current call came to its Session: "explicit" (a named Session),
+// "verified-host-selection" (the retained selection of a caller the Host
+// verified) or "project-default" (nobody selected one). An observation about the
+// route for records that keep it, never a proof of who called.
+export function routedSessionSelection(root) {
+  return selectedRoute(root)?.selectedBy ?? "project-default";
+}
+
 // True when the Project's default Session is its only Session: the default
 // state record exists and `sessions/by-id` is absent or empty. The check is
 // bounded (one directory entry at most is read), never enumerates Sessions and
@@ -229,7 +245,8 @@ export function withSessionCallContext({ root, sessionId, context = null }, oper
   if (!callContexts.has(context)) fail("Expected a trusted caller-scoped Host context.", "INVALID_SESSION_CALL_CONTEXT");
   const binding = sessionId !== undefined ? context.select(root, sessionId) : context.read(root);
   if (binding.status === "lost") fail("Selected logical Session was lost; do not silently substitute default.", "SESSION_SELECTION_LOST");
-  return withSessionRoute(root, binding.sessionId, operation);
+  const selectedBy = sessionId === undefined ? "verified-host-selection" : sessionId === null || sessionId === "" ? "project-default" : "explicit";
+  return withSessionRoute(root, binding.sessionId, operation, selectedBy);
 }
 
 export function sessionSelectionUnresolved(root, { includeProjectFacts = false, reasonCode = "SESSION_SELECTION_LOST", singleSessionEntry = false } = {}) {
@@ -397,12 +414,15 @@ export function validateRelocationSessionSelection({ root, storage, project }, {
   } else return resolveSessionRoute(canonicalRoot(root), selected, { storage, project });
 }
 
-export function withSessionRoute(root, sessionId, operation) {
+// `selectedBy` says how the call came to this Session (routedSessionSelection). An
+// inner route to the Session the call already has keeps what the call itself did.
+export function withSessionRoute(root, sessionId, operation, selectedBy = null) {
   const base = canonicalRoot(root);
   if (sessionId == null || sessionId === "") return operation();
   const route = resolveSessionRoute(base, sessionId);
-  const active = new Map(routes.getStore() || []);
-  active.set(base, route);
+  const active = new Map(routes.getStore() || []),
+    outer = active.get(base);
+  active.set(base, { ...route, selectedBy: selectedBy ?? (outer?.sessionId === route.sessionId ? outer.selectedBy : "explicit") });
   return routes.run(active, operation);
 }
 

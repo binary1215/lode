@@ -52,7 +52,7 @@ export function parse(argv) {
       options[key] = true;
       continue;
     }
-    if (key === "fresh") {
+    if (key === "fresh" || (command === "decision-list" && key === "closed")) {
       options[key] = true;
       continue;
     }
@@ -228,6 +228,13 @@ export function usage({ all = false, surface = "ordinary" } = {}) {
     `${cliDisplay} memory list <project> [--scope session|project]`,
     `${cliDisplay} memory add <project> --text <one line> --basis <where it comes from> [--scope session|project]`,
     `${cliDisplay} memory remove <project> --id <m1> [--scope session|project]`,
+    `${cliDisplay} decision list <project> [--closed] [--request <id>] [--to <session-id>] [--raised-by <session-id>] [--limit <1-200>] [--after <returned-next>]`,
+    `${cliDisplay} decision raise <project> --question <text> | --input <request.json>  # a question the user has to decide; recording it asks nobody. JSON keys: question (required), why_now, options[{name,description}], recommendation, can_continue[], waiting_work[{todo_id,session_id}], decision_class ordinary|protected, to (coordinating Session), supersedes`,
+    `${cliDisplay} decision presented <project> --request <id> --follows <id> [--together <id,id>]`,
+    `${cliDisplay} decision answered <project> --request <id> --follows <id> --user-words-file <utf-8-file|-> [--note <text>]  # - reads standard input; the words are stored exactly as given`,
+    `${cliDisplay} decision coordinator-answered <project> --request <id> --follows <id> --answer <text> --reason <text>`,
+    `${cliDisplay} decision withdrawn <project> --request <id> --follows <id> --reason <text>`,
+    `${cliDisplay} decision waiting-work <project> --request <id> --follows <id> --input <list.json>  # the new full list: [{"todo_id":"todo-login-test"}], [] for none`,
     `${cliDisplay} session-restore <project> [--checkpoint <session-run-checkpoint-id>]`,
     `${cliDisplay} session-continue <project> --runtime <claude|codex|opencode> [--checkpoint <session-run-checkpoint-id>]`,
     `${cliDisplay} compact-prepare <project> --input <recovery.json>`,
@@ -420,6 +427,13 @@ async function runSpelledCommand(
     throw Object.assign(new Error("memory needs list, add or remove, then the project folder: memory list <project>. Nothing was run."), {
       code: "CLI_MEMORY_COMMAND_INCOMPLETE",
     });
+  if (entry.argv[0] === "decision")
+    throw Object.assign(
+      new Error(
+        "decision needs list, raise, presented, answered, coordinator-answered, withdrawn or waiting-work, then the project folder: decision list <project>. Nothing was run.",
+      ),
+      { code: "CLI_DECISION_COMMAND_INCOMPLETE" },
+    );
   const parsed = parse(entry.argv);
   refuseUnknownOptions(parsed);
   const index = argv.indexOf("--session");

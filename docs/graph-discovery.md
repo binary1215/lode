@@ -213,6 +213,31 @@ missing context. A sufficient previous result or known same-basis adapter failur
 may be reused without another adapter request. Requery when its relevant basis
 changes. Current-effect checks remain independent.
 
+### Questions that wait for the user
+
+A question a conversation recorded for the user, and everything recorded about it
+since, is found by any word in it: the question, the options, the user's answer.
+Each file under `.lode/user-decisions` is one node (`UserDecisionRequest` or
+`UserDecisionRequestRevision`). It is linked to the request it belongs to, to the
+record before it, and to the Session that raised the question and the one it is
+addressed to. When two copies of a Project each added a record after the same one
+and git merged them, both are nodes.
+
+The node carries the stored record, not whether the request is still open or what
+waits on it; the list of decision requests and the Graph Explorer show that. A
+compact result shows the beginning of the text and says that it is partial. With
+`details: true` the text is never cut. One answer holds at most 64 Ki characters
+of requests. A record that no longer fits is left out whole and named with its ID
+and the state of its request; read alone by that ID, it is complete. A Host may
+hand a long answer to the model as a file.
+
+A request that cannot be read is named in `integrity.excluded` with its path and
+the reason. The graph takes in at most 10,000 record files and reaches requests
+last. In a larger Project a request past that limit is named there too, with
+`PROJECT_GRAPH_RECORD_LIMIT`: its files are intact, the graph did not take them
+in. The other requests and the rest of the graph stay usable. A Project without
+requests gives the same result as before.
+
 ### Scoped repeat reads
 
 For an exact local anchor with no text/path search and no World/custom store or

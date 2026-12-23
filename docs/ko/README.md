@@ -58,6 +58,7 @@
 - [Session 작업 맥락과 Host 연속성](session-work-context.md)
 - [같은 프로젝트 대화 메시지](conversation-messaging.md)
 - [일반 Host 위임과 선택적 연결](role-coordination.md)
+- [사용자 결정 요청](user-decision-requests.md)
 - [공급자 중립 bounded worker launch wave](bounded-worker-wave.md)
 - [Worker 컨텍스트와 Lode 통합](worker-context-integration.md)
 - [선택적 provider-neutral Worker Admission](worker-admission.md)

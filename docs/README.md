@@ -59,6 +59,7 @@ work logs are intentionally excluded from the distribution and are not runtime a
 - [Session work context and Host continuity](session-work-context.md)
 - [Same-project conversation messaging](conversation-messaging.md)
 - [Ordinary Host delegation and optional attachment](role-coordination.md)
+- [User decision requests](user-decision-requests.md)
 - [Provider-neutral bounded worker launch waves](bounded-worker-wave.md)
 - [Worker context and Lode integration](worker-context-integration.md)
 - [Optional provider-neutral worker admission](worker-admission.md)

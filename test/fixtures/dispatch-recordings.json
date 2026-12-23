@@ -10043,6 +10043,269 @@
   },
   {
    "surface": "mcp",
+   "tool": "lode_user_decision_list",
+   "input": {
+    "project_root": "<root>"
+   },
+   "calls": [
+    {
+     "fn": "user-decision-surface#listUserDecisions",
+     "args": [
+      {
+       "root": "<root>"
+      }
+     ]
+    }
+   ],
+   "outcome": {
+    "error": -32000,
+    "message": "Cannot destructure property 'requests' of 'value' as it is undefined."
+   }
+  },
+  {
+   "surface": "mcp",
+   "tool": "lode_user_decision_list",
+   "input": {
+    "project_root": "<root>",
+    "request_id": "sample-request_id",
+    "closed": true,
+    "to": "sample-to",
+    "raised_by": "sample-raised_by",
+    "limit": 1,
+    "after": "sample-after"
+   },
+   "calls": [
+    {
+     "fn": "user-decision-surface#listUserDecisions",
+     "args": [
+      {
+       "root": "<root>",
+       "request_id": "sample-request_id",
+       "closed": true,
+       "to": "sample-to",
+       "raised_by": "sample-raised_by",
+       "limit": 1,
+       "after": "sample-after"
+      }
+     ]
+    }
+   ],
+   "outcome": {
+    "error": -32000,
+    "message": "Cannot destructure property 'requests' of 'value' as it is undefined."
+   }
+  },
+  {
+   "surface": "mcp",
+   "tool": "lode_user_decision_list",
+   "input": {
+    "project_root": "<root>",
+    "request_id": "",
+    "closed": false,
+    "to": "",
+    "raised_by": "",
+    "limit": 0,
+    "after": ""
+   },
+   "calls": [
+    {
+     "fn": "user-decision-surface#listUserDecisions",
+     "args": [
+      {
+       "root": "<root>",
+       "request_id": "",
+       "closed": false,
+       "to": "",
+       "raised_by": "",
+       "limit": 0,
+       "after": ""
+      }
+     ]
+    }
+   ],
+   "outcome": {
+    "error": -32000,
+    "message": "Cannot destructure property 'requests' of 'value' as it is undefined."
+   }
+  },
+  {
+   "surface": "mcp",
+   "tool": "lode_user_decision_update",
+   "input": {
+    "project_root": "<root>",
+    "action": "raise"
+   },
+   "calls": [
+    {
+     "fn": "user-decision-surface#updateUserDecision",
+     "args": [
+      {
+       "root": "<root>",
+       "action": "raise"
+      },
+      {
+       "caller": {
+        "lodeRecordingPlaceholder": "caller"
+       }
+      }
+     ]
+    }
+   ],
+   "outcome": {
+    "error": -32000,
+    "message": "Cannot destructure property 'requests' of 'value' as it is undefined."
+   }
+  },
+  {
+   "surface": "mcp",
+   "tool": "lode_user_decision_update",
+   "input": {
+    "project_root": "<root>",
+    "action": "raise",
+    "request_id": "sample-request_id",
+    "follows": "sample-follows",
+    "question": "sample-question",
+    "why_now": "sample-why_now",
+    "options": [
+     {
+      "name": "sample-name",
+      "description": "sample-description"
+     }
+    ],
+    "recommendation": "sample-recommendation",
+    "can_continue": [
+     "sample-can_continue"
+    ],
+    "waiting_work": [
+     {
+      "todo_id": "sample-todo_id",
+      "session_id": "sample-session_id"
+     }
+    ],
+    "decision_class": "ordinary",
+    "to": "sample-to",
+    "supersedes": "sample-supersedes",
+    "together": [
+     "sample-together"
+    ],
+    "user_words": "sample-user_words",
+    "recorder_note": "sample-recorder_note",
+    "answer": "sample-answer",
+    "reason": "sample-reason"
+   },
+   "calls": [
+    {
+     "fn": "user-decision-surface#updateUserDecision",
+     "args": [
+      {
+       "root": "<root>",
+       "action": "raise",
+       "request_id": "sample-request_id",
+       "follows": "sample-follows",
+       "question": "sample-question",
+       "why_now": "sample-why_now",
+       "options": [
+        {
+         "name": "sample-name",
+         "description": "sample-description"
+        }
+       ],
+       "recommendation": "sample-recommendation",
+       "can_continue": [
+        "sample-can_continue"
+       ],
+       "waiting_work": [
+        {
+         "todo_id": "sample-todo_id",
+         "session_id": "sample-session_id"
+        }
+       ],
+       "decision_class": "ordinary",
+       "to": "sample-to",
+       "supersedes": "sample-supersedes",
+       "together": [
+        "sample-together"
+       ],
+       "user_words": "sample-user_words",
+       "recorder_note": "sample-recorder_note",
+       "answer": "sample-answer",
+       "reason": "sample-reason"
+      },
+      {
+       "caller": {
+        "lodeRecordingPlaceholder": "caller"
+       }
+      }
+     ]
+    }
+   ],
+   "outcome": {
+    "error": -32000,
+    "message": "Cannot destructure property 'requests' of 'value' as it is undefined."
+   }
+  },
+  {
+   "surface": "mcp",
+   "tool": "lode_user_decision_update",
+   "input": {
+    "project_root": "<root>",
+    "action": "raise",
+    "request_id": "",
+    "follows": "",
+    "question": "",
+    "why_now": "",
+    "options": [],
+    "recommendation": "",
+    "can_continue": [],
+    "waiting_work": [],
+    "decision_class": "",
+    "to": "",
+    "supersedes": "",
+    "together": [],
+    "user_words": "",
+    "recorder_note": "",
+    "answer": "",
+    "reason": ""
+   },
+   "calls": [
+    {
+     "fn": "user-decision-surface#updateUserDecision",
+     "args": [
+      {
+       "root": "<root>",
+       "action": "raise",
+       "request_id": "",
+       "follows": "",
+       "question": "",
+       "why_now": "",
+       "options": [],
+       "recommendation": "",
+       "can_continue": [],
+       "waiting_work": [],
+       "decision_class": "",
+       "to": "",
+       "supersedes": "",
+       "together": [],
+       "user_words": "",
+       "recorder_note": "",
+       "answer": "",
+       "reason": ""
+      },
+      {
+       "caller": {
+        "lodeRecordingPlaceholder": "caller"
+       }
+      }
+     ]
+    }
+   ],
+   "outcome": {
+    "error": -32000,
+    "message": "Cannot destructure property 'requests' of 'value' as it is undefined."
+   }
+  },
+  {
+   "surface": "mcp",
    "tool": "lode_vcs_evidence",
    "input": {
     "project_root": "<root>",
@@ -13856,6 +14119,1078 @@
      "args": [
       {
        "root": "<root>"
+      }
+     ]
+    }
+   ],
+   "outcome": {
+    "ok": true
+   }
+  },
+  {
+   "surface": "cli",
+   "command": "decision-answered",
+   "argv": [
+    "decision-answered",
+    "<root>"
+   ],
+   "calls": [
+    {
+     "fn": "user-decision-surface#updateUserDecisionFromCli",
+     "args": [
+      {
+       "root": "<root>",
+       "action": "answered",
+       "options": {}
+      }
+     ]
+    }
+   ],
+   "outcome": {
+    "ok": true
+   }
+  },
+  {
+   "surface": "cli",
+   "command": "decision-answered",
+   "argv": [
+    "decision-answered",
+    "<root>",
+    "--answer",
+    "sample-answer",
+    "--follows",
+    "sample-follows",
+    "--input",
+    "<cwd>/input.json",
+    "--note",
+    "sample-note",
+    "--question",
+    "sample-question",
+    "--reason",
+    "sample-reason",
+    "--request",
+    "sample-request",
+    "--together",
+    "sample-together",
+    "--user-words-file",
+    "<cwd>/input.json"
+   ],
+   "calls": [
+    {
+     "fn": "user-decision-surface#updateUserDecisionFromCli",
+     "args": [
+      {
+       "root": "<root>",
+       "action": "answered",
+       "options": {
+        "answer": "sample-answer",
+        "follows": "sample-follows",
+        "input": "<cwd>/input.json",
+        "note": "sample-note",
+        "question": "sample-question",
+        "reason": "sample-reason",
+        "request": "sample-request",
+        "together": "sample-together",
+        "user-words-file": "<cwd>/input.json"
+       }
+      }
+     ]
+    }
+   ],
+   "outcome": {
+    "ok": true
+   }
+  },
+  {
+   "surface": "cli",
+   "command": "decision-answered",
+   "argv": [
+    "decision-answered",
+    "<root>",
+    "--answer",
+    "sample-answer",
+    "--follows",
+    "sample-follows",
+    "--input",
+    "<cwd>/input-extra-field.json",
+    "--note",
+    "sample-note",
+    "--question",
+    "sample-question",
+    "--reason",
+    "sample-reason",
+    "--request",
+    "sample-request",
+    "--together",
+    "sample-together",
+    "--user-words-file",
+    "<cwd>/input-extra-field.json"
+   ],
+   "calls": [
+    {
+     "fn": "user-decision-surface#updateUserDecisionFromCli",
+     "args": [
+      {
+       "root": "<root>",
+       "action": "answered",
+       "options": {
+        "answer": "sample-answer",
+        "follows": "sample-follows",
+        "input": "<cwd>/input-extra-field.json",
+        "note": "sample-note",
+        "question": "sample-question",
+        "reason": "sample-reason",
+        "request": "sample-request",
+        "together": "sample-together",
+        "user-words-file": "<cwd>/input-extra-field.json"
+       }
+      }
+     ]
+    }
+   ],
+   "outcome": {
+    "ok": true
+   }
+  },
+  {
+   "surface": "cli",
+   "command": "decision-answered",
+   "argv": [
+    "decision-answered",
+    "<root>",
+    "--answer",
+    "sample-answer",
+    "--follows",
+    "sample-follows",
+    "--note",
+    "sample-note",
+    "--question",
+    "sample-question",
+    "--reason",
+    "sample-reason",
+    "--request",
+    "sample-request",
+    "--together",
+    "sample-together"
+   ],
+   "calls": [
+    {
+     "fn": "user-decision-surface#updateUserDecisionFromCli",
+     "args": [
+      {
+       "root": "<root>",
+       "action": "answered",
+       "options": {
+        "answer": "sample-answer",
+        "follows": "sample-follows",
+        "note": "sample-note",
+        "question": "sample-question",
+        "reason": "sample-reason",
+        "request": "sample-request",
+        "together": "sample-together"
+       }
+      }
+     ]
+    }
+   ],
+   "outcome": {
+    "ok": true
+   }
+  },
+  {
+   "surface": "cli",
+   "command": "decision-coordinator-answered",
+   "argv": [
+    "decision-coordinator-answered",
+    "<root>"
+   ],
+   "calls": [
+    {
+     "fn": "user-decision-surface#updateUserDecisionFromCli",
+     "args": [
+      {
+       "root": "<root>",
+       "action": "coordinator_answered",
+       "options": {}
+      }
+     ]
+    }
+   ],
+   "outcome": {
+    "ok": true
+   }
+  },
+  {
+   "surface": "cli",
+   "command": "decision-coordinator-answered",
+   "argv": [
+    "decision-coordinator-answered",
+    "<root>",
+    "--answer",
+    "sample-answer",
+    "--follows",
+    "sample-follows",
+    "--input",
+    "<cwd>/input.json",
+    "--note",
+    "sample-note",
+    "--question",
+    "sample-question",
+    "--reason",
+    "sample-reason",
+    "--request",
+    "sample-request",
+    "--together",
+    "sample-together",
+    "--user-words-file",
+    "<cwd>/input.json"
+   ],
+   "calls": [
+    {
+     "fn": "user-decision-surface#updateUserDecisionFromCli",
+     "args": [
+      {
+       "root": "<root>",
+       "action": "coordinator_answered",
+       "options": {
+        "answer": "sample-answer",
+        "follows": "sample-follows",
+        "input": "<cwd>/input.json",
+        "note": "sample-note",
+        "question": "sample-question",
+        "reason": "sample-reason",
+        "request": "sample-request",
+        "together": "sample-together",
+        "user-words-file": "<cwd>/input.json"
+       }
+      }
+     ]
+    }
+   ],
+   "outcome": {
+    "ok": true
+   }
+  },
+  {
+   "surface": "cli",
+   "command": "decision-coordinator-answered",
+   "argv": [
+    "decision-coordinator-answered",
+    "<root>",
+    "--answer",
+    "sample-answer",
+    "--follows",
+    "sample-follows",
+    "--input",
+    "<cwd>/input-extra-field.json",
+    "--note",
+    "sample-note",
+    "--question",
+    "sample-question",
+    "--reason",
+    "sample-reason",
+    "--request",
+    "sample-request",
+    "--together",
+    "sample-together",
+    "--user-words-file",
+    "<cwd>/input-extra-field.json"
+   ],
+   "calls": [
+    {
+     "fn": "user-decision-surface#updateUserDecisionFromCli",
+     "args": [
+      {
+       "root": "<root>",
+       "action": "coordinator_answered",
+       "options": {
+        "answer": "sample-answer",
+        "follows": "sample-follows",
+        "input": "<cwd>/input-extra-field.json",
+        "note": "sample-note",
+        "question": "sample-question",
+        "reason": "sample-reason",
+        "request": "sample-request",
+        "together": "sample-together",
+        "user-words-file": "<cwd>/input-extra-field.json"
+       }
+      }
+     ]
+    }
+   ],
+   "outcome": {
+    "ok": true
+   }
+  },
+  {
+   "surface": "cli",
+   "command": "decision-coordinator-answered",
+   "argv": [
+    "decision-coordinator-answered",
+    "<root>",
+    "--answer",
+    "sample-answer",
+    "--follows",
+    "sample-follows",
+    "--note",
+    "sample-note",
+    "--question",
+    "sample-question",
+    "--reason",
+    "sample-reason",
+    "--request",
+    "sample-request",
+    "--together",
+    "sample-together"
+   ],
+   "calls": [
+    {
+     "fn": "user-decision-surface#updateUserDecisionFromCli",
+     "args": [
+      {
+       "root": "<root>",
+       "action": "coordinator_answered",
+       "options": {
+        "answer": "sample-answer",
+        "follows": "sample-follows",
+        "note": "sample-note",
+        "question": "sample-question",
+        "reason": "sample-reason",
+        "request": "sample-request",
+        "together": "sample-together"
+       }
+      }
+     ]
+    }
+   ],
+   "outcome": {
+    "ok": true
+   }
+  },
+  {
+   "surface": "cli",
+   "command": "decision-list",
+   "argv": [
+    "decision-list",
+    "<root>"
+   ],
+   "calls": [
+    {
+     "fn": "user-decision-surface#listUserDecisions",
+     "args": [
+      {
+       "root": "<root>",
+       "request_id": "$undefined",
+       "closed": "$undefined",
+       "to": "$undefined",
+       "raised_by": "$undefined",
+       "limit": "$undefined",
+       "after": "$undefined"
+      }
+     ]
+    }
+   ],
+   "outcome": {
+    "ok": true
+   }
+  },
+  {
+   "surface": "cli",
+   "command": "decision-list",
+   "argv": [
+    "decision-list",
+    "<root>",
+    "--after",
+    "sample-after",
+    "--closed",
+    "sample-closed",
+    "--limit",
+    "3",
+    "--raised-by",
+    "sample-raised-by",
+    "--request",
+    "sample-request",
+    "--to",
+    "sample-to"
+   ],
+   "calls": [],
+   "outcome": {
+    "error": "Error",
+    "message": "Unexpected argument: sample-closed"
+   }
+  },
+  {
+   "surface": "cli",
+   "command": "decision-presented",
+   "argv": [
+    "decision-presented",
+    "<root>"
+   ],
+   "calls": [
+    {
+     "fn": "user-decision-surface#updateUserDecisionFromCli",
+     "args": [
+      {
+       "root": "<root>",
+       "action": "presented",
+       "options": {}
+      }
+     ]
+    }
+   ],
+   "outcome": {
+    "ok": true
+   }
+  },
+  {
+   "surface": "cli",
+   "command": "decision-presented",
+   "argv": [
+    "decision-presented",
+    "<root>",
+    "--answer",
+    "sample-answer",
+    "--follows",
+    "sample-follows",
+    "--input",
+    "<cwd>/input.json",
+    "--note",
+    "sample-note",
+    "--question",
+    "sample-question",
+    "--reason",
+    "sample-reason",
+    "--request",
+    "sample-request",
+    "--together",
+    "sample-together",
+    "--user-words-file",
+    "<cwd>/input.json"
+   ],
+   "calls": [
+    {
+     "fn": "user-decision-surface#updateUserDecisionFromCli",
+     "args": [
+      {
+       "root": "<root>",
+       "action": "presented",
+       "options": {
+        "answer": "sample-answer",
+        "follows": "sample-follows",
+        "input": "<cwd>/input.json",
+        "note": "sample-note",
+        "question": "sample-question",
+        "reason": "sample-reason",
+        "request": "sample-request",
+        "together": "sample-together",
+        "user-words-file": "<cwd>/input.json"
+       }
+      }
+     ]
+    }
+   ],
+   "outcome": {
+    "ok": true
+   }
+  },
+  {
+   "surface": "cli",
+   "command": "decision-presented",
+   "argv": [
+    "decision-presented",
+    "<root>",
+    "--answer",
+    "sample-answer",
+    "--follows",
+    "sample-follows",
+    "--input",
+    "<cwd>/input-extra-field.json",
+    "--note",
+    "sample-note",
+    "--question",
+    "sample-question",
+    "--reason",
+    "sample-reason",
+    "--request",
+    "sample-request",
+    "--together",
+    "sample-together",
+    "--user-words-file",
+    "<cwd>/input-extra-field.json"
+   ],
+   "calls": [
+    {
+     "fn": "user-decision-surface#updateUserDecisionFromCli",
+     "args": [
+      {
+       "root": "<root>",
+       "action": "presented",
+       "options": {
+        "answer": "sample-answer",
+        "follows": "sample-follows",
+        "input": "<cwd>/input-extra-field.json",
+        "note": "sample-note",
+        "question": "sample-question",
+        "reason": "sample-reason",
+        "request": "sample-request",
+        "together": "sample-together",
+        "user-words-file": "<cwd>/input-extra-field.json"
+       }
+      }
+     ]
+    }
+   ],
+   "outcome": {
+    "ok": true
+   }
+  },
+  {
+   "surface": "cli",
+   "command": "decision-presented",
+   "argv": [
+    "decision-presented",
+    "<root>",
+    "--answer",
+    "sample-answer",
+    "--follows",
+    "sample-follows",
+    "--note",
+    "sample-note",
+    "--question",
+    "sample-question",
+    "--reason",
+    "sample-reason",
+    "--request",
+    "sample-request",
+    "--together",
+    "sample-together"
+   ],
+   "calls": [
+    {
+     "fn": "user-decision-surface#updateUserDecisionFromCli",
+     "args": [
+      {
+       "root": "<root>",
+       "action": "presented",
+       "options": {
+        "answer": "sample-answer",
+        "follows": "sample-follows",
+        "note": "sample-note",
+        "question": "sample-question",
+        "reason": "sample-reason",
+        "request": "sample-request",
+        "together": "sample-together"
+       }
+      }
+     ]
+    }
+   ],
+   "outcome": {
+    "ok": true
+   }
+  },
+  {
+   "surface": "cli",
+   "command": "decision-raise",
+   "argv": [
+    "decision-raise",
+    "<root>"
+   ],
+   "calls": [
+    {
+     "fn": "user-decision-surface#updateUserDecisionFromCli",
+     "args": [
+      {
+       "root": "<root>",
+       "action": "raise",
+       "options": {}
+      }
+     ]
+    }
+   ],
+   "outcome": {
+    "ok": true
+   }
+  },
+  {
+   "surface": "cli",
+   "command": "decision-raise",
+   "argv": [
+    "decision-raise",
+    "<root>",
+    "--answer",
+    "sample-answer",
+    "--follows",
+    "sample-follows",
+    "--input",
+    "<cwd>/input.json",
+    "--note",
+    "sample-note",
+    "--question",
+    "sample-question",
+    "--reason",
+    "sample-reason",
+    "--request",
+    "sample-request",
+    "--together",
+    "sample-together",
+    "--user-words-file",
+    "<cwd>/input.json"
+   ],
+   "calls": [
+    {
+     "fn": "user-decision-surface#updateUserDecisionFromCli",
+     "args": [
+      {
+       "root": "<root>",
+       "action": "raise",
+       "options": {
+        "answer": "sample-answer",
+        "follows": "sample-follows",
+        "input": "<cwd>/input.json",
+        "note": "sample-note",
+        "question": "sample-question",
+        "reason": "sample-reason",
+        "request": "sample-request",
+        "together": "sample-together",
+        "user-words-file": "<cwd>/input.json"
+       }
+      }
+     ]
+    }
+   ],
+   "outcome": {
+    "ok": true
+   }
+  },
+  {
+   "surface": "cli",
+   "command": "decision-raise",
+   "argv": [
+    "decision-raise",
+    "<root>",
+    "--answer",
+    "sample-answer",
+    "--follows",
+    "sample-follows",
+    "--input",
+    "<cwd>/input-extra-field.json",
+    "--note",
+    "sample-note",
+    "--question",
+    "sample-question",
+    "--reason",
+    "sample-reason",
+    "--request",
+    "sample-request",
+    "--together",
+    "sample-together",
+    "--user-words-file",
+    "<cwd>/input-extra-field.json"
+   ],
+   "calls": [
+    {
+     "fn": "user-decision-surface#updateUserDecisionFromCli",
+     "args": [
+      {
+       "root": "<root>",
+       "action": "raise",
+       "options": {
+        "answer": "sample-answer",
+        "follows": "sample-follows",
+        "input": "<cwd>/input-extra-field.json",
+        "note": "sample-note",
+        "question": "sample-question",
+        "reason": "sample-reason",
+        "request": "sample-request",
+        "together": "sample-together",
+        "user-words-file": "<cwd>/input-extra-field.json"
+       }
+      }
+     ]
+    }
+   ],
+   "outcome": {
+    "ok": true
+   }
+  },
+  {
+   "surface": "cli",
+   "command": "decision-raise",
+   "argv": [
+    "decision-raise",
+    "<root>",
+    "--answer",
+    "sample-answer",
+    "--follows",
+    "sample-follows",
+    "--note",
+    "sample-note",
+    "--question",
+    "sample-question",
+    "--reason",
+    "sample-reason",
+    "--request",
+    "sample-request",
+    "--together",
+    "sample-together"
+   ],
+   "calls": [
+    {
+     "fn": "user-decision-surface#updateUserDecisionFromCli",
+     "args": [
+      {
+       "root": "<root>",
+       "action": "raise",
+       "options": {
+        "answer": "sample-answer",
+        "follows": "sample-follows",
+        "note": "sample-note",
+        "question": "sample-question",
+        "reason": "sample-reason",
+        "request": "sample-request",
+        "together": "sample-together"
+       }
+      }
+     ]
+    }
+   ],
+   "outcome": {
+    "ok": true
+   }
+  },
+  {
+   "surface": "cli",
+   "command": "decision-waiting-work",
+   "argv": [
+    "decision-waiting-work",
+    "<root>"
+   ],
+   "calls": [
+    {
+     "fn": "user-decision-surface#updateUserDecisionFromCli",
+     "args": [
+      {
+       "root": "<root>",
+       "action": "waiting_work",
+       "options": {}
+      }
+     ]
+    }
+   ],
+   "outcome": {
+    "ok": true
+   }
+  },
+  {
+   "surface": "cli",
+   "command": "decision-waiting-work",
+   "argv": [
+    "decision-waiting-work",
+    "<root>",
+    "--answer",
+    "sample-answer",
+    "--follows",
+    "sample-follows",
+    "--input",
+    "<cwd>/input.json",
+    "--note",
+    "sample-note",
+    "--question",
+    "sample-question",
+    "--reason",
+    "sample-reason",
+    "--request",
+    "sample-request",
+    "--together",
+    "sample-together",
+    "--user-words-file",
+    "<cwd>/input.json"
+   ],
+   "calls": [
+    {
+     "fn": "user-decision-surface#updateUserDecisionFromCli",
+     "args": [
+      {
+       "root": "<root>",
+       "action": "waiting_work",
+       "options": {
+        "answer": "sample-answer",
+        "follows": "sample-follows",
+        "input": "<cwd>/input.json",
+        "note": "sample-note",
+        "question": "sample-question",
+        "reason": "sample-reason",
+        "request": "sample-request",
+        "together": "sample-together",
+        "user-words-file": "<cwd>/input.json"
+       }
+      }
+     ]
+    }
+   ],
+   "outcome": {
+    "ok": true
+   }
+  },
+  {
+   "surface": "cli",
+   "command": "decision-waiting-work",
+   "argv": [
+    "decision-waiting-work",
+    "<root>",
+    "--answer",
+    "sample-answer",
+    "--follows",
+    "sample-follows",
+    "--input",
+    "<cwd>/input-extra-field.json",
+    "--note",
+    "sample-note",
+    "--question",
+    "sample-question",
+    "--reason",
+    "sample-reason",
+    "--request",
+    "sample-request",
+    "--together",
+    "sample-together",
+    "--user-words-file",
+    "<cwd>/input-extra-field.json"
+   ],
+   "calls": [
+    {
+     "fn": "user-decision-surface#updateUserDecisionFromCli",
+     "args": [
+      {
+       "root": "<root>",
+       "action": "waiting_work",
+       "options": {
+        "answer": "sample-answer",
+        "follows": "sample-follows",
+        "input": "<cwd>/input-extra-field.json",
+        "note": "sample-note",
+        "question": "sample-question",
+        "reason": "sample-reason",
+        "request": "sample-request",
+        "together": "sample-together",
+        "user-words-file": "<cwd>/input-extra-field.json"
+       }
+      }
+     ]
+    }
+   ],
+   "outcome": {
+    "ok": true
+   }
+  },
+  {
+   "surface": "cli",
+   "command": "decision-waiting-work",
+   "argv": [
+    "decision-waiting-work",
+    "<root>",
+    "--answer",
+    "sample-answer",
+    "--follows",
+    "sample-follows",
+    "--note",
+    "sample-note",
+    "--question",
+    "sample-question",
+    "--reason",
+    "sample-reason",
+    "--request",
+    "sample-request",
+    "--together",
+    "sample-together"
+   ],
+   "calls": [
+    {
+     "fn": "user-decision-surface#updateUserDecisionFromCli",
+     "args": [
+      {
+       "root": "<root>",
+       "action": "waiting_work",
+       "options": {
+        "answer": "sample-answer",
+        "follows": "sample-follows",
+        "note": "sample-note",
+        "question": "sample-question",
+        "reason": "sample-reason",
+        "request": "sample-request",
+        "together": "sample-together"
+       }
+      }
+     ]
+    }
+   ],
+   "outcome": {
+    "ok": true
+   }
+  },
+  {
+   "surface": "cli",
+   "command": "decision-withdrawn",
+   "argv": [
+    "decision-withdrawn",
+    "<root>"
+   ],
+   "calls": [
+    {
+     "fn": "user-decision-surface#updateUserDecisionFromCli",
+     "args": [
+      {
+       "root": "<root>",
+       "action": "withdrawn",
+       "options": {}
+      }
+     ]
+    }
+   ],
+   "outcome": {
+    "ok": true
+   }
+  },
+  {
+   "surface": "cli",
+   "command": "decision-withdrawn",
+   "argv": [
+    "decision-withdrawn",
+    "<root>",
+    "--answer",
+    "sample-answer",
+    "--follows",
+    "sample-follows",
+    "--input",
+    "<cwd>/input.json",
+    "--note",
+    "sample-note",
+    "--question",
+    "sample-question",
+    "--reason",
+    "sample-reason",
+    "--request",
+    "sample-request",
+    "--together",
+    "sample-together",
+    "--user-words-file",
+    "<cwd>/input.json"
+   ],
+   "calls": [
+    {
+     "fn": "user-decision-surface#updateUserDecisionFromCli",
+     "args": [
+      {
+       "root": "<root>",
+       "action": "withdrawn",
+       "options": {
+        "answer": "sample-answer",
+        "follows": "sample-follows",
+        "input": "<cwd>/input.json",
+        "note": "sample-note",
+        "question": "sample-question",
+        "reason": "sample-reason",
+        "request": "sample-request",
+        "together": "sample-together",
+        "user-words-file": "<cwd>/input.json"
+       }
+      }
+     ]
+    }
+   ],
+   "outcome": {
+    "ok": true
+   }
+  },
+  {
+   "surface": "cli",
+   "command": "decision-withdrawn",
+   "argv": [
+    "decision-withdrawn",
+    "<root>",
+    "--answer",
+    "sample-answer",
+    "--follows",
+    "sample-follows",
+    "--input",
+    "<cwd>/input-extra-field.json",
+    "--note",
+    "sample-note",
+    "--question",
+    "sample-question",
+    "--reason",
+    "sample-reason",
+    "--request",
+    "sample-request",
+    "--together",
+    "sample-together",
+    "--user-words-file",
+    "<cwd>/input-extra-field.json"
+   ],
+   "calls": [
+    {
+     "fn": "user-decision-surface#updateUserDecisionFromCli",
+     "args": [
+      {
+       "root": "<root>",
+       "action": "withdrawn",
+       "options": {
+        "answer": "sample-answer",
+        "follows": "sample-follows",
+        "input": "<cwd>/input-extra-field.json",
+        "note": "sample-note",
+        "question": "sample-question",
+        "reason": "sample-reason",
+        "request": "sample-request",
+        "together": "sample-together",
+        "user-words-file": "<cwd>/input-extra-field.json"
+       }
+      }
+     ]
+    }
+   ],
+   "outcome": {
+    "ok": true
+   }
+  },
+  {
+   "surface": "cli",
+   "command": "decision-withdrawn",
+   "argv": [
+    "decision-withdrawn",
+    "<root>",
+    "--answer",
+    "sample-answer",
+    "--follows",
+    "sample-follows",
+    "--note",
+    "sample-note",
+    "--question",
+    "sample-question",
+    "--reason",
+    "sample-reason",
+    "--request",
+    "sample-request",
+    "--together",
+    "sample-together"
+   ],
+   "calls": [
+    {
+     "fn": "user-decision-surface#updateUserDecisionFromCli",
+     "args": [
+      {
+       "root": "<root>",
+       "action": "withdrawn",
+       "options": {
+        "answer": "sample-answer",
+        "follows": "sample-follows",
+        "note": "sample-note",
+        "question": "sample-question",
+        "reason": "sample-reason",
+        "request": "sample-request",
+        "together": "sample-together"
+       }
       }
      ]
     }

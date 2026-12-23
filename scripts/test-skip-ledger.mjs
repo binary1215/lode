@@ -2,9 +2,9 @@
 //
 // The default export is a node:test reporter. The runner adds it next to the
 // TAP reporter, so the TAP stream on stdout is unchanged, and this reporter
-// writes one JSON line per skipped, todo, timed-out or parent-cancelled test
-// to its own destination file. The runner then checks those records against
-// test/fixtures/skip-ledger.json:
+// writes one JSON line per skipped, todo, timed-out or parent-cancelled test,
+// and per test that left the environment changed, to its own destination file.
+// The runner then checks the skip records against test/fixtures/skip-ledger.json:
 //
 //   R1  every skip carries a reason (no bare t.skip(), test.skip() or { skip: true });
 //   R2  every reason starts with "<class>: " for a class the ledger declares;
@@ -61,6 +61,9 @@ export default async function* skipLedgerReporter(source) {
       yield JSON.stringify({ kind: "timeout", file, test, message: `${error.message}: ${error.cause?.message ?? error.cause}` }) + "\n";
     } else if (error?.failureType === "cancelledByParent") {
       yield JSON.stringify({ kind: "cancelled", file, test }) + "\n";
+    } else if (error?.cause?.code === "TEST_ENVIRONMENT_CHANGED") {
+      // Thrown by scripts/test-environment-guard.mjs.
+      yield JSON.stringify({ kind: "environment", file, test, message: error.cause.message }) + "\n";
     }
   }
 }
