@@ -205,6 +205,19 @@ test("each kind of record is accepted only from the Sessions it belongs to", (t)
     () => p.raise({ question: "And again?", supersedes: closed.requestId }),
     refused("USER_DECISION_ALREADY_REPLACED", new RegExp(`${next.requestId}. Continue there; once that one is closed`)),
   );
+  // Two requests can replace one after an import; here the first is out of the way for a moment.
+  fs.renameSync(p.folder(next), path.join(p.root, "aside"));
+  const second = p.raise({ question: "Again, differently?", supersedes: closed.requestId }).request;
+  fs.renameSync(path.join(p.root, "aside"), p.folder(next));
+  assert.throws(
+    () => p.raise({ question: "And again?", supersedes: closed.requestId }),
+    (error) => {
+      assert.equal(error.code, "USER_DECISION_ALREADY_REPLACED");
+      for (const { requestId } of [next, second]) assert(error.message.includes(requestId));
+      assert.match(error.message, /Continue there; once they are closed, supersede one of them instead\.$/);
+      return true;
+    },
+  );
   // No refusal of a recorder names a Session.
   assert.throws(
     () => p.revise(p.other, p.one(own.requestId), "answered", words),

@@ -133,7 +133,8 @@ const orderKey = (chain) => `${new Date(chain.request.recordedAt).toISOString()}
 // unless `includeClosed` is set. `readTodos` is true, false, or a function that
 // says for which requests the to-dos are read. With `todoRecordLimit`, a to-do of a
 // Session that has more work records and that the record index does not cover comes
-// back as "not-read", without reading any of them.
+// back as "not-read", without reading any of them. That option is for the start
+// context alone: lists and pages know no such state, so they never pass it.
 export function readUserDecisionRequests({
   root = ".",
   requestId = null,
@@ -273,7 +274,9 @@ export function raiseUserDecisionRequest({ root = ".", input, conversation = nul
       const old = storedRequest(store, content.supersedes, "The superseded request");
       if (old.replacedBy.length)
         fail(
-          `The request ${old.requestId} was already replaced by ${replacement(old)}. Continue there; once that one is closed, supersede it instead.`,
+          `The request ${old.requestId} was already replaced by ${replacement(old)}. Continue there; once ${
+            old.replacedBy.length > 1 ? "they are closed, supersede one of them" : "that one is closed, supersede it"
+          } instead.`,
           "USER_DECISION_ALREADY_REPLACED",
         );
       if (["open", "presented"].includes(old.state))
