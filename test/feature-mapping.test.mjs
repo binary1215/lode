@@ -352,6 +352,31 @@ test("fails closed on stale, misdirected, duplicate, and retired lexical mapping
   assert.throws(() => verifyFeatureMappingCandidateSet(retired, retired.projectId), { code: "INVALID_FEATURE_MAPPING_CANDIDATE_SET" });
 });
 
+test("a proposal for another basis is refused also when the Project has no Feature or Capability", async (t) => {
+  const empty = { schemaVersion: 1, featureGroups: [], capabilities: [], features: [], requirements: [], constraints: [], decisions: [] };
+  for (const model of [productDocument(), empty]) {
+    const { root, layout } = initializedProject();
+    t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+    fs.writeFileSync(path.join(root, layout.directory, "context", "product-model.json"), `${JSON.stringify(model, null, 2)}\n`);
+    assert.equal((await startFeatureMapping({ root })).status, "awaiting_feature_mapping_evidence");
+    const { snapshot } = await inspectWorldModel({ root });
+    const valid = {
+      schemaVersion: 1,
+      sourceSnapshotId: snapshot.temporalProvenanceGraph.sourceSnapshotId,
+      productModelId: snapshot.productModel.productModelId,
+      candidates: [{ relationshipType: "IMPLEMENTS", sourceNodeId: "file:none", productNodeId: "feature:none", explanation: "x", confidence: 0.5 }],
+    };
+    for (const wrong of [{ sourceSnapshotId: `source-snapshot-${"0".repeat(24)}` }, { productModelId: `product-model-${"0".repeat(24)}` }])
+      await assert.rejects(() => startFeatureMapping({ root, semanticProposal: { ...valid, ...wrong } }), { code: "FEATURE_MAPPING_PROPOSAL_DRIFT" });
+    await assert.rejects(() => startFeatureMapping({ root, semanticProposal: { ...valid, candidates: [] } }), { code: "INVALID_FEATURE_MAPPING_PROPOSAL" });
+    if (model === empty) {
+      const started = await startFeatureMapping({ root, semanticProposal: valid });
+      assert.equal(started.status, "awaiting_feature_mapping_evidence");
+      assert.match(started.candidateSet.unknowns[0].statement, /No authoritative Feature or Capability exists/);
+    }
+  }
+});
+
 test("keeps HEAD-proposed Feature mappings non-authoritative until explicit review creates separate reviewed relationships", async (t) => {
   const { root, layout } = initializedProject();
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));

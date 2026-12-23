@@ -295,6 +295,18 @@ function candidatesFromSemanticProposal(proposal, worldModel, storage) {
   const productNodes = graph.nodes.filter((node) => ["Feature", "Capability"].includes(node.kind));
   const evidenceById = new Map();
 
+  // Checked before anything else, so that a proposal made for another basis is
+  // refused whether or not this Project has something to map.
+  if (proposal != null) {
+    assertRecordFields(proposal, ["schemaVersion", "sourceSnapshotId", "productModelId", "candidates"], "Feature mapping semantic proposal");
+    if (proposal.schemaVersion !== 1) fail("Feature mapping semantic proposal schemaVersion must be 1.", "INVALID_FEATURE_MAPPING_PROPOSAL");
+    if (requiredText(proposal.sourceSnapshotId, "Feature mapping proposal sourceSnapshotId") !== graph.sourceSnapshotId)
+      fail("Feature mapping proposal is bound to a stale SourceSnapshot.", "FEATURE_MAPPING_PROPOSAL_DRIFT");
+    if (requiredText(proposal.productModelId, "Feature mapping proposal productModelId") !== worldModel.productModel.productModelId)
+      fail("Feature mapping proposal is bound to stale Product Canon.", "FEATURE_MAPPING_PROPOSAL_DRIFT");
+    if (!Array.isArray(proposal.candidates) || !proposal.candidates.length || proposal.candidates.length > MAX_CANDIDATES)
+      fail(`Feature mapping proposal must contain 1 through ${MAX_CANDIDATES} candidates.`, "INVALID_FEATURE_MAPPING_PROPOSAL");
+  }
   if (!productNodes.length) {
     return {
       candidates: [],
@@ -321,14 +333,6 @@ function candidatesFromSemanticProposal(proposal, worldModel, storage) {
       ],
     };
   }
-  assertRecordFields(proposal, ["schemaVersion", "sourceSnapshotId", "productModelId", "candidates"], "Feature mapping semantic proposal");
-  if (proposal.schemaVersion !== 1) fail("Feature mapping semantic proposal schemaVersion must be 1.", "INVALID_FEATURE_MAPPING_PROPOSAL");
-  if (requiredText(proposal.sourceSnapshotId, "Feature mapping proposal sourceSnapshotId") !== graph.sourceSnapshotId)
-    fail("Feature mapping proposal is bound to a stale SourceSnapshot.", "FEATURE_MAPPING_PROPOSAL_DRIFT");
-  if (requiredText(proposal.productModelId, "Feature mapping proposal productModelId") !== worldModel.productModel.productModelId)
-    fail("Feature mapping proposal is bound to stale Product Canon.", "FEATURE_MAPPING_PROPOSAL_DRIFT");
-  if (!Array.isArray(proposal.candidates) || !proposal.candidates.length || proposal.candidates.length > MAX_CANDIDATES)
-    fail(`Feature mapping proposal must contain 1 through ${MAX_CANDIDATES} candidates.`, "INVALID_FEATURE_MAPPING_PROPOSAL");
 
   const candidates = proposal.candidates.map((item, index) => {
     assertRecordFields(item, ["relationshipType", "sourceNodeId", "productNodeId", "explanation", "confidence"], `Feature mapping proposal candidate ${index}`);
