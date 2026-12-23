@@ -322,7 +322,13 @@ export function readSessionWorkNavigationHints(owner, regularFileIds, context = 
           })
           .map((row) => [sessionWorkPath(row.path).evidenceId, row]),
       );
-    if (context) context.todoHints = selectedRows(todoNavigationRows(index));
+    if (context) {
+      const todoRows = todoNavigationRows(index);
+      context.todoHints = selectedRows(todoRows);
+      // For a reader that takes a missing row as "names no to-do".
+      context.todoRowsComplete = todoRows.size === index.sessionTodoNavigation?.rows?.length;
+      context.recordBytes = new Map(index.entries.map((entry) => [entry.path, entry.bytes]));
+    }
     return selectedRows(navigationRows(index));
   } catch {
     return new Map();
