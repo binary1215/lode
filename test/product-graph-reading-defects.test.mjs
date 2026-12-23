@@ -523,3 +523,11 @@ test("reading types beside strings, templates and regular expressions takes time
       assert.ok(spent < 8000, `${name}: ${spent.toFixed(0)} ms`);
     }
 });
+
+test("a type that holds a template in a template is read to its end", () => {
+  const type = "`${Uppercase<`${A}`>}-x`";
+  assert.deepEqual(symbols(lines(`export function f(x: string): ${type} {`, "  return g(x);", "}")), ["f 1-3"]);
+  assert.deepEqual(symbols(lines(`export const f = (x: string): ${type} => g(x);`)), ["f 1-1"]);
+  assert.deepEqual(symbols(lines("class C {", `  a: ${type}`, `  f: ${type} = () => 1;`, "}")), ["C 1-4", "C.f 3-3"]);
+  assert.deepEqual(symbols(lines("export function f(x: string): `${A}-${B}` {", "  return g(x);", "}")), ["f 1-3"]);
+});

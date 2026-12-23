@@ -508,7 +508,8 @@ function codeAfter(masked, text, index) {
 
 // The comment or string that starts at index of the text (its first character):
 // { string, end }, end just after it, or null for anything else. As in the
-// shared lexer, a string in ' or " ends at its line.
+// shared lexer, a string in ' or " ends at its line, and a template runs over
+// the ${...} in it, with whatever strings and templates those hold.
 function blankedToken(text, index) {
   const until = (mark, from) => {
     const end = text.indexOf(mark, from);
@@ -517,10 +518,41 @@ function blankedToken(text, index) {
   if (text.startsWith("//", index)) return { string: false, end: until("\n", index) };
   if (text.startsWith("/*", index)) return { string: false, end: Math.min(text.length, until("*/", index + 2) + 2) };
   const quote = text[index];
-  if (quote !== "'" && quote !== '"' && quote !== "`") return null;
+  if (quote === "`") return { string: true, end: templateEnd(text, index) };
+  if (quote !== "'" && quote !== '"') return null;
   let end = index + 1;
-  while (end < text.length && text[end] !== quote && (quote === "`" || text[end] !== "\n")) end += text[end] === "\\" ? 2 : 1;
+  while (end < text.length && text[end] !== quote && text[end] !== "\n") end += text[end] === "\\" ? 2 : 1;
   return { string: true, end: Math.min(text.length, text[end] === "\n" ? end : end + 1) };
+}
+
+// Just after the template literal that starts at index of the text.
+function templateEnd(text, index) {
+  // What is open around index: "`" for a template, a number for a ${...} (the
+  // count of braces open in it).
+  const open = ["`"];
+  for (index += 1; index < text.length; index += 1) {
+    const inside = open.length - 1;
+    const character = text[index];
+    if (open[inside] === "`") {
+      if (character === "\\") index += 1;
+      else if (character === "`") {
+        open.pop();
+        if (!open.length) return index + 1;
+      } else if (character === "$" && text[index + 1] === "{") {
+        open.push(0);
+        index += 1;
+      }
+    } else if (character === "`") open.push("`");
+    else if (character === "{") open[inside] += 1;
+    else if (character === "}") {
+      if (open[inside] === 0) open.pop();
+      else open[inside] -= 1;
+    } else {
+      const token = blankedToken(text, index);
+      if (token) index = token.end - 1;
+    }
+  }
+  return text.length;
 }
 
 // The header after a function's name (index just after the name):
