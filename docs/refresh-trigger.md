@@ -147,7 +147,7 @@ The event-ingestion command accepts only `sourceKind`, `events`, and optional `m
 
 ## Read-only MCP
 
-MCP exposes only verification:
+For triggers, MCP exposes only verification:
 
 - `lode_projection` (`refresh_trigger_status`);
 - `lode_projection` (`refresh_trigger_delivery`).

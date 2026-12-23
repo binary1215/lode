@@ -18,8 +18,8 @@ import { resolveRuntimeOperationalStateRoot } from "./runtime-execution-lease.mj
 // unless it is set otherwise; Claude Code and OpenCode allow hours.
 export const WORLD_REFRESH_WAIT_MS = 45_000;
 
-// The most characters an answer with a receipt holds, here and in the status. A receipt
-// names every changed path; one that does not fit is left out whole, never cut.
+// The most characters an answer holds with its receipt complete, here and in the status.
+// A receipt names every changed path; past this the answer gives their counts instead.
 export const WORLD_REFRESH_ANSWER_CHARACTERS = 64 * 1024;
 
 const ENTRY = fileURLToPath(import.meta.url);
@@ -74,6 +74,14 @@ const endedAs = {
 // A lock whose process is gone is what an interrupted run leaves, whoever started it;
 // one that got as far as its receipt is told by the receipt.
 function lastRun(project, writer) {
+  if (writer.otherComputer)
+    return {
+      status: "held-by-another-computer",
+      startedAt: writer.owner.startedAt,
+      outcome: null,
+      summary:
+        "Another computer holds the lock for refreshing this World. Whether its refresh still runs cannot be seen from here, and until it lets go a refresh here is refused.",
+    };
   if (writer.ownerEnded && !changedAfter(project, writer.owner.startedAt, ["refresh/current.json"]))
     return {
       status: "ended-without-receipt",
@@ -161,21 +169,23 @@ const nextStep = {
   rebuilt: "The World was built again and is current. A rebuild writes no refresh receipt.",
 };
 
-function boundedAnswer(answer) {
+// Only the paths are left out: what the receipt says about running work stays in sight.
+export function boundedRefreshAnswer(answer) {
   if (!answer.receipt || JSON.stringify(answer).length <= WORLD_REFRESH_ANSWER_CHARACTERS) return answer;
-  const { refreshReceiptId, observedChanges } = answer.receipt,
-    action = `Read it with ${publicHintText("lode_incremental_refresh_receipt")}, receipt ${refreshReceiptId}.`;
+  const { observedChanges, ...receipt } = answer.receipt,
+    { refreshReceiptId } = receipt,
+    action = `Read them with ${publicHintText("lode_incremental_refresh_receipt")}, receipt ${refreshReceiptId}.`;
   return {
     ...answer,
-    receipt: null,
+    receipt,
     receiptCoverage: {
-      included: false,
+      leftOut: "observedChanges",
       refreshReceiptId,
       totalCharacters: JSON.stringify(answer.receipt).length,
       changedPaths: Object.fromEntries(["added", "changed", "removed"].map((kind) => [kind, observedChanges[kind].length])),
       action,
     },
-    ...(answer.nextStep ? { nextStep: `${answer.nextStep} The receipt names too many paths for this answer. ${action}` } : {}),
+    ...(answer.nextStep ? { nextStep: `${answer.nextStep} The changed paths are too many for this answer. ${action}` } : {}),
   };
 }
 
@@ -229,7 +239,7 @@ export async function startWorldRefresh({ root = ".", waitMs = WORLD_REFRESH_WAI
     const { code, message } = reply.error;
     throw Object.assign(new Error(code === "REFRESH_WRITER_BUSY" ? `${message} ${statusHint()} says whether it is still running.` : message), { code });
   }
-  return boundedAnswer({ ...reply.result, startedAt, nextStep: nextStep[reply.result.status] });
+  return boundedRefreshAnswer({ ...reply.result, startedAt, nextStep: nextStep[reply.result.status] });
 }
 
 // The state of the refresh: running, what the last run left, and otherwise what the
@@ -250,7 +260,7 @@ export async function inspectWorldRefresh({ root = "." } = {}) {
     { inspectIncrementalRefresh } = await import("../world/incremental-refresh.mjs");
   let answer, failure;
   try {
-    answer = boundedAnswer({ ...(await inspectIncrementalRefresh({ root: project.projectRoot })), ...(run ? { lastRun: run } : {}) });
+    answer = boundedRefreshAnswer({ ...(await inspectIncrementalRefresh({ root: project.projectRoot })), ...(run ? { lastRun: run } : {}) });
   } catch (error) {
     if (run && ABSENT.has(error.code)) answer = { status: "not-built", reasonCode: error.code, lastRun: run };
     else failure = error;

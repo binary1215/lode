@@ -177,12 +177,12 @@ A refresh can take minutes in a large repository, so it runs in a process of its
 
 | Status | Meaning |
 | --- | --- |
-| `refreshed` | Something had changed and the World is current now. The receipt is in the answer, unless it is too long (see below the table). |
+| `refreshed` | Something had changed and the World is current now. The receipt is in the answer; a very long list of paths is left out (see below the table). |
 | `unchanged` | Nothing had changed. The receipt is in the answer. |
 | `rebuilt` | There was no World and it was built. |
 | `running` | The work is not done. The conversation can go on; ask `lode_projection` (`incremental_refresh_status`) later how it ended. |
 
-A receipt names every changed path. When the answer would be longer than 64 Ki characters (65,536), it leaves the receipt out: `receipt` is `null`, and `receiptCoverage` gives the receipt's id and how many paths were added, changed and removed. Read the whole receipt with `lode_projection` (`incremental_refresh_receipt`) or `world-refresh-read`. The status is shortened in the same way. The refresh itself is complete, and the stored receipt is whole.
+A receipt names every changed path. When the answer would be longer than 64 Ki characters (65,536), it leaves out only those paths: `receipt` then has no `observedChanges`, and `receiptCoverage` says how many paths were added, changed and removed. Everything else stays, such as `executionDrift`, which says whether running work or a waiting review needs attention. Read the paths with `lode_projection` (`incremental_refresh_receipt`) or `world-refresh-read`. The status is shortened in the same way. The refresh itself is complete, and the stored receipt is whole.
 
 The same status operation, and `world-refresh-status` on the command line, tell three situations apart:
 
@@ -190,9 +190,11 @@ The same status operation, and `world-refresh-status` on the command line, tell 
 - a stored receipt with `lastRun` `finished` or `failed`: how the last refresh started from a conversation ended. It is left out once a later refresh or build has replaced it.
 - `lastRun` `ended-without-receipt`: the process ended before the work was done. Nothing needs repair; start the refresh again.
 
-`lastRun` is known only on the computer where the refresh ran. On another computer the status cannot tell a refresh that failed or ended without a receipt from one that was never started. `finished` and `failed` are kept in Lode's local state folder, outside the Project, and are lost when that folder is cleared; an interrupted refresh is still told afterwards, by the lock it left in the Project. The World and the stored receipts are not affected.
+In a Project folder that several computers share, or that was copied during a refresh, `lastRun` can also be `held-by-another-computer`: the lock was taken on another computer. Whether that refresh still runs cannot be seen, and a refresh here is refused with `REFRESH_WRITER_BUSY` as long as the lock is there.
 
-On Windows the refresh ends when the server of the conversation ends, for example when the application is closed. On Linux and macOS it goes on, unless the application ends every process the server started. An interrupted refresh leaves what an interrupted command leaves, and the next one takes over its lock.
+How a refresh ended is known only on the computer where it ran. On another computer a refresh that failed looks like one that was never started, and an interrupted one shows only its lock, if the folder has it. `finished` and `failed` are kept in Lode's local state folder, outside the Project, and are lost when that folder is cleared; an interrupted refresh is still told afterwards, by the lock it left in the Project. The World and the stored receipts are not affected.
+
+On Windows the refresh ends when the server of the conversation ends, for example when the application is closed. On Linux and macOS it goes on, unless the application ends every process the server started. An interrupted refresh leaves what an interrupted command leaves, and the next one on the same computer takes over its lock.
 
 Project status names a refresh only for a Project whose Product onboarding is ready. In other Projects it says nothing about a missing or outdated World; the refresh works there all the same.
 

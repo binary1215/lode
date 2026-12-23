@@ -149,7 +149,7 @@ node scripts/lode.mjs world-refresh-trigger-read <project> --delivery refresh-tr
 
 ## 읽기 전용 MCP
 
-MCP는 검증 기능만 노출합니다.
+트리거에 대해 MCP는 검증 기능만 노출합니다.
 
 - `lode_projection` (`refresh_trigger_status`);
 - `lode_projection` (`refresh_trigger_delivery`).
