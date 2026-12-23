@@ -15,6 +15,12 @@ Start with the affected tests; retain meaningful case names, failure assertions,
 skip reasons and per-test temporary roots. Shared helpers must create fresh
 mutable state per call. Do not replace process ownership tests with mocks.
 
+The suite runs in one process. A test that leaves a `LODE_AGENT_*` or
+`HEAD_AGENT_*` variable changed fails, so put it back in `t.after`. Declare a
+test for one operating system with `{ skip: condition && "other-os: reason" }`
+and add its name to `test/fixtures/skip-ledger.json` for every system that skips
+it; `node --test test/npm-test-entrypoint.test.mjs` checks that on any system.
+
 The existing complete JavaScript regression and documentation checks are:
 
 ```text

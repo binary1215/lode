@@ -14,6 +14,12 @@ package.json에 명시된 Node.js 24 이상과 native supervisor를 빌드할 Go
 공용 helper도 호출마다 새로운 가변 상태를 만들어야 합니다.
 프로세스 소유 검증을 mock으로 대체하지 마세요.
 
+스위트는 한 프로세스에서 실행됩니다. `LODE_AGENT_*`나 `HEAD_AGENT_*` 변수를
+바꿔 놓고 끝나는 테스트는 실패하므로 `t.after`에서 되돌리세요. 한 운영체제 전용
+테스트는 `{ skip: condition && "other-os: reason" }`로 선언하고, 그 테스트를
+건너뛰는 운영체제마다 `test/fixtures/skip-ledger.json`에 이름을 넣으세요.
+`node --test test/npm-test-entrypoint.test.mjs`가 어느 운영체제에서든 이를 확인합니다.
+
 기존 전체 JavaScript 회귀 검사와 문서 검증 명령은 다음과 같습니다.
 
 ```text
