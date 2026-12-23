@@ -5,6 +5,7 @@ import test from "node:test";
 import os from "node:os";
 import crypto from "node:crypto";
 import { spawnSync } from "node:child_process";
+import { INCLUDE_ENTRIES } from "../scripts/lib/distribution/distribution-lifecycle.mjs";
 import { checkSkips, classify, readLedger, runsInCi } from "../scripts/test-skip-ledger.mjs";
 
 const root = path.resolve(import.meta.dirname, "..");
@@ -102,6 +103,21 @@ test("the workflow still reports every status check that main requires", () => {
       "No pull request can merge without them. Change the rule on GitHub before the job name; this test reads only files and cannot see the rule. " +
       `Reported: ${reported.join("; ")}`,
   );
+});
+
+test("a push to main that changes a packaged file or code the workflow runs starts the workflow", () => {
+  const workflow = fs.readFileSync(path.join(root, ".github", "workflows", "go-worker-build-release.yml"), "utf8").replaceAll("\r\n", "\n");
+  const listed = /^ {2}push:\n[\s\S]*?^ {4}paths:\n((?: {6}- "[^"]+"\n)+)/m.exec(workflow);
+  assert.ok(listed, "the push trigger lists its paths");
+  const patterns = [...listed[1].matchAll(/- "([^"]+)"/g)].map(([, pattern]) => pattern);
+  // Only the two forms the list uses: "folder/**" and one "*" inside a file name.
+  const covers = (pattern, file) =>
+    pattern.endsWith("/**") ? file.startsWith(pattern.slice(0, -2)) : new RegExp(`^${pattern.split("*").map(RegExp.escape).join("[^/]*")}$`).test(file);
+  const executed = [...workflow.matchAll(/\bnode (?:--test )?((?:[\w.-]+\/)+[\w.-]+\.mjs)/g)].map(([, file]) => file.replace(/^(?:\.\.\/)+/, ""));
+  assert.ok(executed.includes("legacy/marketplace-ownership/verify.mjs"), "the workflow's own scripts are read");
+  const needed = [...INCLUDE_ENTRIES.map((entry) => (fs.statSync(path.join(root, entry)).isDirectory() ? `${entry}/file` : entry)), ...executed];
+  const uncovered = [...new Set(needed.filter((file) => !patterns.some((pattern) => covers(pattern, file))))];
+  assert.deepEqual(uncovered, [], "add these to on.push.paths");
 });
 
 test("every workflow job has a time limit and the host jobs run the Go tests before the JavaScript suite", () => {

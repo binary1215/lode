@@ -10,7 +10,7 @@ import { historicalArtifactServerName } from "../../../compat/head/artifact-comp
 import { renamePath } from "../core/fs-atomic.mjs";
 
 const DISTRIBUTION_PROTOCOL = "0.1.0";
-const INCLUDE_ENTRIES = [
+export const INCLUDE_ENTRIES = [
   ".codex-plugin",
   ".mcp.json",
   "LICENSE",
