@@ -174,6 +174,15 @@ keep the state the other records show, with a note that it may be older. A page 
 whole and counted, never shortened. Identities and digests are in the 근거
 document only.
 
+For now the page is published to Obsidian targets only. A Notion publication gets
+neither the page nor the link to it, and its result says so in one sentence; its
+other pages stay as they are. The questions can also be seen in the Graph Explorer.
+The reason: a Notion update finds its old text by exact match, and this page puts a
+backslash before many ordinary signs, such as a leading dash or a dollar sign, so
+that text shows as it was typed. Nobody has yet checked whether Notion gives such
+text back unchanged. If it does not, publications there would stop, and the page
+would be taken for one a person edited.
+
 ### Notion
 
 Notion gets the same tree as pages under the configured parent: product, group,

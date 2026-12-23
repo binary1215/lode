@@ -195,6 +195,11 @@ export function projectDocumentStatus({ root, sessionId, targetIds } = {}) {
       }),
   };
 }
+// The page of questions goes to Obsidian targets only. A Notion update finds its old
+// text by exact match, the page escapes many ordinary signs, and nobody has yet seen
+// how Notion gives such text back; if it differs, publications there would stop.
+const QUESTIONS_NOT_ON_NOTION =
+  "Questions for the user are shown in Obsidian targets and in the Graph Explorer for now; this Notion publication has no page for them.";
 async function destination(target, supplied) {
   const identity = documentDestinationIdentity(target);
   if (supplied?.[target.id]) return { adapter: supplied[target.id], identity };
@@ -296,13 +301,15 @@ export async function publishProjectDocuments({ root, sessionId, projectionId, t
           throw error;
         };
         const basis = await check().catch(endIfStale);
-        const records = recordsInput(basis);
+        const records = recordsInput(basis),
+          questions = adapter.kind === "notion" ? null : (basis.questions ?? null),
+          notice = basis.questions && !questions ? { notice: QUESTIONS_NOT_ON_NOTION } : {};
         tree.setExtras({
           narratives: new Map(basis.nodes.filter((node) => node.narrative).map((node) => [node.kind + "/" + node.key, node.narrative])),
           records: records.works.length || records.readings.length ? records : null,
-          questions: basis.questions ?? null,
+          questions,
         });
-        const steps = tree.projectSteps({ records: records.works.length || records.readings.length, questions: basis.questions });
+        const steps = tree.projectSteps({ records: records.works.length || records.readings.length, questions });
         let state = store.read("progress", key + ".json");
         if (state?.projectionId !== projectionId) state = { projectionId, phase: "write", cursor: 0, personEdited: [] };
         const saveState = () => store.write(["progress", key + ".json"], state, true);
@@ -357,9 +364,9 @@ export async function publishProjectDocuments({ root, sessionId, projectionId, t
           store.write(["current", key + ".json"], receipt, true);
           state = { ...state, phase: "complete" };
           saveState();
-          return { status: "current", ...receipt, ...(state.personEdited.length ? { personEdited: state.personEdited } : {}) };
+          return { status: "current", ...receipt, ...notice, ...(state.personEdited.length ? { personEdited: state.personEdited } : {}) };
         }
-        if (state.phase === "complete") return { status: "current", ...store.read("current", key + ".json") };
+        if (state.phase === "complete") return { status: "current", ...store.read("current", key + ".json"), ...notice };
         return {
           status: "continuation-required",
           projectionId,
