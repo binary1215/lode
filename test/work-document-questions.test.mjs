@@ -357,6 +357,8 @@ test("every to-do on the page comes from one reading, in whatever order the ques
     last = f.save({ todos: [todo("todo-a", { task: "Do it now", prior })] });
   f.save({ todos: [todo("todo-b")] });
   f.raise({ question: "First?", waitingWork: [{ todoId: "todo-b" }] });
+  // Two questions of one instant would be ordered by their ids, which differ in every run.
+  f.at("2026-12-20T10:00:00Z");
   f.raise({ question: "Second?", waitingWork: [{ todoId: "todo-b" }, { todoId: "todo-a" }] });
   // The record that holds the current to-do is damaged, and the record index cannot tell.
   const bytes = fs.readFileSync(last.file),
