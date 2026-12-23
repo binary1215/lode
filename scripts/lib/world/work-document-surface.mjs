@@ -52,7 +52,13 @@ const target = object(
       type: "boolean",
       description: "Explicit optional Project documentation publication scope; existing task-only connections stay task-only.",
     },
-    todoIds: { type: "array", maxItems: 32, items: todoId },
+    todoIds: {
+      type: "array",
+      maxItems: 32,
+      items: todoId,
+      description:
+        "Tasks whose results are published automatically. With projectDocuments an empty list means every saved work record, and a list means only records whose tasks are all in it; without projectDocuments an empty list publishes nothing automatically.",
+    },
   },
   ["id", "kind", "automatic", "todoIds"],
 );

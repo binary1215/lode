@@ -24,6 +24,10 @@ const rich = (selection) =>
   selection && (selection.evidenceIds.length > 1 || ["related", "diffs", "excerpts", "graphAnchors"].some((key) => selection[key]?.length));
 const exact = (a, b) => a?.evidenceId === b?.evidenceId && a?.evidenceDigest === b?.evidenceDigest;
 
+// An automatic Project connection publishes every record while its task list is
+// empty; a list limits it to records whose tasks were all chosen.
+const inProjectScope = (target, todos) => !target.todoIds.length || (todos.length > 0 && todos.every((todo) => target.todoIds.includes(todo.todoId)));
+
 // Preserve the synchronous create-only P3 writer. Only public async composition
 // attaches optional effects, after that original has been saved successfully.
 export async function recordSessionWorkAndProjectDocuments({ root, input, documentSelection, documentSelectionError, adapters } = {}) {
@@ -116,7 +120,9 @@ export async function recordSessionWorkAndProjectDocuments({ root, input, docume
   let store, projectTargets;
   try {
     store = workDocumentStore({ root, sessionId: record.sessionId });
-    projectTargets = (store.read("configuration.json")?.targets || []).filter((target) => target.automatic && target.projectDocuments === true);
+    projectTargets = (store.read("configuration.json")?.targets || []).filter(
+      (target) => target.automatic && target.projectDocuments === true && inProjectScope(target, record.content.todos || []),
+    );
   } catch (error) {
     return {
       ...result,

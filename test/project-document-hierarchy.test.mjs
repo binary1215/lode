@@ -505,6 +505,63 @@ test("automatic publication files a saved analysis under its feature without a T
   assert.match(text, /## 이 기능의 결과\n\n- \[/, "the results list survives whole-document updates");
 });
 
+test("an automatic Project connection publishes only the chosen tasks, and everything when none is chosen", async (t) => {
+  const run = async (todoIds, tasks) => {
+    const f = fixture(t);
+    configureWorkDocuments({
+      root: f.root,
+      sessionId: f.a,
+      targets: [{ id: "docs", kind: "obsidian", vaultRoot: f.vault, automatic: true, todoIds, projectDocuments: true }],
+    });
+    const saved = await withSessionRoute(f.root, f.a, () =>
+      recordSessionWorkAndProjectDocuments({
+        root: f.root,
+        input: {
+          summary: "Saved result",
+          ...(tasks.length
+            ? {
+                todos: tasks.map((todoId) => ({
+                  todoId,
+                  task: "Work on " + todoId,
+                  origin: "user-directed",
+                  status: "partial",
+                  progress: "Halfway",
+                  nextAction: "Finish it",
+                })),
+              }
+            : {}),
+        },
+      }),
+    );
+    assert.equal(saved.status, "session_work_evidence_recorded", "the record is saved whatever is published");
+    return { projection: saved.documentProjection, files: vaultFiles(f.vault).length };
+  };
+  const outside = [
+    [["todo-b"], "outside-automatic-scope"],
+    [["todo-a", "todo-b"], "manual-exact-document-available"],
+    [[], "manual-exact-document-available"],
+  ];
+  for (const [tasks, status] of outside) {
+    const { projection, files } = await run(["todo-a"], tasks);
+    assert.equal(projection.status, status, tasks.join());
+    assert.equal(projection.projectDocuments, undefined);
+    assert.equal(files, 0, "nothing is written for work that was not chosen");
+  }
+  const inside = [
+    [["todo-a"], ["todo-a"]],
+    [
+      ["todo-a", "todo-b"],
+      ["todo-a", "todo-b"],
+    ],
+    [[], ["todo-b"]],
+  ];
+  for (const [chosen, tasks] of inside) {
+    const { projection, files } = await run(chosen, tasks);
+    assert.equal(projection.projectDocuments?.resultDocuments.status, "published", JSON.stringify([chosen, tasks, projection]));
+    assert.ok(files > 0);
+  }
+});
+
 test("damaged optional publication configuration cannot hide or fail an already saved P3 result", async (t) => {
   const f = fixture(t);
   connect(f);

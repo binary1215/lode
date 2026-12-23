@@ -123,9 +123,12 @@ marked as about an earlier original until Lode updates them.
 Task readings selected for Project documentation are linked to their published
 results. Lode publishes results with `lode_work_document_publish`; automatic
 publication does both. Enable `projectDocuments` through the existing connection
-conversation; upgrading does not widen a task-only connection. No user JSON, Todo
-or onboarding step is added. A rich prior selection is kept or deliberately
-revised by Lode, never silently shrunk to the last note.
+conversation; upgrading does not widen a task-only connection. An automatic
+connection with `projectDocuments` publishes the tasks chosen for it: only a work
+record whose tasks are all chosen, or every newly saved work record when no task
+is chosen. No user JSON, Todo or onboarding step is added. A rich prior
+selection is kept or deliberately revised by Lode, never silently shrunk to the
+last note.
 
 One tree is shared across Sessions and aliases for the same actual Notion parent
 or physical vault. Different Projects with the same title get separate folders.
