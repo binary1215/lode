@@ -19,11 +19,25 @@ export const COMPACT_SCOPE =
   "Read-only, non-atomic. Current common/selected P2 apply; history/P3 grant no effects. IDs/digests select originals; reference freshness not inferred. Check current authority for effects.";
 const HINT_SCOPE =
   "Read-only, non-atomic. Current common/selected P2 apply; history/P3 grant no effects. Hints; inspected only. IDs/digests: originals, not freshness. Check current authority for effects.";
+const DECISION_NOTE =
+  "Recorded questions for the user: waiting for an answer, or closed while a to-do they name is still open. Counts only; no answer, permission or instruction.";
+const decisionRead = () => publicToolName("lode_tools_read") + " name:" + publicToolName("lode_user_decision_list");
+const decisionCounts = ({ of, waiting, closedWithOpenTodo, unreadable }) => ({
+  of,
+  ...(waiting ? { waiting: waiting.count } : {}),
+  ...(closedWithOpenTodo ? { closedWithOpenTodo: closedWithOpenTodo.count } : {}),
+  ...(unreadable ? { unreadable } : {}),
+  read: decisionRead(),
+});
+// The Session a start belongs to, or null when none is selected.
+export const startSessionId = (entry) =>
+  entry.workContext?.sessionId || entry.restore?.checkpoint?.sessionId || entry.projectStatus?.project?.sessionId || null;
+// decisionRequests is what decision-request-start.mjs has to say, or null.
 // reservedCharacters is room another part of the same output already owns
 // (bounded memory); no reduction or addition below ever uses it.
-export function startupProjection(entry, root, runtime = "claude", groupFitter = fitSelectedBodyGroups, { reservedCharacters = 0 } = {}) {
+export function startupProjection(entry, root, runtime = "claude", groupFitter = fitSelectedBodyGroups, { reservedCharacters = 0, decisionRequests = null } = {}) {
   const limit = MAX_CONTEXT_CHARACTERS[runtime] - reservedCharacters;
-  const logicalSessionId = entry.workContext?.sessionId || entry.restore?.checkpoint?.sessionId || entry.projectStatus?.project?.sessionId || null;
+  const logicalSessionId = startSessionId(entry);
   const views = [entry.restore?.projection, entry.projectStatus, entry].filter(Boolean);
   // Keep content and its stated diagnosis together, including an explicit null.
   // A null/absent metadata field is not itself an availability diagnosis.
@@ -92,6 +106,9 @@ export function startupProjection(entry, root, runtime = "claude", groupFitter =
     ordinaryWorkBlocked: false,
     userDecisionRequired: false,
     persisted: false,
+    // Its counts belong to the smallest envelope: a question left out would be
+    // missed without a sign, while an original left out below says so itself.
+    ...(decisionRequests ? { decisionRequests: decisionCounts(decisionRequests) } : {}),
     ...(showExecution ? { currentExecution: { status: execution.status, contentIncluded: false, source: "restore.projection.currentExecution" } } : {}),
     expansion: "",
   };
@@ -171,6 +188,10 @@ export function startupProjection(entry, root, runtime = "claude", groupFitter =
   }
   // Each optional addition is checked with its final counts and conditional
   // expansion. It can never evict a protected original that already fitted.
+  if (decisionRequests) {
+    context.decisionRequests = { ...decisionRequests, note: DECISION_NOTE, read: decisionRead() };
+    if (exceedsBound()) context.decisionRequests = decisionCounts(decisionRequests);
+  }
   if (showExecution) {
     context.scope = compactScope;
     context.currentExecution = {

@@ -59,6 +59,7 @@
     "core/errors.mjs": "core",
     "core/fs-atomic.mjs": "core",
     "core/path-safety.mjs": "core",
+    "decision-request-start.mjs": "session",
     "delivery-observation.mjs": "world",
     "discovery-index.mjs": "world",
     "dispatch-adapters.mjs": "session",

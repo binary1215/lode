@@ -558,6 +558,37 @@ none, and neither does a Project that was moved and not yet resumed.
 These rules are tested with synthetic Host events. Whether a real Host passes the
 text on to its model is a separate check.
 
+### Recorded questions at the start of a conversation
+
+When the Project holds recorded questions for the user, the start context has a
+small `decisionRequests` part. It is there only when it concerns the conversation.
+
+| The conversation | What the part says |
+| --- | --- |
+| Has a selected Session | How many questions wait there: those raised to it, and its own that were raised to no other Session. With the time of the oldest and up to three ids. |
+| Raised a question that is closed now, while a to-do named in it is still open | How many, and up to three ids, so that the result is read and the to-do continues. |
+| Has no selected Session | How many questions wait in the whole Project and the time of the oldest. No ids, and no Session is selected by it. |
+
+- It holds counts only, never a question or an answer, and names
+  `lode_user_decision_list` for reading them. It is no answer, permission or
+  instruction, and `userDecisionRequired` keeps its own meaning.
+- A to-do with two current versions counts as open. One that cannot be found or
+  read keeps no closed question here.
+- Requests that cannot be read are counted separately, and the others still show.
+- **Its place.** The bare counts belong to the smallest start context, so they stay
+  even when the current direction alone fills the limit. The time, ids and
+  explanation come after direction, purpose and checkpoint, and before to-dos and
+  work records.
+- Reading takes no lock and writes nothing. If it fails, the part is left out and
+  the conversation starts as usual. Without recorded questions, the start is exactly
+  what it was.
+- OpenCode builds its system text for every request, so the questions are read again
+  each time. Measured on one busy Windows 11 machine, that takes under 10 ms with one
+  question and about 0.7 seconds with 200.
+
+These rules are tested with synthetic Host events. Whether a real Host passes the
+text on to its model is a separate check.
+
 ### Startup context
 
 Startup includes the selected Session's current `sessionPurpose` even without a
