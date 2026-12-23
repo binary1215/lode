@@ -29,8 +29,8 @@ request is shown, so finishing one changes the view without a change to the
 request. A to-do that cannot be found is shown as not found. If a work record of its
 Session cannot be read, the view says that the state may be older or is unknown.
 Lode usually checks this through its record index. If a damaged record names none of
-the to-dos shown and its file kept its size, the index can miss the damage; reading
-the records themselves finds it.
+the to-dos shown and its file kept both its size and its modification time, the index
+misses the damage; reading the records themselves finds it.
 
 A request names the Session that raised it. It can name the coordinating Session
 it is raised to; without one, the conversation keeps the question for you itself.
