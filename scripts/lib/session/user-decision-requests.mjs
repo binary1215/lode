@@ -21,11 +21,10 @@ import {
   userDecisionLink,
 } from "../storage/user-decision-record.mjs";
 import { noteProjectGraphChange } from "../world/discovery-index.mjs";
-import { safeSessionPath } from "./session-paths.mjs";
 import { routedSessionSelection, sessionStatePath, withSessionRoute } from "./session-routing.mjs";
 import { readSessionWorkEvidenceOwner } from "./session-work-context.mjs";
-import { readSessionWorkEvidenceOriginalFile, sessionTodoDeclarations, sha, verifySessionWorkEvidenceOwner } from "./session-work-evidence-original.mjs";
-import { readSessionWorkTodos } from "./session-work-todo.mjs";
+import { verifySessionWorkEvidenceOwner } from "./session-work-evidence-original.mjs";
+import { sessionTodoReader } from "./session-work-todo.mjs";
 
 // User decision requests: recording a question that waits for the user, what
 // happened to it, and reading all of them back. The record format and its rules
@@ -60,55 +59,27 @@ function readableRequest(store, requestId, label = "The decision request") {
   return item;
 }
 
-// The current to-dos of the Sessions a request names, by the rule of
-// readSessionWorkTodos. One reading looks at each Session and each to-do once.
-// Every work record of such a Session is read: only that shows whether one of them
-// is damaged, and so the answer does not depend on the record index.
+// The current to-dos of the Sessions a request names, by sessionTodoReader. One
+// reading looks at each Session and each to-do once.
 export function waitingTodoReader(project) {
   const sessions = new Map(),
     seen = new Map();
+  const none = { task: null, todoStatus: null, open: null, mayBeOlder: false };
   const open = (sessionId) => {
-    const owner = readSessionWorkEvidenceOwner({ root: project.root, sessionId, storage: project.storage }),
-      folder = safeSessionPath(project.root, owner.workDirectory),
-      inventory = [],
-      hints = new Map();
-    let damaged = null;
-    for (const name of fs.existsSync(folder) ? fs.readdirSync(folder).sort() : []) {
-      if (!/^work-evidence-[a-f0-9]{24}\.json$/.test(name)) continue;
-      const evidenceId = name.slice(0, -5);
-      try {
-        const { record, bytes } = readSessionWorkEvidenceOriginalFile(owner, evidenceId);
-        inventory.push(evidenceId);
-        if (record.content.todos?.length)
-          hints.set(evidenceId, { rawDigest: sha(bytes), evidenceDigest: record.evidenceDigest, todoRevisions: sessionTodoDeclarations(record.content) });
-      } catch (error) {
-        damaged ??= error.code ?? "SESSION_TODO_UNAVAILABLE";
-      }
-    }
-    return { owner, inventory, hints, damaged };
-  };
-  const look = ({ todoId, sessionId }) => {
-    const answer = (status, more = {}) => ({ todoId, sessionId, status, task: null, todoStatus: null, open: null, mayBeOlder: false, ...more });
-    const unreadable = (reasonCode, reason) => answer("unreadable", { reasonCode, reason });
     try {
-      if (!sessions.has(sessionId)) sessions.set(sessionId, open(sessionId));
-      const { owner, inventory, hints, damaged } = sessions.get(sessionId),
-        { items, coverage } = readSessionWorkTodos(owner, { todoId, inventory, hints, maxRecords: 1, maxCharacters: Number.MAX_SAFE_INTEGER }),
-        failure = coverage.unavailable?.[0]?.reasonCode ?? coverage.reasonCode,
-        [todo] = items;
-      if (failure) return unreadable(failure, "A work record that names this to-do cannot be read.");
-      if (!todo) return damaged ? unreadable(damaged, "A work record of this Session cannot be read, and no other names this to-do.") : answer("not-found");
-      const mayBeOlder = Boolean(damaged);
-      if (todo.status === "conflict") return answer("conflict", { mayBeOlder, reason: "This to-do has two current versions." });
-      return answer("found", { task: todo.task, todoStatus: todo.status, open: !["completed", "cancelled"].includes(todo.status), mayBeOlder });
+      return sessionTodoReader(readSessionWorkEvidenceOwner({ root: project.root, sessionId, storage: project.storage }));
     } catch (error) {
-      if (error.code === "SESSION_NOT_FOUND") return answer("not-found");
-      return unreadable(error.code ?? "SESSION_TODO_UNAVAILABLE", error.message);
+      const answer =
+        error.code === "SESSION_NOT_FOUND"
+          ? { status: "not-found", ...none }
+          : { status: "unreadable", ...none, reasonCode: error.code ?? "SESSION_TODO_UNAVAILABLE", reason: error.message };
+      return () => answer;
     }
   };
-  return (item) => {
-    const key = `${item.sessionId}/${item.todoId}`;
-    if (!seen.has(key)) seen.set(key, look(item));
+  return ({ todoId, sessionId }) => {
+    const key = `${sessionId}/${todoId}`;
+    if (!sessions.has(sessionId)) sessions.set(sessionId, open(sessionId));
+    if (!seen.has(key)) seen.set(key, { todoId, sessionId, ...sessions.get(sessionId)(todoId) });
     return { ...seen.get(key) };
   };
 }
@@ -247,18 +218,17 @@ function written(project, requestId) {
 }
 const replacement = ({ replacedBy }) => replacedBy.map((later) => later.requestId).join(", ");
 // The same question was asked before and is settled or unusable now. Its old answer
-// must not pass for an answer to the new occasion.
+// must not pass for an answer to the new occasion. The error names the earlier
+// request in `requestId`, for a caller that shows it as the earlier occasion.
 function refuseAskedBefore(item) {
   const id = item.requestId,
     earlier = item.status === "unreadable" ? "cannot be read" : `has the state "${item.recordedState}" since ${item.stateSince}`;
-  fail(
-    `This question was asked before and is no longer open. The earlier occasion, ${id}, ${earlier}${
-      item.replacedBy.length
-        ? `, and was replaced by ${replacement(item)}. Read that one; if it is closed too, raise the question with \`supersedes\` naming it.`
-        : `. That is no answer to this occasion: raise the question with \`supersedes\` naming ${id}.`
-    } Nothing was recorded.`,
-    "USER_DECISION_ASKED_BEFORE",
-  );
+  const message = `This question was asked before and is no longer open. The earlier occasion, ${id}, ${earlier}${
+    item.replacedBy.length
+      ? `, and was replaced by ${replacement(item)}. Read that one; if it is closed too, raise the question with \`supersedes\` naming it.`
+      : `. That is no answer to this occasion: raise the question with \`supersedes\` naming ${id}.`
+  } Nothing was recorded.`;
+  throw Object.assign(new Error(message), { code: "USER_DECISION_ASKED_BEFORE", requestId: id });
 }
 const requireConversation = (value) => {
   if (value !== null && (typeof value !== "string" || !value || value.length > 512))

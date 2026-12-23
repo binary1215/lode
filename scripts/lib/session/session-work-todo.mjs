@@ -188,3 +188,45 @@ export function readSessionWorkTodos(
     };
   }
 }
+
+// The current state of single to-dos of one Session, by the rule above. Reads every
+// work record of the Session once: only that shows whether one of them is damaged,
+// and so the answer does not depend on the record index. While a record cannot be
+// read, a to-do keeps the state the others show, with `mayBeOlder`, and one that no
+// other names is "unreadable", never "not-found". Never throws.
+export function sessionTodoReader(owner) {
+  const inventory = [],
+    hints = new Map();
+  let damaged = null,
+    failed = null;
+  try {
+    const folder = safeSessionPath(owner.root, owner.workDirectory);
+    for (const name of fs.existsSync(folder) ? fs.readdirSync(folder).sort() : []) {
+      if (!/^work-evidence-[a-f0-9]{24}\.json$/.test(name)) continue;
+      const evidenceId = name.slice(0, -5);
+      try {
+        const { record, bytes } = readSessionWorkEvidenceOriginalFile(owner, evidenceId);
+        inventory.push(evidenceId);
+        if (record.content.todos?.length)
+          hints.set(evidenceId, { rawDigest: sha(bytes), evidenceDigest: record.evidenceDigest, todoRevisions: sessionTodoDeclarations(record.content) });
+      } catch (error) {
+        damaged ??= error.code ?? "SESSION_TODO_UNAVAILABLE";
+      }
+    }
+  } catch (error) {
+    failed = error;
+  }
+  const answer = (status, more = {}) => ({ status, task: null, todoStatus: null, open: null, mayBeOlder: false, ...more });
+  const unreadable = (reasonCode, reason) => answer("unreadable", { reasonCode, reason });
+  return (todoId) => {
+    if (failed) return unreadable(failed.code ?? "SESSION_TODO_UNAVAILABLE", failed.message);
+    const { items, coverage } = readSessionWorkTodos(owner, { todoId, inventory, hints, maxRecords: 1, maxCharacters: Number.MAX_SAFE_INTEGER }),
+      failure = coverage.unavailable?.[0]?.reasonCode ?? coverage.reasonCode,
+      [todo] = items,
+      mayBeOlder = Boolean(damaged);
+    if (failure) return unreadable(failure, "A work record that names this to-do cannot be read.");
+    if (!todo) return damaged ? unreadable(damaged, "A work record of this Session cannot be read, and no other names this to-do.") : answer("not-found");
+    if (todo.status === "conflict") return answer("conflict", { mayBeOlder, reason: "This to-do has two current versions." });
+    return answer("found", { task: todo.task, todoStatus: todo.status, open: !["completed", "cancelled"].includes(todo.status), mayBeOlder });
+  };
+}
