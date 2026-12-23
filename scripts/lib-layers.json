@@ -123,6 +123,7 @@
     "portable-memory.mjs": "storage",
     "portable-project-format.mjs": "storage",
     "portable-source-originals.mjs": "storage",
+    "portable-user-decisions.mjs": "storage",
     "post-refresh-projection.mjs": "world",
     "prepared-traversal-benchmark.mjs": "world",
     "process-exists.mjs": "core",
