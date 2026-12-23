@@ -172,6 +172,11 @@ CLI `resume`은 있는 Project를 재개할 뿐 아무것도 만들지 않습니
 CLI 옵션이나 도구 스키마에 없는 MCP 인자는 그 이름과, 가까운 것이 있으면 맞는
 철자를 적어 거절하고 아무것도 실행하지 않습니다.
 
+아직 저장된 것이 없는 상태에서 대화를 시작하면 Lode는 빈 맥락 대신 한 문장만 전달합니다.
+`LODE_AGENT_OPERATIONAL_STATE_ROOT`와 옛 이름 `HEAD_AGENT_OPERATIONAL_STATE_ROOT`가 서로
+다른 폴더를 가리키면 Lode는 메모리와 그 대화의 상태를 읽지 않으며, 시작할 때 그 사실과
+지울 이름을 알려 줍니다.
+
 최상위 상태는 `core_ready`, `product_evidence_required`, `product_review_required`,
 `product_ready`, `product_refresh_required`, `core_drifted` 중 하나입니다. 세부 온보딩
 상태는 `readiness.product.onboardingStatus`에 남습니다.

@@ -3,7 +3,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
 import test from "node:test";
 import { initializeProject, inspectProject } from "../scripts/lib/head-core.mjs";
@@ -24,6 +24,7 @@ import {
   projectNativeObservations,
 } from "../scripts/lib/session/native-session-observations.mjs";
 import { probeClaudeProcesses } from "../scripts/lib/session/native-session-process.mjs";
+import { withLocalMutation } from "../scripts/lib/storage/project-mutation-lock.mjs";
 import { localContinuityCommand } from "./helpers/session-continuity-process.mjs";
 import {
   captureUserPrompt,
@@ -107,6 +108,161 @@ const clearOptions = (f, id, ending = false) => ({
   event: clearEvent(f, id, ending),
   environment: f.environment,
   processObserver: async () => clearInstance(),
+});
+
+// The two files that one caller's observations are kept in.
+const observationFiles = (f) => {
+  const base = path.join(f.operational, "native-observations"),
+    directory = path.join(base, fs.readdirSync(base)[0]);
+  return { snapshot: path.join(directory, "snapshot.json"), lastSeen: path.join(directory, "last-seen.json") };
+};
+const shown = async (f) => (await projectNativeObservations({ root: f.root, caller, environment: f.environment })).observations;
+const laterThan = async (time) => {
+  while (Date.now() <= Date.parse(time)) await new Promise((resolve) => setTimeout(resolve, 2));
+};
+
+test("last seen: a repeated event moves the time and the count, adds no row and leaves the observation file as it is", async (t) => {
+  const f = fixture(t),
+    see = (id) => f.store.observe({ root: f.root, caller, observation: observed(f.root, id) });
+  await see("one");
+  await see("two");
+  const files = observationFiles(f),
+    written = fs.readFileSync(files.snapshot),
+    [one, two] = await shown(f);
+  assert.equal(one.lastSeenAt, one.receivedAt);
+  assert.equal(two.lastSeenAt, two.receivedAt);
+  assert.deepEqual([one.seenCount, two.seenCount], [1, 1]);
+  await laterThan(two.receivedAt);
+  assert.deepEqual(await see("one"), { retained: true, replay: true });
+  const [repeated, untouched, ...rest] = await shown(f);
+  assert.deepEqual(rest, []);
+  assert.ok(Date.parse(repeated.lastSeenAt) > Date.parse(two.receivedAt));
+  assert.deepEqual({ ...repeated, lastSeenAt: one.lastSeenAt }, { ...one, seenCount: 2 });
+  assert.deepEqual(untouched, two);
+  assert.deepEqual(fs.readFileSync(files.snapshot), written);
+});
+
+test("last seen: the observation file keeps exactly the version and fields that older readers require", async (t) => {
+  // A reader up to 0.3.0-beta.146 refuses the whole file for another version or
+  // one unknown field. This checks the file; it does not run an old reader. The
+  // code of 0.3.0-beta.145 was run by hand on such a file when this was added.
+  const f = fixture(t);
+  for (const id of ["one", "two", "one"]) await f.store.observe({ root: f.root, caller, observation: observed(f.root, id) });
+  const { snapshotDigest, ...body } = JSON.parse(fs.readFileSync(observationFiles(f).snapshot, "utf8"));
+  assert.equal(body.version, 1);
+  assert.deepEqual(Object.keys(body).sort(), ["kind", "omitted", "owner", "replay", "rows", "sequence", "version"]);
+  assert.equal(body.rows.length, 2);
+  for (const row of body.rows) assert.deepEqual(Object.keys(row).sort(), ["key", "observation", "receivedAt", "sequence"]);
+  assert.equal(snapshotDigest, crypto.createHash("sha256").update(JSON.stringify(body)).digest("hex"));
+});
+
+test("last seen: where the two files disagree the time is unknown and the observation stays", async (t) => {
+  const cases = {
+    "no side file": (file) => fs.unlinkSync(file),
+    "a side file that is not JSON": (file) => fs.writeFileSync(file, "{"),
+    "a side file changed by hand": (file) => fs.writeFileSync(file, fs.readFileSync(file, "utf8").replace('"lastSeenDigest":"', '"lastSeenDigest":"0')),
+    "a row without an entry": (file, write) => write((rows) => rows.slice(1)),
+    "an entry for an earlier row of the same key": (file, write) => write((rows) => rows.map((r, i) => (i ? r : { ...r, sequence: r.sequence + 7 }))),
+    "a time before the first one": (file, write) => write((rows) => rows.map((r, i) => (i ? r : { ...r, at: "2020-01-01T00:00:00.000Z" }))),
+  };
+  for (const [name, change] of Object.entries(cases)) {
+    const f = fixture(t);
+    for (const id of ["one", "two"]) await f.store.observe({ root: f.root, caller, observation: observed(f.root, id) });
+    const before = await shown(f),
+      { lastSeen } = observationFiles(f),
+      whole = !["a row", "an entry", "a time"].some((start) => name.startsWith(start));
+    change(lastSeen, (edit) => {
+      const { lastSeenDigest, ...body } = JSON.parse(fs.readFileSync(lastSeen, "utf8"));
+      body.rows = edit(body.rows);
+      fs.writeFileSync(lastSeen, JSON.stringify({ ...body, lastSeenDigest: crypto.createHash("sha256").update(JSON.stringify(body)).digest("hex") }));
+    });
+    assert.deepEqual(
+      await shown(f),
+      before.map((row, i) => (whole || i === 0 ? { ...row, lastSeenAt: "unknown", seenCount: "unknown" } : row)),
+      name,
+    );
+    // The next event of that kind gives the time back, for that row only. The
+    // count starts again, except where only the time was not usable.
+    await f.store.observe({ root: f.root, caller, observation: observed(f.root, "one") });
+    const [one, two] = await shown(f);
+    assert.notEqual(one.lastSeenAt, "unknown", name);
+    assert.equal(one.seenCount, name.startsWith("a time") ? 2 : 1, name);
+    assert.equal(two.lastSeenAt, whole ? "unknown" : before[1].lastSeenAt, name);
+  }
+});
+
+test("last seen: an event with an id replaces its row and goes on counting; another event under the same key starts at one", async (t) => {
+  const f = fixture(t),
+    see = (name, eventId) => f.store.observe({ root: f.root, caller, observation: observed(f.root, "one", name), eventId });
+  await see("UserPromptSubmit", "event-1");
+  await see("UserPromptSubmit", "event-2");
+  assert.deepEqual(await see("UserPromptSubmit", "event-2"), { retained: true, replay: true });
+  const [prompt, ...others] = await shown(f);
+  assert.deepEqual(others, []);
+  assert.deepEqual([prompt.event, prompt.seenCount, prompt.lastSeenAt], ["UserPromptSubmit", 2, prompt.receivedAt]);
+  await see("Stop", "event-3");
+  const [stop] = await shown(f);
+  assert.deepEqual([stop.event, stop.seenCount], ["Stop", 1]);
+});
+
+test("last seen: a side file of a newer version is left as it is", async (t) => {
+  const kind = "NativeObservationLastSeen";
+  for (const newer of [
+    { kind, version: 2, times: ["not known here"] },
+    { kind, version: "2" },
+    { kind, version: 2, times: "x".repeat(128 * 1024) },
+  ].map((value) => JSON.stringify(value))) {
+    const f = fixture(t),
+      see = (id) => f.store.observe({ root: f.root, caller, observation: observed(f.root, id) });
+    await see("one");
+    const { lastSeen } = observationFiles(f);
+    fs.writeFileSync(lastSeen, newer);
+    assert.deepEqual(await see("one"), { retained: true, replay: true });
+    assert.deepEqual(await see("two"), { retained: true, replay: false });
+    assert.equal(fs.readFileSync(lastSeen, "utf8"), newer);
+    assert.deepEqual(
+      (await shown(f)).map((row) => [row.requestId, row.lastSeenAt, row.seenCount]),
+      [
+        ["one", "unknown", "unknown"],
+        ["two", "unknown", "unknown"],
+      ],
+    );
+  }
+});
+
+test("last seen: an entry without an observation shows nothing, and a side file that cannot be written costs only the time", async (t) => {
+  const f = fixture(t),
+    see = (id) => f.store.observe({ root: f.root, caller, observation: observed(f.root, id) });
+  await see("one");
+  const files = observationFiles(f),
+    single = fs.readFileSync(files.snapshot);
+  await see("two");
+  fs.writeFileSync(files.snapshot, single);
+  assert.deepEqual(
+    (await shown(f)).map((row) => row.requestId),
+    ["one"],
+  );
+  fs.unlinkSync(files.lastSeen);
+  fs.mkdirSync(files.lastSeen);
+  assert.deepEqual(await see("one"), { retained: true, replay: true });
+  assert.deepEqual(await see("three"), { retained: true, replay: false });
+  assert.deepEqual(
+    (await shown(f)).map((row) => [row.requestId, row.lastSeenAt]),
+    [
+      ["one", "unknown"],
+      ["three", "unknown"],
+    ],
+  );
+});
+
+test("last seen: the side file follows the observation file past its 64 rows", async (t) => {
+  const f = fixture(t);
+  for (let i = 0; i < 70; i++) await f.store.observe({ root: f.root, caller, observation: observed(f.root, `turn-${i}`) });
+  const files = observationFiles(f),
+    keys = (file) => JSON.parse(fs.readFileSync(file, "utf8")).rows.map((row) => [row.key, row.sequence]);
+  assert.equal(keys(files.snapshot).length, 64);
+  assert.deepEqual(keys(files.lastSeen), keys(files.snapshot));
+  t.diagnostic(JSON.stringify({ snapshotBytes: fs.statSync(files.snapshot).size, lastSeenBytes: fs.statSync(files.lastSeen).size }));
 });
 
 test("paired clear carries the existing masked reference to a different native ID with prior-conversation provenance only once", async (t) => {
@@ -615,6 +771,115 @@ test("host-c: expiry never renews on replay; ambiguous clears and agent/root cha
   }
 });
 
+test("host-c: a clear that found no link leaves none for a later conversation of the same process", async (t) => {
+  // One process holds one conversation after another: X is cleared and its end
+  // recorded, but the start after it gets no link. W is the last to start. Each
+  // step between them is also run alone, as if every other Hook had been stopped.
+  const none = async () => null,
+    slow = ({ deadlineAt }) => new Promise((resolve) => setTimeout(resolve, Math.max(0, deadlineAt - Date.now()) + 20, null)),
+    late = async (query) => (await slow(query)) ?? clearInstance();
+  const sequences = {
+    "Y starts, Z is resumed and cleared, none with a process identity": async (run) => {
+      await run("y", "start", none);
+      await run("z", "resume", none);
+      await run("z", "end", none);
+    },
+    "only the start of Y": async (run) => await run("y", "start", none),
+    "only the start of Y, with its process but too late for the link": async (run) => await run("y", "start", late),
+    "only the resume of Z": async (run) => await run("z", "resume", none),
+    "only the resume of Z, with its process": async (run) => await run("z", "resume"),
+    "only the clear of Z, its query takes the whole second": async (run) => await run("z", "end", slow),
+    "only the clear of Z, with its process": async (run) => await run("z", "end"),
+    "only the clear of Y, which has no Session, with its process": async (run) => await run("y", "end"),
+    "only the end of Y, without a clear": async (run) => await run("y", "leave", none),
+  };
+  for (const [name, between] of Object.entries({ ...sequences, control: async () => {} })) {
+    const f = fixture(t),
+      chosen = createHeadSession({ root: f.root, purpose: "The Session of X" }),
+      another = createHeadSession({ root: f.root, purpose: "The Session of Z" }),
+      sessions = path.join(f.base, "synthetic-claude", "sessions");
+    // The CLI's own entry of the process names none of the callers throughout:
+    // when the CLI writes it is not known, so nothing here may depend on it.
+    fs.mkdirSync(sessions, { recursive: true });
+    f.environment.CLAUDE_CONFIG_DIR = path.dirname(sessions);
+    fs.writeFileSync(path.join(sessions, `${clearInstance().pid}.json`), JSON.stringify({ sessionId: "another-conversation" }));
+    select(clearAdapter(f, "x"), f.root, chosen.sessionId);
+    select(clearAdapter(f, "z"), f.root, another.sessionId);
+    const run = async (id, kind, processObserver = async () => clearInstance()) => {
+      const event = clearEvent(f, id, ["end", "leave"].includes(kind));
+      if (kind === "resume") event.source = "resume";
+      if (kind === "leave") event.reason = "resume";
+      await runSessionHostHook({ runtime: "claude", event, environment: f.environment, processObserver });
+    };
+    await run("x", "end");
+    await between(run);
+    await run("w", "start");
+    const binding = clearAdapter(f, "w").read({ root: f.root });
+    if (name === "control") assert.equal(binding.sessionId, chosen.sessionId, name);
+    else assert.equal(binding.status, "absent", name);
+  }
+});
+
+test("host-c: a start seen in another process keeps the waiting clear; what else costs a rightful link is known", async (t) => {
+  const elsewhere = async () => ({ ...clearInstance(), pid: 54321 }),
+    cases = [
+      ["a new conversation elsewhere", "SessionStart", { source: "startup" }, elsewhere, true],
+      ["a start after a clear elsewhere", "SessionStart", { source: "clear" }, elsewhere, true],
+      ["a start without a process identity", "SessionStart", { source: "startup" }, async () => null, false],
+      ["a resume without a process identity", "SessionStart", { source: "resume" }, async () => null, false],
+      ["a start after a clear without a process identity", "SessionStart", { source: "clear" }, async () => null, false],
+      ["an end elsewhere", "SessionEnd", { reason: "other" }, elsewhere, false],
+      ["the new conversation ends before its start Hook has linked it", "SessionEnd", { reason: "clear", session_id: "new-native" }, elsewhere, false],
+    ];
+  for (const [name, hook_event_name, fields, processObserver, kept] of cases) {
+    const f = fixture(t),
+      chosen = createHeadSession({ root: f.root, purpose: "The other window" });
+    select(clearAdapter(f, "old-native"), f.root, chosen.sessionId);
+    await runSessionHostHook(clearOptions(f, "old-native", true));
+    const event = { hook_event_name, cwd: f.root, session_id: "elsewhere", ...fields };
+    await runSessionHostHook({ runtime: "claude", event, environment: f.environment, processObserver });
+    await runSessionHostHook(clearOptions(f, "new-native"));
+    assert.equal(clearAdapter(f, "new-native").read({ root: f.root }).sessionId ?? null, kept ? chosen.sessionId : null, name);
+  }
+});
+
+test("host-c: a link lost to another window costs only that link; the next clear in the same process is linked", async (t) => {
+  const f = fixture(t),
+    lost = createHeadSession({ root: f.root, purpose: "Lost to another window" }),
+    chosen = createHeadSession({ root: f.root, purpose: "Chosen after it" });
+  select(clearAdapter(f, "one"), f.root, lost.sessionId);
+  await runSessionHostHook(clearOptions(f, "one", true));
+  const end = { hook_event_name: "SessionEnd", reason: "other", cwd: f.root, session_id: "elsewhere" };
+  await runSessionHostHook({ runtime: "claude", event: end, environment: f.environment, processObserver: async () => null });
+  await runSessionHostHook(clearOptions(f, "two"));
+  assert.equal(clearAdapter(f, "two").read({ root: f.root }).status, "absent");
+  select(clearAdapter(f, "two"), f.root, chosen.sessionId);
+  await runSessionHostHook(clearOptions(f, "two", true));
+  await runSessionHostHook(clearOptions(f, "three"));
+  assert.equal(clearAdapter(f, "three").read({ root: f.root }).sessionId, chosen.sessionId);
+});
+test("host-c: a record whose file is locked by another Hook stays as it is after a short wait", async (t) => {
+  const f = fixture(t),
+    chosen = createHeadSession({ root: f.root, purpose: "The locked record" });
+  select(clearAdapter(f, "old-native"), f.root, chosen.sessionId);
+  await runSessionHostHook(clearOptions(f, "old-native", true));
+  const file = hintFile(f),
+    record = fs.readFileSync(file, "utf8");
+  const end = () => {
+    const output = spawnSync(process.execPath, [path.join(pluginRoot, "scripts/session-host-hook.mjs"), "--runtime", "claude", "--observe-only"], {
+      env: { ...process.env, ...f.environment, CLAUDE_CONFIG_DIR: path.join(f.base, "synthetic-claude") },
+      input: JSON.stringify({ hook_event_name: "SessionEnd", reason: "other", cwd: f.root, session_id: "elsewhere" }),
+      encoding: "utf8",
+    });
+    assert.equal(output.status, 0, output.stderr);
+  };
+  withLocalMutation({ directory: path.join(path.dirname(file), "writer.lock"), timeoutMs: 0 }, end);
+  assert.equal(fs.readFileSync(file, "utf8"), record);
+  // The same end without the lock.
+  end();
+  assert.equal(JSON.parse(fs.readFileSync(file, "utf8")).rows[0].state, "consumed");
+});
+
 test("host-c: tampered/missing sources and oversized hint cache never replace explicit selection", async (t) => {
   for (const variant of ["hint-digest", "hint-size", "cache-size", "old-missing", "old-digest", "clear-row", "clear-snapshot"]) {
     const f = fixture(t),
@@ -715,6 +980,27 @@ test("host-c: a first missing/failed clear-start witness cannot acquire ordering
     else assert.equal(select(clearAdapter(f, newId), f.root, chosen.sessionId).retained, true, "Explicit selection remains available");
     assert.deepEqual(tree(f.root), before, variant);
   }
+});
+
+test("host-c: a process query that uses its whole second does not take the start's own row with it", async (t) => {
+  const f = fixture(t),
+    chosen = createHeadSession({ root: f.root, purpose: "Cut query after clear" }),
+    store = createNativeObservationStore({ environment: f.environment }),
+    // The real query gives up when its deadline has passed, and answers nothing.
+    cut = async ({ deadlineAt }) => {
+      await new Promise((resolve) => setTimeout(resolve, Math.max(0, deadlineAt - Date.now()) + 5));
+      return null;
+    };
+  select(clearAdapter(f, "old-native"), f.root, chosen.sessionId);
+  await runSessionHostHook(clearOptions(f, "old-native", true));
+  await runSessionHostHook({ ...clearOptions(f, "new-native"), processObserver: cut, deadlineAt: Date.now() + 10_000 });
+  const { rows } = store.read({ root: f.root, caller: { runtime: "claude", nativeSessionId: "new-native", agentId: null } });
+  assert.deepEqual(
+    rows.map(({ observation }) => [observation.event, observation.source, observation.instance]),
+    [["SessionStart", "clear", undefined]],
+  );
+  // The row shows that the start came. Without a witness it still links nothing.
+  assert.equal(clearAdapter(f, "new-native").read({ root: f.root }).status, "absent");
 });
 
 test("host-c: bounded hints preserve 64 live instances and refuse overflow without a lookup scan", async (t) => {
@@ -1015,9 +1301,13 @@ test("continuation, caller end, missing key and bounded eviction never become ta
   assert.equal(state.rows.length, 64);
   assert.ok(state.omitted > 0);
   assert.ok(Buffer.byteLength(JSON.stringify(state)) < 128 * 1024);
-  const prior = tree(f.operational);
+  // A repeat moves the last-seen time in its own file and changes nothing else.
+  const others = () => tree(f.operational).filter(([file]) => path.basename(file) !== "last-seen.json"),
+    prior = others(),
+    files = tree(f.operational).length;
   await f.store.observe({ root: f.root, caller, observation: observed(f.root, "turn-69") });
-  assert.deepEqual(tree(f.operational), prior);
+  assert.deepEqual(others(), prior);
+  assert.equal(tree(f.operational).length, files);
 });
 
 test("missing/unsafe/corrupt/locked optional storage preserves ordinary Core and original primary errors", async (t) => {

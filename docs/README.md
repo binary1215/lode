@@ -181,6 +181,12 @@ with no `.lode` it refuses and points to `init`. `init` and the MCP tool
 command does not read, or an MCP argument outside the tool's schema, is refused
 with its name and, when one is close, the valid spelling; nothing runs.
 
+A conversation that starts before anything was saved gets one plain sentence from
+Lode instead of an empty context. When `LODE_AGENT_OPERATIONAL_STATE_ROOT` and its
+older name `HEAD_AGENT_OPERATIONAL_STATE_ROOT` name different folders, Lode reads
+neither memory nor its state for the conversation, and the start says so and which
+name to remove.
+
 Top-level status is one of `core_ready`,
 `product_evidence_required`, `product_review_required`, `product_ready`,
 `product_refresh_required`, or `core_drifted`. The exact lower-level onboarding
