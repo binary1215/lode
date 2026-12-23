@@ -17,11 +17,12 @@ export const TEMPORAL_PROVENANCE_VERSION = "0.15.0";
 export const TEMPORAL_TRAVERSAL_VERSION = "0.3.0";
 
 // Internal request ownership, not a caller-supplied verification verdict. Only
-// a deeply immutable copy made here can reuse its first successful validation.
+// a deeply immutable copy made here, or a document its reader has just parsed and
+// gives up here, can reuse its first successful validation.
 // External objects (including frozen lookalikes) always take the full verifier.
 const temporalVerificationScopes = new WeakMap();
 const ownedTemporalGraphs = new WeakMap();
-function freezeOwnedJsonGraph(graph) {
+export function freezeOwnedJsonGraph(graph) {
   const objects = new Set(),
     pending = [graph];
   while (pending.length) {
@@ -49,15 +50,16 @@ export function createTemporalVerificationScope() {
   temporalVerificationScopes.set(scope, state);
   return scope;
 }
-export function ownWorldSnapshotForTemporalScope(scope, snapshot) {
+export function ownWorldSnapshotForTemporalScope(scope, snapshot, { detached = false } = {}) {
   const state = temporalVerificationScopes.get(scope);
   if (!state) fail("Temporal verification scope is not owned by this reader.", "INVALID_TEMPORAL_VERIFICATION_SCOPE");
   if (!state.active) fail("Temporal verification scope is closed.", "TEMPORAL_VERIFICATION_SCOPE_CLOSED");
   // Detach all retained-store aliases before validation or an await. Never
-  // freeze the adapter's original, nor its public ordinary-read results.
+  // freeze the adapter's original, nor its public ordinary-read results. `detached`:
+  // the caller has just parsed it from stored bytes, so no alias exists.
   let owned;
   try {
-    owned = structuredClone(snapshot);
+    owned = detached ? snapshot : structuredClone(snapshot);
   } catch (error) {
     // Some accepted custom stores carry unused function-valued extensions.
     // Do not turn a copying optimization into a stricter input contract: keep
