@@ -6,9 +6,9 @@ import { copiedProjectFile, readCopiedProjectExcerpt } from "./project-copy-evid
 import { closedPortable, digestValid } from "./portable-project-format.mjs";
 import { withProjectMutation } from "./project-mutation-lock.mjs";
 import {
-  listUserDecisionFolders,
   parseUserDecisionRecord,
   readUserDecisionChain,
+  readUserDecisionStore,
   USER_DECISION_LIMITS,
   userDecisionFile,
   userDecisionFolder,
@@ -28,33 +28,35 @@ const invalid = (message) => fail("PROJECT_BUNDLE_MANIFEST_INVALID", `${message}
 // The records of a request, by the ID that also names their file.
 const digests = (chain) => new Map([chain.request, ...chain.revisions].map(userDecisionLink).map(({ id, digest }) => [id, digest]));
 
-// A carried request concerns the selected Session, or a carried work record cites one of its files.
-function carriedBy(sessionId, workRecords) {
-  const cited = new Set(
-    workRecords.flatMap((record) =>
-      record.content.references.filter((ref) => ref.kind === "artifact").map((ref) => userDecisionPath(ref.path)?.requestId ?? null),
+// The IDs a bundle carries: requests that concern the selected Session or that a
+// carried work record cites, and every request that replaces a carried one, so that
+// a replaced question never arrives as if its old answer were the last word.
+function carriedIds(requests, sessionId, workRecords) {
+  const carried = new Set(
+      workRecords.flatMap((record) =>
+        record.content.references.filter((ref) => ref.kind === "artifact").map((ref) => userDecisionPath(ref.path)?.requestId ?? null),
+      ),
     ),
-  );
-  return ({ requestId, request }) => request.sessionId === sessionId || request.content.to === sessionId || cited.has(requestId);
+    ids = new Set();
+  for (const { requestId, request } of requests) if ([request.sessionId, request.content.to].includes(sessionId) || carried.has(requestId)) ids.add(requestId);
+  for (let size = 0; size !== ids.size;) {
+    size = ids.size;
+    for (const { requestId, request } of requests) if (ids.has(request.content.supersedes)) ids.add(requestId);
+  }
+  return ids;
 }
 
 // What an export carries: whole chains. A request that cannot be read is named and
 // never stops the export. `report` is null when the Project has no requests.
 export function collectPortableUserDecisions({ root, directory, projectId, sessionId, workRecords }) {
-  const { requestIds, checkedFolder, unreadable } = listUserDecisionFolders({ root, directory }),
-    belongs = carriedBy(sessionId, workRecords),
-    carried = [],
-    notReadable = unreadable.map(({ path: name, reasonCode, reason }) => ({ path: name, reasonCode, reason }));
-  let ofOtherSessions = 0;
-  for (const requestId of requestIds) {
-    const chain = readUserDecisionChain({ root, directory, projectId, requestId, checkedFolder });
-    if (chain.status === "unreadable") notReadable.push({ path: chain.path, reasonCode: chain.reasonCode, reason: chain.reason });
-    else if (chain.status === "readable") {
-      if (belongs(chain)) carried.push(chain);
-      else ofOtherSessions += 1;
-    }
-  }
-  const files = carried.flatMap((chain) => chain.files);
+  const { requests, unreadable, strayFiles, folderProblem } = readUserDecisionStore({ root, directory, projectId }),
+    ids = carriedIds(requests, sessionId, workRecords),
+    carried = requests.filter((item) => ids.has(item.requestId)).sort((a, b) => (a.requestId < b.requestId ? -1 : 1)),
+    ofOtherSessions = requests.length - carried.length,
+    notReadable = [folderProblem, ...strayFiles, ...unreadable]
+      .filter(Boolean)
+      .map(({ path: name, reasonCode, reason }) => ({ path: name, reasonCode, reason })),
+    files = carried.flatMap((item) => item.files);
   return {
     files,
     entry: files.length ? { schemaVersion: USER_DECISION_BUNDLE_SCHEMA, files } : null,
@@ -62,13 +64,16 @@ export function collectPortableUserDecisions({ root, directory, projectId, sessi
       ? {
           requestIds: carried.map((chain) => chain.requestId),
           notice:
-            "Before export: these requests travel whole, with the question, the user's recorded words and what other Sessions added to them. They are the requests this Session raised, was asked to coordinate or cites in its work records.",
+            "Before export: these requests travel whole, with the question, the user's recorded words and what other Sessions added to them. They are the requests this Session raised, was asked to coordinate or cites in its work records, and every request that replaced one of these. A replacing request may come from another Session and hold the user's later words.",
         }
       : null,
     report:
       carried.length || ofOtherSessions || notReadable.length
         ? {
             carried: carried.map((chain) => ({ requestId: chain.requestId, state: chain.state, records: chain.files.length })),
+            ...(carried.some((chain) => ids.has(chain.request.content.supersedes))
+              ? { replacements: "A request that replaced a carried one travels too. It may hold what another Session wrote and the user's later words." }
+              : {}),
             notCarriedOfOtherSessions: ofOtherSessions,
             unreadable: notReadable,
             ...(carried.length ? { note: USER_DECISION_OLDER_READER_NOTE } : {}),
@@ -113,8 +118,7 @@ export function verifyPortableUserDecisions({ bundleRoot, manifest, workRecords,
     );
     requests.set(named.requestId, records.set(id, bytes));
   }
-  const belongs = carriedBy(manifest.selectedSessionId, workRecords);
-  return [...requests].map(([requestId, records]) => {
+  const verified = [...requests].map(([requestId, records]) => {
     let chain;
     try {
       const parsed = [...records].map(([id, bytes]) => [id, parseUserDecisionRecord(bytes)]);
@@ -126,9 +130,12 @@ export function verifyPortableUserDecisions({ bundleRoot, manifest, workRecords,
     } catch (error) {
       invalid(`The bundle's request ${requestId} is not usable: ${error.message}`);
     }
-    if (!belongs(chain)) invalid(`The bundle's request ${requestId} does not concern its Session.`);
     return { ...chain, files: new Map([...digests(chain).keys()].map((id) => [id, records.get(id)])) };
   });
+  const ids = carriedIds(verified, manifest.selectedSessionId, workRecords),
+    foreign = verified.find((item) => !ids.has(item.requestId));
+  if (foreign) invalid(`The bundle's request ${foreign.requestId} does not concern its Session.`);
+  return verified;
 }
 
 export const summarizePortableUserDecisions = (requests) => ({
@@ -137,7 +144,7 @@ export const summarizePortableUserDecisions = (requests) => ({
     requestId,
     raisedBy: request.sessionId,
     to: request.content.to ?? null,
-    state,
+    state: requests.some((later) => later.request.content.supersedes === requestId) ? "replaced" : state,
     records: files.size,
   })),
 });

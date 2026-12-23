@@ -1,7 +1,18 @@
 import fs from "node:fs";
+import path from "node:path";
 import { safeSessionPath } from "./session-paths.mjs";
 import { readSessionWorkNavigationHints } from "../world/discovery-index.mjs";
-import { DEFAULT_SCAN, readSessionWorkEvidenceOriginalFile, sha, sameEvidence, encoded, sessionTodoDeclarations } from "./session-work-evidence-original.mjs";
+import {
+  DEFAULT_SCAN,
+  encoded,
+  fail,
+  MAX_RECORD_BYTES,
+  readSessionWorkEvidenceOriginalFile,
+  sameEvidence,
+  sessionTodoDeclarations,
+  sha,
+  verifySessionWorkEvidenceOriginal,
+} from "./session-work-evidence-original.mjs";
 
 // A separate selection over the same immutable P3 originals, independent of
 // recent-work ranking. The existing replaceable index supplies hints only.
@@ -194,6 +205,8 @@ export function readSessionWorkTodos(
 // and so the answer does not depend on the record index. While a record cannot be
 // read, a to-do keeps the state the others show, with `mayBeOlder`, and one that no
 // other names is "unreadable", never "not-found". Never throws.
+// The folder's path is checked once and each entry on its own: checking the whole
+// path again for every record took as long as reading them.
 export function sessionTodoReader(owner) {
   const inventory = [],
     hints = new Map();
@@ -205,7 +218,11 @@ export function sessionTodoReader(owner) {
       if (!/^work-evidence-[a-f0-9]{24}\.json$/.test(name)) continue;
       const evidenceId = name.slice(0, -5);
       try {
-        const { record, bytes } = readSessionWorkEvidenceOriginalFile(owner, evidenceId);
+        const file = path.join(folder, name),
+          stat = fs.lstatSync(file);
+        if (!stat.isFile() || stat.size > MAX_RECORD_BYTES) fail("Work evidence unavailable within bounds.", "SESSION_WORK_REFERENCE_UNAVAILABLE");
+        const bytes = fs.readFileSync(file),
+          record = verifySessionWorkEvidenceOriginal({ owner, evidenceId, bytes });
         inventory.push(evidenceId);
         if (record.content.todos?.length)
           hints.set(evidenceId, { rawDigest: sha(bytes), evidenceDigest: record.evidenceDigest, todoRevisions: sessionTodoDeclarations(record.content) });
