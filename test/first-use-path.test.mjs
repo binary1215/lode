@@ -289,6 +289,18 @@ test("every registered command has a line in the full help", async () => {
   );
 });
 
+test("the full help names every question of product-graph-query", async () => {
+  const { usage } = await import("../scripts/lode.mjs");
+  const { OPERATIONS } = await import("../scripts/lib/session/operation-registry.mjs");
+  const { tool } = OPERATIONS.find(({ cli }) => cli?.command === "product-graph-query");
+  const line = usage({ all: true }).commands.find((command) => command.includes("product-graph-query <project>"));
+  const named = line
+    .match(/\[(overview[^\]]*)\]/)[1]
+    .split("|")
+    .map((question) => question.trim().split(" ")[0]);
+  assert.deepEqual(named, tool.inputSchema.properties.question.enum);
+});
+
 test("D3: init names the project-root .mcp.json it writes for the claude runtime", async (t) => {
   const f = await project(t);
   assert.ok(fs.existsSync(path.join(f.root, ".mcp.json")));
