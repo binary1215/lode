@@ -162,6 +162,26 @@ test("the page: what waits first, then the user's words, a conversation's own de
       assert.ok(fs.existsSync(path.resolve(f.vault, path.dirname(file), decodeURIComponent(link))), `${file} -> ${link}`);
 });
 
+test("nothing a person or a conversation wrote is taken for formatting", async (t) => {
+  const f = project(t);
+  const words =
+    " \t# 제목 아님\r\n- [ ] 할 일\r\n[[링크]] ![[그림]] %%숨김%% ==표시== $x$ ^이름\r\n```\n<b>굵게</b>\n~~~\n````끝\n1) 하나\n3) 셋\n---\ncafe\u0301 \u{1F44D}  \t";
+  const text = "%%숨김%% 다음\n===\n3. 셋\n7) 일곱\n- [ ] 칸\n$x$ ~~지움~~ ^이름 %%%";
+  const request = f.raise({ question: text, whyNow: text, options: [{ name: "%%가%%" }], recommendation: text, canContinue: [text] });
+  await f.publish();
+  const open = f.read(PAGE);
+  for (const active of [/%%/, /==/, /~~/, /(?<!\\)[$^]/, /^[> ]*\d+[.)]/m, /^[> ]*[-=]{3}\s*$/m, /(?<!\\)\[ \]/]) {
+    const body = open.slice(0, open.indexOf("상위: "));
+    assert.doesNotMatch(body, active);
+  }
+  assert.ok(open.includes("> \\%\\%숨김\\%\\% 다음\n> \\=\\=\\=\n> 3\\. 셋\n> 7\\) 일곱\n> \\- \\[ \\] 칸"), "the text is still there");
+  f.revise(f.member, request, "answered", { userWords: words });
+  await f.publish();
+  const [, fence, shown] = f.read(PAGE).match(/(?:^|\n)(`{3,})text\n([\s\S]*?)\n\1\n/);
+  assert.equal(shown, words.replaceAll("\r\n", "\n"), "every character of the answer, in one block");
+  assert.equal(fence, "`````");
+});
+
 test("a Project without questions prepares and publishes as before; the first question adds one page, its evidence and one line", async (t) => {
   const f = project(t);
   const { prepared, destination } = await f.publish(),

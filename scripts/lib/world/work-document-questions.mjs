@@ -85,10 +85,19 @@ export function readDocumentQuestions({ root, storage, projectId, preparedOn }) 
   };
 }
 
-const quoted = (value) => readableText(value).replace(/^/gm, "> ");
-const bullet = (value) => `- ${readableText(value).split("\n").join("\n  ")}`;
-const title = (question) => readableText(oneLine(question, TITLE_CHARACTERS));
-const conversation = (party) => (party?.purpose?.trim() ? readableText(oneLine(party.purpose)) : "이름 없는 대화");
+// Text as it was recorded: beyond readableText, a note that Obsidian would hide
+// (%%...%%), a highlight, a formula, a block name, a list number or a line of
+// dashes stays visible as typed.
+const literal = (value) =>
+  readableText(value)
+    .replace(/%{2,}|={2,}|~{2,}/g, (run) => run.replace(/./g, "\\$&"))
+    .replace(/[$^]/g, "\\$&")
+    .replace(/^([ \t]*)([-+=])/gm, "$1\\$2")
+    .replace(/^([ \t]*\d+)([.)])/gm, "$1\\$2");
+const quoted = (value) => literal(value).replace(/^/gm, "> ");
+const bullet = (value) => `- ${literal(value).split("\n").join("\n  ")}`;
+const title = (question) => literal(oneLine(question, TITLE_CHARACTERS));
+const conversation = (party) => (party?.purpose?.trim() ? literal(oneLine(party.purpose)) : "이름 없는 대화");
 
 // The heading holds one short line. Anything it cannot show follows in full.
 function heading(item) {
