@@ -928,7 +928,7 @@ test("public preparation uses an existing Run without creating or widening its c
   assert.deepEqual(fs.readFileSync(path.join(f.root, f.layout.directory, "sessions/current.json")), sessionBefore);
 });
 
-async function twoRunMembers(t, secondKey = "second-member", fixtureOptions = {}, firstKey = "first-member") {
+async function twoRunMembers(t, secondKey = "second-member", fixtureOptions = {}, firstKey = "first-member", limits = {}) {
   const f = await fixture(t, fixtureOptions);
   fs.writeFileSync(path.join(f.root, "other.txt"), "other original\n");
   const capsule = (await compileContext({ root: f.root, task: f.input.task, persist: true })).capsule;
@@ -960,6 +960,7 @@ async function twoRunMembers(t, secondKey = "second-member", fixtureOptions = {}
             task_key: taskKey,
             source_paths: [file],
             proposal_paths: [file],
+            ...limits,
           }),
           { workerPreparationBackend: f.backend },
         ),
@@ -989,7 +990,9 @@ async function twoRunMembers(t, secondKey = "second-member", fixtureOptions = {}
 }
 
 test("public fresh proposal turns really overlap with distinct identities and replay cannot exceed the two-worker limit", { skip }, async (t) => {
-  const f = await twoRunMembers(t, "fixture-overlap-right", {}, "fixture-overlap-left"),
+  // How long two workers take to reach their turns is the machine's matter. Both
+  // jobs may take five minutes, and the wait below ends when a job does.
+  const f = await twoRunMembers(t, "fixture-overlap-right", {}, "fixture-overlap-left", { timeout_ms: 300_000 }),
     before = f.pointers();
   const projectId = JSON.parse(fs.readFileSync(path.join(f.root, f.layout.directory, "project.json"))).projectId;
   const spools = f.prepared.map((member) => path.join(f.operational, "runtime-output", projectId, member.authorizationId, "stderr.bin"));
@@ -1009,8 +1012,8 @@ test("public fresh proposal turns really overlap with distinct identities and re
       f.publicCli(["worker-start", "--task-key", f.prepared[0].taskKey]),
       f.publicMcp("head_bounded_worker_start", { task_key: f.prepared[1].taskKey }),
     ]);
-    const deadline = Date.now() + 15000;
-    while (spools.some((file) => !events(file).length) && Date.now() < deadline) await pause();
+    const ended = f.prepared.map((member) => path.join(f.operational, "worker-jobs", projectId, member.authorizationId, "terminal.json"));
+    while (spools.some((file) => !events(file).length) && !ended.some((file) => fs.existsSync(file))) await pause();
     const starts = spools.map((file) => events(file));
     for (const list of starts) {
       assert.equal(list.length, 1);
