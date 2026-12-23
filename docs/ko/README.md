@@ -135,6 +135,11 @@ worker는 `requires-session-or-run-authorization`으로 표시됩니다. 일반 
 않습니다. `profile`은 한 번의 초기화·재개 범위를 선택하는 값이며 숨은 프로젝트
 모드가 아닙니다.
 
+`--runtime`에는 Project를 함께 쓸 Host를 적습니다. 지금은 이 목록을 나중에 바꾸는 단계가
+없습니다. 목록에 없는 Host에서도 Project 작업은 계속할 수 있습니다. Claude Code나 Codex가
+자신이 목록에 없는 Project의 상태를 물으면, 무엇이 다른지 한 문장(`hostSetup`)으로 알려
+줍니다. OpenCode와 명령줄에서는 어느 Host가 묻는지 알 수 없어 이 문장이 나오지 않습니다.
+
 CLI `resume`은 있는 Project를 재개할 뿐 아무것도 만들지 않습니다. `.lode`가 없는
 폴더에서는 거절하고 `init`을 알려 줍니다. `init`과 MCP 도구
 `lode_project_initialize_or_resume`은 여전히 Project를 만듭니다. 명령이 읽지 않는

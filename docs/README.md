@@ -140,6 +140,12 @@ projection: reading it never activates Product, creates a Run, grants authority,
 or repairs drift. `profile` remains a choice for one initialize/resume operation,
 not a hidden project mode.
 
+`--runtime` names the Hosts the Project is set up for, and Lode has no step that
+changes that list later. You can still work in the Project from another Host. When
+Claude Code or Codex asks for status in a Project that was not set up for it, the
+answer says in one sentence (`hostSetup`) what is different there. OpenCode and the
+command line get no such sentence, because Lode cannot tell which Host is asking.
+
 The CLI `resume` resumes an existing Project and creates nothing: on a folder
 with no `.lode` it refuses and points to `init`. `init` and the MCP tool
 `lode_project_initialize_or_resume` still create a Project. A CLI option a

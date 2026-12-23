@@ -205,7 +205,8 @@ export const OPERATIONS = Object.freeze([
     },
     mcp: {
       // A Project location projection prepared by the session router wins.
-      handle: async (args, { projectLocationProjection }, call) => projectLocationProjection ?? (await call({ root: args.project_root })),
+      handle: async (args, { projectLocationProjection, hostRuntime }, call) =>
+        projectLocationProjection ?? (await call({ root: args.project_root, ...(hostRuntime ? { hostRuntime } : {}) })),
     },
     impl: () => import("./project-bootstrap.mjs").then((module) => module.inspectProjectExperience),
   },

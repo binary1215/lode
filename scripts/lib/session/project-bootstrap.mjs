@@ -39,6 +39,7 @@ import {
 import { coreEntryGuidance } from "./lode-entry-guidance.mjs";
 import { safeSnapshotPath } from "../world/snapshot-storage-codec.mjs";
 import { fail } from "../core/errors.mjs";
+import { hostNotRecordedText } from "../core/refusal-text.mjs";
 import { captureEntryBasis } from "./entry-basis-capture.mjs";
 
 export const PROJECT_BOOTSTRAP_PROTOCOL_VERSION = "0.6.0";
@@ -885,7 +886,9 @@ function missingDefaultSessionProjection(root, error) {
   return sessionSelectionUnresolved(root, { reasonCode: "DEFAULT_SESSION_ABSENT" });
 }
 
-export async function inspectProjectExperience({ root = ".", recoveryOverride = null } = {}) {
+// `hostRuntime` is the calling Host as the MCP server knows it, or null. Only a
+// Host the Project was not set up for changes the answer, by one more field.
+export async function inspectProjectExperience({ root = ".", recoveryOverride = null, hostRuntime = null } = {}) {
   const location = inspectProjectLocationExperience({ root });
   if (location) return location;
   let project;
@@ -896,8 +899,14 @@ export async function inspectProjectExperience({ root = ".", recoveryOverride = 
     if (projection) return projection;
     throw error;
   }
-  if (project.status !== "ready") return projectExperience(project, null, recoveryOverride);
-  return projectExperience(project, await inspectOptionalOnboarding({ root }), recoveryOverride);
+  const experience = projectExperience(project, project.status === "ready" ? await inspectOptionalOnboarding({ root }) : null, recoveryOverride);
+  const summary = hostNotRecordedText(project.project?.runtimes, hostRuntime);
+  return summary
+    ? {
+        ...experience,
+        hostSetup: { status: "host_not_recorded", host: hostRuntime, projectRuntimes: project.project.runtimes, summary, ordinaryWorkBlocked: false },
+      }
+    : experience;
 }
 
 function conversationLocationExperience(root) {

@@ -17,6 +17,22 @@ export function runtimeMismatchText(recorded, requested) {
   );
 }
 
+const HOST_NAMES = { claude: "Claude Code", codex: "Codex", opencode: "OpenCode" };
+// What is different for a Host that is not in the Project's recorded runtimes.
+const HOST_NOT_RECORDED = {
+  claude:
+    "Lode refuses managed Claude Code workers here, and `resume` does not refresh the generated Claude Code settings in the Project after a plugin update",
+  codex: "Lode refuses managed Codex workers here, and status does not check whether Codex trusts Lode's hooks",
+  opencode: "`resume` does not refresh the generated OpenCode settings in the Project after a plugin update, and status does not check the OpenCode connection",
+};
+// One sentence for a conversation whose Host the Project was not set up for, or
+// null when the Host is recorded or not known. Status and the start use this text.
+export function hostNotRecordedText(recorded, host) {
+  if (!Object.hasOwn(HOST_NOT_RECORDED, host ?? "") || !Array.isArray(recorded) || recorded.includes(host)) return null;
+  const names = recorded.map((runtime) => HOST_NAMES[runtime] ?? runtime).join(" and ");
+  return `This Project was set up for ${names}, not for ${HOST_NAMES[host]}: work is not blocked, but ${HOST_NOT_RECORDED[host]}.`;
+}
+
 export const REFUSAL_TEXT = Object.freeze({
   UNSUPPORTED_RUNTIME: `The requested runtimes must be a list of runtime names (${RUNTIMES.join(", ")}).`,
   PROJECT_COPY_IMMUTABLE_CONFLICT:
