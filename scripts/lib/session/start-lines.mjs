@@ -1,7 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
 import { publicToolName } from "../lode-artifact-composition.mjs";
-import { RUNTIME_OPERATIONAL_STATE_CANONICAL_ENV, RUNTIME_OPERATIONAL_STATE_ENV } from "../runtime/runtime-execution-lease.mjs";
 import { listMemory } from "./bounded-memory.mjs";
 import { enterConversationRecovery } from "./compaction-lifecycle.mjs";
 import { startupProjection } from "./session-host-context-projection.mjs";
@@ -15,9 +14,11 @@ import { readSessionWorkEvidenceOwner } from "./session-work-context.mjs";
 export const nothingSavedLine = () =>
   `Lode is set up for this Project and nothing has been saved for this conversation yet, so work goes on as usual; once something is saved, ${publicToolName("lode_conversation_enter")} reads it.`;
 
+// Names only, never a folder. runtime-execution-lease.mjs, which refuses the
+// two, is a layer above this one.
 const STATE_ROOTS_DIFFER =
-  `${RUNTIME_OPERATIONAL_STATE_CANONICAL_ENV} and ${RUNTIME_OPERATIONAL_STATE_ENV} name different folders, so memory and Lode's state for this conversation are not being read; ` +
-  `remove ${RUNTIME_OPERATIONAL_STATE_ENV}, the older name, and let ${RUNTIME_OPERATIONAL_STATE_CANONICAL_ENV} name the folder to keep.`;
+  "LODE_AGENT_OPERATIONAL_STATE_ROOT and HEAD_AGENT_OPERATIONAL_STATE_ROOT name different folders, so memory and Lode's state for this conversation are not being read; " +
+  "remove HEAD_AGENT_OPERATIONAL_STATE_ROOT, the older name, and let LODE_AGENT_OPERATIONAL_STATE_ROOT name the folder to keep.";
 
 // What a person has to know before anything else, one sentence a line, or "".
 export function startNotices(entry) {
