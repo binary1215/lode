@@ -659,9 +659,10 @@ Job status shows `providerContact` only once it has read the settled result of t
 run, with the status `completed` or `failed`. With `not-started`, `unknown`,
 `running`, `settling`, `cancelled`, `timed-out` or `incomplete`, and with a `failed`
 that has no settled result, it shows neither fact. A thread may have been requested
-in such a run all the same. `incomplete` is also the status of a run whose processes
-Lode started but could not verify as closed: it gets no receipt, because a receipt
-would state that they were.
+in such a run all the same. A run whose processes Lode started but could not verify
+as closed gets no receipt, because a receipt would state that they were. Its job is
+`incomplete`, unless the job itself was cancelled, ran out of time or was stopped
+for another reason; then the status says that.
 
 **Notifications.** In a proposal run Lode accepts 23 notification names: the start
 and progress of its own thread and turn, their text and reasoning, and passive

@@ -603,13 +603,14 @@ async function executeProposalInvocation(
           failure = Object.assign(new Error("Fresh transport failed after its last result"), { code: observed.failureCode });
           providerResult = null;
         }
-        // The preflight's cleanup speaks for the run only when nothing was started
-        // after it. It says nothing about an app-server whose own is not verified.
+        // The preflight's cleanup speaks for the run only when no process was started
+        // after it, as when the app-server could not be spawned. It says nothing
+        // about an app-server whose own cleanup is not verified.
         const cleanup = observed?.cleanup?.started ? observed.cleanup : observed?.appServerStarted ? null : observed?.preflight?.cleanup;
         // Owned close precedes any optional ledger persistence. The callback
         // cannot assert ownership: it only receives the product's observation.
         observe("onCleanup", {
-          started: observed?.started === true,
+          started: cleanup?.started === true,
           cleanup: cleanup || null,
           threadStartAttempted: observed?.threadStartAttempted === true,
           modelCallAttempted: observed?.modelCallAttempted === true,

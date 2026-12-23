@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
+import childProcess from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { EventEmitter } from "node:events";
+import { syncBuiltinESMExports } from "node:module";
 import test from "node:test";
 import { initializeProject, inspectProject } from "../scripts/lib/session/lode-core.mjs";
 import { buildRuntimeVersionEvidence } from "../scripts/lib/runtime/runtime-machine-execution.mjs";
@@ -31,11 +33,15 @@ import {
 } from "../scripts/lib/runtime/runtime-codex-proposal.mjs";
 import { verifyCodexExecWireResultSchema } from "../scripts/lib/runtime/runtime-codex-exec.mjs";
 import { resolveVerifiedProcessSupervisor } from "../scripts/lib/runtime/runtime-process-supervisor.mjs";
-import { RUNTIME_OPERATIONAL_STATE_ENV, inspectRuntimeExecutionLease } from "../scripts/lib/runtime/runtime-execution-lease.mjs";
+import {
+  RUNTIME_OPERATIONAL_STATE_ENV,
+  inspectRuntimeExecutionLease,
+  verifyRuntimeInvocationNeverStarted,
+} from "../scripts/lib/runtime/runtime-execution-lease.mjs";
 import { readRuntimeInvocationRecord } from "../scripts/lib/runtime/runtime-invocation-record.mjs";
 import { readRuntimeOutputSpool } from "../scripts/lib/runtime/runtime-output-spool.mjs";
 import { supervisorFixtureRoot } from "./helpers/native-fixtures.mjs";
-import { holdLoopAfterInputEnded } from "./helpers/late-close.mjs";
+import { holdLoopAfterInputEnded, processEnded } from "./helpers/late-close.mjs";
 import { movableClock } from "./helpers/movable-clock.mjs";
 
 const pluginRoot = path.resolve(import.meta.dirname, "..");
@@ -741,51 +747,83 @@ for (const scenario of ["preflight-normal", "preflight-enabled", "preflight-hang
     assert.equal(result.receipt.processBoundary.treeCleanupVerified, true);
     assert.equal(result.executionLease.release.lifecycleReceiptId, result.receipt.receiptId);
     assert.equal(f.processEvents.filter((event) => event.type === "spawn").length, scenario === "preflight-normal" ? 2 : 1);
-    if (scenario !== "preflight-hang") assert.ok(result.receipt.stderrBytes > 0);
+    if (scenario === "preflight-hang") assert.match(result.operationalErrors[0].code, /_DEADLINE$/);
+    else assert.ok(result.receipt.stderrBytes > 0);
     if (scenario !== "preflight-normal") assert.equal(result.draft.providerResult, null);
     assert.equal(fs.existsSync(path.join(f.operational, "runtime-fresh-proposals")), false);
     f.assertP2();
   });
 }
 
-for (const scenario of ["preflight-normal", "normal"])
-  test(`fresh ${scenario} claims no cleanup when the app-server's own was not verified`, async (t) => {
+for (const [scenario, lostWhen] of [
+  ["preflight-normal", "started"],
+  ["normal", "started"],
+  ["preflight-normal", "completed"],
+])
+  test(`fresh ${scenario} claims no cleanup when its app-server is lost as soon as it has ${lostWhen}`, async (t) => {
     const f = await fixture(t);
-    const controller = new AbortController();
-    let cleanup;
+    let supervisorPid, cleanup;
+    // Without its supervisor nothing can report that the owned processes closed.
+    const lose = () => {
+      process.kill(supervisorPid, "SIGKILL");
+      while (!processEnded(supervisorPid)) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5);
+    };
     const control = createCodexProposalExecutionControl({
       authorizationHash: f.authorization.authorizationHash,
       deadlineAt: Date.now() + RUN_BUDGET_MS,
+      onTerminal() {
+        if (lostWhen === "completed") lose();
+      },
       onCleanup(value) {
         cleanup = value;
       },
     });
-    const running = f.execute(
-      scenario,
-      {
-        signal: controller.signal,
-        onProcessEvent: (event) => {
-          f.processEvents.push(event);
-          // The owned supervisor goes before it can report a start or a cleanup.
-          if (event.phase !== "provider" || event.type !== "spawn") return;
-          controller.abort();
-          process.kill(event.pid, "SIGKILL");
-        },
-      },
-      control,
-    );
-    await assert.rejects(running, { code: "CODEX_FRESH_PROPOSAL_CLEANUP_UNCERTAIN" });
+    const onProcessEvent = (event) => {
+      f.processEvents.push(event);
+      if (event.phase !== "provider" || event.type !== "spawn") return;
+      supervisorPid = event.pid;
+      if (lostWhen === "started") lose();
+    };
+    await assert.rejects(f.execute(scenario, { onProcessEvent }, control), { code: "CODEX_FRESH_PROPOSAL_CLEANUP_UNCERTAIN" });
     assert.equal(f.processEvents.filter((event) => event.type === "exit" && event.phase === "preflight").length, scenario === "normal" ? 0 : 1);
-    assert.equal(cleanup.started, true);
     assert.equal(cleanup.cleanup, null);
-    assert.equal(f.lease().status, "consumed-released");
-    assert.equal(f.lease().release.operationStatus, "threw");
-    assert.equal(f.lease().release.lifecycleReceiptId, null);
+    assert.equal(cleanup.modelCallAttempted, lostWhen === "completed");
+    const { status, release } = f.lease();
+    assert.deepEqual([status, release.operationStatus, release.lifecycleReceiptId], ["consumed-released", "threw", null]);
     assert.throws(() => readRuntimeInvocationRecord({ root: f.root, storage: f.storage, authorizationId: f.authorization.authorizationId }), {
       code: "RUNTIME_INVOCATION_RESULT_NOT_FOUND",
     });
+    assert.equal(readRuntimeOutputSpool({ operationalRoot: f.operational, authorization: f.authorization }).terminal, null);
+    assert.equal(verifyRuntimeInvocationNeverStarted({ projectRoot: f.root, authorization: f.authorization }), false);
     f.assertP2();
   });
+
+test("an app-server that could not be spawned leaves the preflight's cleanup as the run's own", async (t) => {
+  const f = await fixture(t);
+  const realSpawn = childProcess.spawn;
+  const setSpawn = (spawn) => {
+    childProcess.spawn = spawn;
+    syncBuiltinESMExports();
+  };
+  t.after(() => setSpawn(realSpawn));
+  let failedSpawn;
+  const result = await f.execute("preflight-normal", {
+    onProcessEvent: (event) => {
+      f.processEvents.push(event);
+      // The operating system refuses the next spawn: its folder does not exist.
+      if (event.phase === "provider" && event.type === "planned")
+        setSpawn((command, args, options) => {
+          setSpawn(realSpawn);
+          return (failedSpawn = realSpawn(command, args, { ...options, cwd: path.join(f.directory, "missing") }));
+        });
+    },
+  });
+  assert.equal(failedSpawn.pid, undefined);
+  assert.equal(result.receipt.status, "failed");
+  assert.equal(result.threadStartAttempted, false);
+  assert.equal(result.receipt.processBoundary.treeCleanupVerified, true);
+  assert.equal(f.processEvents.filter((event) => event.type === "spawn" && event.pid).length, 1, "only the preflight had a process");
+});
 
 test("typed result rejects stale/crossauth proposal basis, ambiguous output and legacy result", async (t) => {
   const f = await fixture(t);

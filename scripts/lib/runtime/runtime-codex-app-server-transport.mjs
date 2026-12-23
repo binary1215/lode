@@ -874,7 +874,8 @@ function makeTransport(options, fixture, readOnlyProbe = false, proposal = null,
         ? {
             freshThreadId,
             freshTurnId,
-            appServerStarted: handle !== null,
+            // A spawn that failed leaves a handle without a process.
+            appServerStarted: handle?.child.pid !== undefined,
             stderr: { bytes: stderrBytes, digest: stderrHash.copy().digest("hex") },
             preflight: proposal.preflight
               ? structuredClone({ cleanup: proposal.preflight.cleanup, failureCode: proposal.preflight.failure?.code || null })

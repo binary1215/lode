@@ -241,6 +241,12 @@ lines.on("line", line => {
       process.stderr.write(JSON.stringify({ fixtureEvent: "held-turn-started", pid: process.pid, parentPid: process.ppid, ports: [] }) + "\n");
       return;
     }
+    // The same way, a public job that loses its inner supervisor after its turn.
+    if (scenario === "normal" && taskKey === "fixture-lost-supervisor") {
+      complete(frame);
+      process.stdout.write("", () => process.kill(process.ppid, "SIGKILL"));
+      return;
+    }
     // The same way, one unexamined notice inside a public job's turn.
     if (scenario === "normal" && taskKey === "fixture-unexamined-notice")
       write({ method: "fixture/unexamined", params: { threadId, turnId, content: "private fixture content" } });

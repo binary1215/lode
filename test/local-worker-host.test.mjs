@@ -622,19 +622,14 @@ test("a finished worker's status shows both provider facts, and an older record 
 test("a run stopped at an unexamined notification shows why in the job's own status", { skip }, async (t) => {
   const f = await fixture(t);
   const member = await f.host.prepareLocalBoundedWorker(
-    { ...f.input, taskKey: "fixture-unexamined-notice", timeoutMs: 300_000 },
+    { ...f.input, taskKey: "fixture-unexamined-notice", timeoutMs: LONG_JOB.timeout_ms },
     { root: f.root, protocolFixtureBackend: f.backend },
   );
   f.prepared.push(member);
   await f.host.startLocalBoundedWorker({ root: f.root, taskKey: "fixture-unexamined-notice" });
-  // The job's own five minutes bound this wait, not the machine's speed.
   const input = { root: f.root, authorizationId: member.authorizationId };
-  let state = f.jobs.readBoundedWorkerJob(input, { onProcess });
-  while (!state.ownerExitObserved) {
-    await pause();
-    state = f.jobs.readBoundedWorkerJob(input, { onProcess });
-  }
-  state = f.jobs.reconcileBoundedWorkerJob(input, { onProcess });
+  await untilWorkers(t, "The job's owner did not exit", () => f.jobs.readBoundedWorkerJob(input, { onProcess }).ownerExitObserved);
+  const state = f.jobs.reconcileBoundedWorkerJob(input, { onProcess });
   assert.equal(state.status, "failed", workerJobEvidence(f, member, state));
   assert.equal(state.stopReason.code, "CODEX_RPC_PROPOSAL_NOTIFICATION_UNEXAMINED");
   assert.equal(state.stopReason.notification, "fixture/unexamined");
@@ -642,6 +637,24 @@ test("a run stopped at an unexamined notification shows why in the job's own sta
   assert.equal(state.providerContact.modelCallAttempted, true);
   assert.equal(Object.hasOwn(state, "workspacePatch"), false);
   assert.equal(JSON.stringify(state).includes("private fixture content"), false);
+});
+
+test("a run whose processes were not verified as closed is incomplete and has no receipt", { skip }, async (t) => {
+  const f = await fixture(t);
+  const member = await f.host.prepareLocalBoundedWorker(
+    { ...f.input, taskKey: "fixture-lost-supervisor", timeoutMs: LONG_JOB.timeout_ms },
+    { root: f.root, protocolFixtureBackend: f.backend },
+  );
+  f.prepared.push(member);
+  await f.host.startLocalBoundedWorker({ root: f.root, taskKey: "fixture-lost-supervisor" });
+  const input = { root: f.root, authorizationId: member.authorizationId };
+  await untilWorkers(t, "The job's owner did not exit", () => f.jobs.readBoundedWorkerJob(input, { onProcess }).ownerExitObserved);
+  const state = f.jobs.reconcileBoundedWorkerJob(input, { onProcess });
+  assert.equal(state.status, "incomplete", workerJobEvidence(f, member, state));
+  assert.equal(state.result, null);
+  assert.equal(state.replayAllowed, false);
+  assert.equal(Object.hasOwn(state, "providerContact"), false);
+  assert.equal(Object.hasOwn(state, "stopReason"), false);
 });
 
 test("reviewer source-change regression: same member safely reprepares and concurrent requests converge", { skip }, async (t) => {
