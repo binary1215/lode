@@ -183,6 +183,21 @@ test("a request a readable request supersedes is replaced and closed, whatever i
   assert.match(text, /Replaced by a newer requestQuestion r-new.*Old words/s, "an answer it had stays readable");
 });
 
+test("which of several replacing requests is shown does not depend on the order of the nodes", () => {
+  const nodes = [
+    request("r-old", "2026-12-20T08:00:00.000Z", {}),
+    revision("o1", "r-old", "r-old", "withdrawn", "2026-12-20T09:00:00.000Z", { reason: "x" }),
+    ...["b", "c", "a"].map((name, index) => request(`r-${name}`, `2026-12-2${index + 1}T08:00:00.000Z`, { supersedes: "r-old" })),
+    revision("lost", "r-lost", "r-lost", "presented", NOW),
+    request("r-e", "2026-12-22T08:00:00.000Z", { supersedes: "r-lost" }),
+    request("r-d", "2026-12-22T08:00:00.000Z", { supersedes: "r-lost" }),
+  ];
+  for (const order of [nodes, [...nodes].reverse(), [...nodes].sort((a, b) => (a.nodeId < b.nodeId ? -1 : 1))]) {
+    const { decisions } = explorerStatus.model(snapshotOf(order));
+    assert.deepEqual(Object.fromEntries(decisions.closed.map((item) => [item.id, item.replacedBy.id])), { "r-old": "r-a", "r-lost": "r-e" });
+  }
+});
+
 test("the last waiting-work list counts, two latest to-do versions are a conflict, and a partly copied record is not called not found", () => {
   const { decisions } = explorerStatus.model(
     snapshotOf([

@@ -148,17 +148,21 @@ export const explorerStatus = (() => {
       });
     }
     // A request that a readable request supersedes is replaced and closed,
-    // also when it was in conflict or could not be read.
-    for (const later of all) {
-      if (!later.supersedes || later.supersedes === later.id) continue;
-      const by = { id: later.id, question: later.question, recordedAt: later.recordedAt };
-      const earlier = all.find((item) => item.id === later.supersedes);
-      if (earlier) Object.assign(earlier, { state: "replaced", closed: true, replacedBy: by });
-      else if (unreadable.delete(later.supersedes)) all.push({ id: later.supersedes, state: "replaced", closed: true, replacedBy: by, question: null, closing: null, ends: null });
+    // also when it was in conflict or could not be read. When several name the
+    // same one, the last recorded is shown, whatever the order of the nodes.
+    const byTime = (a, b) => compare(a.recordedAt || "", b.recordedAt || "") || compare(a.id, b.id);
+    const replaced = new Map();
+    for (const later of all.filter((item) => item.supersedes && item.supersedes !== item.id).sort(byTime)) {
+      replaced.set(later.supersedes, { id: later.id, question: later.question, recordedAt: later.recordedAt });
+    }
+    for (const [id, replacedBy] of replaced) {
+      const earlier = all.find((item) => item.id === id);
+      if (earlier) Object.assign(earlier, { state: "replaced", closed: true, replacedBy });
+      else if (unreadable.delete(id)) all.push({ id, state: "replaced", closed: true, replacedBy, question: null, closing: null, ends: null });
     }
     const closedAt = (item) => item.closing?.recordedAt || item.replacedBy?.recordedAt || "";
     return {
-      open: all.filter((item) => !item.closed).sort((a, b) => compare(a.recordedAt || "", b.recordedAt || "") || compare(a.id, b.id)),
+      open: all.filter((item) => !item.closed).sort(byTime),
       closed: all.filter((item) => item.closed).sort((a, b) => compare(closedAt(b), closedAt(a)) || compare(a.id, b.id)),
       unreadable: [...unreadable].map(([id, problem]) => ({ id, problem })).sort((a, b) => compare(a.id, b.id)),
     };
