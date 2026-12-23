@@ -166,7 +166,27 @@ test("permission, runtime, crash, mixed errors, tampered identity/digest/authori
   assert.equal(thrown, 1, "an unvalidated thrown error is not a protocol retry instruction");
 });
 
-test("caller cancellation and a single total deadline prevent later retries", async () => {
+// The adapter reads the global performance.now() and setTimeout(). Replacing both for
+// one test makes time move only when the test moves it, however slow the machine is.
+function manualClock(t) {
+  let now = 0;
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  t.mock.method(performance, "now", () => now);
+  return {
+    // Time passes and due timers fire.
+    advance(ms) {
+      now += ms;
+      t.mock.timers.tick(ms);
+    },
+    // Time passes while the event loop is blocked: no timer can fire.
+    block(ms) {
+      now += ms;
+    },
+  };
+}
+
+test("caller cancellation and a single total deadline prevent later retries", async (t) => {
+  const clock = manualClock(t);
   const controller = new AbortController();
   let cancelledCalls = 0;
   await assert.rejects(
@@ -181,29 +201,50 @@ test("caller cancellation and a single total deadline prevent later retries", as
     { code: "COMPUTE_CANCELLED" },
   );
   assert.equal(cancelledCalls, 1);
+  // The first attempt uses 50 of 80 ms, so the second may only have the other 30.
   let timedCalls = 0;
+  const aborted = [];
   await assert.rejects(
     run(
-      fake(async (request) => {
+      fake((request, { signal }) => {
         timedCalls++;
-        await new Promise((resolve) => setTimeout(resolve, 50));
-        return overflow(request);
+        if (timedCalls === 1) {
+          clock.advance(50);
+          return overflow(request);
+        }
+        clock.advance(29);
+        aborted.push(signal.aborted);
+        clock.advance(1);
+        aborted.push(signal.aborted);
+        // Still working when the deadline passes: only the deadline can end this attempt.
+        return signal.aborted ? new Promise(() => {}) : overflow(request);
       }),
       { limits: { timeoutMs: 80 } },
     ),
     { code: "COMPUTE_TIMEOUT" },
   );
   assert.equal(timedCalls, 2, "deadline must not reset on the second attempt");
-  // Let the cooperative toy adapter's already-started delay finish; no child or
-  // network effect exists, and no next attempt is allowed after timeout.
-  await new Promise((resolve) => setTimeout(resolve, 30));
+  assert.deepEqual(aborted, [false, true], "the second attempt is stopped 80 ms after the first one started");
+  // The same total holds when attempts block the event loop and the timer cannot fire.
+  let blockedCalls = 0;
+  await assert.rejects(
+    run(
+      fake((request) => {
+        blockedCalls++;
+        clock.block(50);
+        return overflow(request);
+      }),
+      { limits: { timeoutMs: 80 } },
+    ),
+    { code: "COMPUTE_TIMEOUT" },
+  );
+  assert.equal(blockedCalls, 2, "elapsed time must not reset on the second attempt");
   let syncCalls = 0;
   await assert.rejects(
     run(
       fake((request) => {
         syncCalls++;
-        const until = performance.now() + 20;
-        while (performance.now() < until) {}
+        clock.block(20);
         return overflow(request);
       }),
       { limits: { timeoutMs: 10 } },
@@ -214,8 +255,7 @@ test("caller cancellation and a single total deadline prevent later retries", as
   const early = new AbortController();
   const add = early.signal.addEventListener.bind(early.signal);
   early.signal.addEventListener = (...args) => {
-    const until = performance.now() + 20;
-    while (performance.now() < until) {}
+    clock.block(20);
     return add(...args);
   };
   let earlyCalls = 0;
