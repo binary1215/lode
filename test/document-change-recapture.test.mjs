@@ -150,6 +150,46 @@ test("accept-selection naming only the shared candidate applies on the latest of
   await assertEarlierSetsStayUnreviewable(root, sets);
 });
 
+for (const [name, content] of [
+  ["0 bytes", ""],
+  ["one space", " "],
+  ["one newline", "\n"],
+]) {
+  test(`a page emptied to ${name} is captured and reviewed like any other edit`, async (t) => {
+    for (const disposition of ["reject", "accept-all"]) {
+      const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "lode-document-emptied-")));
+      t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+      fs.writeFileSync(path.join(root, "service.mjs"), "export function deliver() { return true; }\n");
+      initializeProject({ root, pluginRoot, runtimes: ["codex"] });
+      const page = path.join(root, inspectProject(root).storage.directory, "generated", "knowledge", "index.md");
+      await buildWorldModel({ root });
+      await materializeWorldMarkdownProjection({ root });
+      const built = fs.readFileSync(page, "utf8");
+      fs.writeFileSync(page, content);
+      assert.equal(cli("world-docs-status", root, "--json").json.status, "modified");
+      await assert.rejects(materializeWorldMarkdownProjection({ root }), { code: "DOCUMENT_PROJECTION_UNREVIEWED_DRIFT" });
+
+      const { candidateSet } = await captureWorldMarkdownChanges({ root, persist: true });
+      assert.deepEqual(
+        candidateSet.candidates.map((candidate) => [candidate.relativePath, candidate.changeType, candidate.baseContent, candidate.proposedContent]),
+        [["index.md", "modified", built, content]],
+      );
+      await assertWorldBuilds(root);
+      const reviewed = await reviewDocumentChanges({
+        root,
+        candidateSetId: candidateSet.candidateSetId,
+        disposition,
+        rationale: "Reviewed.",
+        ...(disposition === "reject" ? {} : { resultingProductModel: model("Deliver a message.") }),
+      });
+      assert.equal(reviewed.status, disposition === "reject" ? "rejected-and-reconciled" : "applied");
+      assert.match(fs.readFileSync(page, "utf8"), /derived knowledge graph/);
+      assert.equal(cli("world-docs-status", root, "--json").json.status, "current");
+      await assertWorldBuilds(root);
+    }
+  });
+}
+
 test("reject on the latest of two captures reconciles and leaves Canon unchanged", async (t) => {
   const { root, layout, sets, latest, pageB } = await recaptured(t, 2);
   const canon = readProductModelCanon({ storage: layout, projectRoot: root }).model.productModelId;
