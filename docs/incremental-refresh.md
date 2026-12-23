@@ -167,7 +167,30 @@ Read-only MCP exposes:
 - `lode_projection` (`post_refresh_projection_status`);
 - `lode_projection` (`post_refresh_projection_receipt`).
 
-MCP does not expose refresh mutation.
+A conversation can start a refresh with `lode_world` (`refresh`), as the next section describes.
+
+## Refreshing from a conversation
+
+`lode_world` (`refresh`) does what the two commands do. When there is a World it is refreshed as `world-refresh` does it, with the same rules, refusals and receipt. When there is none, it is built as `world-index` does it, and the answer says `rebuilt`; a rebuild writes no refresh receipt. The three optional lists are those of the command: the exact changed paths you expect, trigger evidence and additional parent snapshots. They need a World that exists. A sub-agent cannot call this operation.
+
+A refresh can take minutes in a large repository, so it runs in a process of its own and the other Lode tools stay usable meanwhile. The call waits up to 45 seconds. Lode chose that figure to stay below the 60 seconds after which Codex ends a tool call by default; Claude Code and OpenCode allow hours. The answer is one of these:
+
+| Status | Meaning |
+| --- | --- |
+| `refreshed` | Something had changed and the World is current now. The receipt is in the answer. |
+| `unchanged` | Nothing had changed. The receipt is in the answer. |
+| `rebuilt` | There was no World and it was built. |
+| `running` | The work is not done. The conversation can go on; ask `lode_projection` (`incremental_refresh_status`) later how it ended. |
+
+The same status operation, and `world-refresh-status` on the command line, tell three situations apart:
+
+- `running`: a refresh or a rebuild is at work, whoever started it. Its result is not known yet, and a second one is refused with `REFRESH_WRITER_BUSY`.
+- a stored receipt with `lastRun` `finished` or `failed`: how the last refresh started from a conversation ended. It is left out once a later refresh or build has replaced it.
+- `lastRun` `ended-without-receipt`: the process ended before the work was done. Nothing needs repair; start the refresh again.
+
+On Windows the refresh ends when the server of the conversation ends, for example when the application is closed. On Linux and macOS it goes on, unless the application ends every process the server started. An interrupted refresh leaves what an interrupted command leaves, and the next one takes over its lock.
+
+Project status names a refresh only for a Project whose Product onboarding is ready. In other Projects it says nothing about a missing or outdated World; the refresh works there all the same.
 
 ## Failure policy
 

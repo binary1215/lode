@@ -12,6 +12,7 @@ import { convergeProjectInstallation, initializeProject, inspectProject } from "
 import { formatCliResult } from "../scripts/lib/session/cli-presentation.mjs";
 import { initializeOrResumeProject, inspectProjectExperience } from "../scripts/lib/session/project-bootstrap.mjs";
 import { createNativeSessionHostBridge } from "../scripts/lib/session/session-native-host.mjs";
+import { runCommand } from "../scripts/lode.mjs";
 import { createLodeSession, withSessionRoute } from "../scripts/lib/session/session-routing.mjs";
 import { exportProjectBundle, importProjectBundle } from "../scripts/lib/storage/project-portability.mjs";
 import { resolveProjectStorage } from "../scripts/lib/storage/project-storage-format.mjs";
@@ -282,4 +283,37 @@ test("a refused or failed addition changes nothing", async (t) => {
   assert(failed);
   fs.appendFileSync(path.join(root, ".lode/generated/lode-instructions.md"), "x");
   await unchanged(() => add(root, "claude"), { code: "PROJECT_NOT_READY" });
+});
+
+test("the MCP input and the command line option add a Host alike", async (t) => {
+  const answers = [];
+  for (const run of [
+    async (root) => {
+      const response = await dispatch({
+        id: 1,
+        method: "tools/call",
+        params: { name: "lode_project_initialize_or_resume", arguments: { project_root: root, add_runtime: "claude" } },
+      });
+      assert.equal(response.error, undefined, response.error?.message);
+      assert.match(response.result.content[0].text, /^Host added: Claude Code\./m);
+      return response.result.structuredContent;
+    },
+    (root) => runCommand(["resume", root, "--add-runtime", "claude"]),
+  ]) {
+    const root = project(t, ["codex"]);
+    const result = await run(root);
+    answers.push([result.runtimeAddition, projectJson(root).runtimes]);
+  }
+  assert.deepEqual(answers[0], [{ runtime: "claude", status: "added", runtimes: ["claude", "codex"] }, ["claude", "codex"]]);
+  assert.deepEqual(answers[1], answers[0]);
+  const root = project(t, ["codex"]),
+    before = files(root);
+  await assert.rejects(runCommand(["resume", root, "--add-runtime", "claude,opencode"]), { code: "UNSUPPORTED_RUNTIME" });
+  const refused = await dispatch({
+    id: 1,
+    method: "tools/call",
+    params: { name: "lode_project_initialize_or_resume", arguments: { project_root: root, add_runtime: "gemini" } },
+  });
+  assert.ok(refused.error);
+  assert.deepEqual(changed(before, files(root)), []);
 });

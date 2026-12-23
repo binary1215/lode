@@ -419,6 +419,7 @@ argument check, and nothing is run.
 | `lode_run` | `start` | `lode_tools_call` | `lode_run_start` |
 | `lode_world` | `model` | `lode_tools_read` | `lode_world_model` |
 | `lode_world` | `query` | `lode_tools_read` | `lode_world_query` |
+| `lode_world` | `refresh` | `lode_tools_call` | `lode_world_refresh` |
 | `lode_projection` | `incremental_refresh_status` | `lode_tools_read` | `lode_incremental_refresh_status` |
 | `lode_projection` | `incremental_refresh_receipt` | `lode_tools_read` | `lode_incremental_refresh_receipt` |
 | `lode_projection` | `refresh_trigger_status` | `lode_tools_read` | `lode_refresh_trigger_status` |

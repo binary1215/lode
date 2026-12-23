@@ -3831,7 +3831,7 @@
    },
    "calls": [
     {
-     "fn": "incremental-refresh#inspectIncrementalRefresh",
+     "fn": "world-refresh-run#inspectWorldRefresh",
      "args": [
       {
        "root": "<root>"
@@ -8036,6 +8036,7 @@
        "pluginRoot": "<plugin>",
        "projectSessionRoute": null,
        "runtimes": null,
+       "addRuntime": null,
        "profile": "core",
        "copiedProject": null,
        "instructionIntegration": null,
@@ -8070,6 +8071,7 @@
     "runtimes": [
      "claude"
     ],
+    "add_runtime": "claude",
     "mode": "existing",
     "source_scope": {
      "include_roots": [
@@ -8145,6 +8147,7 @@
        "runtimes": [
         "claude"
        ],
+       "addRuntime": "claude",
        "profile": "core",
        "copiedProject": "verified-copy",
        "instructionIntegration": "link",
@@ -8226,6 +8229,7 @@
     "instruction_integration": "",
     "write_root_instruction_files": false,
     "runtimes": [],
+    "add_runtime": "",
     "mode": "",
     "source_scope": {},
     "storage": {},
@@ -8252,6 +8256,7 @@
        "pluginRoot": "<plugin>",
        "projectSessionRoute": null,
        "runtimes": [],
+       "addRuntime": "",
        "profile": "core",
        "copiedProject": "",
        "instructionIntegration": "",
@@ -12149,6 +12154,96 @@
    }
   },
   {
+   "surface": "mcp",
+   "tool": "lode_world_refresh",
+   "input": {
+    "project_root": "<root>"
+   },
+   "calls": [
+    {
+     "fn": "world-refresh-run#startWorldRefresh",
+     "args": [
+      {
+       "root": "<root>",
+       "expectedChangedPaths": null,
+       "triggerEvidenceIds": [],
+       "parentSourceSnapshotIds": []
+      }
+     ]
+    }
+   ],
+   "outcome": {
+    "error": -32000,
+    "message": "Cannot destructure property 'status' of 'undefined' as it is undefined."
+   }
+  },
+  {
+   "surface": "mcp",
+   "tool": "lode_world_refresh",
+   "input": {
+    "project_root": "<root>",
+    "expected_changed_paths": [
+     "sample-expected_changed_paths"
+    ],
+    "trigger_evidence_ids": [
+     "sample-trigger_evidence_ids"
+    ],
+    "parent_source_snapshot_ids": [
+     "sample-parent_source_snapshot_ids"
+    ]
+   },
+   "calls": [
+    {
+     "fn": "world-refresh-run#startWorldRefresh",
+     "args": [
+      {
+       "root": "<root>",
+       "expectedChangedPaths": [
+        "sample-expected_changed_paths"
+       ],
+       "triggerEvidenceIds": [
+        "sample-trigger_evidence_ids"
+       ],
+       "parentSourceSnapshotIds": [
+        "sample-parent_source_snapshot_ids"
+       ]
+      }
+     ]
+    }
+   ],
+   "outcome": {
+    "error": -32000,
+    "message": "Cannot destructure property 'status' of 'undefined' as it is undefined."
+   }
+  },
+  {
+   "surface": "mcp",
+   "tool": "lode_world_refresh",
+   "input": {
+    "project_root": "<root>",
+    "expected_changed_paths": [],
+    "trigger_evidence_ids": [],
+    "parent_source_snapshot_ids": []
+   },
+   "calls": [
+    {
+     "fn": "world-refresh-run#startWorldRefresh",
+     "args": [
+      {
+       "root": "<root>",
+       "expectedChangedPaths": [],
+       "triggerEvidenceIds": [],
+       "parentSourceSnapshotIds": []
+      }
+     ]
+    }
+   ],
+   "outcome": {
+    "error": -32000,
+    "message": "Cannot destructure property 'status' of 'undefined' as it is undefined."
+   }
+  },
+  {
    "surface": "cli",
    "command": "--help",
    "argv": [
@@ -14656,6 +14751,7 @@
        "projectSessionRoute": null,
        "pluginRoot": "<plugin>",
        "runtimes": "$undefined",
+       "addRuntime": null,
        "profile": "core",
        "copiedProject": null,
        "instructionIntegration": null,
@@ -14675,6 +14771,8 @@
    "argv": [
     "init",
     "<root>",
+    "--add-runtime",
+    "sample-add-runtime",
     "--copied-project",
     "sample-copied-project",
     "--input",
@@ -14698,6 +14796,7 @@
        "runtimes": [
         "sample-runtime"
        ],
+       "addRuntime": "sample-add-runtime",
        "profile": "sample-profile",
        "copiedProject": "sample-copied-project",
        "instructionIntegration": "sample-instruction-integration",
@@ -14717,6 +14816,8 @@
    "argv": [
     "init",
     "<root>",
+    "--add-runtime",
+    "sample-add-runtime",
     "--copied-project",
     "sample-copied-project",
     "--input",
@@ -14740,6 +14841,7 @@
        "runtimes": [
         "sample-runtime"
        ],
+       "addRuntime": "sample-add-runtime",
        "profile": "sample-profile",
        "copiedProject": "sample-copied-project",
        "instructionIntegration": "sample-instruction-integration",
@@ -14761,6 +14863,8 @@
    "argv": [
     "init",
     "<root>",
+    "--add-runtime",
+    "sample-add-runtime",
     "--copied-project",
     "sample-copied-project",
     "--instruction-integration",
@@ -14782,6 +14886,7 @@
        "runtimes": [
         "sample-runtime"
        ],
+       "addRuntime": "sample-add-runtime",
        "profile": "sample-profile",
        "copiedProject": "sample-copied-project",
        "instructionIntegration": "sample-instruction-integration",
@@ -18088,6 +18193,7 @@
        "projectSessionRoute": null,
        "pluginRoot": "<plugin>",
        "runtimes": "$undefined",
+       "addRuntime": null,
        "profile": "core",
        "copiedProject": null,
        "instructionIntegration": null,
@@ -18107,6 +18213,8 @@
    "argv": [
     "resume",
     "<root>",
+    "--add-runtime",
+    "sample-add-runtime",
     "--copied-project",
     "sample-copied-project",
     "--input",
@@ -18130,6 +18238,7 @@
        "runtimes": [
         "sample-runtime"
        ],
+       "addRuntime": "sample-add-runtime",
        "profile": "sample-profile",
        "copiedProject": "sample-copied-project",
        "instructionIntegration": "sample-instruction-integration",
@@ -18149,6 +18258,8 @@
    "argv": [
     "resume",
     "<root>",
+    "--add-runtime",
+    "sample-add-runtime",
     "--copied-project",
     "sample-copied-project",
     "--input",
@@ -18172,6 +18283,7 @@
        "runtimes": [
         "sample-runtime"
        ],
+       "addRuntime": "sample-add-runtime",
        "profile": "sample-profile",
        "copiedProject": "sample-copied-project",
        "instructionIntegration": "sample-instruction-integration",
@@ -18193,6 +18305,8 @@
    "argv": [
     "resume",
     "<root>",
+    "--add-runtime",
+    "sample-add-runtime",
     "--copied-project",
     "sample-copied-project",
     "--instruction-integration",
@@ -18214,6 +18328,7 @@
        "runtimes": [
         "sample-runtime"
        ],
+       "addRuntime": "sample-add-runtime",
        "profile": "sample-profile",
        "copiedProject": "sample-copied-project",
        "instructionIntegration": "sample-instruction-integration",
@@ -22229,7 +22344,7 @@
    ],
    "calls": [
     {
-     "fn": "incremental-refresh#inspectIncrementalRefresh",
+     "fn": "world-refresh-run#inspectWorldRefresh",
      "args": [
       {
        "root": "<root>"

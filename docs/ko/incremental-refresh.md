@@ -169,7 +169,30 @@ node scripts/lode.mjs world-docs-refresh-read <project> --receipt post-refresh-p
 - `lode_projection` (`post_refresh_projection_status`);
 - `lode_projection` (`post_refresh_projection_receipt`).
 
-MCP는 새로 고침 mutation을 노출하지 않습니다.
+대화에서는 `lode_world` (`refresh`)로 새로 고침을 시작할 수 있습니다. 다음 절에서 설명합니다.
+
+## 대화에서 새로 고치기
+
+`lode_world` (`refresh`)는 두 명령이 하는 일을 합니다. World가 있으면 `world-refresh`와 같은 규칙, 같은 거절, 같은 영수증으로 새로 고칩니다. World가 없으면 `world-index`처럼 새로 만들고 `rebuilt`라고 답합니다. 새로 만들 때는 새로 고침 영수증을 쓰지 않습니다. 선택 입력 세 가지는 명령과 같습니다. 바뀌었다고 예상하는 정확한 경로, 트리거 근거, 추가 부모 스냅샷이며, World가 있을 때만 쓸 수 있습니다. 하위 에이전트는 이 작업을 호출할 수 없습니다.
+
+큰 저장소에서는 새로 고침이 몇 분 걸릴 수 있습니다. 그래서 별도 프로세스에서 실행하며, 그동안 다른 Lode 도구를 계속 쓸 수 있습니다. 호출은 최대 45초 기다립니다. 이 값은 Lode가 정한 것으로, Codex가 기본 설정에서 도구 호출을 끝내는 60초보다 짧게 잡았습니다. Claude Code와 OpenCode는 몇 시간까지 허용합니다. 답은 다음 중 하나입니다.
+
+| 상태 | 뜻 |
+| --- | --- |
+| `refreshed` | 바뀐 것이 있었고 이제 World가 최신입니다. 답에 영수증이 있습니다. |
+| `unchanged` | 바뀐 것이 없었습니다. 답에 영수증이 있습니다. |
+| `rebuilt` | World가 없어서 새로 만들었습니다. |
+| `running` | 아직 끝나지 않았습니다. 대화를 계속하다가 나중에 `lode_projection` (`incremental_refresh_status`)로 어떻게 끝났는지 확인하세요. |
+
+이 상태 작업과 명령줄의 `world-refresh-status`는 세 경우를 구분합니다.
+
+- `running`: 누가 시작했든 새로 고침이나 새로 만들기가 진행 중입니다. 결과는 아직 모르며, 두 번째 요청은 `REFRESH_WRITER_BUSY`로 거절됩니다.
+- 저장된 영수증과 함께 `lastRun`이 `finished` 또는 `failed`: 대화에서 시작한 마지막 새로 고침이 어떻게 끝났는지입니다. 이후 다른 새로 고침이나 새로 만들기가 끝나면 더는 나오지 않습니다.
+- `lastRun`이 `ended-without-receipt`: 일을 마치기 전에 프로세스가 끝났습니다. 복구할 것은 없으며 새로 고침을 다시 시작하면 됩니다.
+
+Windows에서는 대화의 서버가 끝나면 새로 고침도 끝납니다. 예를 들어 앱을 닫을 때입니다. Linux와 macOS에서는 앱이 서버가 시작한 프로세스를 모두 끝내지 않는 한 계속됩니다. 중단된 새로 고침은 중단된 명령과 같은 상태를 남기고, 다음 새로 고침이 그 잠금을 이어받습니다.
+
+프로젝트 상태는 Product 온보딩이 준비된 프로젝트에서만 새로 고침을 안내합니다. 다른 프로젝트에서는 World가 없거나 오래되었다는 말을 하지 않지만, 새로 고침은 똑같이 동작합니다.
 
 ## 실패 정책
 

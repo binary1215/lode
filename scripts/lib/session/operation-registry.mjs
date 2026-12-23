@@ -368,7 +368,7 @@ export const OPERATIONS = Object.freeze([
     cli: {
       command: "init",
       aliases: ["resume"],
-      flags: ["copied-project", "input", "instruction-integration", "profile", "runtime", "write-root-instructions"],
+      flags: ["add-runtime", "copied-project", "input", "instruction-integration", "profile", "runtime", "write-root-instructions"],
       handle: async (context) => {
         const { root, options, projectSessionRoute, pluginRoot, inputJson, command } = context;
         // CLI resume resumes a Project; it does not create one (user decision
@@ -403,6 +403,7 @@ export const OPERATIONS = Object.freeze([
           projectSessionRoute,
           pluginRoot,
           runtimes: options.runtime?.split(","),
+          addRuntime: options["add-runtime"] ?? null,
           profile: options.profile || "core",
           copiedProject: options["copied-project"] ?? null,
           instructionIntegration: options["instruction-integration"] ?? null,
@@ -444,6 +445,13 @@ export const OPERATIONS = Object.freeze([
             maxItems: 3,
             uniqueItems: true,
             items: { type: "string", enum: ["claude", "codex", "opencode"] },
+            description: "The Hosts a new Project is set up for. On resume leave it out or repeat the recorded list; add_runtime adds one.",
+          },
+          add_runtime: {
+            type: "string",
+            enum: ["claude", "codex", "opencode"],
+            description:
+              "Resume only: add this one Host to the Hosts the Project is set up for, when the user wants it. Writes the Project's own record and creates only files that are missing; never changes an existing root file. No step removes a Host.",
           },
           mode: {
             type: "string",
@@ -3650,7 +3658,7 @@ export const OPERATIONS = Object.freeze([
     tool: {
       name: "lode_incremental_refresh_status",
       description:
-        "Read and digest-verify the latest explicit incremental refresh receipt, World Model binding, freshness, and active-execution drift without triggering refresh or changing authority.",
+        "Say whether a World refresh or rebuild is running and how the last one started from a conversation ended; read and digest-verify the latest refresh receipt, World Model binding, freshness, and active-execution drift. Starts no refresh and changes no authority.",
       inputSchema: {
         type: "object",
         properties: { project_root: { type: "string", minLength: 1 } },
@@ -3660,7 +3668,54 @@ export const OPERATIONS = Object.freeze([
     },
     mcp: { args: (args) => [{ root: args.project_root }] },
     cli: { command: "world-refresh-status", flags: [], args: ({ root }) => [{ root }] },
-    impl: () => import("../world/incremental-refresh.mjs").then((module) => module.inspectIncrementalRefresh),
+    impl: () => import("../runtime/world-refresh-run.mjs").then((module) => module.inspectWorldRefresh),
+  },
+  {
+    // The CLI's world-refresh and world-index run the same code in their own process.
+    name: "lode_world_refresh",
+    tool: {
+      name: "lode_world_refresh",
+      description:
+        "Refresh the World, Lode's derived model of the repository, from the files as they are now, or build it when there is none. Can take minutes in a large repository. It runs in its own process: status running means it is not done yet, and lode_incremental_refresh_status then tells how it ended. The three lists are optional and need an existing World.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          project_root: { type: "string", minLength: 1 },
+          expected_changed_paths: {
+            type: "array",
+            maxItems: 1000,
+            items: { type: "string", minLength: 1 },
+            description: "The exact paths you expect to have changed. If others changed, the refresh is refused and the World stays as it was.",
+          },
+          trigger_evidence_ids: {
+            type: "array",
+            maxItems: 100,
+            items: { type: "string", minLength: 1 },
+            description: "Ids of the evidence that made you refresh, kept in the receipt.",
+          },
+          parent_source_snapshot_ids: {
+            type: "array",
+            maxItems: 16,
+            items: { type: "string", minLength: 1 },
+            description: "Further source snapshots this state comes from, for example after a merge.",
+          },
+        },
+        required: ["project_root"],
+        additionalProperties: false,
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    },
+    mcp: {
+      args: (args) => [
+        {
+          root: args.project_root,
+          expectedChangedPaths: args.expected_changed_paths ?? null,
+          triggerEvidenceIds: args.trigger_evidence_ids ?? [],
+          parentSourceSnapshotIds: args.parent_source_snapshot_ids ?? [],
+        },
+      ],
+    },
+    impl: () => import("../runtime/world-refresh-run.mjs").then((module) => module.startWorldRefresh),
   },
   {
     name: "lode_incremental_refresh_receipt",

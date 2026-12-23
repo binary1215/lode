@@ -438,10 +438,12 @@ function entrypoint(action, onboardingInspection = null) {
     refresh_product_world: {
       cli: worldAbsent ? `${CLI_DISPLAY} world-index <project>` : `${CLI_DISPLAY} world-refresh <project>`,
       worldOperation: worldAbsent ? "rebuild" : "incremental-refresh",
-      mcpTool: null,
-      note: worldAbsent
-        ? "The derived World is absent. Explicitly rebuild from retained Canon and evidence; no Product reapproval is needed."
-        : "The current typed MCP surface is read-only for refresh state; use the explicit CLI mutation entrypoint.",
+      ...hintEntrypoint("lode_world_refresh"),
+      note: `${
+        worldAbsent
+          ? "The derived World is absent. The tool builds it from the files, retained Canon and evidence, as the command does; no Product reapproval is needed."
+          : "The tool and the command do the same refresh."
+      } It can take minutes in a large repository. Called as a tool it runs in its own process, so other Lode tools stay usable; an answer of running means it is not done.`,
     },
     work_with_product_context: {
       cli: null,

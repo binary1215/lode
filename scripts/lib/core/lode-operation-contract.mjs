@@ -122,6 +122,7 @@ const ROWS = [
   { canonicalName: "lode_run_integrate_checkpoint", router: false, sessionDependent: true, managedMutation: false, kind: "operation", nativeRole: null },
   { canonicalName: "lode_run_integration", router: false, sessionDependent: true, managedMutation: false, kind: "operation", nativeRole: null },
   { canonicalName: "lode_world_model", router: false, sessionDependent: true, managedMutation: false, kind: "operation", nativeRole: null },
+  { canonicalName: "lode_world_refresh", router: false, sessionDependent: false, managedMutation: false, kind: "operation", nativeRole: null },
   { canonicalName: "lode_incremental_refresh_status", router: false, sessionDependent: false, managedMutation: false, kind: "operation", nativeRole: null },
   { canonicalName: "lode_incremental_refresh_receipt", router: false, sessionDependent: false, managedMutation: false, kind: "operation", nativeRole: null },
   { canonicalName: "lode_refresh_trigger_status", router: false, sessionDependent: false, managedMutation: false, kind: "operation", nativeRole: null },
