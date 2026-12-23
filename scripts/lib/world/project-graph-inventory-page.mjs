@@ -5,6 +5,7 @@ import path from "node:path";
 import {
   readGraphProject,
   safeGraphFile,
+  projectGraphDefaultScopes,
   projectGraphRecordDirectories,
   projectGraphSingletonPaths,
   projectGraphExactSelector,
@@ -103,7 +104,7 @@ export function readProjectGraphInventoryPage(options, normalized) {
   const roots = projectGraphRecordDirectories(storage),
     singles = projectGraphSingletonPaths(storage);
   const allowed = (relative) => roots.some((parent) => within(relative, parent)) || singles.includes(relative);
-  const requested = options.inventoryPaths ?? [...roots, ...singles];
+  const requested = options.inventoryPaths ?? projectGraphDefaultScopes(root, storage);
   if (
     !Array.isArray(requested) ||
     requested.length === 0 ||

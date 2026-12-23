@@ -211,6 +211,9 @@ delete env.CLAUDE_CODE_MESSAGING_TOKEN;
 const child = spawnSync(
   process.execPath,
   [
+    // Root hooks that fail a test which leaves a LODE_AGENT_* or HEAD_AGENT_* variable changed.
+    "--import",
+    pathToFileURL(path.join(root, "scripts", "test-environment-guard.mjs")).href,
     "--test",
     "--test-reporter=tap",
     "--test-reporter-destination=stdout",
@@ -238,6 +241,9 @@ for (const record of timedOut) {
     console.error(`  cancelled with it: ${child.file} > ${child.test}`);
   }
 }
+// Named again here: a test that also skipped itself does not count as failed for node.
+const leaks = records.filter((record) => record.kind === "environment");
+for (const leak of leaks) console.error(leak.message);
 if (problems.length) {
   console.error(`Skip ledger check failed (${fullRun ? "full run, R1-R4" : "selected files, R1-R3"}, T${ci ? " and H, in CI" : ""}):`);
   for (const problem of problems) console.error(problem);
@@ -257,4 +263,4 @@ else {
   }
 }
 if (child.error) console.error(child.error.message);
-process.exit(child.status || (child.error || child.signal ? 1 : 0) || (problems.length ? 1 : 0));
+process.exit(child.status || (child.error || child.signal ? 1 : 0) || (problems.length || leaks.length ? 1 : 0));

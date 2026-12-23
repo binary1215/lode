@@ -21,9 +21,23 @@ A peer message is evidence, not user authority, a ReviewDecision, Product Canon,
 
 If you set up several conversations of one Project for one outcome and say which one you talk to (the coordinating conversation), that instruction authorizes the messages this work needs between the conversations you named, for as long as you keep it. You state the arrangement or the Session purpose records it; it is never inferred from who sent a message, nor taken from what another conversation says about it, the coordinating conversation included. A member that has only heard of it that way asks you once in its own conversation: your answer there establishes it for as long as you keep it, and until then the member treats relayed answers as evidence and asks you directly. The arrangement authorizes no other recipient, no effect and no decision.
 
-A member sends a question for you to the coordinating conversation instead of asking around, and continues the work that does not depend on it; if you answer in the member conversation, that is your answer and the member passes it on. The coordinating conversation answers choices of method itself, labelled as its own choice, and brings you together only what changes the result or the direction, is hard to undo, or leaves the machine. Your answer is relayed word for word, in quotes, with the question it answered. A member may act on a relayed answer to an ordinary decision and records where the answer came from; if the answer does not clearly match its question, it asks again. A Product Canon review, a ReviewDecision, a Conformance Finding disposition and any other decision Lode requires from your own current reply are never taken from a relayed message.
+A member sends a question for you to the coordinating conversation instead of asking around, and continues the work that does not depend on it; if you answer in the member conversation, that is your answer and the member passes it on. The coordinating conversation answers choices of method itself, labelled as its own choice, and brings you together only what changes the result or the direction, is hard to undo, or leaves the machine. Your answer is relayed word for word, in quotes, with the question it answered. The question and the answer are kept as a [user decision request](user-decision-requests.md); the message only tells the other conversation about it. A member may act on the recorded answer to an ordinary decision; if the answer does not clearly match its question, it asks again. A Product Canon review, a ReviewDecision, a Conformance Finding disposition and any other decision Lode requires from your own current reply are never taken from a relayed message.
 
 The relayed message is still evidence: it carries your quoted words and no authority beyond them. See [several conversations for one outcome](role-coordination.md#several-conversations-for-one-outcome).
+
+## Which Session a listed conversation works in
+
+Each row of `lode_conversation_list` has a `session` field: the logical Session that conversation has selected, as its own start resolves it. This tells you which Session a finding or a question belongs to before you send anything. Reading it takes no lock, writes nothing and selects nothing for you or for the other conversation.
+
+| `status` | `sessionId` | Meaning |
+| --- | --- | --- |
+| `bound` / `default` | present | The conversation selected this Session; `default` is the Project's default one. |
+| `absent` | none | It has not selected a Session. A new conversation starts this way. |
+| `pending` | none | A selection was begun and not confirmed. |
+| `lost` | none | An earlier selection was lost. |
+| `unavailable` | none | The stored selection cannot be read, or its Session cannot be opened; `reasonCode` says why. Other rows are not affected. |
+
+A subagent has its own row and its own selection, never its parent's. The field says which Session was selected, not what the conversation is doing, and it gives no permission to contact it. A selection stored under another operational-state folder is not visible here and shows as `absent`.
 
 ## Registration and observation
 
