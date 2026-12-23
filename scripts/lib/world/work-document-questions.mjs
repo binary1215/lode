@@ -16,6 +16,22 @@ const EVIDENCE_BYTES = 128 * 1024;
 const TITLE_CHARACTERS = 80;
 const day = (value) => new Date(value).toISOString().slice(0, 10);
 
+// The to-dos that open questions wait on, each looked up once and all of a Session
+// from one reading: if the look-up turns from the record index to the records on the
+// way, the to-dos asked before are asked again.
+function openTodos(items, reader) {
+  const answers = new Map();
+  for (const [sessionId, ofSession] of Map.groupBy(items, (item) => item.sessionId)) {
+    let again = false;
+    const todoIds = [...new Set(ofSession.map((item) => item.todoId))],
+      look = reader(sessionId, { onFallback: () => (again = true) }),
+      ask = () => new Map(todoIds.map((todoId) => [todoId, { sessionId, todoId, ...look(todoId) }]));
+    const first = ask();
+    answers.set(sessionId, again ? ask() : first);
+  }
+  return ({ sessionId, todoId }) => answers.get(sessionId).get(todoId);
+}
+
 // Every stored request of the Project as the page needs it, or null when there is
 // none. `preparedOn` (a UTC day) is part of the result only while a question is
 // open: the page then says how long it had waited on that day, so an unchanged
@@ -24,21 +40,16 @@ export function readDocumentQuestions({ root, storage, projectId, preparedOn }) 
   const { requests, unreadable, strayFiles, folderProblem } = readUserDecisionStore({ root, directory: formatForVerifiedOwner(storage).directory, projectId });
   if (!requests.length && !unreadable.length && !folderProblem) return null;
 
-  const sessions = new Map(),
-    readers = new Map(),
-    todos = new Map();
+  const sessions = new Map();
   const session = (sessionId) => {
     if (!sessions.has(sessionId)) sessions.set(sessionId, readDocumentSession({ root, storage, sessionId }));
     return sessions.get(sessionId);
   };
   const party = (sessionId) => (sessionId ? { sessionId, purpose: session(sessionId).purpose } : null);
-  const work = ({ sessionId, todoId }) => {
-    const key = `${sessionId}/${todoId}`;
-    // A reader looks at every work record of its Session once.
-    if (!readers.has(sessionId)) readers.set(sessionId, session(sessionId).todos());
-    if (!todos.has(key)) todos.set(key, { sessionId, todoId, ...readers.get(sessionId)(todoId) });
-    return todos.get(key);
-  };
+  const work = openTodos(
+    requests.filter((item) => !item.closed).flatMap((item) => item.waitingWork),
+    (sessionId, options) => session(sessionId).todos(options),
+  );
   const questionOf = new Map(requests.map(({ requestId, request }) => [requestId, request.content.question]));
   const items = requests.map((item) => {
     const { requestId, request, revisions, closed, recordedState } = item,

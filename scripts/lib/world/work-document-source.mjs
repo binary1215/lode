@@ -307,7 +307,7 @@ export async function readWorkDocumentBasis({
 export function readDocumentSession({ root, storage, sessionId }) {
   try {
     const owner = readSessionWorkEvidenceOwner({ root, sessionId, storage });
-    return { purpose: owner.state.purpose || null, todos: () => sessionTodoReader(owner) };
+    return { purpose: owner.state.purpose || null, todos: (options) => sessionTodoReader(owner, options) };
   } catch (error) {
     const reasonCode = error.code || "SESSION_READ_UNAVAILABLE",
       todo = reasonCode === "SESSION_NOT_FOUND" ? { status: "not-found" } : { status: "unreadable", reasonCode };

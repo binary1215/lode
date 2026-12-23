@@ -349,6 +349,35 @@ for (const item of CHAINS)
     assert.deepEqual(renderQuestionRegions(read()), renderQuestionRegions(page));
   });
 
+test("every to-do on the page comes from one reading, in whatever order the questions name them", (t) => {
+  const f = project(t),
+    todo = (todoId, more = {}) => ({ todoId, task: `Do ${todoId}`, status: "pending", nextAction: "Go", origin: "user-directed", ...more }),
+    { evidence } = f.save({ todos: [todo("todo-a")] }),
+    prior = { evidenceId: evidence.evidenceId, evidenceDigest: evidence.evidenceDigest },
+    last = f.save({ todos: [todo("todo-a", { task: "Do it now", prior })] });
+  f.save({ todos: [todo("todo-b")] });
+  f.raise({ question: "First?", waitingWork: [{ todoId: "todo-b" }] });
+  f.raise({ question: "Second?", waitingWork: [{ todoId: "todo-b" }, { todoId: "todo-a" }] });
+  // The record that holds the current to-do is damaged, and the record index cannot tell.
+  const bytes = fs.readFileSync(last.file),
+    times = fs.statSync(last.file);
+  fs.writeFileSync(last.file, Buffer.concat([Buffer.from("x"), bytes.subarray(1)]));
+  fs.utimesSync(last.file, times.atime, times.mtime);
+  const withIndex = f.questions();
+  assert.deepEqual(
+    withIndex.open.map((item) => item.waitingWork.map((work) => [work.todoId, work.task, work.mayBeOlder])),
+    [
+      [["todo-b", "Do todo-b", true]],
+      [
+        ["todo-b", "Do todo-b", true],
+        ["todo-a", "Do todo-a", true],
+      ],
+    ],
+  );
+  fs.rmSync(path.join(f.root, ".lode/graph-discovery"), { recursive: true });
+  assert.deepEqual(withIndex, f.questions());
+});
+
 test("a split record shows both ends and picks none; a replaced question leads to the new one", (t) => {
   const texts = (name) => {
     const p = chainProject(
