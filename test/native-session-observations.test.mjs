@@ -843,10 +843,11 @@ test("host-c: a start seen in another process keeps the waiting clear; what else
   }
 });
 
-test("host-c: after a link lost to another window, the next clear in the same process gets none either", async (t) => {
+test("host-c: a link lost to another window costs only that link; the next clear in the same process is linked", async (t) => {
   const f = fixture(t),
-    chosen = createHeadSession({ root: f.root, purpose: "Lost and chosen again" });
-  select(clearAdapter(f, "one"), f.root, chosen.sessionId);
+    lost = createHeadSession({ root: f.root, purpose: "Lost to another window" }),
+    chosen = createHeadSession({ root: f.root, purpose: "Chosen after it" });
+  select(clearAdapter(f, "one"), f.root, lost.sessionId);
   await runSessionHostHook(clearOptions(f, "one", true));
   const end = { hook_event_name: "SessionEnd", reason: "other", cwd: f.root, session_id: "elsewhere" };
   await runSessionHostHook({ runtime: "claude", event: end, environment: f.environment, processObserver: async () => null });
@@ -855,7 +856,7 @@ test("host-c: after a link lost to another window, the next clear in the same pr
   select(clearAdapter(f, "two"), f.root, chosen.sessionId);
   await runSessionHostHook(clearOptions(f, "two", true));
   await runSessionHostHook(clearOptions(f, "three"));
-  assert.equal(clearAdapter(f, "three").read({ root: f.root }).status, "absent");
+  assert.equal(clearAdapter(f, "three").read({ root: f.root }).sessionId, chosen.sessionId);
 });
 test("host-c: a record whose file is locked by another Hook stays as it is after a short wait", async (t) => {
   const f = fixture(t),
@@ -876,7 +877,7 @@ test("host-c: a record whose file is locked by another Hook stays as it is after
   assert.equal(fs.readFileSync(file, "utf8"), record);
   // The same end without the lock.
   end();
-  assert.equal(JSON.parse(fs.readFileSync(file, "utf8")).rows[0].state, "ambiguous");
+  assert.equal(JSON.parse(fs.readFileSync(file, "utf8")).rows[0].state, "consumed");
 });
 
 test("host-c: tampered/missing sources and oversized hint cache never replace explicit selection", async (t) => {

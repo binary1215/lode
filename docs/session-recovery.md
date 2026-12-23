@@ -484,15 +484,15 @@ binding inventory search, new logical Session, P2 direction change or effect
 replay. Existing explicit selection and ordinary work remain available.
 
 A hint belongs to the first start after its `/clear` and to no later one. Two
-kinds of events of another conversation in the same Project make it ambiguous,
+kinds of events of another conversation in the same Project use it up without a link,
 because the process may have moved on: every end, and every start that is not
 verified to come from another process. This holds also when that conversation has
 no Session. An end does this before the process query, so an end that runs out of
 time has usually done it: on a busy Windows PC, 30 of 30 ends stopped after one
 second had. An end does not consult the CLI registry entry here. A start is
 verified through that entry, and it is not known when Claude Code writes it: with
-a missing or late entry the start counts as unverified and makes every waiting
-hint of the Project ambiguous. That can cost a link but not cause a wrong one.
+a missing or late entry the start counts as unverified and uses up every waiting
+hint of the Project. That can cost a link but not cause a wrong one.
 
 The price is a link that is sometimes missing:
 
@@ -500,8 +500,10 @@ The price is a link that is sometimes missing:
   unverified, between the end and the start of a `/clear`.
 - The new conversation is itself cleared or closed before its start Hook has
   finished.
-- After an ambiguous hint, further `/clear`s in the same process get no link
-  either until its ten minutes are over.
+- Two conversations are cleared in the same process and no start was recorded
+  between them. That pair is ambiguous, and further `/clear`s in the process get
+  no link either until its ten minutes are over. A hint that was only used up does
+  not have this effect.
 - A conversation is cleared, reopened with `/resume` and cleared again in the
   same process: the second end looks like a repeat of the first.
 - The clock is set back between the end and the start, or ahead past the expiry.

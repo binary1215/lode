@@ -513,15 +513,16 @@ export async function observeNativeHook({ runtime, event, environment = process.
   const clearStart = clearTransition && event.hook_event_name === "SessionStart";
   const voidPassed = async () => {
     try {
-      if (!clearMayWait(root, caller, environment)) return;
+      if (!clearMayWait(root, caller, environment)) return [];
       const { voidPassedClearHints } = await import("./session-clear-handoff.mjs");
-      voidPassedClearHints({ root, caller, instance: observation.instance, environment, deadlineAt: hookDeadlineAt });
+      return voidPassedClearHints({ root, caller, instance: observation.instance, environment, deadlineAt: hookDeadlineAt });
     } catch {
       /* Optional: the record keeps its own checks and its expiry. */
+      return [];
     }
   };
   // Before the process query, which may take all the time an end has.
-  if (runtime === "claude" && event.hook_event_name === "SessionEnd") await voidPassed();
+  const passed = runtime === "claude" && event.hook_event_name === "SessionEnd" ? await voidPassed() : [];
   if (runtime === "claude" && (["SessionStart", "UserPromptSubmit"].includes(event.hook_event_name) || clearTransition)) {
     try {
       const probe = processObserver || (await import("./native-session-process.mjs")).observeClaudeProcess;
@@ -578,7 +579,7 @@ export async function observeNativeHook({ runtime, event, environment = process.
   if (clearTransition && retained && !(observation.event === "SessionStart" && replay) && observation.instance && Date.now() < deadlineAt)
     try {
       const { reconcileNativeClearHandoff } = await import("./session-clear-handoff.mjs");
-      const handoff = reconcileNativeClearHandoff({ root, caller, observation, store, environment, deadlineAt });
+      const handoff = reconcileNativeClearHandoff({ root, caller, observation, store, environment, deadlineAt, passed });
       if (observation.event === "SessionStart" && handoff.status === "same-session-link-retained") clearHandoff = handoff;
     } catch {
       /* An unavailable carrier link never changes P2 or blocks native work. */

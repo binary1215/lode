@@ -159,29 +159,33 @@ export function nativeClearHandoffPending({ root, caller, environment = process.
   }
 }
 // A waiting record belongs to the next start after /clear in its process, and to
-// no later one. Another conversation's start or end makes it ambiguous, unless
+// no later one. Another conversation's start or end uses it up, unless
 // `instance` shows that it came from another process. Without an instance it
 // may have come from this one, and no link is better than a link to another
 // conversation's Session. The CLI's own entry of the recorded process does not
 // decide here: nothing establishes when the CLI writes it.
+//
+// Used up is the state "consumed", without a link. Unlike an ambiguous record it
+// does not keep the next /clear of the process from recording its own end.
+// Returns the digests of the records it used up.
 export function voidPassedClearHints({ root, caller, instance = null, environment = process.env, deadlineAt = null } = {}) {
   try {
     const loc = location(root, caller, null, environment, false);
-    if (!loc) return 0;
+    if (!loc) return [];
     const passed = () =>
       readHints(loc).filter((hint) => {
         if (hint.state !== "pending" || hint.expiresAt <= Date.now() || hint.oldNativeId === caller.nativeSessionId) return false;
         return !validInstance(instance) || same(instanceKey(hint.instance), instanceKey(instance));
       });
-    if (!passed().length) return 0;
+    if (!passed().length) return [];
     const timeoutMs = Math.max(0, Math.min(VOID_LOCK_MS, deadlineAt === null ? VOID_LOCK_MS : deadlineAt - Date.now()));
     return withLocalMutation({ directory: loc.lock, timeoutMs }, () => {
       const hints = passed();
-      for (const hint of hints) writeHint(loc, { ...withoutDigest(hint), state: "ambiguous" }, () => {});
-      return hints.length;
+      for (const hint of hints) writeHint(loc, { ...withoutDigest(hint), state: "consumed" }, () => {});
+      return hints.map((hint) => hint.endRow.observationDigest);
     });
   } catch {
-    return 0;
+    return [];
   }
 }
 function writeHint(loc, body, check) {
@@ -213,7 +217,9 @@ const clearRow = (store, root, caller, instance) =>
         same(instanceKey(row.observation.instance || {}), instanceKey(instance)),
     );
 
-export function reconcileNativeClearHandoff({ root, caller, observation, store, environment = process.env, deadlineAt } = {}) {
+// `passed` is what this same end used up. Its own process had then recorded two
+// ends and no start between them: that pair stays ambiguous.
+export function reconcileNativeClearHandoff({ root, caller, observation, store, environment = process.env, deadlineAt, passed = [] } = {}) {
   if (
     caller?.runtime !== "claude" ||
     !id(caller.nativeSessionId) ||
@@ -261,7 +267,7 @@ export function reconcileNativeClearHandoff({ root, caller, observation, store, 
           if (!same(instanceKey(prior.instance), instanceKey(instance))) return result("slot-occupied");
           if (prior.oldNativeId === body.oldNativeId && same(prior.oldMapping, body.oldMapping) && same(prior.endRow, body.endRow))
             return result("clear-replay");
-          if (prior.state !== "consumed") {
+          if (prior.state !== "consumed" || passed.includes(prior.endRow.observationDigest)) {
             writeHint(loc, { ...withoutDigest(prior), state: "ambiguous" }, check);
             return result("ambiguous-clear");
           }
