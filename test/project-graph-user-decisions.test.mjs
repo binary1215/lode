@@ -5,7 +5,7 @@ import test from "node:test";
 import { formatMcpToolContent } from "../scripts/lib/session/cli-presentation.mjs";
 import { createLodeSession, withSessionRoute } from "../scripts/lib/session/session-routing.mjs";
 import { raiseUserDecisionRequest, reviseUserDecisionRequest } from "../scripts/lib/session/user-decision-requests.mjs";
-import { createUserDecisionRequest, createUserDecisionRevision, userDecisionLink } from "../scripts/lib/storage/user-decision-record.mjs";
+import { createUserDecisionRequest, createUserDecisionRevision, userDecisionFile, userDecisionLink } from "../scripts/lib/storage/user-decision-record.mjs";
 import { collectProjectGraphInventory, projectGraphIndexPath } from "../scripts/lib/world/discovery-index.mjs";
 import { buildGraphExplorerSnapshot } from "../scripts/lib/world/graph-explorer.mjs";
 import { indexProjectGraph, queryProjectGraph } from "../scripts/lib/world/project-graph.mjs";
@@ -20,7 +20,8 @@ function project(t) {
   const revise = (sessionId, request, kind, input = {}) =>
     withSessionRoute(f.root, sessionId, () => reviseUserDecisionRequest({ root: f.root, requestId: request.requestId, follows: request.chainEnd, kind, input }))
       .request;
-  const file = (request, name) => path.join(f.root, ".lode/user-decisions", request.requestId, name);
+  // The file of one record: 0 is the request, then its revisions in chain order.
+  const file = (request, place) => path.join(f.root, request.files[place].path);
   return { ...f, member, lead, raise, revise, file };
 }
 const layerOf = (result) => result.coverage.layers.find((layer) => layer.layer === "userDecisions");
@@ -106,9 +107,11 @@ test("one detailed answer leaves out whole records past its bound and says so; e
       request = createUserDecisionRequest({ ...common, content: { question: `Overflow question ${i}`, decisionClass: "ordinary" } }),
       content = { kind: "answered", userWords: `${"w".repeat(15_900)} ${i}` },
       answer = createUserDecisionRevision({ ...common, request: request.record, follows: userDecisionLink(request.record), content });
-    fs.mkdirSync(path.dirname(p.file(request.record, "request.json")), { recursive: true });
-    fs.writeFileSync(p.file(request.record, "request.json"), request.bytes);
-    fs.writeFileSync(p.file(request.record, "revision-0001.json"), answer.bytes);
+    for (const [place, { bytes }] of [request, answer].entries()) {
+      const file = path.join(p.root, userDecisionFile(".lode", request.id, place));
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, bytes);
+    }
     ids.push(answer.id);
   }
   const { nodes } = await queryProjectGraph({ root: p.root, query: "answered wwww Overflow", details: true, depth: 1, maxNodes: 200, maxEdges: 400 }),
@@ -129,14 +132,14 @@ test("a damaged request is named and leaves the other requests and the rest of t
   const p = project(t),
     good = p.revise(p.member, p.raise({ question: "Good question" }), "presented"),
     damage = {
-      USER_DECISION_RECORD_INVALID: (request) => fs.writeFileSync(p.file(request, "request.json"), "{"),
-      USER_DECISION_CHAIN_BROKEN: (request) => fs.renameSync(p.file(request, "revision-0001.json"), p.file(request, "revision-0002.json")),
-      USER_DECISION_FOREIGN_FILE: (request) => fs.writeFileSync(p.file(request, "notes.txt"), "mine"),
+      USER_DECISION_RECORD_INVALID: (request) => fs.writeFileSync(p.file(request, 0), "{"),
+      USER_DECISION_CHAIN_BROKEN: (request) => fs.unlinkSync(p.file(request, 1)),
+      USER_DECISION_FOREIGN_FILE: (request) => fs.writeFileSync(path.join(path.dirname(p.file(request, 0)), "notes.txt"), "mine"),
     },
     expected = [];
   p.save({ summary: "Unrelated work" });
   for (const [reasonCode, apply] of Object.entries(damage)) {
-    const request = p.revise(p.member, p.raise({ question: `Damaged: ${reasonCode}` }), "presented");
+    const request = p.revise(p.member, p.revise(p.member, p.raise({ question: `Damaged: ${reasonCode}` }), "presented"), "withdrawn", { reason: "Settled" });
     apply(request);
     expected.push([request.requestId, reasonCode]);
   }
@@ -156,7 +159,7 @@ test("a damaged request is named and leaves the other requests and the rest of t
 test("a work record that cites a request file is linked to its node", async (t) => {
   const p = project(t),
     request = p.raise({ question: "Cited question" });
-  const saved = p.save({ summary: "Asked", references: [citation(p, { file: p.file(request, "request.json") })] });
+  const saved = p.save({ summary: "Asked", references: [citation(p, { file: p.file(request, 0) })] });
   const { edges } = await queryProjectGraph({ root: p.root, anchorIds: [saved.evidence.evidenceId], details: true, depth: 1 });
   assert(edges.some((edge) => edge.type === "CITES_ARTIFACT" && edge.to === request.requestId));
 });
@@ -170,7 +173,7 @@ test("a Project without requests keeps its inventory walk; the folder joins it w
   assert.equal((await page({ inventoryPaths: [folder] })).inventoryPage.rows.length, 0, "naming the folder is allowed before it exists");
   const request = p.raise({ question: "First question" });
   assert((await page()).inventoryPage.scopes.includes(folder));
-  const relative = `${folder}/${request.requestId}/request.json`;
+  const relative = request.files[0].path;
   assert.deepEqual(
     (await page({ inventoryPaths: [folder] })).inventoryPage.rows.map((row) => row.path),
     [relative],

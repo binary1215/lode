@@ -28,7 +28,7 @@ export function projectUserDecisionLayer(inventory, entries, { nodeFromRecord, r
   for (const requestId of folders.requestIds) {
     const chain = readUserDecisionChain({ root, directory, projectId: project.projectId, requestId, checkedFolder: folders.checkedFolder });
     if (chain.status === "absent") continue;
-    if (chain.status !== "readable") {
+    if (chain.status === "unreadable") {
       skip(chain);
       continue;
     }

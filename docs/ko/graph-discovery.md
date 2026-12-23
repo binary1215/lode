@@ -193,6 +193,25 @@ node <plugin-root>/scripts/lode.mjs session-create <project> --new-session sessi
 맥락만 확대합니다. 충분한 이전 결과나 동일 기준의 알려진 adapter 실패는 재호출
 없이 재사용하고 관련 기준이 달라지면 다시 조회합니다. 현재 효과 검사는 별개입니다.
 
+### 사용자를 기다리는 질문
+
+대화가 사용자에게 물으려고 기록한 질문과 그 뒤에 기록한 내용은 그 안의 어떤
+단어로든 찾을 수 있습니다. 질문, 선택지, 사용자의 답이 모두 검색됩니다.
+`.lode/user-decisions` 아래의 파일 하나가 노드 하나입니다
+(`UserDecisionRequest` 또는 `UserDecisionRequestRevision`). 노드는 자신이 속한
+요청, 바로 앞의 기록, 질문을 올린 Session과 받을 Session에 연결됩니다.
+
+노드에는 저장된 기록이 그대로 들어 있습니다. 요청이 아직 열려 있는지, 무엇이
+답을 기다리는지는 그래프가 계산하지 않습니다. 그 일은 결정 요청 목록과 Graph
+Explorer가 합니다. compact 결과는 글의 앞부분만 보여 주고 일부라고 알립니다.
+`details: true`에서는 글을 자르지 않습니다. 한 응답에 담을 요청이 512 Ki 글자를
+넘으면 기록을 통째로 빼고, 빠진 기록마다 그 사실을 알립니다. 빠진 기록은 ID로
+하나씩 읽을 수 있습니다.
+
+읽을 수 없는 요청은 경로와 이유를 `integrity.excluded`에 적습니다. 다른 요청과
+그래프의 나머지는 그대로 쓸 수 있습니다. 요청이 없는 Project의 결과는 전과
+같습니다.
+
 ### 범위를 명시한 반복 조회
 
 텍스트·경로 검색이 없고 World·사용자 store·adapter가 없는 정확한 로컬 anchor는
