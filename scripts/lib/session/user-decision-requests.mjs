@@ -8,30 +8,23 @@ import { withProjectMutation } from "../storage/project-mutation-lock.mjs";
 import { resolveProjectStorage } from "../storage/project-storage-format.mjs";
 import {
   assertUserDecisionRevisionAllowed,
+  assertUserDecisionRouteAllowed,
   createUserDecisionRequest,
   createUserDecisionRevision,
   isUserDecisionRequestId,
-  listUserDecisionFolders,
   normalizeUserDecisionRequest,
   normalizeUserDecisionRevision,
   readUserDecisionChain,
+  readUserDecisionStore,
   USER_DECISION_LABELS,
-  USER_DECISION_LIMITS,
   userDecisionFile,
   userDecisionLink,
 } from "../storage/user-decision-record.mjs";
-import { noteProjectGraphChange, readSessionWorkNavigationHints } from "../world/discovery-index.mjs";
+import { noteProjectGraphChange } from "../world/discovery-index.mjs";
 import { safeSessionPath } from "./session-paths.mjs";
 import { routedSessionSelection, sessionStatePath, withSessionRoute } from "./session-routing.mjs";
 import { readSessionWorkEvidenceOwner } from "./session-work-context.mjs";
-import {
-  DEFAULT_SCAN,
-  readSessionWorkEvidenceOriginalFile,
-  SESSION_WORK_MAX_CHARACTERS,
-  sessionTodoDeclarations,
-  sha,
-  verifySessionWorkEvidenceOwner,
-} from "./session-work-evidence-original.mjs";
+import { readSessionWorkEvidenceOriginalFile, sessionTodoDeclarations, sha, verifySessionWorkEvidenceOwner } from "./session-work-evidence-original.mjs";
 import { readSessionWorkTodos } from "./session-work-todo.mjs";
 
 // User decision requests: recording a question that waits for the user, what
@@ -55,64 +48,62 @@ function selectedSession({ storage, root }) {
   });
   return { sessionId, sessionRoute: routedSessionSelection(root) };
 }
-const chainOf = (project, requestId, checkedFolder) => readUserDecisionChain({ ...project, requestId, checkedFolder });
-function readableChain(project, requestId, label = "The decision request") {
+const find = (store, requestId) => [...store.requests, ...store.unreadable].find((item) => item.requestId === requestId);
+// The request a call names, as the whole store shows it.
+function storedRequest(store, requestId, label = "The decision request") {
   if (!isUserDecisionRequestId(requestId)) fail(`${label} is not named by a decision request ID.`, "USER_DECISION_INPUT_INVALID");
-  const chain = chainOf(project, requestId);
-  if (chain.status === "absent") fail(`${label} ${requestId} does not exist in this Project.`, "USER_DECISION_NOT_FOUND");
-  if (chain.status === "unreadable") fail(`${label} ${requestId} cannot be read: ${chain.reason} Nothing was recorded.`, "USER_DECISION_UNREADABLE");
-  return chain;
+  return find(store, requestId) ?? fail(`${label} ${requestId} does not exist in this Project.`, "USER_DECISION_NOT_FOUND");
+}
+function readableRequest(store, requestId, label = "The decision request") {
+  const item = storedRequest(store, requestId, label);
+  if (item.status === "unreadable") fail(`${label} ${requestId} cannot be read: ${item.reason} Nothing was recorded.`, "USER_DECISION_UNREADABLE");
+  return item;
 }
 
-// The current to-dos of the Sessions a request names. One reading looks at each
-// Session and each to-do once.
-function todoLookup(project) {
+// The current to-dos of the Sessions a request names, by the rule of
+// readSessionWorkTodos. One reading looks at each Session and each to-do once.
+// Every work record of such a Session is read: only that shows whether one of them
+// is damaged, and so the answer does not depend on the record index.
+export function waitingTodoReader(project) {
   const sessions = new Map(),
     seen = new Map();
   const open = (sessionId) => {
-    const owner = readSessionWorkEvidenceOwner({ root: project.root, sessionId, storage: project.storage });
-    const folder = safeSessionPath(project.root, owner.workDirectory);
-    const inventory = (fs.existsSync(folder) ? fs.readdirSync(folder) : [])
-      .filter((name) => /^work-evidence-[a-f0-9]{24}\.json$/.test(name))
-      .map((name) => name.slice(0, -5))
-      .sort();
-    const observed = {},
-      indexed = readSessionWorkNavigationHints(owner, new Set(inventory), observed),
-      hints = new Map(observed.todoHints ?? []);
-    // The index is only a hint. Records it does not know are read here, so that a
-    // stale or missing index changes the cost and not the answer.
-    const unindexed = inventory.filter((id) => !indexed.has(id));
-    if (unindexed.length > DEFAULT_SCAN)
-      return { problem: { status: "unreadable", reasonCode: "USER_DECISION_TODO_INDEX_MISSING", reason: `${unindexed.length} work records are not indexed.` } };
-    for (const evidenceId of unindexed) {
-      const { record, bytes } = readSessionWorkEvidenceOriginalFile(owner, evidenceId);
-      if (record.content.todos?.length)
-        hints.set(evidenceId, { rawDigest: sha(bytes), evidenceDigest: record.evidenceDigest, todoRevisions: sessionTodoDeclarations(record.content) });
+    const owner = readSessionWorkEvidenceOwner({ root: project.root, sessionId, storage: project.storage }),
+      folder = safeSessionPath(project.root, owner.workDirectory),
+      inventory = [],
+      hints = new Map();
+    let damaged = null;
+    for (const name of fs.existsSync(folder) ? fs.readdirSync(folder).sort() : []) {
+      if (!/^work-evidence-[a-f0-9]{24}\.json$/.test(name)) continue;
+      const evidenceId = name.slice(0, -5);
+      try {
+        const { record, bytes } = readSessionWorkEvidenceOriginalFile(owner, evidenceId);
+        inventory.push(evidenceId);
+        if (record.content.todos?.length)
+          hints.set(evidenceId, { rawDigest: sha(bytes), evidenceDigest: record.evidenceDigest, todoRevisions: sessionTodoDeclarations(record.content) });
+      } catch (error) {
+        damaged ??= error.code ?? "SESSION_TODO_UNAVAILABLE";
+      }
     }
-    return { owner, inventory, hints };
+    return { owner, inventory, hints, damaged };
   };
   const look = ({ todoId, sessionId }) => {
-    const answer = (status, more = {}) => ({ todoId, sessionId, status, task: null, todoStatus: null, open: null, ...more });
+    const answer = (status, more = {}) => ({ todoId, sessionId, status, task: null, todoStatus: null, open: null, mayBeOlder: false, ...more });
+    const unreadable = (reasonCode, reason) => answer("unreadable", { reasonCode, reason });
     try {
-      if (!sessions.has(sessionId)) {
-        try {
-          sessions.set(sessionId, open(sessionId));
-        } catch (error) {
-          const status = error.code === "SESSION_NOT_FOUND" ? "not-found" : "unreadable";
-          sessions.set(sessionId, { problem: { status, reasonCode: error.code ?? "USER_DECISION_TODO_UNREADABLE", reason: error.message } });
-        }
-      }
-      const { problem, owner, inventory, hints } = sessions.get(sessionId);
-      if (problem) return answer(problem.status, problem);
-      const { items, coverage } = readSessionWorkTodos(owner, { todoId, inventory, hints, maxRecords: 1, maxCharacters: SESSION_WORK_MAX_CHARACTERS });
-      const [todo] = items;
-      const broken = coverage.unavailable?.[0]?.reasonCode ?? coverage.reasonCode;
-      if (broken) return answer("unreadable", { reasonCode: broken, reason: "A work record that names this to-do cannot be read." });
-      if (!todo) return answer("not-found");
-      if (todo.status === "conflict") return answer("conflict", { reason: "This to-do has two current versions." });
-      return answer("found", { task: todo.task, todoStatus: todo.status, open: !["completed", "cancelled"].includes(todo.status) });
+      if (!sessions.has(sessionId)) sessions.set(sessionId, open(sessionId));
+      const { owner, inventory, hints, damaged } = sessions.get(sessionId),
+        { items, coverage } = readSessionWorkTodos(owner, { todoId, inventory, hints, maxRecords: 1, maxCharacters: Number.MAX_SAFE_INTEGER }),
+        failure = coverage.unavailable?.[0]?.reasonCode ?? coverage.reasonCode,
+        [todo] = items;
+      if (failure) return unreadable(failure, "A work record that names this to-do cannot be read.");
+      if (!todo) return damaged ? unreadable(damaged, "A work record of this Session cannot be read, and no other names this to-do.") : answer("not-found");
+      const mayBeOlder = Boolean(damaged);
+      if (todo.status === "conflict") return answer("conflict", { mayBeOlder, reason: "This to-do has two current versions." });
+      return answer("found", { task: todo.task, todoStatus: todo.status, open: !["completed", "cancelled"].includes(todo.status), mayBeOlder });
     } catch (error) {
-      return answer("unreadable", { reasonCode: error.code ?? "USER_DECISION_TODO_UNREADABLE", reason: error.message });
+      if (error.code === "SESSION_NOT_FOUND") return answer("not-found");
+      return unreadable(error.code ?? "SESSION_TODO_UNAVAILABLE", error.message);
     }
   };
   return (item) => {
@@ -122,46 +113,55 @@ function todoLookup(project) {
   };
 }
 
-function answerOf({ state, revisions }) {
-  const record = revisions.findLast((revision) => revision.content.kind === state);
-  if (!["answered", "coordinator-answered"].includes(state)) return null;
+// What closed a request, or one end of a conflict, with the label it is shown under.
+function recorded(record) {
   const { kind, ...content } = record.content;
   return {
-    by: state === "answered" ? "user" : "coordinating-conversation",
-    label: USER_DECISION_LABELS[state === "answered" ? "userWords" : state],
     ...content,
+    ...(kind === "answered" || kind === "coordinator-answered" ? { label: USER_DECISION_LABELS[kind === "answered" ? "userWords" : kind] } : {}),
     recordedBy: record.sessionId,
     recordedThrough: record.sessionRoute,
     recordedAt: record.recordedAt,
   };
 }
-// One readable request as every reader gets it: the stored records, and what is computed from them.
-function present(chain, lookup) {
-  const { requestId, request, revisions, files, state, closed, stateSince, chainEnd } = chain;
-  const waiting = revisions.findLast((revision) => revision.content.kind === "waiting-work")?.content.waitingWork ?? request.content.waitingWork ?? [];
-  return {
+function answerOf({ recordedState, revisions }) {
+  if (!["answered", "coordinator-answered"].includes(recordedState)) return null;
+  const record = revisions.findLast((revision) => revision.content.kind === recordedState);
+  return { by: recordedState === "answered" ? "user" : "coordinating-conversation", ...recorded(record) };
+}
+// One readable request as every reader gets it: the stored records, and what is
+// computed from them. `readTodos` may be a condition on the request without to-dos.
+function present(item, lookup, readTodos = true) {
+  const { requestId, request, revisions, files, state, recordedState, closed, stateSince, chainEnd, ends, replacedBy, waitingWork } = item;
+  const shown = {
     requestId,
     raisedBy: request.sessionId,
     raisedThrough: request.sessionRoute,
     to: request.content.to ?? null,
     recordedAt: request.recordedAt,
     state,
+    recordedState,
     closed,
     stateSince,
     chainEnd,
-    answer: answerOf(chain),
-    waitingWork: lookup ? waiting.map(lookup) : waiting,
+    answer: answerOf(item),
+    ends: ends && ends.map((record) => ({ recordId: record.revisionId, kind: record.content.kind, ...recorded(record) })),
+    replacedBy,
+    waitingWork,
     request,
     revisions,
     files,
   };
+  const wanted = typeof readTodos === "function" ? readTodos(shown) : readTodos;
+  return wanted ? { ...shown, waitingWork: waitingWork.map(lookup) } : shown;
 }
 
 const orderKey = (chain) => `${new Date(chain.request.recordedAt).toISOString()}/${chain.requestId}`;
 // Requests of the whole Project, oldest first. Takes no lock and writes nothing,
 // and needs no Session. A request that cannot be read is named in `unreadable`;
 // it never stops the others. Without `requestId` closed requests are left out
-// unless `includeClosed` is set.
+// unless `includeClosed` is set. `readTodos` is true, false, or a function that
+// says for which requests the to-dos are read.
 export function readUserDecisionRequests({
   root = ".",
   requestId = null,
@@ -177,35 +177,46 @@ export function readUserDecisionRequests({
   if (after !== null && (typeof after !== "string" || !isUserDecisionRequestId(after.split("/")[1])))
     fail("after must be the `next` value of an earlier page.", "USER_DECISION_INPUT_INVALID");
   const project = projectOf(root),
-    folders = requestId ? { requestIds: [requestId], unreadable: [] } : listUserDecisionFolders(project),
-    chains = folders.requestIds.map((id) => chainOf(project, id, folders.checkedFolder)),
-    unreadable = [...folders.unreadable, ...chains.filter((chain) => chain.status === "unreadable")],
-    readable = chains.filter((chain) => chain.status === "readable");
-  const matching = readable
+    { requests, unreadable, strayFiles, folderProblem } = readUserDecisionStore(project),
+    named = (item) => !requestId || item.requestId === requestId;
+  const matching = requests
     .filter(
-      (chain) =>
-        (requestId || includeClosed || !chain.closed) &&
-        (!addressedTo || chain.request.content.to === addressedTo) &&
-        (!raisedBy || chain.request.sessionId === raisedBy),
+      (item) =>
+        named(item) &&
+        (requestId || includeClosed || !item.closed) &&
+        (!addressedTo || item.request.content.to === addressedTo) &&
+        (!raisedBy || item.request.sessionId === raisedBy),
     )
-    .map((chain) => ({ chain, key: orderKey(chain) }))
-    .sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+    .map((item) => ({ item, key: orderKey(item) }));
   const rest = matching.filter(({ key }) => !after || key > after),
     page = limit === null ? rest : rest.slice(0, limit),
-    lookup = readTodos ? todoLookup(project) : null;
+    lookup = waitingTodoReader(project);
   return {
     kind: "UserDecisionRequestProjection",
     authorityPlane: "P4",
     projectId: project.projectId,
     persisted: false,
     instructionAuthority: false,
+    // Over the whole Project, whatever was asked for, except `matching`. A replaced
+    // request counts as closed, also when it cannot be read.
     counts: {
-      stored: chains.filter((chain) => chain.status !== "absent").length,
-      open: readable.filter((chain) => !chain.closed).length,
+      stored: requests.length + unreadable.length,
+      open: requests.filter((item) => !item.closed).length,
+      unreadable: unreadable.filter((item) => !item.closed).length,
       matching: matching.length,
     },
-    requests: page.map(({ chain }) => present(chain, lookup)),
-    unreadable: unreadable.map(({ requestId: id, path: where, reasonCode, reason }) => ({ requestId: id, path: where, reasonCode, reason })),
+    requests: page.map(({ item }) => present(item, lookup, readTodos)),
+    unreadable: unreadable.filter(named).map(({ requestId: id, path: where, file, reasonCode, reason, state, replacedBy }) => ({
+      requestId: id,
+      path: where,
+      file,
+      reasonCode,
+      reason,
+      state,
+      replacedBy,
+    })),
+    strayFiles,
+    folderProblem,
     next: rest.length > page.length ? page.at(-1).key : null,
   };
 }
@@ -215,26 +226,47 @@ function publish(project, relative, bytes) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   atomicCreateArtifact(copiedProjectFile(project.root, relative), bytes);
 }
-function result(project, requestId, { record, persisted }) {
+function result(project, item, { record, persisted }) {
   // A failed index refresh loses an optimization, never the record.
   const graphIndex = persisted ? noteProjectGraphChange(project.root) : null;
   return {
     status: persisted ? "user_decision_recorded" : "user_decision_reused",
     persisted,
     recordId: userDecisionLink(record).id,
-    request: present(readableChain(project, requestId), todoLookup(project)),
+    request: present(item, waitingTodoReader(project)),
     authorityChanged: false,
     grantsExecutionAuthorization: false,
     ...(graphIndex ? { graphIndex } : {}),
   };
+}
+// The request just written to. Under the lock no other request can have replaced it.
+function written(project, requestId) {
+  const chain = readUserDecisionChain({ ...project, requestId });
+  if (chain.status !== "readable") fail(`The record was written, but the request cannot be read back: ${chain.reason}`, "USER_DECISION_UNREADABLE");
+  return { ...chain, recordedState: chain.state, replacedBy: [] };
+}
+const replacement = ({ replacedBy }) => replacedBy.map((later) => later.requestId).join(", ");
+// The same question was asked before and is settled or unusable now. Its old answer
+// must not pass for an answer to the new occasion.
+function refuseAskedBefore(item) {
+  const id = item.requestId,
+    earlier = item.status === "unreadable" ? "cannot be read" : `has the state "${item.recordedState}" since ${item.stateSince}`;
+  fail(
+    `This question was asked before and is no longer open. The earlier occasion, ${id}, ${earlier}${
+      item.replacedBy.length
+        ? `, and was replaced by ${replacement(item)}. Read that one; if it is closed too, raise the question with \`supersedes\` naming it.`
+        : `. That is no answer to this occasion: raise the question with \`supersedes\` naming ${id}.`
+    } Nothing was recorded.`,
+    "USER_DECISION_ASKED_BEFORE",
+  );
 }
 const requireConversation = (value) => {
   if (value !== null && (typeof value !== "string" || !value || value.length > 512))
     fail("conversation must be the verified caller's address, or be left out.", "USER_DECISION_INPUT_INVALID");
 };
 
-// Records a question of the selected Session. The same question with the same
-// content is recorded once; a repeat gives the stored request, whatever its state.
+// Records a question of the selected Session. A repeat with the same content gives
+// the stored request while that is open or presented, and is refused afterwards.
 export function raiseUserDecisionRequest({ root = ".", input, conversation = null } = {}) {
   requireConversation(conversation);
   const project = projectOf(root);
@@ -249,9 +281,11 @@ export function raiseUserDecisionRequest({ root = ".", input, conversation = nul
         content,
         recordedAt: new Date().toISOString(),
       });
-    if (chainOf(project, created.id).status !== "absent") {
-      const { request } = readableChain(project, created.id);
-      return result(project, created.id, { record: request, persisted: false });
+    const store = readUserDecisionStore(project),
+      earlier = find(store, created.id);
+    if (earlier) {
+      if (!["open", "presented"].includes(earlier.state)) refuseAskedBefore(earlier);
+      return result(project, earlier, { record: earlier.request, persisted: false });
     }
     if (content.to) {
       try {
@@ -261,10 +295,15 @@ export function raiseUserDecisionRequest({ root = ".", input, conversation = nul
         fail(`There is no Session ${content.to} in this Project to raise the question to.`, "USER_DECISION_ADDRESSEE_UNKNOWN");
       }
     }
-    if (content.supersedes && !readableChain(project, content.supersedes, "The superseded request").closed)
-      fail("Only a closed request can be superseded. Answer or withdraw the earlier one first.", "USER_DECISION_SUPERSEDES_OPEN");
-    publish(project, userDecisionFile(project.directory, created.id, 0), created.bytes);
-    return result(project, created.id, { record: created.record, persisted: true });
+    if (content.supersedes) {
+      const old = storedRequest(store, content.supersedes, "The superseded request");
+      if (old.replacedBy.length)
+        fail(`The request ${old.requestId} was already replaced by ${replacement(old)}. Supersede that one instead.`, "USER_DECISION_ALREADY_REPLACED");
+      if (["open", "presented"].includes(old.state))
+        fail("An open request cannot be superseded. Answer or withdraw the earlier one first.", "USER_DECISION_SUPERSEDES_OPEN");
+    }
+    publish(project, userDecisionFile(project.directory, created.id), created.bytes);
+    return result(project, written(project, created.id), { record: created.record, persisted: true });
   });
 }
 
@@ -274,22 +313,30 @@ export function reviseUserDecisionRequest({ root = ".", requestId, follows, kind
   const project = projectOf(root);
   return withProjectMutation({ root: project.root, storage: project.storage, scope: LOCK }, () => {
     const { sessionId, sessionRoute } = selectedSession(project),
-      { request, revisions, chainEnd } = readableChain(project, requestId),
+      store = readUserDecisionStore(project),
+      item = readableRequest(store, requestId),
+      { request, revisions, chainEnd } = item,
       content = normalizeUserDecisionRevision(kind, input, { raisedBy: request.sessionId, requestId });
     if (typeof follows !== "string" || !follows)
-      fail(`follows must name the last record you read of this request; it is ${chainEnd} now.`, "USER_DECISION_INPUT_INVALID");
+      fail(`follows must name the last record you read of this request${chainEnd ? `; it is ${chainEnd} now` : ""}.`, "USER_DECISION_INPUT_INVALID");
     const repeated = revisions.find(
       (revision) => revision.follows.id === follows && revision.sessionId === sessionId && canonicalJson(revision.content) === canonicalJson(content),
     );
-    if (repeated) return result(project, requestId, { record: repeated, persisted: false });
+    if (repeated) return result(project, item, { record: repeated, persisted: false });
+    if (item.replacedBy.length) fail(`This request was replaced by ${replacement(item)} and takes no further record. Record it there.`, "USER_DECISION_CLOSED");
+    if (item.state === "conflict")
+      fail(
+        "Two copies of this Project recorded different things for this request, and neither is picked. Raise a new request that supersedes it.",
+        "USER_DECISION_CONFLICT",
+      );
     if (follows !== chainEnd)
       fail(
         `This request changed since you read it: its last record is ${chainEnd}, not ${follows}. Read it again before you add to it.`,
         "USER_DECISION_CHAIN_MOVED",
       );
-    assertUserDecisionRevisionAllowed({ request, revisions, kind, sessionId, sessionRoute });
-    for (const other of content.together ?? []) readableChain(project, other, "The request presented together");
-    if (revisions.length >= USER_DECISION_LIMITS.revisions) fail("This request has too many revisions; raise a new one.", "USER_DECISION_TOO_LARGE");
+    assertUserDecisionRevisionAllowed({ request, revisions, kind, sessionId });
+    assertUserDecisionRouteAllowed({ request, kind, sessionRoute });
+    for (const other of content.together ?? []) readableRequest(store, other, "The request presented together");
     const created = createUserDecisionRevision({
       request,
       follows: userDecisionLink(revisions.at(-1) ?? request),
@@ -299,7 +346,7 @@ export function reviseUserDecisionRequest({ root = ".", requestId, follows, kind
       content,
       recordedAt: new Date().toISOString(),
     });
-    publish(project, userDecisionFile(project.directory, requestId, revisions.length + 1), created.bytes);
-    return result(project, requestId, { record: created.record, persisted: true });
+    publish(project, userDecisionFile(project.directory, requestId, created.id), created.bytes);
+    return result(project, written(project, requestId), { record: created.record, persisted: true });
   });
 }
