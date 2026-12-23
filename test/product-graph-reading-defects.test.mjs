@@ -124,3 +124,132 @@ test("a standard method's name is the product's only when the member names somet
   assert.deepEqual(reason({ "a.js": lines("export function g(list) {", "  const map = list.join();", "  return { map };", "}") }), ["member-nowhere"]);
   assert.deepEqual(reason({ "a.js": lines("export function g(x, y) {", "  x.map = y.size;", "}") }), ["member-nowhere"]);
 });
+
+// ---------- tables of a .sql file and of a string ----------
+
+const tablesOf = (built) =>
+  built.graph.nodes
+    .filter((node) => node.type === "DB" && node.kind === "table")
+    .map((table) => {
+      const columns = built.graph.nodes.filter((node) => node.kind === "column" && node.table === table.name).map((node) => node.name);
+      return `${table.name}(${columns.join(" ")})`;
+    })
+    .sort();
+
+test("a table's options do not swallow the next CREATE TABLE", (t) => {
+  const both = ["a(x)", "b(w z)"];
+  const sql = (...text) => tablesOf(build(t, { "t.sql": lines(...text) }));
+  const second = "CREATE TABLE b (z INT, w INT);";
+  for (const options of ["ENGINE=InnoDB", "WITH (fillfactor = 70)", "PARTITION BY RANGE (x)", "DEFAULT CHARSET = utf8mb4 COMMENT = 'a (b'", "\nGO"])
+    assert.deepEqual(sql(`CREATE TABLE a (x INT) ${options};`, second), both, options);
+  assert.deepEqual(sql("CREATE TABLE a (x INT);", second), both);
+  assert.deepEqual(sql("CREATE TABLE a (x INT) WITHOUT ROWID;", second), both);
+  // Brackets in a string, a comment or a type belong to the columns.
+  assert.deepEqual(sql("CREATE TABLE a (x TEXT DEFAULT ')', y DECIMAL(10, 2) -- one ) here", ");", second), ["a(x y)", "b(w z)"]);
+  // A string that never closes: read to the first end of a statement, as before.
+  assert.deepEqual(sql("CREATE TABLE a (x INT # the user's", ");", second), ["a(x)", "b(w z)"]);
+  assert.deepEqual(sql("CREATE TABLE a (x TEXT DEFAULT 'it''s (', y INT);", second), ["a(x y)", "b(w z)"]);
+  assert.deepEqual(sql("CREATE TABLE a (x TEXT DEFAULT 'it\\'s (', y INT);", second), ["a(x y)", "b(w z)"]);
+});
+
+test("a table in a string is read with its options; prose about one is not", (t) => {
+  const inCode = (text) => tablesOf(build(t, { "a.js": lines(`export const SQL = ${JSON.stringify(text)};`) }));
+  assert.deepEqual(inCode("CREATE TABLE a (x INT) ENGINE=InnoDB; CREATE TABLE b (z INT, w INT)"), ["a(x)", "b(w z)"]);
+  assert.deepEqual(inCode("CREATE TABLE a (x INT); CREATE TABLE b (z INT, w INT)"), ["a(x)", "b(w z)"]);
+  assert.deepEqual(inCode("CREATE TABLE a (see above) fails when it exists"), []);
+});
+
+// ---------- 화면 → 기능 ----------
+
+test("two 화면 that cite one drawing class each get its 기능", (t) => {
+  const screen = (id) =>
+    lines(
+      `# ${id} 화면`,
+      "",
+      "## 이 화면이 무엇인가",
+      "",
+      "| 항목 | 내용 |",
+      "|---|---|",
+      `| ID | ${id} |`,
+      "| 이름 | 화면 |",
+      "| IA 묶음 | CHT |",
+      "| 그리는 코드 | panel.jsx#Panel |",
+      "| 추정 | 코드만 보고 쓴 추정 |",
+      "",
+      "## 화면요소",
+      "",
+      "| ID | 한 줄 | 위치 | 조작하면 실행되는 기능 | 보여 주는 기능 |",
+      "|---|---|---|---|---|",
+      `| ${id}#1 | 목록 | panel.jsx:3 | | |`,
+    );
+  const panel = lines(
+    'import { useEffect } from "react";',
+    "export function Panel() {",
+    "  useEffect(() => { refresh(); }, []);",
+    "  return null;",
+    "}",
+    "export function refresh() { return 1; }",
+  );
+  const edges = (...ids) =>
+    build(
+      t,
+      { "panel.jsx": panel },
+      { documents: Object.fromEntries(ids.map((id) => [`화면설계서/${id}.md`, screen(id)])), includeEstimates: true },
+    ).graph.edges.filter((edge) => edge.type === "화면→기능");
+  const target = edges("CHT-01").map((edge) => edge.to);
+  assert.equal(target.length, 1);
+  assert.deepEqual(
+    edges("CHT-01", "CHT-02").map((edge) => `${edge.from} ${edge.to}`),
+    [`CHT-01 ${target[0]}`, `CHT-02 ${target[0]}`],
+  );
+});
+
+// ---------- a name used as a value ----------
+
+test("a bare name in an object literal's method is not the literal's own member", (t) => {
+  const literal = (body, extra = []) =>
+    build(t, {
+      "b.js": lines(
+        "const api = {",
+        "  run() {",
+        "    return 1;",
+        "  },",
+        "  stop(list) {",
+        ...body.map((line) => `    ${line}`),
+        "  },",
+        "};",
+        ...extra,
+        "export { api };",
+      ),
+    }).edges.filter((edge) => /^(?:call|callback|value|reference)\b/.test(edge) || edge.includes("run"));
+  const toMember = (edges) => edges.filter((edge) => edge.includes("b.js#api.stop -> b.js#api.run"));
+  assert.deepEqual(toMember(literal(["return list.map(run);"])), []);
+  // The same name called: already read as a name from outside the literal.
+  assert.deepEqual(toMember(literal(["return run(list);"])), []);
+  // A function the same method declares inside itself is what the name means.
+  const local = literal(["const step = () => 1;", "return list.map(step);"]);
+  assert.equal(
+    local.some((edge) => edge.includes("b.js#api.stop -> b.js#step")),
+    true,
+    JSON.stringify(local),
+  );
+  // A declaration of the file by that name.
+  const outside = literal(["return list.map(run);"], ["function run() {", "  return 2;", "}"]);
+  assert.equal(
+    outside.some((edge) => edge.includes("b.js#api.stop -> b.js#run")),
+    true,
+    JSON.stringify(outside),
+  );
+});
+
+test("a name in an import list over lines is not a use of it", (t) => {
+  const module = { "m.py": lines("def a():", "    return 1", "def b():", "    return 2") };
+  const uses = (...text) => build(t, { "u.py": lines(...text), ...module }).edges.filter((edge) => /u\.py\S* -> m\.py#/.test(edge));
+  assert.deepEqual(uses("from m import a, b"), []);
+  assert.deepEqual(uses("from m import (a, b)"), []);
+  assert.deepEqual(uses("from m import (", "    a,", "    b,", ")"), []);
+  assert.deepEqual(uses("from m import a, \\", "    b"), []);
+  // The line after the statement is still read.
+  assert.equal(uses("from m import (", "    a,", "    b,", ")", "table = [a]").length, 1);
+  assert.equal(uses("from m import a", "table = [a]").length, 1);
+});

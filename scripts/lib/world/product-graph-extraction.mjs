@@ -1488,6 +1488,34 @@ function resolveDynamicImport(relative, item, { unique, fileSet, follow }) {
   return targets.every(Boolean) ? { targets } : { reason: "rest" };
 }
 
+// The kind of each qualified name of a file (the first declaration of it),
+// made once. An object literal's name has none.
+function kindsByName(analysis) {
+  return (analysis.kindByName ??= analysis.symbols.reduce(
+    (kinds, symbol) => (kinds.has(symbol.qualifiedName) ? kinds : kinds.set(symbol.qualifiedName, symbol.kind)),
+    new Map(),
+  ));
+}
+
+// At a class or object literal level the scan also names what a method
+// declares inside itself (const visit = () => {…} in run() is A.visit): such a
+// name is seen only from inside that same member, so it counts when one
+// member's lines hold both the use and the declaration. A member of its own is
+// never a bare name inside another member.
+function declaredInSameMember(analysis, prefix, target, line) {
+  const lastLine = (symbol) => symbol.endLine ?? symbol.line;
+  return analysis.symbols.some(
+    (member) =>
+      member !== target &&
+      member.scopePath === prefix &&
+      (member.kind === "function" || member.kind === "binding") &&
+      member.line <= line &&
+      line <= lastLine(member) &&
+      member.line <= target.line &&
+      lastLine(target) <= lastLine(member),
+  );
+}
+
 function enclosingClass(analysis, qualifiedName) {
   if (!qualifiedName) return null;
   const parts = qualifiedName.split(".");
@@ -1542,11 +1570,7 @@ function resolveCall(relative, analysis, call, bindings, context) {
   // are skipped, not stopped at: a method of a class declared inside a
   // function still sees that function's declarations.
   const scope = call.callerQualifiedName ? call.callerQualifiedName.split(".") : [];
-  analysis.kindByName ??= analysis.symbols.reduce(
-    (kinds, symbol) => (kinds.has(symbol.qualifiedName) ? kinds : kinds.set(symbol.qualifiedName, symbol.kind)),
-    new Map(),
-  );
-  const lastLine = (symbol) => symbol.endLine ?? symbol.line;
+  const kinds = kindsByName(analysis);
   const nested = (name) => {
     for (let length = scope.length; length >= 1; length -= 1) {
       const prefix = scope.slice(0, length).join(".");
@@ -1555,26 +1579,9 @@ function resolveCall(relative, analysis, call, bindings, context) {
       // A function scope: a function declaration, or a function bound to a
       // name (kind binding: const f = () => {…}). An object literal's name has
       // no declaration of its own; a class has kind class.
-      const kind = analysis.kindByName.get(prefix);
+      const kind = kinds.get(prefix);
       if (kind === "function" || kind === "binding" || (language === "python" && kind === "class" && length === scope.length)) return outcome;
-      // At a class or object literal level the scan also names what a method
-      // declares inside itself (const visit = () => {…} in run() is A.visit):
-      // such a name is seen only from inside that same member, so it counts
-      // when one member's lines hold both the call and the declaration. A
-      // member of its own is never a bare name inside another member.
-      const local = found(relative, `${prefix}.${name}`).some((target) =>
-        analysis.symbols.some(
-          (member) =>
-            member !== target &&
-            member.scopePath === prefix &&
-            (member.kind === "function" || member.kind === "binding") &&
-            member.line <= call.line &&
-            call.line <= lastLine(member) &&
-            member.line <= target.line &&
-            lastLine(target) <= lastLine(member),
-        ),
-      );
-      if (local) return outcome;
+      if (found(relative, `${prefix}.${name}`).some((target) => declaredInSameMember(analysis, prefix, target, call.line))) return outcome;
     }
     return null;
   };
@@ -2796,7 +2803,9 @@ const NAME_STATEMENTS = Object.freeze({
     // does not read this one as a regex literal.
     new RegExp("\\b(?:const|let|var)\\s*\\{[^}]*\\}\\s*=\\s*(?:await\\s+)?(?:require|import)\\s*\\(", "g"),
   ],
-  python: [/^[ \t]*(?:from\s+[\w.]+\s+)?import\b[^\n]*(?:\([^)]*\))?/gm],
+  // The whole statement: a list in brackets over lines, and lines continued
+  // with a backslash, to the end of its last line.
+  python: [/^[ \t]*(?:from\s+[\w.]+\s+)?import\b(?:[ \t]*\([^)]*\))?(?:[^\n\\]|\\(?:\r?\n)?)*/gm],
 });
 
 // The innermost declaration of every line of a file, made once: larger
@@ -2851,14 +2860,17 @@ function valueUses(code) {
     };
     // The innermost declaration's scope chain, for a nested name. A class
     // member is not visible by its bare name.
-    const classNames = new Set(analysis.symbols.filter((symbol) => symbol.kind === "class").map((symbol) => symbol.qualifiedName));
+    // Neither is a member of an object literal, whose name has no declaration
+    // of its own: only what the same member declares inside itself is.
+    const kinds = kindsByName(analysis);
     const nested = (line, name) => {
       const scope = symbolAt(line)?.qualifiedName?.split(".") || [];
       for (let length = scope.length; length >= 1; length -= 1) {
         const owner = scope.slice(0, length).join(".");
-        if (classNames.has(owner)) continue;
+        const kind = kinds.get(owner);
+        if (kind === "class") continue;
         const target = code.unique(relative, `${owner}.${name}`);
-        if (target) return target;
+        if (target && (kind || declaredInSameMember(analysis, owner, target, line))) return target;
       }
       return null;
     };
@@ -3158,7 +3170,64 @@ const ENV_PATTERNS = Object.freeze({
   javascript: [/\bprocess\.env\.([A-Za-z_][A-Za-z0-9_]*)/g, /\bprocess\.env\[\s*["'`]([A-Za-z_][A-Za-z0-9_]*)["'`]\s*\]/g],
   python: [/\bos\.environ\[\s*["']([A-Za-z_]\w*)["']\s*\]/g, /\bos\.environ\.get\(\s*["']([A-Za-z_]\w*)["']/g, /\bos\.getenv\(\s*["']([A-Za-z_]\w*)["']/g],
 });
-const SQL_CREATE = /\bCREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?["`[]?([A-Za-z_]\w*)["`\]]?\s*\(([\s\S]*?)\)\s*(?:;|$|WITHOUT\b|STRICT\b)/gi;
+const SQL_CREATE = /\bCREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?["`[]?([A-Za-z_]\w*)["`\]]?\s*\(/gi;
+// What can stand after a table's columns: the end, or its options
+// (") ENGINE=InnoDB", ") WITHOUT ROWID", ") PARTITION BY ..."). In a code string
+// other words after ")" are prose, not a statement; a .sql file holds statements,
+// so there anything may follow.
+const SQL_AFTER_COLUMNS =
+  /\s*(?:;|$|(?:WITHOUT|STRICT|WITH|USING|INHERITS|PARTITION|TABLESPACE|ON\s+COMMIT|COMMENT|COLLATE|DEFAULT\s+(?:CHARSET|CHARACTER|COLLATE)|CHARSET|CHARACTER\s+SET|GO|CREATE|INSERT|ALTER|DROP)\b|[A-Z_]+\s*=)/iy;
+
+// The index of the ")" that closes the "(" at open in SQL text; strings,
+// quoted names and comments are skipped whole. -1 when it does not close.
+// escapes: whether a backslash in a string escapes the next character (MySQL).
+function sqlClose(text, open, escapes) {
+  let depth = 0;
+  for (let index = open; index < text.length; index += 1) {
+    const character = text[index];
+    if (character === "(") depth += 1;
+    else if (character === ")") {
+      depth -= 1;
+      if (depth === 0) return index;
+    } else if (character === "'" || character === '"' || character === "`") {
+      for (index += 1; index < text.length && text[index] !== character; index += 1) if (escapes && text[index] === "\\") index += 1;
+      if (index >= text.length) return -1;
+    } else if (text.startsWith("--", index)) {
+      index = text.indexOf("\n", index);
+      if (index < 0) return -1;
+    } else if (text.startsWith("/*", index)) {
+      index = text.indexOf("*/", index + 2);
+      if (index < 0) return -1;
+      index += 1;
+    }
+  }
+  return -1;
+}
+
+// Every CREATE TABLE with its columns: { table, body, index }. The columns end
+// at the bracket that closes them, so a table's options never run on into the
+// next statement. Where no bracket closes them (a quote the reader does not
+// understand), they end at the first ")" that ends a statement, if one stands
+// before the next CREATE TABLE.
+function createdTables(text, { statements = false } = {}) {
+  const tables = [];
+  const matches = [...text.matchAll(SQL_CREATE)];
+  for (const [at, match] of matches.entries()) {
+    const open = match.index + match[0].length - 1;
+    const add = (close) => tables.push({ table: match[1], body: text.slice(open + 1, close), index: match.index });
+    const closes = [false, true].map((escapes) => sqlClose(text, open, escapes)).filter((close) => close >= 0);
+    const ends = closes.find((close) => {
+      SQL_AFTER_COLUMNS.lastIndex = close + 1;
+      return statements || SQL_AFTER_COLUMNS.test(text);
+    });
+    if (ends !== undefined) add(ends);
+    else if (!closes.length) {
+      const rest = /\)\s*(?:;|$)/.exec(text.slice(open, matches[at + 1]?.index));
+      if (rest) add(open + rest.index);
+    }
+  }
+  return tables;
+}
 const SQL_VERB = /\b(SELECT|INSERT\s+INTO|UPDATE|DELETE\s+FROM|REPLACE\s+INTO)\b/i;
 // The positions that make a SQL site: a verb followed by an identifier,
 // and that identifier followed the way SQL goes on (the end, punctuation, or
@@ -3199,8 +3268,8 @@ function outsideFacts({ code, root, files, rules }) {
   for (const relative of files.filter((item) => item.toLowerCase().endsWith(".sql"))) {
     const text = readText(root, relative);
     if (text === null) continue;
-    for (const match of text.matchAll(SQL_CREATE))
-      created.push({ table: match[1], body: match[2], path: relative, line: lineOf(text, match.index), from: null });
+    for (const { table, body, index } of createdTables(text, { statements: true }))
+      created.push({ table, body, path: relative, line: lineOf(text, index), from: null });
   }
   for (const [relative, analysis] of code.analyses) {
     const python = analysis.language === "python";
@@ -3261,8 +3330,8 @@ function outsideFacts({ code, root, files, rules }) {
     }
     // Tables made in code strings, and SQL naming tables.
     for (const span of literalSpans(analysis.text, mask, python)) {
-      for (const match of span.body.matchAll(SQL_CREATE))
-        created.push({ table: match[1], body: match[2], path: relative, line: line(span.start), from: enclosingCode(code, relative, line(span.start)) });
+      for (const { table, body } of createdTables(span.body))
+        created.push({ table, body, path: relative, line: line(span.start), from: enclosingCode(code, relative, line(span.start)) });
       const verb = SQL_VERB.exec(span.body);
       if (verb)
         sqlUses.push({

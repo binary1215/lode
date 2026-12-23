@@ -702,14 +702,19 @@ function compute({ extraction, loaded, includeEstimates }) {
       cite("IA 문서가 가리키는 화면", item.id, { path: iaDocument.path, line: item.line }, screenIds.has(item.id), allScreenIds.has(item.id), iaDocument);
 
   // 화면 → 기능: 기능 that run by themselves (@effect) in the class the 화면
-  // cites as its drawing code.
+  // cites as its drawing code. Two 화면 (a page and its dialog, two states of
+  // one page) can cite the same class: each gets the connection.
   const screenFunctions = new Map();
   for (const screen of screens)
     for (const draw of screen.parsed.drawsCode) {
       const [file, symbol] = draw.ref.replace(/:[0-9]+$/, "").split("#");
       if (!symbol) continue;
       const prefix = `fe/${file.replace(/\.[^./]+$/, "")}/${symbol}@effect:`;
-      for (const id of functionIds) if (id.startsWith(prefix)) screenFunctions.set(id, screen);
+      for (const id of functionIds) {
+        if (!id.startsWith(prefix)) continue;
+        if (!screenFunctions.has(id)) screenFunctions.set(id, new Set());
+        screenFunctions.get(id).add(screen);
+      }
     }
 
   const checks = [];
@@ -1068,8 +1073,9 @@ function graphDocument({ extraction, loaded, computed, inputs, rules, result }) 
         edges.push({ type: "기능→화면요소", from: id, to: element.id, at: { path: screen.path, line: element.line }, basis: basisOf(screen) });
     }
   }
-  for (const [id, screen] of computed.screenFunctions)
-    edges.push({ type: "화면→기능", from: screen.id, to: id, at: null, basis: basisOf(screen), derivedFrom: "화면→코드 클래스의 @effect 기능" });
+  for (const [id, screens] of computed.screenFunctions)
+    for (const screen of screens)
+      edges.push({ type: "화면→기능", from: screen.id, to: id, at: null, basis: basisOf(screen), derivedFrom: "화면→코드 클래스의 @effect 기능" });
   if (computed.policyDocument)
     for (const policy of computed.policyDocument.parsed.policies) {
       nodes.push({
