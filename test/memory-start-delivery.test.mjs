@@ -4,7 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import plugin from "../scripts/opencode-plugin.mjs";
-import { MEMORY_LIMITS, addMemory } from "../scripts/lib/session/bounded-memory.mjs";
+import { MEMORY_LIMITS, addMemory as writeMemory } from "../scripts/lib/session/bounded-memory.mjs";
 import { createLodeSession } from "../scripts/lib/session/session-routing.mjs";
 import { createSessionHostAdapter } from "../scripts/lib/session/session-host-adapter.mjs";
 import { MAX_CONTEXT_CHARACTERS, startupProjection } from "../scripts/lib/session/session-host-context-projection.mjs";
@@ -22,9 +22,14 @@ const HOOK = path.join(pluginRoot, "scripts/session-host-hook.mjs");
 const PROJECT = { scope: "project", text: "Answer in Korean", basis: "the user, first conversation" };
 const SESSION = { scope: "session", text: "Do not retry the flaky upload", basis: "the user's correction" };
 
+// The memory switch as a user who never set it has it, whatever this process has.
+const addMemory = (item) => writeMemory({ environment: {}, ...item });
+
 function setup(t, { select = true } = {}) {
   const f = fixture(t),
-    environment = { LODE_AGENT_OPERATIONAL_STATE_ROOT: f.operational };
+    // Both names of one folder: child processes inherit what earlier test files
+    // of the same run left in process.env, and two different folders are refused.
+    environment = { LODE_AGENT_OPERATIONAL_STATE_ROOT: f.operational, HEAD_AGENT_OPERATIONAL_STATE_ROOT: f.operational };
   const host = (runtime, native = "memory-native") => createSessionHostAdapter({ runtime, nativeSessionId: native, environment });
   if (select)
     for (const runtime of ["claude", "codex", "opencode"])
@@ -55,7 +60,7 @@ const run = (f, input, args = ["--runtime", "claude", "--memory"], extra = {}) =
     input: typeof input === "string" ? input : JSON.stringify(input),
     encoding: "utf8",
     windowsHide: true,
-    env: { ...process.env, ...f.environment, ...extra },
+    env: { ...process.env, LODE_AGENT_MEMORY: "", ...f.environment, ...extra },
   });
 const bothLayers = (text) => {
   assert.match(text, /current request, constraints and cancellations come first/);
