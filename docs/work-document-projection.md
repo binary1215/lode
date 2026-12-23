@@ -24,6 +24,7 @@ vault or under the configured Notion parent:
 Lode/
 └─ <product>/
    ├─ <product>.md
+   ├─ 질문과 답.md
    ├─ 근거/
    ├─ <feature group>/
    │  ├─ <feature group>.md
@@ -141,6 +142,37 @@ This is **not simultaneous remote CAS**: receipts state the last verified scope.
 A stale source or configuration is refused, and Canon read failures keep their
 primary failure. Unreadable or unselected Sessions never silently delete their
 contributions.
+
+### Questions for the user
+
+When the Project holds questions a conversation recorded for the user,
+Project publication adds one page, `질문과 답.md`, beside the product document, and
+the product document links to it. A Project without such records gets no page and
+its documents stay as they are. The page is made by Project publication only; a
+task result does not update it.
+
+- Questions still waiting come first, the longest waiting at the top: the question,
+  who asked and which conversation collects the questions, since when it has
+  waited, why it is asked now, the choices, the asking conversation's advice, the
+  tasks that wait with their current state, and what goes on without an answer.
+- Then the closed ones: the user's words in full, in a text block so that no
+  character is taken for formatting; a decision the collecting conversation made,
+  marked as not the user's answer; a withdrawal with its reason; and a question
+  that a newer question replaced.
+- A question whose record split in two (two copies of the Project were merged)
+  shows both ends and picks none.
+- Beside a question and an answer the page says when it was recorded only through a named or the
+  default Session. For a protected decision it says that the record decides nothing.
+
+The page is a copy. An answer written into it is not read: answer in a
+conversation. The waiting time is counted to the day the publication was prepared,
+and the page names that day. A question or a waiting task that changes between
+preparing and publishing makes the publication stale, like any other changed
+source. Records that cannot be read are counted on the page and named in its 근거
+document. When a work record of a conversation cannot be read, its waiting tasks
+keep the state the other records show, with a note that it may be older. A page holds at most 256 KiB; a question that does not fit is left out
+whole and counted, never shortened. Identities and digests are in the 근거
+document only.
 
 ### Notion
 

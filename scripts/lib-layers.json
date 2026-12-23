@@ -286,6 +286,7 @@
     "work-document-destinations.mjs": "world",
     "work-document-effect-writer.mjs": "world",
     "work-document-publication.mjs": "world",
+    "work-document-questions.mjs": "world",
     "work-document-source.mjs": "world",
     "work-document-store.mjs": "world",
     "work-document-surface.mjs": "world",
