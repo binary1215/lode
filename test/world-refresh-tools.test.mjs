@@ -78,11 +78,10 @@ test("the command line says in words that a refresh is running", () => {
 });
 
 test("the text answer names a receipt that was left out and counts its paths", () => {
-  const text = formatMcpToolContent("lode_world_refresh", {
-    status: "refreshed",
-    nextStep: "Done.",
-    receipt: null,
-    receiptCoverage: { refreshReceiptId: "refresh-receipt-1", changedPaths: { added: 3, changed: 2, removed: 1 } },
-  });
+  const receiptCoverage = { refreshReceiptId: "refresh-receipt-1", changedPaths: { added: 3, changed: 2, removed: 1 } };
+  const text = formatMcpToolContent("lode_world_refresh", { status: "refreshed", nextStep: "Done.", receipt: null, receiptCoverage });
   assert.equal(text, "World: refreshed. Done.\nRefresh receipt: refresh-receipt-1 (not included here). Paths added: 3; changed: 2; removed: 1.\n");
+  const shown = formatCliResult("world-refresh-status", { status: "current", receipt: null, receiptCoverage });
+  for (const line of ["added\n  | 3", "changed\n  | 2", "removed\n  | 1"]) assert(shown.includes(`Recorded refresh source ${line}\n`), shown);
+  assert.match(shown, /Read it: lode-agent world-refresh-read "<project>" --receipt "refresh-receipt-1" --json\n/);
 });

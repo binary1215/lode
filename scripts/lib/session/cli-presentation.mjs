@@ -1612,7 +1612,7 @@ function formatMemory(value) {
   return `${value.status === "added" ? "Added" : "Removed"} ${value.item.id}: ${value.item.text}\n${formatMemoryLayer(value.memory)}`;
 }
 
-// The whole receipt is in the structured content; a large change lists many paths there.
+// The structured content holds the receipt, or its id and counts when it names too many paths.
 function formatWorldRefresh({ status, nextStep, files, worldModel, receipt, receiptCoverage, documents }) {
   const lines = [`World: ${status}. ${nextStep}`];
   if (files) lines.push(`Files analyzed: ${files.analyzed}; reused: ${files.reused}; removed: ${files.removed}.`);
@@ -1995,6 +1995,11 @@ function formatWorldSummary(command, value) {
         }${paths.length > 6 ? `; ${paths.length - 6} more in --json` : ""}`,
       );
     }
+  const coverage = value?.receiptCoverage;
+  if (coverage) {
+    for (const [key, count] of Object.entries(coverage.changedPaths)) fact(`Recorded refresh source ${key}`, count);
+    lines.push(`The receipt is too long for this answer. Read it: lode-agent world-refresh-read "<project>" --receipt "${coverage.refreshReceiptId}" --json`);
+  }
   const flags = Object.entries(value?.changes || {})
     .filter(([, changed]) => changed === true)
     .map(([key]) => key);
