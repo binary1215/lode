@@ -142,6 +142,16 @@ function readHints(loc) {
   if (new Set(cache.rows.map((hint) => JSON.stringify(instanceKey(hint.instance)))).size !== cache.rows.length) fail();
   return cache.rows;
 }
+// Whether an ended conversation still waits for its start after /clear to be
+// linked. Takes no lock, writes nothing and proves nothing about this caller.
+export function nativeClearHandoffPending({ root, caller, environment = process.env } = {}) {
+  try {
+    const loc = location(root, caller, null, environment, false);
+    return Boolean(loc) && readHints(loc).some((hint) => hint.state === "pending" && hint.expiresAt > Date.now());
+  } catch {
+    return false;
+  }
+}
 function writeHint(loc, body, check) {
   check();
   const hint = { ...body, hintDigest: sha(body) };

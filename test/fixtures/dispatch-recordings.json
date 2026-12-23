@@ -3908,6 +3908,163 @@
   },
   {
    "surface": "mcp",
+   "tool": "lode_memory_list",
+   "input": {
+    "project_root": "<root>"
+   },
+   "calls": [
+    {
+     "fn": "memory-surface#readMemoryLayer",
+     "args": [
+      {
+       "root": "<root>",
+       "scope": "$undefined"
+      }
+     ]
+    }
+   ],
+   "outcome": {
+    "error": -32000,
+    "message": "Cannot destructure property 'limits' of 'layer' as it is undefined."
+   }
+  },
+  {
+   "surface": "mcp",
+   "tool": "lode_memory_list",
+   "input": {
+    "project_root": "<root>",
+    "scope": "session"
+   },
+   "calls": [
+    {
+     "fn": "memory-surface#readMemoryLayer",
+     "args": [
+      {
+       "root": "<root>",
+       "scope": "session"
+      }
+     ]
+    }
+   ],
+   "outcome": {
+    "error": -32000,
+    "message": "Cannot destructure property 'limits' of 'layer' as it is undefined."
+   }
+  },
+  {
+   "surface": "mcp",
+   "tool": "lode_memory_list",
+   "input": {
+    "project_root": "<root>",
+    "scope": ""
+   },
+   "calls": [
+    {
+     "fn": "memory-surface#readMemoryLayer",
+     "args": [
+      {
+       "root": "<root>",
+       "scope": ""
+      }
+     ]
+    }
+   ],
+   "outcome": {
+    "error": -32000,
+    "message": "Cannot destructure property 'limits' of 'layer' as it is undefined."
+   }
+  },
+  {
+   "surface": "mcp",
+   "tool": "lode_memory_update",
+   "input": {
+    "project_root": "<root>",
+    "action": "add"
+   },
+   "calls": [
+    {
+     "fn": "memory-surface#updateMemoryLayer",
+     "args": [
+      {
+       "root": "<root>",
+       "action": "add",
+       "scope": "$undefined",
+       "text": "$undefined",
+       "basis": "$undefined",
+       "id": "$undefined"
+      }
+     ]
+    }
+   ],
+   "outcome": {
+    "error": -32000,
+    "message": "Cannot destructure property 'limits' of 'layer' as it is undefined."
+   }
+  },
+  {
+   "surface": "mcp",
+   "tool": "lode_memory_update",
+   "input": {
+    "project_root": "<root>",
+    "action": "add",
+    "scope": "session",
+    "text": "sample-text",
+    "basis": "sample-basis",
+    "id": "sample-id"
+   },
+   "calls": [
+    {
+     "fn": "memory-surface#updateMemoryLayer",
+     "args": [
+      {
+       "root": "<root>",
+       "action": "add",
+       "scope": "session",
+       "text": "sample-text",
+       "basis": "sample-basis",
+       "id": "sample-id"
+      }
+     ]
+    }
+   ],
+   "outcome": {
+    "error": -32000,
+    "message": "Cannot destructure property 'limits' of 'layer' as it is undefined."
+   }
+  },
+  {
+   "surface": "mcp",
+   "tool": "lode_memory_update",
+   "input": {
+    "project_root": "<root>",
+    "action": "add",
+    "scope": "",
+    "text": "",
+    "basis": "",
+    "id": ""
+   },
+   "calls": [
+    {
+     "fn": "memory-surface#updateMemoryLayer",
+     "args": [
+      {
+       "root": "<root>",
+       "action": "add",
+       "scope": "",
+       "text": "",
+       "basis": "",
+       "id": ""
+      }
+     ]
+    }
+   ],
+   "outcome": {
+    "error": -32000,
+    "message": "Cannot destructure property 'limits' of 'layer' as it is undefined."
+   }
+  },
+  {
+   "surface": "mcp",
    "tool": "lode_metric_assess",
    "input": {
     "project_root": "<root>",
@@ -14907,6 +15064,172 @@
       {
        "root": "<root>",
        "fresh": true
+      }
+     ]
+    }
+   ],
+   "outcome": {
+    "ok": true
+   }
+  },
+  {
+   "surface": "cli",
+   "command": "memory-add",
+   "argv": [
+    "memory-add",
+    "<root>"
+   ],
+   "calls": [
+    {
+     "fn": "memory-surface#updateMemoryLayer",
+     "args": [
+      {
+       "root": "<root>",
+       "action": "add",
+       "scope": "$undefined",
+       "text": "$undefined",
+       "basis": "$undefined",
+       "id": "$undefined"
+      }
+     ]
+    }
+   ],
+   "outcome": {
+    "ok": true
+   }
+  },
+  {
+   "surface": "cli",
+   "command": "memory-add",
+   "argv": [
+    "memory-add",
+    "<root>",
+    "--basis",
+    "sample-basis",
+    "--id",
+    "sample-id",
+    "--scope",
+    "sample-scope",
+    "--text",
+    "sample-text"
+   ],
+   "calls": [
+    {
+     "fn": "memory-surface#updateMemoryLayer",
+     "args": [
+      {
+       "root": "<root>",
+       "action": "add",
+       "scope": "sample-scope",
+       "text": "sample-text",
+       "basis": "sample-basis",
+       "id": "sample-id"
+      }
+     ]
+    }
+   ],
+   "outcome": {
+    "ok": true
+   }
+  },
+  {
+   "surface": "cli",
+   "command": "memory-list",
+   "argv": [
+    "memory-list",
+    "<root>"
+   ],
+   "calls": [
+    {
+     "fn": "memory-surface#readMemoryLayer",
+     "args": [
+      {
+       "root": "<root>",
+       "scope": "$undefined"
+      }
+     ]
+    }
+   ],
+   "outcome": {
+    "ok": true
+   }
+  },
+  {
+   "surface": "cli",
+   "command": "memory-list",
+   "argv": [
+    "memory-list",
+    "<root>",
+    "--scope",
+    "sample-scope"
+   ],
+   "calls": [
+    {
+     "fn": "memory-surface#readMemoryLayer",
+     "args": [
+      {
+       "root": "<root>",
+       "scope": "sample-scope"
+      }
+     ]
+    }
+   ],
+   "outcome": {
+    "ok": true
+   }
+  },
+  {
+   "surface": "cli",
+   "command": "memory-remove",
+   "argv": [
+    "memory-remove",
+    "<root>"
+   ],
+   "calls": [
+    {
+     "fn": "memory-surface#updateMemoryLayer",
+     "args": [
+      {
+       "root": "<root>",
+       "action": "remove",
+       "scope": "$undefined",
+       "text": "$undefined",
+       "basis": "$undefined",
+       "id": "$undefined"
+      }
+     ]
+    }
+   ],
+   "outcome": {
+    "ok": true
+   }
+  },
+  {
+   "surface": "cli",
+   "command": "memory-remove",
+   "argv": [
+    "memory-remove",
+    "<root>",
+    "--basis",
+    "sample-basis",
+    "--id",
+    "sample-id",
+    "--scope",
+    "sample-scope",
+    "--text",
+    "sample-text"
+   ],
+   "calls": [
+    {
+     "fn": "memory-surface#updateMemoryLayer",
+     "args": [
+      {
+       "root": "<root>",
+       "action": "remove",
+       "scope": "sample-scope",
+       "text": "sample-text",
+       "basis": "sample-basis",
+       "id": "sample-id"
       }
      ]
     }

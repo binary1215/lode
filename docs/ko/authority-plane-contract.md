@@ -45,6 +45,8 @@ Lode Agent Core는 한 표현이 다른 표현의 권한을 물려받게 하지 
 
 `scripts/lib/core/authority-plane-contract.mjs`는 내용에서 파생된 하나의 `AuthorityPlaneContract`를 내보내고, 위에서 구현된 artifact를 정확한 평면에 할당하며, 내장된 artifact 경계를 검증합니다. 이 평면들은 지속성 계층이 아니라 의미 클래스입니다. P2는 복구에 대한 권한을 갖지만 P1의 제품 의미를 소유하지 않으며, P1 검토는 P2 checkpoint 상태를 대체하지 않습니다.
 
+프로젝트가 소유한 글은 다섯 평면 밖에 있습니다. `.lode/instructions/project.md`와 크기가 정해진 [메모리](session-work-context.md) 파일입니다. 사용자가 손으로 고칠 수 있으며 분류된 artifact가 아닙니다. 대화는 메모리를 사용자가 바로잡은 것과 선호의 기록으로 따르되, 현재 요청과 제약·취소를 먼저 따릅니다. 메모리는 ReviewDecision, Conformance Finding 처분, 승인을 제공할 수 없고 checkpoint 필드를 채우지 않습니다.
+
 경계 객체의 false 지시/승격 flag는 분류만으로는 어떤 행동 권한도 부여되지 않음을 뜻합니다. 특정 P1 ReviewDecision은 정확하고 다이제스트에 결속된 범위 한정 승인을 별도로 담을 수 있습니다. 다른 평면은 그 결정을 참조하거나 저장했다는 이유만으로 그 승인을 얻지 못합니다.
 
 ## 비증폭

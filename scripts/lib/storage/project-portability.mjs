@@ -24,6 +24,7 @@ import { readBoundedSnapshotDescriptor, SNAPSHOT_STORAGE_LIMITS } from "../world
 import { sha256Hex as sha } from "../core/digest.mjs";
 import { failCode as fail } from "../core/errors.mjs";
 import { summarizeProductGraphTransfer } from "./product-graph-store.mjs";
+import { collectPortableMemory, placePortableMemory, verifyPortableMemory } from "./portable-memory.mjs";
 
 const json = (value) => Buffer.from(JSON.stringify(value, null, 2) + "\n");
 const check = (signal) => {
@@ -85,6 +86,7 @@ function exportProjectBundleUncoordinated({
   onExportScope = null,
   provenanceScope = DEFAULT_PROJECT_PROVENANCE_SCOPE,
   sourceMode = "selected-retained-sources",
+  environment = process.env,
 } = {}) {
   if (!["selected-only", "project-proof-metadata"].includes(provenanceScope)) fail("PROJECT_BUNDLE_PROVENANCE_SCOPE_INVALID");
   if (!["selected-retained-sources", "refs-only"].includes(sourceMode)) fail("PROJECT_BUNDLE_SOURCE_MODE_INVALID");
@@ -252,6 +254,8 @@ function exportProjectBundleUncoordinated({
     readOriginal: (entry) => readCopiedProjectExcerpt(sourceRoot, entry, { maxBytes: Math.max(1, entry.bytes), signal }).bytes,
   });
   manifest.handoff = handoff.descriptor;
+  const memory = collectPortableMemory({ root: sourceRoot, directory, sessionFolder: path.posix.dirname(stateRelative), environment });
+  if (memory.entry) manifest.memory = memory.entry;
   const encoded = json(manifest),
     manifestSha256 = sha(encoded),
     bundleId = "project-bundle-" + manifestSha256.slice(0, 24);
@@ -275,6 +279,7 @@ function exportProjectBundleUncoordinated({
     otherSessionBodiesIncluded: false,
     userConfigurationIncluded: false,
     executionPermissionTransferred: false,
+    ...(memory.files.length ? { memoryFilesIncluded: memory.files.map((file) => file.path) } : {}),
     message:
       provenanceScope === "project-proof-metadata"
         ? "Before export: recovery-required common proof may include other Sessions' paths, IDs and hashes. Other Session bodies and user configuration are excluded. Use selected-only to omit cross-session proof metadata; legacy admission may then remain partial."
@@ -300,8 +305,9 @@ function exportProjectBundleUncoordinated({
   exactCreate(bundleRoot, "export-intent.json", json({ schemaVersion: 1, kind: "ProjectBundleExportIntent", bundleId, manifestSha256 }));
   const objects = copiedProjectFile(bundleRoot, "objects");
   if (!fs.existsSync(objects)) fs.mkdirSync(objects);
-  for (const entry of files) copyOriginal(sourceRoot, bundleRoot, entry, { signal, onObject });
-  for (const entry of files) verifyCopiedProjectFile(sourceRoot, entry);
+  const carried = [...files, ...memory.files];
+  for (const entry of carried) copyOriginal(sourceRoot, bundleRoot, entry, { signal, onObject });
+  for (const entry of carried) verifyCopiedProjectFile(sourceRoot, entry);
   assertProjectStorageUnchanged(storage);
   check(signal);
   // Preserve an edited or independently supplied explanation. It cannot block
@@ -322,6 +328,7 @@ function exportProjectBundleUncoordinated({
     bundleRoot,
     manifestSha256,
     fileCount: files.length,
+    ...(memory.report ? { memory: memory.report } : {}),
     handoff: {
       ...readBundleHandoff({ bundleRoot, manifest, signal }),
       ...(handoffPublicationFailure ? { primaryPublicationFailure: handoffPublicationFailure } : {}),
@@ -488,6 +495,7 @@ export function inspectProjectBundle({ bundleRoot, expectedBundleId = null, sign
   for (const relative of verifyPortableSourceObjects({ root, manifest, readOriginal: originalBytes })) allowed.add(relative);
   for (const relative of entries.keys()) if (!allowed.has(relative)) fail("PROJECT_BUNDLE_SCOPE_MISMATCH");
   validateProjectHandoffDescriptor(manifest);
+  const memory = verifyPortableMemory({ bundleRoot: root, manifest, signal });
   return {
     status: partialProvenance || partialOwner || partialRunOwner ? "verified-selected-originals-partial-provenance" : "verified-selected-bundle",
     projectAdmissionReady: !partialProvenance && !partialOwner && !partialRunOwner,
@@ -495,6 +503,7 @@ export function inspectProjectBundle({ bundleRoot, expectedBundleId = null, sign
     bundleRoot: root,
     manifestSha256,
     manifest,
+    memory,
     handoff: readBundleHandoff({ bundleRoot: root, manifest, signal, ...handoffOptions }),
     coverage: {
       selectedSession: "typed-original-reference-closure-verified",
@@ -618,13 +627,26 @@ export function importProjectBundle(options = {}) {
   };
 }
 
-function importProjectBundleOriginals({ bundleRoot, root, pluginRoot, expectedBundleId = null, signal, onPublication = null } = {}) {
+function importProjectBundleOriginals({ bundleRoot, root, pluginRoot, expectedBundleId = null, signal, onPublication = null, environment = process.env } = {}) {
   const inspected = inspectProjectBundle({ bundleRoot, expectedBundleId, signal });
   if (!inspected.projectAdmissionReady) fail("PROJECT_BUNDLE_PROVENANCE_INCOMPLETE");
   const targetRoot = fs.realpathSync(path.resolve(root)),
     directory = inspected.manifest.directory;
   if (contained(path.join(targetRoot, directory), inspected.bundleRoot) || contained(inspected.bundleRoot, targetRoot))
     fail("PROJECT_BUNDLE_SOURCE_TARGET_OVERLAP");
+  const placeMemory = ({ sessionFolder = path.posix.dirname(inspected.manifest.selectedSessionPath), existingProject = true } = {}) => {
+    const memory = placePortableMemory({
+      root: targetRoot,
+      memory: inspected.memory,
+      directory,
+      sessionFolder,
+      bundleId: inspected.bundleId,
+      existingProject,
+      environment,
+      onPublication,
+    });
+    return memory ? { memory } : {};
+  };
   const pendingRelative = directory + "/project-location/pending.json",
     pendingFile = copiedProjectFile(targetRoot, pendingRelative);
   const readPending = () => (fs.existsSync(pendingFile) ? boundedJson(targetRoot, pendingRelative) : null);
@@ -671,14 +693,16 @@ function importProjectBundleOriginals({ bundleRoot, root, pluginRoot, expectedBu
             break;
           }
         }
-        if (identical)
+        if (identical) {
+          const placed = placeMemory();
           return {
             status: "existing-project-originals-identical",
             bundleId: inspected.bundleId,
             projectId: plan.projectId,
             selectedSessionId: plan.selectedSessionId,
             targetRoot,
-            persisted: false,
+            persisted: Boolean(placed.memory?.written.length || placed.memory?.archived.length),
+            ...placed,
             sourceTransfer: {
               coverage: inspected.manifest.sourceTransfer || { status: "not-recorded-not-certified" },
               destinationOriginals: "verified-identical",
@@ -688,6 +712,7 @@ function importProjectBundleOriginals({ bundleRoot, root, pluginRoot, expectedBu
             restoresExecutionPermission: false,
             nativeBindingTransferred: false,
           };
+        }
       }
       return importSelectedSessionIntoExisting({
         inspected,
@@ -695,6 +720,7 @@ function importProjectBundleOriginals({ bundleRoot, root, pluginRoot, expectedBu
         storage: current,
         signal,
         onPublication,
+        placeMemory,
       });
     }
     if (fs.existsSync(projectFile)) fail("PROJECT_BUNDLE_TARGET_PROJECT_CONFLICT");
@@ -745,6 +771,9 @@ function importProjectBundleOriginals({ bundleRoot, root, pluginRoot, expectedBu
         });
         onPublication?.("record", entry.path);
       }
+      // Before project.json makes this a Project: an interrupted import then finishes
+      // as the same new-Project import and does not take its own files for the target's.
+      const placed = placeMemory({ existingProject: false });
       const finish = () => {
         for (const entry of expected) verifyCopiedProjectFile(targetRoot, entry);
         if (!fs.readFileSync(pendingFile).equals(pendingBytes)) fail("PROJECT_BUNDLE_IMPORT_INTENT_CONFLICT");
@@ -776,6 +805,7 @@ function importProjectBundleOriginals({ bundleRoot, root, pluginRoot, expectedBu
             selectedSessionId: plan.selectedSessionId,
             targetRoot,
             admissionDigest: plan.admissionDigest,
+            ...placed,
             sourceTransfer: {
               coverage: inspected.manifest.sourceTransfer || { status: "not-recorded-not-certified" },
               destinationOriginals: "verified-copied",
@@ -877,6 +907,14 @@ export function projectBundleSummary(inspected, { includeNativeHistory = false }
     projectId: inspected.manifest.projectId,
     selectedSessionId: inspected.manifest.selectedSessionId,
     fileCount: inspected.manifest.files.length,
+    ...(inspected.memory?.length
+      ? {
+          memory: {
+            status: "present",
+            files: inspected.memory.map(({ scope, path: name, bytes, sha256 }) => ({ scope, path: name, bytes: bytes.length, sha256 })),
+          },
+        }
+      : {}),
     handoff: inspected.handoff ?? { status: "handoff-not-included" },
     projectAdmissionReady: inspected.projectAdmissionReady,
     coverage: inspected.coverage,
@@ -888,7 +926,7 @@ export function projectBundleSummary(inspected, { includeNativeHistory = false }
   };
 }
 
-function importSelectedSessionIntoExisting({ inspected, targetRoot, storage, signal, onPublication }) {
+function importSelectedSessionIntoExisting({ inspected, targetRoot, storage, signal, onPublication, placeMemory }) {
   const { manifest, bundleRoot, bundleId, manifestSha256 } = inspected;
   // Validate current common direction, but never replace it with the source.
   readProjectDirection({ root: targetRoot, storage });
@@ -1113,6 +1151,7 @@ function importSelectedSessionIntoExisting({ inspected, targetRoot, storage, sig
           }),
         );
     assertTargetBasis();
+    const placed = placeMemory({ sessionFolder: sessionDirectory });
     copyOriginal(bundleRoot, targetRoot, stateEntry, {
       signal,
       sourceRelative: objectPath(stateEntry),
@@ -1145,6 +1184,7 @@ function importSelectedSessionIntoExisting({ inspected, targetRoot, storage, sig
       selectedSessionId: manifest.selectedSessionId,
       targetRoot,
       sourceOriginalsReceipt: archive + "/receipt.json",
+      ...placed,
       sourceTransfer: {
         coverage: manifest.sourceTransfer || { status: "not-recorded-not-certified" },
         destinationOriginals: "verified-copied",

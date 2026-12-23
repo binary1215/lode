@@ -56,6 +56,13 @@ and verifies embedded artifact boundaries. These are semantic classes rather tha
 a persistence hierarchy: P2 is authoritative for recovery but does not own P1
 product meaning; P1 review does not replace P2 checkpoint state.
 
+Project-owned text is outside the five planes: `.lode/instructions/project.md` and
+the bounded [memory](session-work-context.md) files. The user can edit it by hand,
+and it is not a classified artifact. A conversation follows memory as the user's
+recorded corrections and preferences, after the current request, constraints and
+cancellations. Memory cannot supply a ReviewDecision, a Conformance Finding
+disposition or an authorization, and it does not fill in checkpoint fields.
+
 The boundary object's false instruction/promotion flags mean that classification
 alone grants no action. A specific P1 ReviewDecision may separately carry an
 exact, digest-bound scoped authorization; no other plane gains that authorization

@@ -11,6 +11,52 @@ are made only for separately designated releases; missing intermediate tags are
 not backfilled. Marketplace publication does not prove local installation or
 Host/MCP reload.
 
+## 0.3.0-beta.145 — publication tracked separately
+
+- Added: a small bounded memory in two text files, one for the Project
+  (`.lode/memory.md`: 8 items, 1,200 characters, 250 per item) and one for each
+  Session (`memory.md` in the Session's folder: 12 items, 2,500 characters, 300
+  per item). It is for what a later conversation would otherwise get wrong:
+  corrections, settled preferences, rejected options with their reason,
+  pitfalls the code does not show. `lode_memory_list` and `lode_memory_update`
+  read and change it (CLI `memory list`, `memory add`, `memory remove`). A full
+  layer refuses a new item; nothing is dropped or shortened to make room. A
+  subagent can read memory but not change it. The files can be edited by hand,
+  and Lode keeps every line it did not write.
+- The current request, constraints and cancellations come before memory, and
+  memory never replaces a protected decision. The Skill says when to add an
+  item and when to remove one.
+- A Claude Code or Codex conversation is given the memory as plain text when it
+  starts, is cleared or is compacted; a resumed or forked conversation already
+  holds it and gets nothing again. OpenCode has no such moments and receives
+  the memory with every request. A subagent gets none on any Host. Without
+  memory items the start output is what it was before. When no Session is
+  selected and the Project has exactly one Session, that Session's items are
+  delivered too, under a heading that names it; this selects nothing. With two
+  or more Sessions only the Project items are delivered. The delivery only
+  reads: if anything fails, the conversation starts without memory and without
+  an error.
+- An export carries the Project's memory and the selected Session's, and its
+  result names the files. Import never merges two memory files and never
+  replaces one: into a Project that already exists, the Project's memory stays
+  as it is and a Session's is written only when that Session has none there.
+  What is not written is kept in the import archive, and the result names each
+  archived file and the reason. A Project without memory exports the same
+  bundle as before.
+- Lode versions before 0.3.0-beta.145 import such a bundle without the memory
+  and without saying so. Import it with this version or a later one, or copy
+  the memory files by hand.
+- Memory files are ordinary text that travels with the Project folder and with
+  exports, so they must not hold secrets. `LODE_AGENT_MEMORY` set to `session`
+  leaves the Project layer out and `none` turns memory off, for the tools, the
+  delivery, exports and imports alike.
+- What was and was not exercised: the delivery was tested with synthetic Host
+  events only. No real Claude Code, Codex or OpenCode was started, so whether a
+  Host passes the text on to its model is not verified.
+- The comparison with the original now lists bounded memory under the
+  different routes instead of as something only the original has. The
+  reason-code audit is recounted: 2,584 codes, sixteen more, all for memory.
+
 ## 0.3.0-beta.144 — publication tracked separately
 
 - Guidance for several conversations of one Project that work for one outcome
