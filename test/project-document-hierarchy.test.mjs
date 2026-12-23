@@ -519,9 +519,9 @@ function automatic(f, targets, sessionId = f.a) {
     root: f.root,
     sessionId,
     expectedConfigurationDigest: previous,
-    targets: Object.entries(targets).map(([id, { vault = id, todoIds = [], projectDocuments = true }]) => {
+    targets: Object.entries(targets).map(([id, { vault = id, todoIds = [], projectDocuments = true, automatic = true }]) => {
       fs.mkdirSync(path.join(f.area, vault), { recursive: true });
-      return { id, kind: "obsidian", vaultRoot: path.join(f.area, vault), automatic: true, todoIds, projectDocuments };
+      return { id, kind: "obsidian", vaultRoot: path.join(f.area, vault), automatic, todoIds, projectDocuments };
     }),
   });
 }
@@ -701,7 +701,7 @@ test("a publication under way is refused once its connection's list changed, and
   assert.match(vaultText(f, "other"), /### Result of todo-a/);
 });
 
-test("a publication under way is refused once its connection moved or another one to its place was removed", async (t) => {
+test("a publication under way is refused once its connection moved or another one to its place was removed or turned off", async (t) => {
   const moved = fixture(t);
   automatic(moved, { listed: { vault: "old", todoIds: ["todo-a"] } });
   const call = continuing(moved, await saveWork(moved, ["todo-a"], { unfinished: true })),
@@ -716,10 +716,13 @@ test("a publication under way is refused once its connection moved or another on
   automatic(removed, { first: { vault: "one", todoIds: ["todo-a"] }, second: { vault: "one", todoIds: ["todo-b"] } });
   const next = continuing(removed, await saveWork(removed, ["todo-a"], { unfinished: true })),
     written = vaultText(removed, "one");
-  automatic(removed, { first: { vault: "one", todoIds: ["todo-a"] } });
-  const [gone] = await next();
-  assert.equal(vaultText(removed, "one"), written.replace(UPDATING, ""));
-  assert.deepEqual([gone.status, gone.reasonCode], ["refused", "WORK_DOCUMENT_CONFIGURATION_CHANGED"]);
+  const second = { vault: "one", todoIds: ["todo-b"] };
+  for (const others of [{ second: { ...second, automatic: false } }, { second: { ...second, projectDocuments: false } }, {}]) {
+    automatic(removed, { first: { vault: "one", todoIds: ["todo-a"] }, ...others });
+    const [gone] = await next();
+    assert.equal(vaultText(removed, "one"), written.replace(UPDATING, ""), JSON.stringify(others));
+    assert.deepEqual([gone.status, gone.reasonCode], ["refused", "WORK_DOCUMENT_CONFIGURATION_CHANGED"]);
+  }
 });
 
 test("what a save prepared goes only to the connections that take its record, from the same Session", async (t) => {

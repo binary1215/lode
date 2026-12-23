@@ -158,7 +158,8 @@ An automatic connection with `projectDocuments` can have a list of to-dos
   (`PROJECT_DOCUMENT_TARGET_NOT_PREPARED`). To publish there, ask Lode to prepare
   the Project documents for it.
 - If a list or the place of a connection changes between two calls of a
-  publication, the rest is refused for that place alone
+  publication, or another automatic connection to the same place is turned off or
+  removed, the rest is refused for that place alone
   (`WORK_DOCUMENT_CONFIGURATION_CHANGED`), and what was already written stays. Save
   the same work record again with exactly the same content (other wording makes a
   second record): Lode then publishes within the present list, or names the to-dos

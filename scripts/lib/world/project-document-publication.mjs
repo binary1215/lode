@@ -253,12 +253,13 @@ function placeOf(target) {
     return null;
   }
 }
+const publishesByItself = (target) => target.automatic && target.projectDocuments === true;
 // The connections an automatic preparation is for, and the Session's other automatic
 // ones to the same places: work that one of those takes belongs there too, also when
 // its own publication was overtaken before it finished.
 function automaticScope(store, targetIds) {
   const connections = (workDocumentStore(store.caller).read("configuration.json")?.targets ?? [])
-      .filter((target) => target.automatic && target.projectDocuments === true)
+      .filter(publishesByItself)
       .map((target) => [target.id, { place: placeOf(target), todoIds: [...target.todoIds].sort(), publishes: targetIds.includes(target.id) }]),
     places = new Set(connections.filter(([, { place, publishes }]) => publishes && place).map(([, { place }]) => place));
   return {
@@ -288,7 +289,12 @@ function automaticLists({ prepared, configuration, targetId, identity, sessionId
   for (const [id, { place, todoIds }] of Object.entries(automatic.connections)) {
     if (id !== targetId && place !== identity) continue;
     const target = configuration.targets.find((item) => item.id === id);
-    if (!target || (place ?? identity) !== placeOf(target) || hash([...target.todoIds].sort()) !== hash(todoIds))
+    if (
+      !target ||
+      !(id === targetId || publishesByItself(target)) ||
+      (place ?? identity) !== placeOf(target) ||
+      hash([...target.todoIds].sort()) !== hash(todoIds)
+    )
       throw Object.assign(new Error("A connection to this place changed after the preparation."), {
         code: "WORK_DOCUMENT_CONFIGURATION_CHANGED",
         guidance: SAVE_AGAIN,
