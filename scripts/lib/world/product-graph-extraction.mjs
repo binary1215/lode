@@ -2025,11 +2025,12 @@ function extractUiBindings({ root, files, code, uiPatterns, addFunction }) {
         const component = componentAt(relative, line);
         const name = handlerNameOf(target);
         const handler = resolve(relative, component, name, target);
-        later("wired", relative);
         const role = selfRun.has(event) ? "effect" : (user.has("*") && !notUser.has(event)) || user.has(event) ? "user" : "other";
         // An entry that lists its other known events treats any other name as
         // not a wiring at all ("state.online = true" is not an event).
+        // Nor does it make the file one a rule read.
         if (role === "other" && known && !known.has(event)) continue;
+        later("wired", relative);
         if (role === "other") {
           later("notTaken", {
             path: relative,
