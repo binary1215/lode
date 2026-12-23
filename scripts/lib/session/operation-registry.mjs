@@ -70,6 +70,9 @@ const memoryScopeSchema = {
   description: "session: the selected Session's memory. project: only what every Session of the Project needs.",
 };
 
+const decisionRequestIdSchema = { type: "string", pattern: "^user-decision-[a-f0-9]{24}$" };
+const decisionSessionIdSchema = { type: "string", pattern: "^session-[a-fA-F0-9-]{36}$" };
+
 const waitTimeout = (options) => (options["wait-timeout-ms"] == null ? 0 : Number(options["wait-timeout-ms"]));
 
 function onlyFields(input, allowed, label) {
@@ -2783,6 +2786,121 @@ export const OPERATIONS = Object.freeze([
       ],
     },
     impl: () => import("./memory-surface.mjs").then((module) => module.updateMemoryLayer),
+  },
+  {
+    name: "lode_user_decision_list",
+    tool: {
+      name: "lode_user_decision_list",
+      description:
+        "Read the questions of this Project that wait for the user's decision, oldest first: the question, who raised it, its state, the to-dos that wait with their current status, and the id the next update has to follow. closed: true adds the closed ones; an answered request shows the user's words in full. Needs no Session. A request that cannot be read is named and does not stop the others. Reading asks nobody and approves nothing.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          project_root: { type: "string", minLength: 1 },
+          request_id: { ...decisionRequestIdSchema, description: "Read one request, open or closed, with its history." },
+          closed: { type: "boolean", default: false, description: "true: also the answered, coordinator-answered and withdrawn requests." },
+          to: { ...decisionSessionIdSchema, description: "Only requests raised to this coordinating Session." },
+          raised_by: { ...decisionSessionIdSchema, description: "Only requests this Session raised." },
+          limit: { type: "integer", minimum: 1, maximum: 200, default: 20 },
+          after: { type: "string", minLength: 1, description: "The next value of the page before." },
+        },
+        required: ["project_root"],
+        additionalProperties: false,
+      },
+      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    },
+    mcp: { args: ({ project_root: root, ...given }) => [{ root, ...given }] },
+    cli: {
+      command: "decision-list",
+      flags: ["request", "closed", "to", "raised-by", "limit", "after"],
+      args: ({ root, options }) => [
+        {
+          root,
+          request_id: options.request,
+          closed: options.closed,
+          to: options.to,
+          raised_by: options["raised-by"],
+          limit: options.limit === undefined ? undefined : Number(options.limit),
+          after: options.after,
+        },
+      ],
+    },
+    impl: () => import("./user-decision-surface.mjs").then((module) => module.listUserDecisions),
+  },
+  {
+    name: "lode_user_decision_update",
+    tool: {
+      name: "lode_user_decision_update",
+      description:
+        "Record a question the user has to decide, or what became of it. Recording is not asking: the user sees the question only when a conversation presents it or when they open a view. Record one when the question must outlive this conversation's context or goes to another conversation; a question asked and answered in the same exchange needs none. action raise takes question and optionally why_now, options, recommendation, can_continue, waiting_work, decision_class, to, supersedes. Every other action takes request_id and follows (chainEnd in the last answer) and: presented (optional together) after you put it to the user; answered with user_words, the user's own words complete and unchanged, and optional recorder_note; coordinator_answered with answer and reason for a choice the coordinating conversation made itself, never for the user's; withdrawn with reason; waiting_work with the new full list. A decision Lode takes only from the user's current reply is decision_class protected: only the raising Session records its answer, and its own operation still carries it out. The record is evidence, grants no permission and is an ordinary file in the Project folder: no secrets.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          project_root: { type: "string", minLength: 1 },
+          action: { type: "string", enum: ["raise", "presented", "answered", "coordinator_answered", "withdrawn", "waiting_work"] },
+          request_id: { ...decisionRequestIdSchema, description: "Every action but raise: the request." },
+          follows: {
+            type: "string",
+            minLength: 1,
+            description: "Every action but raise: the chainEnd you read last. If another record came in between, the call is refused; read again.",
+          },
+          question: { type: "string", minLength: 1, description: "raise: what has to be decided." },
+          why_now: { type: "string", minLength: 1 },
+          options: {
+            type: "array",
+            maxItems: 8,
+            items: {
+              type: "object",
+              properties: { name: { type: "string", minLength: 1 }, description: { type: "string", minLength: 1 } },
+              required: ["name"],
+              additionalProperties: false,
+            },
+          },
+          recommendation: { type: "string", minLength: 1, description: "raise: shown as advice, not as a decision." },
+          can_continue: { type: "array", maxItems: 8, items: { type: "string", minLength: 1 }, description: "raise: what goes on without the answer." },
+          waiting_work: {
+            type: "array",
+            maxItems: 16,
+            description: "raise, waiting_work: the to-dos that wait. session_id defaults to the raising Session.",
+            items: {
+              type: "object",
+              properties: { todo_id: { type: "string", pattern: "^todo-[a-z0-9][a-z0-9-]{0,79}$" }, session_id: decisionSessionIdSchema },
+              required: ["todo_id"],
+              additionalProperties: false,
+            },
+          },
+          decision_class: { type: "string", enum: ["ordinary", "protected"], default: "ordinary" },
+          to: {
+            ...decisionSessionIdSchema,
+            description: "raise: the coordinating Session. Leave it out to keep the question for the user in this conversation.",
+          },
+          supersedes: { ...decisionRequestIdSchema, description: "raise: the closed request this one replaces." },
+          together: {
+            type: "array",
+            minItems: 1,
+            maxItems: 32,
+            items: decisionRequestIdSchema,
+            description: "presented: the other requests put to the user in the same message.",
+          },
+          user_words: { type: "string", minLength: 1, description: "answered: the user's own words, complete and unchanged." },
+          recorder_note: { type: "string", minLength: 1, description: "answered: your note. It is shown as yours and never in place of the words." },
+          answer: { type: "string", minLength: 1, description: "coordinator_answered: the choice you made yourself." },
+          reason: { type: "string", minLength: 1, description: "coordinator_answered, withdrawn: why." },
+        },
+        required: ["project_root", "action"],
+        additionalProperties: false,
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    },
+    mcp: { args: ({ project_root: root, ...given }, { caller }) => [{ root, ...given }, { caller }] },
+    cli: {
+      command: "decision-raise",
+      aliases: ["decision-presented", "decision-answered", "decision-coordinator-answered", "decision-withdrawn", "decision-waiting-work"],
+      flags: ["request", "follows", "question", "input", "together", "user-words-file", "note", "answer", "reason"],
+      args: ({ root, command, options }) => [{ root, action: command.slice("decision-".length).replaceAll("-", "_"), options }],
+      impl: () => import("./user-decision-surface.mjs").then((module) => module.updateUserDecisionFromCli),
+    },
+    impl: () => import("./user-decision-surface.mjs").then((module) => module.updateUserDecision),
   },
   {
     name: "lode_session_restore",

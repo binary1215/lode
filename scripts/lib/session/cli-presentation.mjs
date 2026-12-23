@@ -1610,8 +1610,88 @@ function formatMemory(value) {
   return `${value.status === "added" ? "Added" : "Removed"} ${value.item.id}: ${value.item.text}\n${formatMemoryLayer(value.memory)}`;
 }
 
+const DECISION_STATES = Object.freeze({
+  open: "no conversation has recorded that it was put to the user",
+  presented: "put to the user, no answer recorded",
+  answered: "answered by the user",
+  "coordinator-answered": "decided by the coordinating conversation, not the user",
+  withdrawn: "withdrawn",
+});
+const TODO_STATES = Object.freeze({ "not-found": "not found", unreadable: "cannot be read", conflict: "has two current versions" });
+function timeBetween(from, to) {
+  const minutes = Math.max(0, Math.floor((Date.parse(to) - Date.parse(from)) / 60000));
+  const [count, unit] = minutes < 60 ? [minutes, "minute"] : minutes < 2880 ? [Math.floor(minutes / 60), "hour"] : [Math.floor(minutes / 1440), "day"];
+  return minutes < 1 ? "less than a minute" : `${count} ${unit}${count === 1 ? "" : "s"}`;
+}
+const decisionText = (value) => inertTerminalText(String(value).replaceAll("\r\n", "\n"));
+const decisionLines = (label, value) => {
+  const [first, ...rest] = decisionText(value).split("\n");
+  return [`   ${label}: ${first}`, ...rest.map((line) => `     ${line}`)];
+};
+const decisionQuote = (value) =>
+  decisionText(value)
+    .split("\n")
+    .map((line) => `     | ${line}`);
+const decisionSession = (session) => (session.purpose ? `"${compactText(inertTerminalText(session.purpose), 160)}"` : `Session ${session.sessionId}`);
+const SESSION_ROUTES = Object.freeze({ explicit: " (through an explicit Session route)", "project-default": " (through the default Session)" });
+const decisionRecorder = (session) => `${decisionSession(session)}${SESSION_ROUTES[session.sessionRoute] ?? ""}`;
+
+// One request for a person: the question first, the ids last.
+function formatDecisionRequest(request, readAt, mark) {
+  const { state, answer, withdrawn } = request;
+  const [question, ...more] = decisionText(request.question).split("\n");
+  const lines = [`${mark} ${question}`, ...more.map((line) => `   ${line}`)];
+  if (state === "answered") lines.push("   The user's words, as the recording conversation conveyed them:", ...decisionQuote(answer.userWords));
+  if (state === "answered" && answer.recorderNote)
+    lines.push(...decisionLines("Note of the recording conversation, not the user's words", answer.recorderNote));
+  if (state === "coordinator-answered")
+    lines.push(...decisionLines("Decided by the coordinating conversation, not the user", answer.answer), ...decisionLines("Its reason", answer.reason));
+  if (withdrawn) lines.push(...decisionLines("Withdrawn because", withdrawn.reason));
+  lines.push(
+    `   State: ${DECISION_STATES[state] ?? state}${request.closed ? "" : `; waiting for ${timeBetween(request.recordedAt, readAt)}`}`,
+    `   Raised by ${decisionRecorder(request.raisedBy)}${request.to ? `, to ${decisionSession(request.to)}` : ""}`,
+  );
+  const closing = answer?.recordedBy ?? withdrawn?.recordedBy;
+  if (closing) lines.push(`   Recorded by ${decisionRecorder(closing)}, ${answer?.recordedAt ?? withdrawn.recordedAt}`);
+  if (request.decisionClass === "protected") lines.push("   Protected: only the user's own answer counts, and its own operation carries the decision out.");
+  if (request.whyNow) lines.push(...decisionLines("Why now", request.whyNow));
+  for (const option of request.options ?? []) lines.push(...decisionLines(`Option ${decisionText(option.name)}`, option.description ?? "(no description)"));
+  if (request.recommendation) lines.push(...decisionLines("Recommendation (advice, not a decision)", request.recommendation));
+  for (const todo of request.waitingWork)
+    lines.push(
+      `   Waits for the answer: ${todo.status === "found" ? `${decisionText(todo.task)} (${todo.todoStatus})` : `${todo.todoId} (${TODO_STATES[todo.status] ?? todo.status})`}`,
+    );
+  for (const item of request.canContinue ?? []) lines.push(...decisionLines("Goes on meanwhile", item));
+  lines.push(
+    `   Request ${request.requestId}; ${request.closed ? "closed, takes no further record" : `the next update follows ${request.chainEnd}`}${request.supersedes ? `; replaces ${request.supersedes}` : ""}`,
+  );
+  return `${lines.join("\n")}\n`;
+}
+
+const DECISION_RECORDED = Object.freeze({
+  raise: "The question is recorded. The user has not been asked by this; a conversation has to present it.",
+  presented: "Recorded that the question was put to the user.",
+  answered: "The user's answer is recorded. This carries nothing out and grants no permission.",
+  coordinator_answered: "The coordinating conversation's own choice is recorded. It is not the user's decision.",
+  withdrawn: "The question is withdrawn.",
+  waiting_work: "The list of waiting to-dos is recorded.",
+});
+function formatUserDecision(value) {
+  if (value?.status === "session_selection_unresolved") return formatUnavailableSession(value);
+  if (value?.request)
+    return `${value.persisted ? DECISION_RECORDED[value.action] : "This record already existed; nothing was written."}\n${formatDecisionRequest(value.request, value.readAt, "-")}`;
+  const { requests, unreadable, counts, next } = value;
+  const shown = requests.length < counts.matching ? ` This page shows ${requests.length} of ${counts.matching} matching requests.` : "";
+  let text = `${counts.open ? `Questions waiting for the user's decision in this Project: ${counts.open}.` : "No question is waiting for the user's decision in this Project."}${shown}\n`;
+  for (const [index, request] of requests.entries()) text += formatDecisionRequest(request, value.readAt, `${index + 1}.`);
+  for (const item of unreadable) text += `Cannot be read: ${inertTerminalText(item.path)} (${item.reasonCode}): ${inertTerminalText(item.reason)}\n`;
+  if (next) text += `More requests follow; read on with after ${next}\n`;
+  return text;
+}
+
 export function formatMcpToolContent(name, value) {
   name = resolveOperation(name)?.semanticName ?? name;
+  if (["lode_user_decision_list", "lode_user_decision_update"].includes(name)) return formatUserDecision(value);
   if (["lode_memory_list", "lode_memory_update"].includes(name)) return formatMemory(value);
   if (["lode_product_graph_build", "lode_product_graph_check", "lode_product_graph_baseline", "lode_product_graph_query"].includes(name))
     return formatProductGraph(value) ?? JSON.stringify(value);
@@ -1733,6 +1813,7 @@ export function formatCliResult(command, value, presentation = {}) {
     return `${JSON.stringify(value)}
 `;
   if (["memory-list", "memory-add", "memory-remove"].includes(command)) return formatMemory(value);
+  if (command.startsWith("decision-")) return formatUserDecision(value);
   if (command === "runtime-invocation-read") return formatPreparedRuntimeRead(value);
   if (value?.status === "session_selection_unresolved") return formatUnavailableSession(value, { doctor: command === "doctor" });
   if (command === "worker-prepare") return formatWorkerPreparation(value);
