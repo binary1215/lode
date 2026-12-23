@@ -40,7 +40,7 @@ import { coreEntryGuidance } from "./lode-entry-guidance.mjs";
 import { safeSnapshotPath } from "../world/snapshot-storage-codec.mjs";
 import { fail } from "../core/errors.mjs";
 import { hostNotRecordedText } from "../core/refusal-text.mjs";
-import { sameExceptDriveCase } from "../storage/project-root-spelling.mjs";
+import { sameFolder } from "../storage/project-root-spelling.mjs";
 import { captureEntryBasis } from "./entry-basis-capture.mjs";
 
 export const PROJECT_BOOTSTRAP_PROTOCOL_VERSION = "0.6.0";
@@ -262,15 +262,13 @@ function contextReadiness({ coreState, productState, onboardingInspection = null
   };
 }
 
-const recordedPluginRoot = (projectInspection) => projectInspection?.installation?.pluginRoot || null;
-const matchesActivePluginRoot = (recorded) => {
-  if (recorded == null) return null;
-  if (typeof recorded !== "string") return false;
-  const resolved = path.resolve(recorded);
-  return resolved === activePluginRoot || sameExceptDriveCase(resolved, activePluginRoot);
-};
-// The record is a Project file and can arrive with a repository. Only one line
-// that is an absolute path, on this or another system, is passed on as a folder.
+// The same comparison as a resume makes: the record as it is written, so whatever
+// matches is the running folder and a resume leaves it. Null: no Project was read.
+const matchesActivePluginRoot = (projectInspection) =>
+  projectInspection?.installation ? sameFolder(projectInspection.installation.pluginRoot, activePluginRoot) : null;
+// The record is a Project file and can arrive with a repository. Only one line that
+// starts as an absolute path does, on this or another system, is passed on. A real
+// folder with a format character in its name, or a longer one, is not shown either.
 const RECORDED_FOLDER_MAX_LENGTH = 1024;
 const plausibleFolder = (value) =>
   typeof value === "string" && value.length <= RECORDED_FOLDER_MAX_LENGTH && !/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(value) && path.win32.isAbsolute(value);
@@ -278,17 +276,17 @@ const plausibleFolder = (value) =>
 // Only status and doctor show it: the folder of the program that answers, and the
 // one the Project records, which stays behind after an update until a resume.
 // Without an inspection the recorded folder was not read, and the answer omits it.
-// A record that is not a folder gives `recordedPath: null, recordedMatches: false`.
+// A record that cannot be shown, or is missing, gives `recordedPath: null, recordedMatches: false`.
 export function withPluginFolder(value, projectInspection) {
   if (!projectInspection) return { ...value, pluginFolder: { path: activePluginRoot } };
-  const recorded = recordedPluginRoot(projectInspection),
-    recordedMatches = matchesActivePluginRoot(recorded);
+  const recorded = projectInspection.installation?.pluginRoot,
+    recordedMatches = matchesActivePluginRoot(projectInspection);
   return { ...value, pluginFolder: { path: activePluginRoot, recordedPath: recordedMatches || plausibleFolder(recorded) ? recorded : null, recordedMatches } };
 }
 
 function runtimeProjection(projectInspection = null) {
   const configuredPackageVersion = projectInspection?.installation?.packageVersion || null;
-  const configuredRootMatchesLoaded = matchesActivePluginRoot(recordedPluginRoot(projectInspection));
+  const configuredRootMatchesLoaded = matchesActivePluginRoot(projectInspection);
   const state =
     configuredPackageVersion == null
       ? "version-unrecorded"
@@ -674,7 +672,7 @@ function opencodeConnection(projectInspection) {
         } else {
           try {
             const script = path.join(projectInspection.installation.pluginRoot, "scripts/mcp-server.mjs");
-            if (fs.realpathSync(path.resolve(root, command[1])) === fs.realpathSync(script)) {
+            if (sameFolder(fs.realpathSync(path.resolve(root, command[1])), fs.realpathSync(script))) {
               status = "configured";
               reason = "exact-local-script";
             }

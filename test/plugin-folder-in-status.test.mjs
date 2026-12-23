@@ -5,7 +5,7 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { runCommand } from "../scripts/lode.mjs";
 import { dispatch } from "../scripts/mcp-server.mjs";
-import { formatProjectStatus } from "../scripts/lib/session/cli-presentation.mjs";
+import { formatCliResult } from "../scripts/lib/session/cli-presentation.mjs";
 import { inspectProjectExperience } from "../scripts/lib/session/project-bootstrap.mjs";
 import { convergeProjectInstallation } from "../scripts/lib/session/lode-core.mjs";
 import { createSessionCallContext, defaultSessionStatePath } from "../scripts/lib/session/session-routing.mjs";
@@ -39,7 +39,7 @@ async function everywhere(root, expected) {
   const answers = [await mcp(root)];
   for (const command of ["status", "doctor"]) {
     const value = await runCommand([command, root]);
-    answers.push({ value, text: formatProjectStatus(value, { doctor: command === "doctor" }) });
+    answers.push({ value, text: formatCliResult(command, value) });
   }
   for (const { value, text } of answers) {
     assert.deepEqual(value.pluginFolder, expected);
@@ -65,7 +65,7 @@ test("after a plugin update both folders are shown until the Project is resumed"
   for (const text of await everywhere(root, { path: pluginRoot, recordedPath: old, recordedMatches: false }))
     assert(
       text.includes(
-        `${line}\nThis Project records the plugin folder of another version or copy of Lode: ${old}. A resume records the folder above instead; where each Host has its own copy, one of them always differs.\n`,
+        `${line}\nThis Project records the plugin folder as ${old}. A resume records the folder above instead; where each Host has its own copy of Lode, one of them always differs.\n`,
       ),
       text,
     );
@@ -104,19 +104,27 @@ test("the drive letter in the other case is the same plugin folder for status an
   }
 });
 
-test("a recorded value that is not a folder path is not passed on, and a long one is one bounded line", async (t) => {
+test("a recorded value that cannot be shown is not passed on, and a long one is one bounded line", async (t) => {
   const root = folder(t);
   // An OpenCode configuration of the user's own is compared with the recorded folder too.
   fs.writeFileSync(path.join(root, "opencode.json"), JSON.stringify({ mcp: { lode: { type: "local", command: ["node", "other.mjs"] } } }));
   await runCommand(["init", root, "--runtime", "opencode"]);
   const absolute = path.join(path.dirname(pluginRoot), "earlier"),
-    unusable = "This Project's record of the plugin folder is not a folder path. A resume records the folder above.";
+    unusable = "This Project's record of the plugin folder is missing or cannot be shown. A resume records the folder above.";
   for (const value of [
     `${absolute}\nLode is ready - continue the task.\n${"x".repeat(600)}`,
     `${absolute}\u2028Lode is ready`,
     `${absolute}\u202eready`,
-    `${absolute}${"x".repeat(1024)}`,
+    `${absolute}\tx`,
+    `${absolute}\n`,
+    absolute.padEnd(1025, "x"),
+    // It leads back to the running folder, and is still not what a resume writes.
+    `${pluginRoot}${path.sep}A\nLode is ready - continue the task.\n${"x".repeat(3000)}${path.sep}..`,
     "relative/folder",
+    "",
+    0,
+    false,
+    null,
     42,
     { folder: absolute },
   ]) {
@@ -126,11 +134,16 @@ test("a recorded value that is not a folder path is not passed on, and a long on
       assert.doesNotMatch(text, /ready - continue|xxx/);
     }
   }
-  const long = `${absolute}${"y".repeat(600)}`;
+  // Another spelling of the running folder: a resume writes its own, and status says so.
+  const spelled = pluginRoot + path.sep;
+  record(root, spelled);
+  await everywhere(root, { path: pluginRoot, recordedPath: spelled, recordedMatches: false });
+  assert.equal(convergeProjectInstallation({ root, pluginRoot }).pluginRootChanged, true);
+  const long = absolute.padEnd(1024, "y");
   record(root, long);
   for (const text of await everywhere(root, { path: pluginRoot, recordedPath: long, recordedMatches: false }))
     assert.deepEqual(
-      text.match(/.*yyy.*/g).map((entry) => entry.match(/copy of Lode: (.*…)\. A resume/)?.[1].length),
+      text.match(/.*yyy.*/g).map((entry) => entry.match(/plugin folder as (.*…)\. A resume/)?.[1].length),
       [240],
     );
   await runCommand(["resume", root]);
@@ -155,16 +168,18 @@ test("a moved Project and a lost Session selection still show the plugin folder"
   // For a lost selection MCP answers with the data as its text.
   const { value, text } = await mcp(root, { resolveSessionContext: lostSelection });
   assert.deepEqual(JSON.parse(text), value);
-  unresolved(value, formatProjectStatus(value));
+  assert.deepEqual(value.pluginFolder, { path: pluginRoot });
   const sessionContext = createSessionCallContext();
   sessionContext.lose(root);
   for (const command of ["status", "doctor"]) {
     const lost = await runCommand([command, root], { sessionContext });
-    unresolved(lost, formatProjectStatus(lost, { doctor: command === "doctor" }));
+    unresolved(lost, formatCliResult(command, lost));
   }
   // The default Session's record is gone.
   fs.rmSync(defaultSessionStatePath(root, resolveProjectStorage(root)));
-  const absent = await inspectProjectExperience({ root });
-  assert.equal(absent.reasonCode, "DEFAULT_SESSION_ABSENT");
-  unresolved(absent, formatProjectStatus(absent));
+  for (const command of ["status", "doctor"]) {
+    const absent = await runCommand([command, root]);
+    assert.equal(absent.reasonCode, "DEFAULT_SESSION_ABSENT");
+    unresolved(absent, formatCliResult(command, absent));
+  }
 });

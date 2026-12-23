@@ -161,6 +161,7 @@ function formatUnavailableSession(value, { doctor = false } = {}) {
     );
   if (doctor) lines.push("Loaded/configured package: not assessed", "Host restart: not assessed", "Managed projection drift: not assessed");
   lines.push(
+    ...pluginFolderLines(value.pluginFolder),
     "",
     value.nextLodeAction ?? value.nextHeadAction,
     "User action: none for independent work. Session-dependent work alone may need selection clarification.",
@@ -176,15 +177,15 @@ function pluginFolderLines(folder) {
   if (folder.recordedMatches === false)
     lines.push(
       folder.recordedPath === null
-        ? "This Project's record of the plugin folder is not a folder path. A resume records the folder above."
-        : `This Project records the plugin folder of another version or copy of Lode: ${compactText(inertTerminalText(folder.recordedPath), 240)}. A resume records the folder above instead; where each Host has its own copy, one of them always differs.`,
+        ? "This Project's record of the plugin folder is missing or cannot be shown. A resume records the folder above."
+        : `This Project records the plugin folder as ${compactText(inertTerminalText(folder.recordedPath), 240)}. A resume records the folder above instead; where each Host has its own copy of Lode, one of them always differs.`,
     );
   return lines;
 }
 
 export function formatProjectStatus(value, { doctor = false } = {}) {
+  if (value?.status === "session_selection_unresolved") return formatUnavailableSession(value, { doctor });
   const folder = pluginFolderLines(value?.pluginFolder);
-  if (value?.status === "session_selection_unresolved") return [formatUnavailableSession(value, { doctor }).trimEnd(), ...folder, ""].join("\n");
   if (["relocation_available", "relocation_pending"].includes(value?.status))
     return [
       `Lode found an existing Project: ${value.status === "relocation_pending" ? "location publication is pending" : "explicit resume is available at this folder"}.`,

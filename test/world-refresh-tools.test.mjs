@@ -127,7 +127,7 @@ test("the texts speak of unfinished work only when a Run or a waiting result kep
   for (const text of texts({ status: "pending-review-result-frozen", pinnedSourceSnapshotId: null, driftDetected: true }))
     assert.match(text, /a result waited for review/);
   for (const drift of [
-    { status: "no-active-run", driftDetected: false },
+    { status: "no-active-execution", driftDetected: false },
     { ...kept, driftDetected: false },
     { ...kept, pinnedSourceSnapshotId: null, pinnedWorldModelId: null },
   ])

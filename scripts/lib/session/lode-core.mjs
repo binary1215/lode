@@ -4,7 +4,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { resolveProjectStorage, assertProjectStorageUnchanged, formatForVerifiedOwner, relativeProjectArtifact } from "../storage/project-storage-format.mjs";
-import { sameExceptDriveCase } from "../storage/project-root-spelling.mjs";
+import { sameFolder } from "../storage/project-root-spelling.mjs";
 import { ARTIFACT_COMPOSITION } from "../lode-artifact-composition.mjs";
 import { portableMcpDocument } from "../distribution/portable-client-command.mjs";
 import { sessionStatePath, defaultSessionStatePath } from "./session-routing.mjs";
@@ -463,7 +463,7 @@ export function convergeProjectInstallation({
   const manifest = readJson(manifestFile, "Managed manifest");
   // The same folder with the drive letter in the other case keeps its recorded
   // spelling, so a resume does not rewrite files for it, as status says.
-  const canonicalPluginRoot = sameExceptDriveCase(manifest.pluginRoot, activePluginRoot) ? manifest.pluginRoot : activePluginRoot;
+  const canonicalPluginRoot = sameFolder(manifest.pluginRoot, activePluginRoot) ? manifest.pluginRoot : activePluginRoot;
   const additions = new Map();
   if (inspected.project.runtimes.includes("claude")) {
     for (const [relative, content] of [
@@ -758,7 +758,7 @@ function projectInspectionResult({ storage, project, state }, { manifest, drift 
     state,
     drift,
     installation: {
-      pluginRoot: manifest.pluginRoot || null,
+      pluginRoot: manifest.pluginRoot ?? null,
       packageVersion: manifest.packageVersion || null,
     },
   };
