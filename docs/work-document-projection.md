@@ -161,7 +161,7 @@ task result does not update it.
   that a newer question replaced.
 - A question whose record split in two (two copies of the Project were merged)
   shows both ends and picks none.
-- Beside an answer the page says when it was recorded only through a named or the
+- Beside a question and an answer the page says when it was recorded only through a named or the
   default Session. For a protected decision it says that the record decides nothing.
 
 The page is a copy. An answer written into it is not read: answer in a

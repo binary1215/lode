@@ -137,6 +137,7 @@ function waitingWork(items) {
 const ROUTES = { explicit: "세션을 직접 지정해 기록함", "project-default": "기본 세션으로 기록함" };
 const madeBy = (record) =>
   [recordedTime(record.recordedAt), `${conversation(record.recordedBy)}에서 기록함`, ROUTES[record.sessionRoute]].filter(Boolean).join(", ");
+const raiser = (item) => `질문한 대화: ${conversation(item.raisedBy)}${ROUTES[item.raisedThrough] ? ` (${ROUTES[item.raisedThrough]})` : ""}`;
 // One record as a person reads it, also when it is only one end of a chain that split.
 function outcome(record) {
   if (record.kind === "answered")
@@ -166,7 +167,7 @@ function openQuestion(item, preparedOn) {
     list = (label, lines) => (lines.length ? [`${label}\n\n${lines.join("\n")}`] : []);
   return [
     ...heading(item),
-    `질문한 대화: ${conversation(item.raisedBy)}${item.to ? ` · 질문을 모으는 대화: ${conversation(item.to)}` : ""}`,
+    `${raiser(item)}${item.to ? ` · 질문을 모으는 대화: ${conversation(item.to)}` : ""}`,
     `${waited(item.raisedAt, preparedOn)} · ${stateWords(item)}`,
     asked.decisionClass === "protected" ? "보호된 결정입니다. 질문한 대화에서 직접 답해 주세요. 다른 대화가 전해 준 답은 쓰지 않습니다." : "일반 결정입니다.",
     ...(item.supersedes ? [`이전 질문을 다시 묻습니다: ${named(item.supersedes.question)}`] : []),
@@ -201,7 +202,7 @@ function closedQuestion(item) {
     ...(item.asked.decisionClass === "protected"
       ? ["보호된 결정입니다. 이 기록만으로 정해지는 것은 없습니다. 결정은 그것을 적용하는 대화에서 정해진 절차로 따로 합니다."]
       : ["일반 결정입니다."]),
-    `질문한 대화: ${conversation(item.raisedBy)} · ${day(item.raisedAt)}에 기록함`,
+    `${raiser(item)} · ${day(item.raisedAt)}에 기록함`,
   ].join("\n\n");
 }
 
