@@ -123,12 +123,35 @@ marked as about an earlier original until Lode updates them.
 Task readings selected for Project documentation are linked to their published
 results. Lode publishes results with `lode_work_document_publish`; automatic
 publication does both. Enable `projectDocuments` through the existing connection
-conversation; upgrading does not widen a task-only connection. An automatic
-connection with `projectDocuments` publishes the tasks chosen for it: only a work
-record whose tasks are all chosen, or every newly saved work record when no task
-is chosen. No user JSON, Todo or onboarding step is added. A rich prior
-selection is kept or deliberately revised by Lode, never silently shrunk to the
-last note.
+conversation; upgrading does not widen a task-only connection. No user JSON, Todo
+or onboarding step is added. A rich prior selection is kept or deliberately
+revised by Lode, never silently shrunk to the last note.
+
+#### Which work an automatic connection publishes
+
+An automatic connection with `projectDocuments` can have a list of to-dos
+(`todoIds`).
+
+- Without a list it publishes every work record when it is saved.
+- With a list it publishes a record only when the record names to-dos and all of
+  them are on the list. A record that also names another to-do, or names none, is
+  left out.
+- The list names to-dos of the Session that made the connection. Work that another
+  connection or Session publishes does not come along: `작업 기록/`, Lode's
+  explanations that cite such work, and `질문과 답` stay within the list. The page
+  of questions says how many it leaves out. The Product model's documents are not
+  work and are always there.
+- When a record is left out, the answer to the save names the connection and the
+  to-dos that were not chosen (`notPublishedTo`).
+- The list is read at each save. Changing it publishes nothing by itself; saving a
+  record again follows the present list. Taking a to-do off the list stops new
+  publication and removes no document. What a destination already lists stays there.
+- The list bounds automatic publication only. When Lode prepares and publishes
+  Project documents because you asked for it, they hold all the selected work.
+
+Before 0.3.0-beta.147 such a connection published every record even when it had a
+list. After the update it publishes only what the list names; to publish
+everything again, empty the list.
 
 One tree is shared across Sessions and aliases for the same actual Notion parent
 or physical vault. Different Projects with the same title get separate folders.

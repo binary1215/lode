@@ -1043,6 +1043,8 @@ function formatSessionWorkRecord(value) {
 Evidence: ${value?.evidence?.evidenceId || "unknown"}
 No checkpoint, approval or original task effect was created or replayed.\n`;
   const documents = value?.documentProjection;
+  for (const { targetId, notChosenTodoIds: ids = [] } of documents?.notPublishedTo || [])
+    text += `Not published to ${inertTerminalText(targetId)}: ${ids.length ? `to-dos not chosen for it: ${ids.map(inertTerminalText).join(", ")}` : "the record does not name exactly the to-dos it publishes"}.\n`;
   if (!documents || ["unconnected", "outside-automatic-scope", "no-confirmed-result-change"].includes(documents.status)) return text;
   if (documents.projectDocuments) {
     text += "Project documents: " + inertTerminalText(documents.projectDocuments.status) + ". Publication is not task completion or approval.\n";

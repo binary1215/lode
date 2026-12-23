@@ -57,7 +57,7 @@ const target = object(
       maxItems: 32,
       items: todoId,
       description:
-        "Tasks whose results are published automatically. With projectDocuments an empty list means every saved work record, and a list means only records whose tasks are all in it; without projectDocuments an empty list publishes nothing automatically.",
+        "Tasks whose results are published automatically. With projectDocuments an empty list means every saved work record, and a list means only records that name to-dos and whose to-dos are all in it; without projectDocuments an empty list publishes nothing automatically.",
     },
   },
   ["id", "kind", "automatic", "todoIds"],

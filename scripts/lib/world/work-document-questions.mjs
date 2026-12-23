@@ -74,6 +74,8 @@ export function readDocumentQuestions({ root, storage, projectId, preparedOn }) 
       stateSince: item.stateSince,
       // What waits on an answer matters until there is one.
       waitingWork: closed ? [] : item.waitingWork.map(work),
+      // Kept for a closed one too: a connection with a list shows only its to-dos' questions.
+      waitsFor: item.waitingWork.map(({ sessionId, todoId }) => ({ sessionId, todoId })),
       ends: ends.map((record) => ({
         ...record.content,
         recordId: record.revisionId ?? record.requestId,
@@ -87,7 +89,7 @@ export function readDocumentQuestions({ root, storage, projectId, preparedOn }) 
   // An earlier question that cannot be read any more is known by the ones that replaced it.
   const replacedUnread = unreadable
     .filter((item) => item.state === "replaced")
-    .map(({ requestId, state, replacedBy }) => ({ requestId, state, closed: true, replacedBy, ends: [], waitingWork: [] }));
+    .map(({ requestId, state, replacedBy }) => ({ requestId, state, closed: true, replacedBy, ends: [], waitingWork: [], waitsFor: [] }));
   // Closed ones: the latest first. A replaced one closed when it was first replaced.
   const closedAt = (item) => Date.parse(item.replacedBy[0]?.recordedAt ?? item.stateSince);
   const open = items.filter((item) => !item.closed);
@@ -219,7 +221,7 @@ function closedQuestion(item) {
 
 // The two parts of the page Lode keeps current. Each begins with its own heading.
 export function renderQuestionRegions(questions) {
-  const { open = [], closed = [], unreadRequests: damaged = 0, folderUnread = false, preparedOn } = questions ?? {};
+  const { open = [], closed = [], unreadRequests: damaged = 0, folderUnread = false, notChosen = { open: 0, closed: 0 }, preparedOn } = questions ?? {};
   let left = PAGE_BYTES;
   const fitting = (items, render) =>
     items.flatMap((item) => {
@@ -231,6 +233,8 @@ export function renderQuestionRegions(questions) {
     });
   const omitted = (items, shown) =>
     items.length > shown.length ? [`길어서 여기에 싣지 못한 질문이 ${items.length - shown.length}개 더 있습니다. 대화에서 Lode에 물으면 볼 수 있습니다.`] : [];
+  const outsideList = (count) =>
+    count ? [`이 연결에서 고른 할 일의 질문만 싣습니다. 싣지 않은 질문이 ${count}개 있으며, 대화에서 Lode에 물으면 볼 수 있습니다.`] : [];
   const waiting = fitting(open, (item) => openQuestion(item, preparedOn)),
     done = fitting(closed, closedQuestion);
   const section = (name, state) => {
@@ -249,13 +253,16 @@ export function renderQuestionRegions(questions) {
       ...(open.length ? [`${preparedOn}(UTC)에 준비한 내용입니다. 그 뒤에 한 답은 다음에 문서를 갱신할 때 들어갑니다.`] : []),
       ...waiting.map(({ text }) => text),
       ...omitted(open, waiting),
+      ...outsideList(notChosen.open),
       ...(folderUnread ? ["질문 기록을 읽지 못했습니다. 기다리는 질문이 없다는 뜻이 아닙니다."] : []),
       ...(damaged ? [`읽지 못한 질문 기록이 ${damaged}개 있습니다. 그 내용은 이 문서에 없습니다.`] : []),
-      ...(open.length || damaged || folderUnread ? [] : ["지금은 없습니다."]),
+      ...(open.length || damaged || folderUnread || notChosen.open ? [] : ["지금은 없습니다."]),
     ].join("\n\n"),
-    finished: [...(finished.length ? finished : ["## 사용자가 답한 질문", ...(closed.length ? [] : ["아직 없습니다."])]), ...omitted(closed, done)].join(
-      "\n\n",
-    ),
+    finished: [
+      ...(finished.length ? finished : ["## 사용자가 답한 질문", ...(closed.length || notChosen.closed ? [] : ["아직 없습니다."])]),
+      ...omitted(closed, done),
+      ...outsideList(notChosen.closed),
+    ].join("\n\n"),
   };
 }
 
