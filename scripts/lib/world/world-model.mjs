@@ -1847,7 +1847,7 @@ async function buildWorldModelLocked({
   temporalProvenanceGraph = stabilizeTemporalRelationIdentities(temporalProvenanceGraph, {
     relationAnalysisBasis: relationBasisFor({ analysisBasis: codeAnalysisBasis(semanticGraph), rules: snapshotRules, repositoryScan: { sourceScope } }),
   });
-  temporalProvenanceGraph = ownGraph(verifiedWorlds, temporalProvenanceGraph);
+  temporalProvenanceGraph = ownGraph(verifiedWorlds, worldStoreAdapter, temporalProvenanceGraph);
   verifyTemporalProvenanceGraph(temporalProvenanceGraph);
   const sourceDigest = sourceDigestFor(
     scan.files,

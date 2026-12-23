@@ -171,11 +171,19 @@ MCP does not expose refresh mutation.
 
 ## How often the stored World is checked
 
-A refresh needs the stored World at several steps. It reads and verifies that World in full once. At each later step it reads the stored files again and compares their digests with what it verified; file sizes and times are not trusted. If anything differs, or the refresh no longer holds its lock, the step reads and verifies in full and refuses what is damaged. The new World is always read back and verified after it was written.
+A refresh that finds everything as the last one left it takes the fast path described under Purpose at the top of this document. It does not read the stored World: it compares the names, sizes and times of the snapshot files with those recorded when the World was last written or verified. Damage that keeps a file's size and time is therefore not noticed by such a refresh.
 
-This holds for one refresh. The next refresh, and every other operation, verifies again. Reading the refresh status works the same way within that one read. A World in the Git snapshot store, one that was recorded under another folder, and one from a custom store adapter are verified in full every time.
+Every other refresh needs the stored World at several steps. It reads and verifies that World in full once. At each later step it reads the stored files again and compares their digests with what it verified, whatever their sizes and times say. If anything differs, or the refresh no longer holds its lock, the step reads and verifies in full and refuses what is damaged. The new World is always read back and verified after it was written.
 
-Three changes made by something else than Lode in the middle of a refresh go unnoticed by that refresh:
+What was verified is forgotten when the refresh ends. The next refresh that does not take the fast path, and every other operation that reads the World, verifies it in full again. Reading the refresh status works the same way within that one read.
+
+Some Worlds are verified in full at every step:
+
+- **A World in the Git snapshot store.**
+- **A World recorded under a folder that is not known as this Project's own**, as in an adopted copy. After a move that Lode recorded, the earlier folder is known as the Project's own.
+- **A World from a custom store adapter.** That is every adapter object other than Lode's own file store, including one of a class that extends it and one of its class with a method replaced.
+
+Three changes made by something else than Lode in the middle of a refresh that does not take the fast path go unnoticed by it:
 
 - **The previous World is damaged after its last use.** The refresh succeeds and the new World is complete. The next operation that reads the previous World reports the damage.
 - **The snapshot file of the previous World is removed before its last use.** The refresh succeeds here too, and the previous World is missing afterwards.

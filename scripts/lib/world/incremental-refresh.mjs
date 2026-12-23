@@ -301,7 +301,8 @@ function buildReceipt({ request, previousSnapshot, nextSnapshot, status, inspect
       worldModelId: nextSnapshot.worldModelId,
       sourceSnapshotId: nextSnapshot.temporalProvenanceGraph.sourceSnapshotId,
       graphSnapshotId: nextSnapshot.temporalProvenanceGraph.graphSnapshotId,
-      parentSourceSnapshotIds: nextSnapshot.temporalProvenanceGraph.parentSourceSnapshotIds,
+      // A copy: the caller gets the receipt, and a verified World is frozen.
+      parentSourceSnapshotIds: [...nextSnapshot.temporalProvenanceGraph.parentSourceSnapshotIds],
     },
     observedChanges,
     revisionTransition: suppliedTransition || revisionTransition(previousSnapshot.temporalProvenanceGraph, nextSnapshot.temporalProvenanceGraph),

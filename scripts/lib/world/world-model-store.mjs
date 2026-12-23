@@ -29,7 +29,7 @@ function snapshotId(value) {
 function parseDocument(file, label, onBytes = null) {
   try {
     const read = file.endsWith(".json.gz") ? readSnapshotFile(file) : { bytes: fs.readFileSync(file) },
-      document = read.document ?? JSON.parse(read.bytes.toString("utf8"));
+      document = "document" in read ? read.document : JSON.parse(read.bytes.toString("utf8"));
     onBytes?.(read.bytes);
     return document;
   } catch (error) {

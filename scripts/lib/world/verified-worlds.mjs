@@ -26,10 +26,17 @@ export function openVerifiedWorlds({ writerLease = null } = {}) {
   return verifiedWorlds;
 }
 
-// Only Lode's own file store says which files a World came from.
+// Only Lode's own file store says which files a World came from. A custom store adapter
+// is any other object: one of a class that extends Lode's, and one of Lode's class that
+// has a method of its own in place of one of the class. It is asked at every step, and
+// nothing it gave or is given is frozen.
+const STORE_METHODS = Object.getOwnPropertyNames(LocalJsonWorldModelStoreAdapter.prototype);
+const isLodeStore = (adapter) =>
+  Object.getPrototypeOf(adapter) === LocalJsonWorldModelStoreAdapter.prototype && !STORE_METHODS.some((name) => Object.hasOwn(adapter, name));
+
 function stateFor(verifiedWorlds, adapter, storage) {
   const state = operations.get(verifiedWorlds);
-  if (!state?.active || Object.getPrototypeOf(adapter) !== LocalJsonWorldModelStoreAdapter.prototype) return null;
+  if (!state?.active || !isLodeStore(adapter)) return null;
   if (state.writerLease)
     try {
       verifyRefreshWriterLease({ projectRoot: storage.projectRoot, projectId: storage.projectId, lease: state.writerLease, storage });
@@ -59,9 +66,10 @@ export async function readVerifiedWorld({ verifiedWorlds, adapter, storage, worl
   return verified;
 }
 
-// The graph as an object this operation owns, so that it is verified in full once.
-export function ownGraph(verifiedWorlds, temporalProvenanceGraph) {
+// The graph as a frozen object this operation owns, so that it is verified in full once.
+// Not for a custom store adapter, which is handed the World that holds it.
+export function ownGraph(verifiedWorlds, adapter, temporalProvenanceGraph) {
   const state = operations.get(verifiedWorlds);
-  if (!state?.active || !state.scope) return temporalProvenanceGraph;
+  if (!state?.active || !state.scope || !isLodeStore(adapter)) return temporalProvenanceGraph;
   return ownWorldSnapshotForTemporalScope(state.scope, { temporalProvenanceGraph }).temporalProvenanceGraph;
 }
