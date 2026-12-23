@@ -7,6 +7,7 @@ import { createLodeSession, withSessionRoute } from "../scripts/lib/session/sess
 import { readSessionWorkContext, recordSessionWorkEvidence } from "../scripts/lib/session/session-work-context.mjs";
 import { raiseUserDecisionRequest, readUserDecisionRequests, reviseUserDecisionRequest } from "../scripts/lib/session/user-decision-requests.mjs";
 import { exportProjectBundle, importProjectBundle, inspectProjectBundle, projectBundleSummary } from "../scripts/lib/storage/project-portability.mjs";
+import { CHAINS, chainProject } from "./helpers/user-decision-chains.mjs";
 import { fixture, pluginRoot, snapshot } from "./helpers/session-work-linkage-fixture.mjs";
 
 const STORE = ".lode/user-decisions";
@@ -171,7 +172,12 @@ test("an existing Project gets what is missing and never a fork or a replaced re
     Object.keys(snapshot(target)).filter((name) => name.includes("user-decisions")),
     Object.keys(before).filter((name) => name.includes("user-decisions")),
   );
-  const edited = path.join(target, archive, apart.requestId, "revision-0001.json");
+  const edited = path.join(
+    target,
+    archive,
+    apart.requestId,
+    fs.readdirSync(path.join(target, archive, apart.requestId)).find((name) => name !== "request.json"),
+  );
   fs.writeFileSync(edited, "annotated");
   const third = p.load(bundleRoot, target).userDecisions.archived.find((entry) => entry.requestId === apart.requestId);
   assert.equal(third.archivedAs, `${archive}/${apart.requestId}-2`);
@@ -194,8 +200,9 @@ test("an import that stops between two requests is finished by the next one", (t
   );
   assert.equal(fs.readdirSync(path.join(target, STORE)).length, 1);
   // A stop inside a request leaves its first records, which are a valid shorter chain.
-  const [begun] = fs.readdirSync(path.join(target, STORE));
-  fs.rmSync(path.join(target, STORE, begun, "revision-0001.json"));
+  const [begun] = fs.readdirSync(path.join(target, STORE)),
+    last = requests.find((request) => request.requestId === begun).chainEnd;
+  fs.rmSync(path.join(target, STORE, begun, `${last}.json`));
   const { userDecisions } = p.load(bundleRoot, target);
   assert.deepEqual([userDecisions.written.length, userDecisions.continued, userDecisions.archived], [2, [{ requestId: begun, added: 1 }], []]);
   for (const request of requests) assert.deepEqual(records(target, request), records(p.root, request));
@@ -213,7 +220,12 @@ test("a bundle with requests that do not belong or do not verify is refused befo
     "file with an unknown field": (entry) => void (entry.files[0].note = "x"),
     "path outside the store": (entry) => void (entry.files[0].path = ".lode/project.json"),
     "path that climbs": (entry) => void (entry.files[0].path = `${STORE}/../../${path.basename(entry.files[0].path)}`),
-    "missing request": (entry) => void (entry.files = entry.files.filter((file) => file.path.includes("revision"))),
+    "missing request": (entry) => void (entry.files = entry.files.filter((file) => !file.path.endsWith("/request.json"))),
+    "revision under another name": (entry) => {
+      const file = entry.files.find((item) => !item.path.endsWith("/request.json"));
+      file.path = file.path.replace(/[a-f0-9]{24}\.json$/, `${"0".repeat(24)}.json`);
+    },
+    "revision before its request": (entry) => void entry.files.reverse(),
     "too large": (entry) => void (entry.files[0].bytes = 64 * 1024 + 1),
     "one file twice": (entry) => void entry.files.push(entry.files[0]),
     "another Session's request": (entry, bundleRoot) => {
@@ -241,4 +253,38 @@ test("a bundle with requests that do not belong or do not verify is refused befo
     );
     assert.deepEqual(fs.readdirSync(target), [], name);
   }
+});
+
+test("a request in conflict arrives whole in a new folder and never turns a stored one into a conflict", (t) => {
+  const p = chainProject(
+      t,
+      CHAINS.find((item) => item.name.startsWith("two copies merged: presented")),
+    ),
+    requestId = p.ids.get("q"),
+    environment = {},
+    { bundleRoot } = withSessionRoute(p.root, p.raiser, () => exportProjectBundle({ root: p.root, destination: path.join(p.base, "bundle"), environment })),
+    load = (root) => importProjectBundle({ root, bundleRoot, pluginRoot, environment }).userDecisions,
+    folder = (name) => {
+      fs.mkdirSync(path.join(p.base, name));
+      return path.join(p.base, name);
+    },
+    one = (root) => readUserDecisionRequests({ root, requestId }).requests[0],
+    target = folder("new");
+  assert.deepEqual(load(target).written, [requestId]);
+  assert.deepEqual(records(target, { requestId }), records(p.root, { requestId }));
+  assert.deepEqual([one(target).state, one(target).ends.length], ["conflict", 2]);
+  assert.deepEqual(load(target).alreadyPresent, [requestId]);
+  // A stop before the last file leaves no end looking like the answer, and the next import finishes it.
+  fs.rmSync(path.join(target, STORE, requestId, "request.json"));
+  assert.equal(readUserDecisionRequests({ root: target, requestId }).unreadable.length, 1);
+  assert.deepEqual(load(target).continued, [{ requestId, added: 1 }]);
+  assert.equal(one(target).state, "conflict");
+  // A Project that holds one of the two lines keeps it.
+  const [end] = one(target).ends;
+  fs.rmSync(path.join(target, STORE, requestId, `${end.recordId}.json`));
+  const before = records(target, { requestId }),
+    { archived } = load(target);
+  assert.match(archived[0].reason, /in conflict/);
+  assert.deepEqual(records(target, { requestId }), before);
+  assert.equal(Object.keys(records(target, { requestId }, path.posix.dirname(archived[0].archivedAs))).length, 3);
 });

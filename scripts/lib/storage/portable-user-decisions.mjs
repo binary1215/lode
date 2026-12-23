@@ -11,6 +11,7 @@ import {
   readUserDecisionChain,
   USER_DECISION_LIMITS,
   userDecisionFile,
+  userDecisionFolder,
   userDecisionLink,
   userDecisionPath,
   verifyUserDecisionChain,
@@ -24,7 +25,8 @@ export const USER_DECISION_BUNDLE_SCHEMA = 1;
 export const USER_DECISION_OLDER_READER_NOTE =
   "This bundle carries questions for the user. Lode versions before 0.3.0-beta.146 import everything else in it and leave the questions out without saying so.";
 const invalid = (message) => fail("PROJECT_BUNDLE_MANIFEST_INVALID", `${message} Nothing was imported.`);
-const links = (chain) => [chain.request, ...chain.revisions].map((record) => userDecisionLink(record).digest);
+// The records of a request, by the ID that also names their file.
+const digests = (chain) => new Map([chain.request, ...chain.revisions].map(userDecisionLink).map(({ id, digest }) => [id, digest]));
 
 // A carried request concerns the selected Session, or a carried work record cites one of its files.
 function carriedBy(sessionId, workRecords) {
@@ -87,13 +89,16 @@ export function verifyPortableUserDecisions({ bundleRoot, manifest, workRecords,
     !entry.files.length
   )
     invalid("The bundle's entry of questions for the user is malformed, or a newer version of Lode wrote it.");
+  // Each request's own file comes first, and no file comes twice.
   for (const file of entry.files) {
-    const place = typeof file?.path === "string" ? userDecisionPath(file.path) : null,
-      records = requests.get(place?.requestId) ?? [];
+    const named = typeof file?.path === "string" ? userDecisionPath(file.path) : null,
+      id = named?.revisionId ?? named?.requestId,
+      records = requests.get(named?.requestId) ?? new Map();
     if (
-      !place ||
-      place.directory !== manifest.directory ||
-      place.place !== records.length ||
+      !named ||
+      named.directory !== manifest.directory ||
+      Boolean(named.revisionId) !== records.size > 0 ||
+      records.has(id) ||
       !closedPortable(file, ["path", "bytes", "sha256"]) ||
       !digestValid(file.sha256) ||
       !Number.isSafeInteger(file.bytes) ||
@@ -106,18 +111,23 @@ export function verifyPortableUserDecisions({ bundleRoot, manifest, workRecords,
       { path: `objects/${file.sha256}.bin`, sha256: file.sha256, bytes: file.bytes },
       { maxBytes: USER_DECISION_LIMITS.recordBytes, signal },
     );
-    requests.set(place.requestId, [...records, bytes]);
+    requests.set(named.requestId, records.set(id, bytes));
   }
   const belongs = carriedBy(manifest.selectedSessionId, workRecords);
-  return [...requests].map(([requestId, files]) => {
+  return [...requests].map(([requestId, records]) => {
     let chain;
     try {
-      chain = verifyUserDecisionChain(files.map(parseUserDecisionRecord), { projectId: manifest.projectId, requestId });
+      const parsed = [...records].map(([id, bytes]) => [id, parseUserDecisionRecord(bytes)]);
+      chain = verifyUserDecisionChain(
+        parsed.map(([, record]) => record),
+        { projectId: manifest.projectId, requestId },
+      );
+      if (parsed.some(([id, record]) => userDecisionLink(record).id !== id)) fail("USER_DECISION_RECORD_INVALID", "A record is named by another identity.");
     } catch (error) {
       invalid(`The bundle's request ${requestId} is not usable: ${error.message}`);
     }
     if (!belongs(chain)) invalid(`The bundle's request ${requestId} does not concern its Session.`);
-    return { ...chain, files };
+    return { ...chain, files: new Map([...digests(chain).keys()].map((id) => [id, records.get(id)])) };
   });
 }
 
@@ -128,67 +138,87 @@ export const summarizePortableUserDecisions = (requests) => ({
     raisedBy: request.sessionId,
     to: request.content.to ?? null,
     state,
-    records: files.length,
+    records: files.size,
   })),
 });
 
 const target = (root, relative) => path.join(copiedProjectFile(root, path.posix.dirname(relative)), path.posix.basename(relative));
 
-// The records go where they are not yet, the request first and then each revision, so
-// an interrupted import leaves a valid shorter chain that the next one continues.
-function writeRecords({ root, files, from = 0, relative }) {
-  for (let place = from; place < files.length; place += 1) atomicCreateArtifact(target(root, relative(place)), files[place]);
-}
+const fileOf = (directory, requestId, id) => userDecisionFile(directory, requestId, id === requestId ? null : id);
+const holds = (file, bytes) => {
+  const stat = fs.lstatSync(file, { throwIfNoEntry: false });
+  return Boolean(stat?.isFile()) && stat.size === bytes.length && fs.readFileSync(file).equals(bytes);
+};
 
 // Keeps a chain that could not be placed. A copy a person changed stays; the new one goes beside it.
 function archive({ root, folder, directory, request }) {
   for (let attempt = 1; ; attempt += 1) {
     const kept = `${folder}/${request.requestId}${attempt > 1 ? `-${attempt}` : ""}`,
-      relative = (place) => `${kept}/${path.posix.basename(userDecisionFile(directory, request.requestId, place))}`,
+      relative = (id) => `${kept}/${path.posix.basename(fileOf(directory, request.requestId, id))}`,
       missing = [];
     let differs = false;
-    for (const [place, bytes] of request.files.entries()) {
-      const file = target(root, relative(place)),
-        stat = fs.lstatSync(file, { throwIfNoEntry: false });
-      if (!stat) missing.push(place);
-      else if (!stat.isFile() || stat.size !== bytes.length || !fs.readFileSync(file).equals(bytes)) differs = true;
+    for (const [id, bytes] of request.files) {
+      const file = target(root, relative(id));
+      if (!fs.lstatSync(file, { throwIfNoEntry: false })) missing.push(id);
+      else if (!holds(file, bytes)) differs = true;
     }
     if (differs) continue;
-    for (const place of missing) atomicCreateArtifact(target(root, relative(place)), request.files[place]);
+    for (const id of missing) atomicCreateArtifact(target(root, relative(id)), request.files.get(id));
     return { archivedAs: kept, added: missing.length > 0 };
   }
 }
 
+// What the target lacks of a request, or why nothing may be written there. Records
+// are added only where the target has nothing that the bundle does not have.
+function compare({ root, directory, projectId, request }) {
+  const { requestId, files } = request,
+    stored = readUserDecisionChain({ root, directory, projectId, requestId }),
+    ids = [...files.keys()];
+  if (stored.status === "absent") return { missing: ids, here: 0 };
+  if (stored.status === "unreadable") {
+    // A stopped import, or a file that was lost: what is left is the bundle's own bytes.
+    const folder = target(root, userDecisionFolder(directory, requestId)),
+      names = fs.lstatSync(folder).isDirectory() ? fs.readdirSync(folder).filter((name) => !name.startsWith(".")) : [],
+      byName = new Map(ids.map((id) => [path.posix.basename(fileOf(directory, requestId, id)), id])),
+      copies = names.length && names.every((name) => byName.has(name) && holds(path.join(folder, name), files.get(byName.get(name))));
+    return copies
+      ? { missing: ids.filter((id) => !names.some((name) => byName.get(name) === id)), here: names.length }
+      : { refused: `the target's own records of this request cannot be read (${stored.reasonCode})` };
+  }
+  const here = digests(stored),
+    source = digests(request),
+    missing = ids.filter((id) => !here.has(id));
+  if (ids.some((id) => here.has(id) && here.get(id) !== source.get(id)) || (missing.length && [...here.keys()].some((id) => !source.has(id))))
+    return { refused: "the target recorded something else for this request, which stays as it is" };
+  if (missing.length && request.state === "conflict")
+    return { refused: "the bundle's copy of this request is in conflict, and the target's own records stay as they are" };
+  return { missing, here: here.size };
+}
+
 // Puts the bundle's requests into the target without a fork and without replacing
-// anything. Chains are compared by the digests their records carry. `storage` is the
-// target's when it is a Project already; it then shares the lock of ordinary writes.
+// anything. A request that was in conflict already comes into a new folder as it was.
+// `storage` is the target's when it is a Project already; it then shares the lock of
+// ordinary writes.
 export function placePortableUserDecisions({ root, requests, directory, projectId, sessionFolder, bundleId, storage = null, onPublication = null }) {
   if (!requests.length) return null;
   const result = { written: [], continued: [], alreadyPresent: [], archived: [] },
     place = () => {
       for (const request of requests) {
         const { requestId, files } = request,
-          stored = readUserDecisionChain({ root, directory, projectId, requestId }),
-          source = links(request),
-          here = stored.status === "readable" ? links(stored) : [],
-          relative = (index) => userDecisionFile(directory, requestId, index);
-        if (stored.status === "unreadable" || here.some((digest, index) => index < source.length && digest !== source[index])) {
+          { missing, here, refused } = compare({ root, directory, projectId, request });
+        if (refused) {
           const { archivedAs, added } = archive({ root, folder: `${sessionFolder}/imports/${bundleId}/user-decisions`, directory, request });
-          result.archived.push({
-            requestId,
-            archivedAs,
-            reason:
-              stored.status === "unreadable"
-                ? `the target's own records of this request cannot be read (${stored.reasonCode})`
-                : "the target recorded something else for this request, which stays as it is",
-          });
+          result.archived.push({ requestId, archivedAs, reason: refused });
           if (added) onPublication?.("user-decision", archivedAs);
-        } else if (here.length >= source.length) result.alreadyPresent.push(requestId);
+        } else if (!missing.length) result.alreadyPresent.push(requestId);
         else {
-          writeRecords({ root, files, from: here.length, relative });
-          if (here.length) result.continued.push({ requestId, added: files.length - here.length });
+          // The request goes first, so that a stopped import leaves a valid shorter
+          // chain. In a conflict it goes last: one end alone would look like the answer.
+          const order = request.state === "conflict" ? missing.toSorted((a, b) => (a === requestId) - (b === requestId)) : missing;
+          for (const id of order) atomicCreateArtifact(target(root, fileOf(directory, requestId, id)), files.get(id));
+          if (here) result.continued.push({ requestId, added: missing.length });
           else result.written.push(requestId);
-          onPublication?.("user-decision", userDecisionFile(directory, requestId, files.length - 1));
+          onPublication?.("user-decision", fileOf(directory, requestId, order.at(-1)));
         }
       }
     };
