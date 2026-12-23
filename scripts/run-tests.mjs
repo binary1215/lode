@@ -5,7 +5,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import os from "node:os";
 import { createProcessSupervisorManifest } from "./lib/runtime/runtime-process-supervisor.mjs";
 import { atomicWriteArtifact } from "./lib/storage/artifact-storage.mjs";
-import { checkSkips, readLedger, readRecords, runsInCi } from "./test-skip-ledger.mjs";
+import { checkSkips, readLedger, readRecords, runsInCi, suiteFiles } from "./test-skip-ledger.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const version = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8")).version;
@@ -161,13 +161,7 @@ const fixture = configuredFixture ?? buildFixture();
 const timeout = testTimeout();
 const patterns = process.argv.slice(2);
 const fullRun = patterns.length === 0;
-const files = fullRun
-  ? fs
-      .readdirSync(path.join(root, "test"))
-      .filter((name) => name.endsWith(".test.mjs"))
-      .sort()
-      .map((name) => path.join("test", name))
-  : patterns;
+const files = fullRun ? suiteFiles() : patterns;
 const temp = fs.realpathSync.native(os.tmpdir());
 const run = fs.mkdtempSync(path.join(temp, "lode-test-run-"));
 const report = path.join(run, "skip-ledger.jsonl");

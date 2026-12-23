@@ -25,7 +25,19 @@ import { fileURLToPath } from "node:url";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 export const LEDGER_FILE = path.join(root, "test", "fixtures", "skip-ledger.json");
+// What a full run runs. legacy/marketplace-ownership has its own CI step.
+const SUITE_FOLDERS = ["test", "legacy/onboarding-migrator/test"];
 const CLASS_PREFIX = /^([a-z][a-z-]*): \S/;
+
+export function suiteFiles() {
+  return SUITE_FOLDERS.flatMap((folder) =>
+    fs
+      .readdirSync(path.join(root, folder))
+      .filter((name) => name.endsWith(".test.mjs"))
+      .sort()
+      .map((name) => `${folder}/${name}`),
+  );
+}
 
 function relativeFile(file) {
   if (typeof file !== "string" || !file) return "(unknown file)";
