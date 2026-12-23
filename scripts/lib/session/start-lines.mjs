@@ -43,7 +43,9 @@ function carriesNothing(context, frame = FRAME) {
   return Object.entries(context).every(([key, value]) => {
     if (frame.includes(key) || empty(value)) return true;
     if (key === "workCoverage") return value.status === "work_context_not_recorded";
-    return key === "todoContext" && value.knownOpenCount === 0 && value.coverage?.status === "all-current-originals-inspected" && value.coverage.originalCount === 0;
+    return (
+      key === "todoContext" && value.knownOpenCount === 0 && value.coverage?.status === "all-current-originals-inspected" && value.coverage.originalCount === 0
+    );
   });
 }
 // Attention that entry reports but no start context shows, such as an integration
@@ -53,10 +55,7 @@ function carriesNothing(context, frame = FRAME) {
 const STATE_FRAME = ["schemaVersion", "projectId", "sessionId", "mode", "updatedAt"];
 const emptyState = (state) => Object.entries(state).every(([key, value]) => STATE_FRAME.includes(key) || empty(value));
 const readyAndEmpty = (entry, context) =>
-  entry.status === "conversation_ready" &&
-  entry.recoveryDependentWorkBlocked === false &&
-  emptyState(entry.projectStatus.state) &&
-  carriesNothing(context);
+  entry.status === "conversation_ready" && entry.recoveryDependentWorkBlocked === false && emptyState(entry.projectStatus.state) && carriesNothing(context);
 
 // The layers as they are on disk, also when their delivery is switched off.
 function holdsMemory(root) {
