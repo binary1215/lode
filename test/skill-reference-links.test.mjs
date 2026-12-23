@@ -5,6 +5,7 @@ import path from "node:path";
 import test from "node:test";
 import { buildCodexMarketplaceSnapshot } from "../scripts/lib/distribution/codex-marketplace.mjs";
 import { buildClaudeMarketplaceSnapshot } from "../scripts/lib/distribution/claude-marketplace.mjs";
+import { followSkillFolders } from "../scripts/lib/distribution/distribution-lifecycle.mjs";
 import { artifactCompositionForIdentity } from "../scripts/lib/lode-artifact-composition.mjs";
 
 const pluginRoot = path.resolve(import.meta.dirname, "..");
@@ -168,6 +169,29 @@ for (const [client, build] of [
     });
   }
 }
+
+test("the packager follows a renamed Skill folder in a link and leaves code fences, other links and wording alone", () => {
+  const folders = new Map([["lode-agent-core", "head-agent-core"]]);
+  const link = "[one](../skills/lode-agent-core/SKILL.md#a)";
+  const followed = "[one](../skills/head-agent-core/SKILL.md#a)";
+  const follow = (lines, ending = "\n") => followSkillFolders(lines.join(ending), folders).split(ending);
+  assert.deepEqual(follow([link, "skills/lode-agent-core/", "[two](skills/other/SKILL.md)"]), [
+    followed,
+    "skills/lode-agent-core/",
+    "[two](skills/other/SKILL.md)",
+  ]);
+  assert.deepEqual(follow(["```code``` on one line", link]), ["```code``` on one line", followed]);
+  for (const ending of ["\n", "\r\n"]) {
+    // A shorter or other marker, or one with an info string, does not close a fence.
+    for (const [open, inner, close] of [
+      ["```md", "~~~", "```"],
+      ["````", "```", "````"],
+      ["~~~", "~~~md", "~~~~"],
+    ]) {
+      assert.deepEqual(follow([link, open, link, inner, link, close, link], ending), [followed, open, link, inner, link, close, followed]);
+    }
+  }
+});
 
 test("link checker accepts local, same-page and duplicate-heading fragments", (t) => {
   const { root, source } = fixture(t);
