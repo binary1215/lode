@@ -264,9 +264,10 @@ confirmation과 exact-target reset evidence는 받지만 credential value는 절
 Activation은 검증되고 재개 가능한 GraphSnapshot delta를 upload하고, local adapter와
 비교하여 완전한 reconstruction 및 bounded traversal equality를 입증한 다음,
 exact-predecessor compare-and-swap으로 remote pointer를 전진시키고 별도의
-content-addressed activation 및 sync receipt를 저장합니다. `world-graph-remote-status`,
-`lode_projection` (`graphdb_projection_status`), `lode_projection` (`graphdb_database_status`)는 credential 또는
-target value를 노출하지 않고 operational state를 보고합니다. initialization 또는
+content-addressed activation 및 sync receipt를 저장합니다. `world-graph-remote-status`와
+`lode_projection` (`graphdb_projection_status`)는 선택한 endpoint, database 이름, secret
+reference 이름을 보여 줍니다. `lode_projection` (`graphdb_database_status`)는 이 셋을
+보여 주지 않습니다. 어느 것도 credential value는 절대 보여 주지 않습니다. initialization 또는
 activation 실패 시 완전한 local graph mirror가 recovery path로 남으며 Product Canon을
 승격할 수 없습니다.
 

@@ -7,6 +7,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
+import { once } from "node:events";
+import { Worker } from "node:worker_threads";
 import test from "node:test";
 import { initializeProject, convergeProjectInstallation, inspectProject, inspectRuntimeAdapters } from "../scripts/lib/head-core.mjs";
 import { seedLegacyProject } from "./helpers/legacy-project-fixture.mjs";
@@ -86,7 +88,11 @@ import {
   verifyGraphProjectionAdapterConformance,
 } from "../scripts/lib/world/graph-projection-adapter.mjs";
 import { buildPreparedTraversalCostEvidence, verifyPreparedTraversalCostEvidence } from "../scripts/lib/world/prepared-traversal-benchmark.mjs";
-import { activateArcadeDbGraphProjection, inspectArcadeDbGraphProjectionStatus } from "../scripts/lib/world/graphdb-projection-activation.mjs";
+import {
+  activateArcadeDbGraphProjection,
+  inspectArcadeDbCredentialPreflight,
+  inspectArcadeDbGraphProjectionStatus,
+} from "../scripts/lib/world/graphdb-projection-activation.mjs";
 import { inspectOnboarding, readOnboardingCandidateSet, startOnboarding } from "../scripts/lib/session/onboarding.mjs";
 import {
   DOCUMENT_PROJECTION_ADAPTER_VERSION,
@@ -3366,6 +3372,90 @@ test("activates an ArcadeDB projection only after adapter-neutral conformance an
   tampered.activationStatus = "authority";
   fs.writeFileSync(receipt.activationFile, JSON.stringify(tampered));
   assert.throws(() => inspectArcadeDbGraphProjectionActivation({ projectRoot: root, storage }), { code: "ARCADEDB_ACTIVATION_DIGEST_MISMATCH" });
+});
+
+// Answers every request with the credentials it received, in the way its mode says.
+// It runs in a worker because the status reads block this thread while they wait.
+const ECHO_SERVER = `
+const { parentPort } = require("node:worker_threads");
+let mode = 200, requests = 0;
+const server = require("node:http").createServer((request, response) => {
+  requests++;
+  const sent = request.headers.authorization || "",
+    echo = sent + " " + Buffer.from(sent.replace(/^Basic /, ""), "base64").toString("utf8");
+  if (mode === "text") return response.end(echo);
+  response.writeHead(mode, { "Content-Type": "application/json", "X-Echo": sent });
+  response.end(JSON.stringify({ result: [{ name: echo, type: echo, json: echo }], error: echo, detail: echo, exception: echo }));
+});
+server.listen(0, "127.0.0.1", () => parentPort.postMessage(server.address().port));
+parentPort.on("message", (next) => { mode = next; parentPort.postMessage(requests); });
+`;
+
+test("the GraphDB status answers show the selected target and never a credential value", async (t) => {
+  const root = temporaryProject();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  fs.writeFileSync(path.join(root, "service.mjs"), "export function serve() { return true; }\n");
+  initializeProject({ root, pluginRoot, runtimes: ["codex"] });
+  await buildWorldModel({ root });
+  const server = new Worker(ECHO_SERVER, { eval: true });
+  t.after(() => server.terminate());
+  const [port] = await once(server, "message");
+  const echo = async (mode) => {
+    server.postMessage(mode);
+    return (await once(server, "message"))[0];
+  };
+
+  const names = { username: "HEAD_GRAPHDB_USERNAME", password: "HEAD_GRAPHDB_PASSWORD" },
+    values = { username: "credential-value-user", password: "credential-value-password" },
+    previous = Object.values(names).map((name) => [name, process.env[name]]);
+  t.after(() => previous.forEach(([name, value]) => (value === undefined ? delete process.env[name] : (process.env[name] = value))));
+  for (const key of Object.keys(names)) process.env[names[key]] = values[key];
+  const forbidden = [...Object.values(values), Buffer.from(`${values.username}:${values.password}`).toString("base64")],
+    target = [`http://127.0.0.1:${port}`, "selected_database", ...Object.values(names)];
+  // The whole answer or the whole error, whichever the read gives.
+  const read = async (name, call) => {
+    let answer, text;
+    try {
+      answer = await call();
+      text = JSON.stringify(answer);
+    } catch (error) {
+      answer = { status: error.code };
+      text = JSON.stringify([error.message, error.stack, String(error.cause), { ...error }]);
+    }
+    for (const value of forbidden) assert.ok(!text.includes(value), `${name} shows a credential value`);
+    return { status: answer.status, shown: target.filter((value) => text.includes(value)) };
+  };
+  const mock = new MockArcadeDbTransport({ storage: inspectProject(root).storage }),
+    projection = (transport) => () => inspectArcadeDbGraphProjectionStatus({ root, transport });
+
+  assert.deepEqual(await read("not configured", projection(mock)), { status: "not-configured", shown: [] });
+  await startOnboarding({
+    root,
+    mode: "existing",
+    storage: { mode: "graphdb", endpoint: target[0], database: target[1], secretReferenceNames: names },
+  });
+  assert.deepEqual(await read("before activation", projection(mock)), { status: "pending-activation", shown: target });
+  await activateArcadeDbGraphProjection({ root, transport: mock });
+  assert.deepEqual(await read("active", projection(mock)), { status: "verified-active-current", shown: target });
+  for (const failureCode of ["ARCADEDB_TRANSPORT_UNAVAILABLE", "ARCADEDB_AUTHENTICATION_FAILED"])
+    await read(failureCode, projection(new MockArcadeDbTransport({ storage: inspectProject(root).storage, failureCode })));
+
+  // The real transport reads the values and sends them; the server sends them back.
+  const seen = {};
+  for (const mode of [200, 401, 500, "text"]) {
+    const before = await echo(mode);
+    seen[mode] = [
+      (await read(`remote status, ${mode}`, () => runCommand(["world-graph-remote-status", root]))).status,
+      await read(`database status, ${mode}`, () => runCommand(["world-graph-remote-database-status", root])),
+    ];
+    assert.ok((await echo(mode)) >= before + 2, "both reads reached the server");
+    assert.deepEqual(seen[mode][1].shown, [], "the database status names no part of the target");
+  }
+  assert.equal(seen[401][0], "ARCADEDB_AUTHENTICATION_FAILED");
+  const preflight = await read("preflight", () => inspectArcadeDbCredentialPreflight({ root, storage: inspectProject(root).storage }));
+  assert.deepEqual(preflight, { status: "credential-references-available", shown: Object.values(names) });
+  await server.terminate();
+  await read("remote status, no server", () => runCommand(["world-graph-remote-status", root]));
 });
 
 test("renders deterministic Markdown projections and captures edits as non-authoritative candidates", async (t) => {
