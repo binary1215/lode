@@ -8,7 +8,6 @@ import { withProjectMutation } from "../storage/project-mutation-lock.mjs";
 import { resolveProjectStorage } from "../storage/project-storage-format.mjs";
 import {
   assertUserDecisionRevisionAllowed,
-  assertUserDecisionRouteAllowed,
   createUserDecisionRequest,
   createUserDecisionRevision,
   isUserDecisionRequestId,
@@ -308,7 +307,6 @@ export function reviseUserDecisionRequest({ root = ".", requestId, follows, kind
         "USER_DECISION_CHAIN_MOVED",
       );
     assertUserDecisionRevisionAllowed({ request, revisions, kind, sessionId });
-    assertUserDecisionRouteAllowed({ request, kind, sessionRoute });
     for (const other of content.together ?? []) readableRequest(store, other, "The request presented together");
     const created = createUserDecisionRevision({
       request,
