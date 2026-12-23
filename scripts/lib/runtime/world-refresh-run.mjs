@@ -22,6 +22,10 @@ export const WORLD_REFRESH_WAIT_MS = 45_000;
 // A receipt names every changed path; past this the answer gives their counts instead.
 export const WORLD_REFRESH_ANSWER_CHARACTERS = 64 * 1024;
 
+// The most characters of a failure's message the record of a run keeps. The call that
+// failed answered with the whole message.
+const RUN_MESSAGE_CHARACTERS = 2_000;
+
 const ENTRY = fileURLToPath(import.meta.url);
 const RUN_KIND = "WorldRefreshRun";
 // The states in which `status` calls the World absent and names a rebuild.
@@ -74,13 +78,13 @@ const endedAs = {
 // A lock whose process is gone is what an interrupted run leaves, whoever started it;
 // one that got as far as its receipt is told by the receipt.
 function lastRun(project, writer) {
-  if (writer.otherComputer)
+  if (writer.otherComputerName)
     return {
-      status: "held-by-another-computer",
+      status: "held-under-another-computer-name",
       startedAt: writer.owner.startedAt,
       outcome: null,
       summary:
-        "Another computer holds the lock for refreshing this World. Whether its refresh still runs cannot be seen from here, and until it lets go a refresh here is refused.",
+        "The lock for refreshing this World does not carry this computer's name: another computer took it, or this one was renamed since. Whether that refresh still runs cannot be seen from here, and while the lock is there a refresh here is refused.",
     };
   if (writer.ownerEnded && !changedAfter(project, writer.owner.startedAt, ["refresh/current.json"]))
     return {
@@ -135,7 +139,7 @@ export async function performWorldRefresh({ root = ".", expectedChangedPaths = n
       finish({ status: result.status, refreshReceiptId: result.receipt?.refreshReceiptId ?? null, worldModelId: result.worldModel.worldModelId });
       return result;
     } catch (error) {
-      finish({ status: "failed", reasonCode: error.code ?? "WORLD_MODEL_ERROR", message: error.message });
+      finish({ status: "failed", reasonCode: error.code ?? "WORLD_MODEL_ERROR", message: error.message.slice(0, RUN_MESSAGE_CHARACTERS) });
       throw error;
     }
 
@@ -178,10 +182,11 @@ export function boundedRefreshAnswer(answer) {
   return {
     ...answer,
     receipt,
-    receiptCoverage: {
-      leftOut: "observedChanges",
+    leftOut: {
+      limitCharacters: WORLD_REFRESH_ANSWER_CHARACTERS,
+      readAloneWith: { name: "lode_incremental_refresh_receipt", argument: "refresh_receipt_id" },
       refreshReceiptId,
-      totalCharacters: JSON.stringify(answer.receipt).length,
+      receiptCharacters: JSON.stringify(answer.receipt).length,
       changedPaths: Object.fromEntries(["added", "changed", "removed"].map((kind) => [kind, observedChanges[kind].length])),
       action,
     },
@@ -237,7 +242,7 @@ export async function startWorldRefresh({ root = ".", waitMs = WORLD_REFRESH_WAI
   }
   if (reply.error) {
     const { code, message } = reply.error;
-    throw Object.assign(new Error(code === "REFRESH_WRITER_BUSY" ? `${message} ${statusHint()} says whether it is still running.` : message), { code });
+    throw Object.assign(new Error(code === "REFRESH_WRITER_BUSY" ? `${message} ${statusHint()} says what is known about it.` : message), { code });
   }
   return boundedRefreshAnswer({ ...reply.result, startedAt, nextStep: nextStep[reply.result.status] });
 }

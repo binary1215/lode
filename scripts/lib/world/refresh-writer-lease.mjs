@@ -262,14 +262,15 @@ export function inspectRefreshWriterLease({ projectRoot, projectId, storage = nu
   // A release removes the owner first and its directory next; between the two nothing is held.
   if (!stored && !(fs.existsSync(directory) && fs.readdirSync(directory).length)) return { status: "idle", leaseDirectory: directory };
   const owner = verifyOwner(stored, { projectId, storage });
-  // A process number says something only on the computer it belongs to.
-  const otherComputer = owner.hostIdentity !== HOST,
-    state = otherComputer ? "unknown" : processState(owner.pid);
+  // A process number says something only on the computer it belongs to, and the
+  // computer is known by its name alone.
+  const otherComputerName = owner.hostIdentity !== HOST,
+    state = otherComputerName ? "unknown" : processState(owner.pid);
   return {
     status: state === "alive" ? "active" : "stale-or-unknown",
     // The next refresh recovers such a lease by itself.
     ownerEnded: state === "absent",
-    otherComputer,
+    otherComputerName,
     leaseDirectory: directory,
     owner: { pid: owner.pid, startedAt: owner.startedAt, protocol: owner.protocol },
   };
