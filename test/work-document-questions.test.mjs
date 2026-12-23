@@ -303,7 +303,7 @@ for (const item of CHAINS)
     assert.equal(page.open.length, states.filter((one) => one.closed === false).length);
     assert.equal(page.unreadRequests, states.filter((one) => one.state === "unreadable").length);
     assert.equal(text.includes("읽지 못한 질문 기록이"), page.unreadRequests > 0);
-    for (const [name, { state, closed, waitingWork, mayBeOlder = [], ends, replacedBy = [] }] of Object.entries(item.expected)) {
+    for (const [name, { state, closed, waitingWork, mayBeOlder, ends, replacedBy = [] }] of Object.entries(item.expected)) {
       const entry = entries.get(p.ids.get(name));
       if (state === "unreadable") {
         assert.equal(entry, undefined, "an unreadable request is counted, not shown");
@@ -320,12 +320,11 @@ for (const item of CHAINS)
           entry.waitingWork.map((todo) => [todo.todoId, todo.status === "found" ? todo.todoStatus : todo.status]),
           Object.entries(waitingWork).map(([todo, status]) => [p.todoId(todo), status]),
         );
-        assert.deepEqual(
-          entry.waitingWork
-            .filter((todo) => todo.mayBeOlder)
-            .map((todo) => todo.todoId)
-            .sort(),
-          mayBeOlder.map(p.todoId),
+        const older = entry.waitingWork.filter((todo) => todo.mayBeOlder).map((todo) => todo.todoId);
+        if (mayBeOlder) assert.deepEqual(older.sort(), mayBeOlder.map(p.todoId));
+        assert.equal(
+          text.includes("예전 상태일 수 있습니다"),
+          entry.waitingWork.some((todo) => todo.mayBeOlder && todo.status === "found"),
         );
       }
       // Whatever the reader says of a request, the page says the same.
@@ -334,8 +333,15 @@ for (const item of CHAINS)
       assert.deepEqual([entry.recordedState, entry.stateSince, entry.chainEnd], [expected.recordedState, expected.stateSince, expected.chainEnd]);
       if (!closed)
         assert.deepEqual(
-          entry.waitingWork.map(({ sessionId, todoId, status, task = null, todoStatus = null }) => [sessionId, todoId, status, task, todoStatus]),
-          expected.waitingWork.map((todo) => [todo.sessionId, todo.todoId, todo.status, todo.task, todo.todoStatus]),
+          entry.waitingWork.map(({ sessionId, todoId, status, task = null, todoStatus = null, mayBeOlder = false }) => [
+            sessionId,
+            todoId,
+            status,
+            task,
+            todoStatus,
+            mayBeOlder,
+          ]),
+          expected.waitingWork.map((todo) => [todo.sessionId, todo.todoId, todo.status, todo.task, todo.todoStatus, todo.mayBeOlder]),
         );
     }
     // The record index changes nothing on the page.

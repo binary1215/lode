@@ -4,7 +4,7 @@ import { readProjectDirection } from "../session/project-direction.mjs";
 import { createContextSourceReader } from "../session/context-source-reader.mjs";
 import { compareExactSourceVersions } from "../session/context-source-delta.mjs";
 import { queryProjectGraph } from "./project-graph.mjs";
-import { readSessionWorkTodos } from "../session/session-work-todo.mjs";
+import { readSessionWorkTodos, sessionTodoReader } from "../session/session-work-todo.mjs";
 import { sha256Hex } from "../core/digest.mjs";
 import { canonicalValue as canonical } from "../core/canonical-json.mjs";
 
@@ -307,28 +307,12 @@ export async function readWorkDocumentBasis({
 export function readDocumentSession({ root, storage, sessionId }) {
   try {
     const owner = readSessionWorkEvidenceOwner({ root, sessionId, storage });
-    return { owner, purpose: owner.state.purpose || null };
+    return { purpose: owner.state.purpose || null, todos: () => sessionTodoReader(owner) };
   } catch (error) {
-    return { owner: null, purpose: null, reasonCode: error.code || "SESSION_READ_UNAVAILABLE" };
+    const reasonCode = error.code || "SESSION_READ_UNAVAILABLE",
+      todo = reasonCode === "SESSION_NOT_FOUND" ? { status: "not-found" } : { status: "unreadable", reasonCode };
+    return { purpose: null, todos: () => () => todo };
   }
-}
-// The current recorded state of one task. The index answers when it knows every
-// record of the Session; otherwise the records themselves are read, so a missing
-// or stale index changes the cost and not the answer.
-export function readRecordedTodo({ owner, reasonCode }, todoId) {
-  if (!owner) return reasonCode === "SESSION_NOT_FOUND" ? { status: "not-found" } : { status: "unreadable", reasonCode };
-  const read = (scanTodos) => readSessionWorkTodos(owner, { todoId, scanTodos, maxRecords: 1, maxCharacters: 524288 });
-  const failure = ({ coverage }) => coverage.unavailable?.[0]?.reasonCode || coverage.reasonCode;
-  let found = read(false);
-  if (failure(found) || found.coverage.unindexedOriginals) {
-    found = read(true);
-    if (failure(found) || found.coverage.uninspectedOriginals)
-      return { status: "unreadable", reasonCode: failure(found) || "WORK_DOCUMENT_TODO_NOT_FULLY_READ" };
-  }
-  if (found.coverage.omittedItems) return { status: "unreadable", reasonCode: "WORK_DOCUMENT_TODO_NOT_FULLY_READ" };
-  const [todo] = found.items;
-  if (!todo) return { status: "not-found" };
-  return todo.status === "conflict" ? { status: "conflict" } : { status: "found", task: todo.task, todoStatus: todo.status };
 }
 
 const statusWords = {

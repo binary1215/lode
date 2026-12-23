@@ -1,6 +1,6 @@
 import { readUserDecisionStore } from "../storage/user-decision-record.mjs";
 import { formatForVerifiedOwner } from "../storage/project-storage-format.mjs";
-import { fencedText, humanTodoStatus, oneLine, readableText, readDocumentSession, readRecordedTodo, recordedTime } from "./work-document-source.mjs";
+import { fencedText, humanTodoStatus, oneLine, readableText, readDocumentSession, recordedTime } from "./work-document-source.mjs";
 
 // The page of questions for the user (질문과 답): what it says and what its 근거
 // document holds. Where the page is and how it is written is the document tree's
@@ -25,6 +25,7 @@ export function readDocumentQuestions({ root, storage, projectId, preparedOn }) 
   if (!requests.length && !unreadable.length && !folderProblem) return null;
 
   const sessions = new Map(),
+    readers = new Map(),
     todos = new Map();
   const session = (sessionId) => {
     if (!sessions.has(sessionId)) sessions.set(sessionId, readDocumentSession({ root, storage, sessionId }));
@@ -33,7 +34,9 @@ export function readDocumentQuestions({ root, storage, projectId, preparedOn }) 
   const party = (sessionId) => (sessionId ? { sessionId, purpose: session(sessionId).purpose } : null);
   const work = ({ sessionId, todoId }) => {
     const key = `${sessionId}/${todoId}`;
-    if (!todos.has(key)) todos.set(key, { sessionId, todoId, ...readRecordedTodo(session(sessionId), todoId) });
+    // A reader looks at every work record of its Session once.
+    if (!readers.has(sessionId)) readers.set(sessionId, session(sessionId).todos());
+    if (!todos.has(key)) todos.set(key, { sessionId, todoId, ...readers.get(sessionId)(todoId) });
     return todos.get(key);
   };
   const questionOf = new Map(requests.map(({ requestId, request }) => [requestId, request.content.question]));
