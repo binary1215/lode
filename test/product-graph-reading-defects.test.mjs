@@ -413,3 +413,22 @@ test("a field or key whose value is an immediately invoked arrow stays a member"
   // As read before: a call that takes an arrow is no member.
   assert.deepEqual(symbols(lines("class C {", "  f = wrap(() => 1);", "}")), ["C 1-3"]);
 });
+
+test("reading types beside strings, templates and regular expressions takes time by the size of the file", () => {
+  const count = 8000;
+  for (const [name, line] of [
+    ["a ternary in a template", (index) => `const s${index} = \`\${ok ? fmt(x) : ""} tail\`;`],
+    ["a ternary in a template within one", (index) => `const n${index} = \`\${ok ? fmt(x) : \`\${a(b)}\`} it's\`;`],
+    ["a quote in a regular expression", (index) => `const r${index} = ok ? fmt(x) : /it's/;`],
+    ["an apostrophe in JSX text", (index) => `const j${index} = <p>{ok ? fmt(x) : y} it's</p>;`],
+    ["keys of string types, with comments", (index) => `f${index}: 'a' | 'b' /* c */ // d`],
+  ])
+    for (const between of ["\n", " "]) {
+      const text = Array.from({ length: count }, (_, index) => line(index)).join(between) + "\n";
+      const start = performance.now();
+      analyzeSourceFile(text, "typescript", "a.tsx", { maxSymbols: 1000 });
+      const spent = performance.now() - start;
+      // Under 0.1 s when read once; 28 s and more when each line is read to the end of the file.
+      assert.ok(spent < 8000, `${name}: ${spent.toFixed(0)} ms`);
+    }
+});

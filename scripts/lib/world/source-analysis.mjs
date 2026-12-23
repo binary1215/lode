@@ -437,9 +437,12 @@ function typeEnd(masked, text, brackets, index, until) {
     const character = masked[index];
     if (character === "\n") newline = true;
     if (isBlank(character)) {
+      if (isBlank(text[index])) continue;
       // A comment or a string is blank in the masked text: a string is a token.
-      const token = isBlank(text[index]) ? null : blankedToken(text, index);
-      if (!token) continue;
+      // Anything else blanked there (the "}" that ends a template's ${...}, a
+      // regular expression) stands in no type.
+      const token = blankedToken(text, index);
+      if (!token) return -1;
       if (token.string) {
         if (complete()) return -1;
         newline = false;
@@ -504,7 +507,8 @@ function codeAfter(masked, text, index) {
 }
 
 // The comment or string that starts at index of the text (its first character):
-// { string, end }, end just after it, or null for anything else.
+// { string, end }, end just after it, or null for anything else. As in the
+// shared lexer, a string in ' or " ends at its line.
 function blankedToken(text, index) {
   const until = (mark, from) => {
     const end = text.indexOf(mark, from);
@@ -515,8 +519,8 @@ function blankedToken(text, index) {
   const quote = text[index];
   if (quote !== "'" && quote !== '"' && quote !== "`") return null;
   let end = index + 1;
-  while (end < text.length && text[end] !== quote) end += text[end] === "\\" ? 2 : 1;
-  return { string: true, end: Math.min(text.length, end + 1) };
+  while (end < text.length && text[end] !== quote && (quote === "`" || text[end] !== "\n")) end += text[end] === "\\" ? 2 : 1;
+  return { string: true, end: Math.min(text.length, text[end] === "\n" ? end : end + 1) };
 }
 
 // The header after a function's name (index just after the name):
