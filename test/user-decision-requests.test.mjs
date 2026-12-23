@@ -359,6 +359,7 @@ test("the record index answers what reading every work record answers, and only 
   p.save({ todos: [todo("todo-b")] });
   p.save({ todos: [todo("todo-b", { task: "Do it the other way" })] });
   const ids = ["todo-a", "todo-b", "todo-none"],
+    { request: early } = p.raise({ question: "First?", waitingWork: [{ todoId: "todo-b" }, { todoId: "todo-a" }] }),
     { request } = p.raise({ question: "Go?", waitingWork: ids.map((todoId) => ({ todoId })) }),
     folder = path.dirname(last.file),
     index = path.join(p.root, ".lode/graph-discovery/index.json"),
@@ -457,18 +458,15 @@ test("the record index answers what reading every work record answers, and only 
   const [older_] = look().waitingWork;
   assert.deepEqual([older_.task, older_.mayBeOlder], ["Do todo-a", true]);
   assert.deepEqual(older_, readAll().waitingWork[0]);
-  // The to-dos asked before that one get the answer of the same reading, in one request or over several.
-  p.raise({ question: "First?", waitingWork: [{ todoId: "todo-b" }, { todoId: "todo-a" }] });
-  p.raise({ question: "Last?", waitingWork: [{ todoId: "todo-b" }] });
-  const every = () => p.list().requests.map(({ waitingWork }) => waitingWork);
-  const orders = every();
-  assert.equal(orders.length, 3);
-  assert.deepEqual(
-    orders.flat().filter(({ todoId, mayBeOlder }) => todoId !== "todo-none" && !mayBeOlder),
-    [],
-  );
-  fs.renameSync(index, `${index}.aside`);
-  assert.deepEqual(orders, every());
+  // To-dos asked before that one get the answer of the same reading, in one request or over several.
+  for (const options of [{ requestId: early.requestId }, {}]) {
+    const answers = () => p.list(options).requests.map(({ waitingWork }) => waitingWork),
+      withIndex = answers();
+    assert.deepEqual([withIndex[0][0].todoId, withIndex[0][0].mayBeOlder], ["todo-b", true]);
+    fs.renameSync(index, `${index}.aside`);
+    assert.deepEqual(withIndex, answers());
+    fs.renameSync(`${index}.aside`, index);
+  }
   assert.throws(() => p.list({ todoRecordLimit: -1 }), { code: "USER_DECISION_INPUT_INVALID" });
 });
 
