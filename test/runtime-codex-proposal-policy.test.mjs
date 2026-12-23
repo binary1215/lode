@@ -98,6 +98,11 @@ test("of the 83 notifications defined at the pinned commit 22 are accepted, and 
       () => assertCodexProposalNotification(name),
       (error) => error.code === "CODEX_RPC_PROPOSAL_NOTIFICATION_UNEXAMINED" && error.notification === name && error.message.includes(name),
     );
+  for (const name of [7, ["hook/started"], null, undefined])
+    assert.throws(
+      () => assertCodexProposalNotification(name),
+      (error) => error.code === "CODEX_RPC_PROPOSAL_NOTIFICATION_UNEXAMINED" && error.notification === "(name not shown)",
+    );
   for (const name of ["a secret with spaces", "x".repeat(129), "line\nbreak"])
     assert.throws(
       () => assertCodexProposalNotification(name),

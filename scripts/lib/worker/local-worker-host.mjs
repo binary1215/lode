@@ -218,14 +218,24 @@ function selectedInstructions(codexHome, scope) {
 function readPrepared(file, root, projectId, sessionId, runId, request = null) {
   // Short local publication/recovery transaction only; never held across
   // discovery, a provider call, a worker lease, or a user's decision.
+  return withProjectMutation({ root, scope: "worker-host-preparation" }, () => readPreparedUnlocked(file, root, projectId, sessionId, runId, request));
+}
+function verifyPreparedPolicy({ policy, request }) {
   try {
-    return withProjectMutation({ root, scope: "worker-host-preparation" }, () => readPreparedUnlocked(file, root, projectId, sessionId, runId, request));
+    if (request.contextMode === "native-prefix") {
+      verifyCodexNativePrefixPolicyPlan(policy);
+      if (policy.seed.text !== request.selectedContext) fail("Prepared native prefix differs from the selected input.");
+    } else if (policy?.kind === "ClaudeFreshProposalPolicyPlan") {
+      verifyClaudeFreshProposalPolicyPlan(policy);
+      if (request.runtime !== "claude" || policy.wireModel !== request.model) fail("Prepared Claude policy differs from its request.");
+    } else verifyCodexFreshProposalPolicyPlan(policy);
   } catch (cause) {
     if (cause.code !== CODEX_FRESH_PROPOSAL_PINNED_BUILD_CHANGED) throw cause;
-    // The old record stays as it is, so its task key keeps this answer.
+    // The old record stays as it is, so its task key keeps this answer. The key
+    // is named because Lode derives one when the caller gives none.
     throw Object.assign(
       new Error(
-        "The Codex build Lode pins has changed since this worker was prepared. This call started nothing, and nothing is lost. Prepare the task again under a new task key.",
+        `The Codex build Lode pins has changed since this worker was prepared. This call started nothing, and nothing is lost. Prepare the task again under a new task key: this one is "${request.taskKey}"; name another with task_key, or --task-key on the command line.`,
       ),
       { code: cause.code, cause },
     );
@@ -254,13 +264,7 @@ function readPreparedUnlocked(file, root, projectId, sessionId, runId, request =
     digest(record.request.sourcePaths) !== digest(record.sourceBasis.map((entry) => entry.path))
   )
     fail("Preparation read selection does not match its exact source basis.");
-  if (record.request.contextMode === "native-prefix") {
-    verifyCodexNativePrefixPolicyPlan(record.policy);
-    if (record.policy.seed.text !== record.request.selectedContext) fail("Prepared native prefix differs from the selected input.");
-  } else if (record.policy?.kind === "ClaudeFreshProposalPolicyPlan") {
-    verifyClaudeFreshProposalPolicyPlan(record.policy);
-    if (record.request.runtime !== "claude" || record.policy.wireModel !== record.request.model) fail("Prepared Claude policy differs from its request.");
-  } else verifyCodexFreshProposalPolicyPlan(record.policy);
+  verifyPreparedPolicy(record);
   if (record.policy.effort !== record.request.effort) fail("Prepared policy effort differs from its request.");
   const destination = location(root, projectId, sessionId, runId, record.request.taskKey, false, originalFormat(record.projectBinding));
   if (file !== destination.file && file !== basisFile(destination, record.sourceBasis, record.proposalBasis))

@@ -539,7 +539,8 @@ test("a prepared worker of an earlier pinned build is refused with one next step
     assert.equal(error.code, "CODEX_FRESH_PROPOSAL_PINNED_BUILD_CHANGED");
     assert.match(error.message, /build Lode pins has changed since this worker was prepared/);
     assert.match(error.message, /started nothing, and nothing is lost/);
-    assert.match(error.message, /Prepare the task again under a new task key\.$/);
+    assert.match(error.message, /Prepare the task again under a new task key: /);
+    assert.ok(error.message.endsWith(`this one is "${first.taskKey}"; name another with task_key, or --task-key on the command line.`));
   }
   assert.equal(fs.existsSync(path.join(f.operational, "worker-jobs")), false);
   // The same change with the pinned digest is refused as before, by its own rule.

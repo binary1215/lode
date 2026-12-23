@@ -538,6 +538,48 @@ hardlink 출판이 중단되면 동일 bytes·inode로 검증한 본인 staging 
 알 수 없는 링크는 보존하고 거부합니다. 이는 운영 복구이며 사용자 승인 게이트나
 P2 방향의 출처가 아닙니다.
 
+### Codex 제안 실행이 기록하는 것과 Lode가 실행을 끝내는 때
+
+**공급자에 관한 두 사실.** 준비, 작업 상태, 실행 결과는 새 실행과 `native-prefix`
+모드 모두에서 두 사실을 따로 둡니다. 상태와 준비 결과는 이를 `providerContact`로
+보여 주고, 같은 내용을 문장으로도 적습니다.
+
+| 사실 | 참이 되는 때 |
+| --- | --- |
+| `threadStartAttempted` | Lode가 thread 요청(`thread/start` 또는 `thread/fork`)을 쓰기 시작했을 때 |
+| `modelCallAttempted` | Lode가 생성 요청(`turn/start`)을 쓰기 시작했을 때 |
+
+Thread를 요청한 때부터 Codex는 turn이 없어도 공급자에 연결할 수 있습니다. 이는 네트워크
+연결을 막아 둔 더 새로운 빌드 하나에서 보았고, 고정한 빌드에서는 관측한 적이 없습니다.
+그래서 첫째 사실은 그 지점에 이르렀다는 뜻이지 연결이 일어났다는 뜻이 아닙니다. "생성을
+요청하지 않았다"도 공급자에 아무것도 가지 않았다는 뜻이 아닙니다. 각 사실의 값은 `true`,
+`false`, `"not recorded"` 중 하나입니다. 첫째 사실이 생기기 전에 쓴 기록은 이를
+`"not recorded"`로 보여 주며, 이는 아니라는 뜻이 아닙니다. 실행의 출력 기록을 읽을 수 없으면
+둘 다 `"unreadable"`입니다. 재실행과 재시도에 관한 Lode의 판단은 두 사실을 모두 읽지 않습니다.
+
+**알림.** 제안 실행에서 Lode는 알림 이름 22개를 받습니다. 자기 thread와 turn의 시작과 진행,
+그 글과 추론, 그리고 경고·토큰 사용량·사용 한도 같은 단순 통지입니다. 각 알림에서 Lode가 무엇을
+읽는지를 적은 목록은 `CODEX_PROPOSAL_NOTIFICATIONS`입니다. 다른 이름이 오면 turn을 요청하기
+전이라도 `CODEX_RPC_PROPOSAL_NOTIFICATION_UNEXAMINED`로 실행을 끝내고 그 실행에서 제안을 받지
+않습니다. 이때 작업 상태의 `stopReason`은 알림의 이름만 보여 주고 내용은 보여 주지 않습니다.
+이는 Lode가 계속하기를 거부한 것이지 업무의 실패가 아닙니다. 항목 종류에 관한 규칙은 여기에
+더해 적용됩니다.
+
+이 이름들은 실행이 아니라 고정한 소스의 프로토콜 정의에서 왔습니다. 거부하는 이름 가운데
+여덟 개는 고정한 빌드가 실행마다 보내는지 알려져 있지 않습니다. `remoteControl/status/changed`,
+`mcpServer/startupStatus/updated`, `skills/changed`, `thread/closed`,
+`windowsSandbox/setupCompleted`, `serverRequest/resolved`,
+`modelProvider/authRecoveryStarted`, `modelProvider/authRecoveryCompleted`입니다. 만약 보낸다면
+실제 실행은 모두 이 거부로 끝납니다. Worker는 정확한 모델 하나로만 권한을 받으므로
+`model/rerouted`도 거부합니다.
+
+**고정한 빌드가 바뀐 때.** 어떤 고정 빌드로 준비한 업무는 Lode의 새 버전이 다른 빌드를 고정한
+뒤에는 시작할 수 없습니다. 준비나 시작은 `CODEX_FRESH_PROPOSAL_PINNED_BUILD_CHANGED`로
+거부됩니다. 그 호출은 아무것도 시작하지 않으며, 이전 준비는 그대로 남으므로 그 task key는 계속
+같은 답을 줍니다. 다른 key로 업무를 다시 준비하세요. MCP에서는 `task_key`, 명령줄에서는
+`--task-key`입니다. 메시지는 이전 key를 알려 주며, key를 주지 않아 Lode가 만든 경우에도
+그렇습니다.
+
 ## Claude 새 patch 제안 backend
 
 `ClaudeFreshProposalPolicyPlan` `0.1.0`은 같은 `fresh-selected-patch-proposal`

@@ -617,6 +617,51 @@ known staging link with verified identical bytes and inode; unknown links are
 preserved and rejected. This is operational recovery, not a user approval gate
 or a source of P2 direction.
 
+### What a Codex proposal run records and when Lode ends it
+
+**Two facts about the provider.** Preparation, job status and the run result keep
+two facts apart, in fresh and `native-prefix` mode. Status and preparation show
+them as `providerContact`, with a sentence that says them in words.
+
+| Fact | It is true when |
+| --- | --- |
+| `threadStartAttempted` | Lode began to write a request for a thread (`thread/start` or `thread/fork`). |
+| `modelCallAttempted` | Lode began to write a request for generation (`turn/start`). |
+
+From the thread request on, Codex may contact the provider before any turn. That
+was seen on one newer build whose network connections were blocked. It was never
+observed on the pinned build. So the first fact says that the point was reached,
+not that a contact happened, and "no generation was requested" does not mean that
+nothing went to the provider. Each fact is `true`, `false` or `"not recorded"`.
+Records written before the first fact existed show it as `"not recorded"`, which
+does not mean no. When the run's own output record cannot be read, both are
+`"unreadable"`. No decision of Lode's about replay or retry reads either fact.
+
+**Notifications.** In a proposal run Lode accepts 22 notification names: the start
+and progress of its own thread and turn, their text and reasoning, and passive
+notices such as warnings, token use and rate limits. The list with what Lode reads
+from each is `CODEX_PROPOSAL_NOTIFICATIONS`. Any other name ends the run with
+`CODEX_RPC_PROPOSAL_NOTIFICATION_UNEXAMINED`, also before the turn is requested,
+and no proposal is taken from it. Job status then shows `stopReason` with the
+name, never the notification's content. This is Lode's refusal to continue, not a
+failure of the task. The rule on item types applies in addition.
+
+The names come from the protocol definitions of the pinned source, not from a run.
+For eight refused names it is not known whether the pinned build sends them on
+every run: `remoteControl/status/changed`, `mcpServer/startupStatus/updated`,
+`skills/changed`, `thread/closed`, `windowsSandbox/setupCompleted`,
+`serverRequest/resolved`, `modelProvider/authRecoveryStarted` and
+`modelProvider/authRecoveryCompleted`. If it does, every real run ends with this
+refusal. `model/rerouted` is refused as well, because a worker is authorized for
+one exact model.
+
+**A changed pin.** A task prepared for one pinned build cannot start after a Lode
+version pins another one. Preparing or starting it is refused with
+`CODEX_FRESH_PROPOSAL_PINNED_BUILD_CHANGED`. That call starts nothing, and the old
+preparation stays as it is, so its task key keeps giving this answer. Prepare the
+task again under another key: `task_key` in MCP, `--task-key` on the command line.
+The message names the old key, also when Lode had derived it because none was given.
+
 ## Claude fresh patch-proposal backend
 
 `ClaudeFreshProposalPolicyPlan` `0.1.0` is a second backend for the same

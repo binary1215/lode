@@ -65,7 +65,7 @@ export const CODEX_PROPOSAL_NOTIFICATION_UNEXAMINED = "CODEX_RPC_PROPOSAL_NOTIFI
 // protocol name is not repeated either.
 export function assertCodexProposalNotification(method) {
   if (CODEX_PROPOSAL_NOTIFICATIONS.has(method)) return;
-  const notification = /^[A-Za-z0-9_./-]{1,128}$/u.test(method || "") ? method : "(name not shown)";
+  const notification = typeof method === "string" && /^[A-Za-z0-9_./-]{1,128}$/u.test(method) ? method : "(name not shown)";
   throw Object.assign(
     new Error(
       `Codex sent the notification ${notification}, which is not one Lode has examined and accepts in a proposal run, so Lode did not continue. This is a refusal to continue, not a failure of the task.`,
