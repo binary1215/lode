@@ -47,7 +47,9 @@ function decisionCalls(f, member, lead) {
     call(UPDATE, { action, request_id: request.requestId, follows: request.chainEnd, session_id, ...more });
   const storedWords = ({ request }) => {
     const folder = path.join(f.root, ".lode/user-decisions", request.requestId);
-    return JSON.parse(fs.readFileSync(path.join(folder, fs.readdirSync(folder).sort().at(-1)), "utf8")).content.userWords;
+    // Files are named by identity, so a name says nothing about the order.
+    const records = fs.readdirSync(folder).map((name) => JSON.parse(fs.readFileSync(path.join(folder, name), "utf8")));
+    return records.find((record) => record.content.kind === "answered").content.userWords;
   };
   return { ...f, member, lead, send, call, refused, raise, next, storedWords };
 }
