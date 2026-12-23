@@ -16,6 +16,8 @@ import {
   assertCodexFreshProposalInstructionSources,
   codexProviderContact,
   CODEX_FRESH_PROPOSAL_EXECUTABLE_DIGEST,
+  CODEX_PROPOSAL_NOTIFICATIONS,
+  assertCodexProposalNotification,
 } from "../scripts/lib/runtime/runtime-codex-proposal-policy.mjs";
 import { buildCodexNativePrefixPolicyPlan, verifyCodexNativePrefixPolicyPlan } from "../scripts/lib/runtime/runtime-codex-prefix-policy.mjs";
 
@@ -70,6 +72,37 @@ test("a policy made for a build that is no longer pinned has its own reason code
     { ...pinned, enforcementVerified: true },
   ])
     assert.throws(() => verifyCodexFreshProposalPolicyPlan(damaged), { code: "CODEX_FRESH_PROPOSAL_POLICY_CONFLICT" });
+});
+
+// Every other notification the protocol defines at the pinned source commit.
+const REFUSED_NOTIFICATIONS = `guardianWarning thread/archived thread/deleted thread/unarchived thread/closed thread/reverted thread/goal/updated
+  thread/goal/cleared thread/queue/changed thread/project/updated thread/environment/connected thread/environment/disconnected thread/settings/updated
+  thread/compacted thread/realtime/started thread/realtime/itemAdded thread/realtime/item/started thread/realtime/item/transcript/delta
+  thread/realtime/item/completed thread/realtime/transcript/delta thread/realtime/transcript/done thread/realtime/outputAudio/delta thread/realtime/sdp
+  thread/realtime/error thread/realtime/closed turn/diff/updated turn/plan/updated item/autoApprovalReview/started item/autoApprovalReview/completed
+  item/plan/delta item/commandExecution/outputDelta item/commandExecution/terminalInteraction item/fileChange/outputDelta item/fileChange/patchUpdated
+  item/mcpToolCall/progress rawResponseItem/completed rawResponse/completed hook/started hook/completed command/exec/outputDelta process/outputDelta
+  process/exited autoApprovalReview/strictReviewRequired serverRequest/resolved mcpServer/oauthLogin/completed mcpServer/startupStatus/updated
+  mcpServer/event/stream/notification app/list/updated account/login/completed model/rerouted modelProvider/authRecoveryStarted
+  modelProvider/authRecoveryCompleted skills/changed project/changed remoteControl/status/changed externalAgentConfig/import/progress
+  externalAgentConfig/import/completed fs/changed fuzzyFileSearch/sessionUpdated fuzzyFileSearch/sessionCompleted windowsSandbox/setupCompleted`.split(/\s+/u);
+test("of the 83 notifications defined at the pinned commit 22 are accepted, and any other name stops the run by name only", () => {
+  assert.equal(CODEX_PROPOSAL_NOTIFICATIONS.size, 22);
+  assert.equal(new Set([...CODEX_PROPOSAL_NOTIFICATIONS.keys(), ...REFUSED_NOTIFICATIONS]).size, 83);
+  for (const [name, use] of CODEX_PROPOSAL_NOTIFICATIONS) {
+    assert.ok(use);
+    assertCodexProposalNotification(name);
+  }
+  for (const name of [...REFUSED_NOTIFICATIONS, "future/unknown", "Turn/started"])
+    assert.throws(
+      () => assertCodexProposalNotification(name),
+      (error) => error.code === "CODEX_RPC_PROPOSAL_NOTIFICATION_UNEXAMINED" && error.notification === name && error.message.includes(name),
+    );
+  for (const name of ["a secret with spaces", "x".repeat(129), "line\nbreak"])
+    assert.throws(
+      () => assertCodexProposalNotification(name),
+      (error) => error.notification === "(name not shown)" && !error.message.includes(name),
+    );
 });
 
 test("a started thread and a requested generation are told apart, and a missing fact is never a no", () => {

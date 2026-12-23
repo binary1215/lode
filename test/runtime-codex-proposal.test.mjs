@@ -13,7 +13,7 @@ import { captureWorkerSourceBasis } from "../scripts/lib/worker/worker-source-ba
 import { captureWorkerWriteBasis } from "../scripts/lib/worker/worker-patch-basis.mjs";
 import { prepareWorkerWorkspace } from "../scripts/lib/worker/worker-workspace.mjs";
 import { workerPatchProposalExecutionBoundary, buildWorkerPatchProposalCandidate } from "../scripts/lib/worker/worker-patch-proposal.mjs";
-import { buildCodexFreshProposalPolicyPlan } from "../scripts/lib/runtime/runtime-codex-proposal-policy.mjs";
+import { buildCodexFreshProposalPolicyPlan, CODEX_PROPOSAL_NOTIFICATIONS } from "../scripts/lib/runtime/runtime-codex-proposal-policy.mjs";
 import { buildCodexNativePrefixPolicyPlan } from "../scripts/lib/runtime/runtime-codex-prefix-policy.mjs";
 import { createCodexFreshProposalFixtureCapability } from "../scripts/lib/runtime/runtime-codex-app-server-transport.mjs";
 import {
@@ -545,6 +545,52 @@ for (const mode of ["cancel", "timeout"]) {
     f.assertP2();
   });
 }
+
+for (const nativePrefix of [false, true])
+  test(`${nativePrefix ? "native prefix" : "fresh"} accepts every listed notification and still reads the result from completed items only`, async (t) => {
+    const f = await fixture(t, { timeoutMs: 20000, nativePrefix });
+    const result = await f.execute(nativePrefix ? "prefix-every-allowed" : "every-allowed");
+    assert.equal(result.receipt.status, "completed", JSON.stringify(result.operationalErrors));
+    assert.equal(result.stopReason, undefined);
+    const sent = new Set(
+      readRuntimeOutputSpool({ operationalRoot: f.operational, authorization: f.authorization })
+        .outputs.stdout.toString("utf8")
+        .trim()
+        .split("\n")
+        .map((line) => JSON.parse(line).method),
+    );
+    assert.deepEqual([...sent].sort(), [...CODEX_PROPOSAL_NOTIFICATIONS.keys()].sort());
+    f.assertP2();
+  });
+
+for (const [scenario, notification] of [
+  ["unexamined-early", "fixture/unexamined"],
+  ["unexamined-in-turn", "fixture/unexamined"],
+  ["unexamined-hook", "hook/started"],
+  ["unexamined-process", "process/outputDelta"],
+  ["prefix-unexamined-in-turn", "fixture/unexamined"],
+])
+  test(`${scenario}: a notification Lode has not examined ends the run and is named without its content`, async (t) => {
+    const f = await fixture(t, { timeoutMs: 20000, nativePrefix: scenario.startsWith("prefix-") });
+    const result = await f.execute(scenario);
+    assert.equal(result.receipt.status, "failed");
+    assert.equal(result.draft.providerResult, null);
+    assert.equal(result.stopReason.code, "CODEX_RPC_PROPOSAL_NOTIFICATION_UNEXAMINED");
+    assert.equal(result.stopReason.notification, notification);
+    assert.match(result.stopReason.text, /refusal to continue, not a failure of the task/);
+    assert.equal(result.modelCallAttempted, scenario !== "unexamined-early");
+    const { terminal } = readRuntimeOutputSpool({ operationalRoot: f.operational, authorization: f.authorization });
+    assert.deepEqual(terminal.result.stopReason, result.stopReason);
+    assert.equal(JSON.stringify(result.stopReason).includes("private fixture content"), false);
+    f.assertP2();
+  });
+
+test("a listed item notification without this run's ids is still refused", async (t) => {
+  const f = await fixture(t, { timeoutMs: 20000 });
+  const result = await f.execute("unowned-delta");
+  assert.equal(result.receipt.status, "failed");
+  assert.equal(result.operationalErrors[0].code, "CODEX_RPC_PROPOSAL_EVENT_MISMATCH");
+});
 
 for (const [scenario, threadStartAttempted] of [
   ["wrong-model", true],

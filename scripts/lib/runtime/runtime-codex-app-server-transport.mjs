@@ -20,6 +20,7 @@ import {
   assertCodexFreshProposalPolicy,
   codexFreshProposalEnvironment,
   assertCodexFreshProposalInstructionSources,
+  assertCodexProposalNotification,
 } from "./runtime-codex-proposal-policy.mjs";
 import { createHasher, sha256Hex as hash } from "../core/digest.mjs";
 import { failCode as fail } from "../core/errors.mjs";
@@ -293,6 +294,7 @@ function makeTransport(options, fixture, readOnlyProbe = false, proposal = null,
         (!Array.isArray(frame.params?.turn?.items) || frame.params.turn.items.some((item) => !allowedItems.has(item?.type))))
     )
       fail("CODEX_RPC_PROPOSAL_EFFECT_REJECTED");
+    assertCodexProposalNotification(frame.method);
     if (
       (turnEvent || itemEvent) &&
       (!freshTurnId || frame.params?.threadId !== freshThreadId || (turnEvent ? frame.params?.turn?.id : frame.params?.turnId) !== freshTurnId)
@@ -321,6 +323,9 @@ function makeTransport(options, fixture, readOnlyProbe = false, proposal = null,
       }
       if (notifications.length >= bounds.maxNotifications) fail("CODEX_RPC_NOTIFICATION_LIMIT");
       if (proposal && freshTurnId) checkProposalNotification(frame, true);
+      // Before the turn the rest is checked when its response arrives; an
+      // unexamined name already ends the run, before generation is requested.
+      else if (proposal) assertCodexProposalNotification(frame.method);
       const waiter = [...waiters].find((item) => frame.params?.threadId === item.childThreadId);
       if (waiter) waiter.resolve(frame);
       else notifications.push(frame);
@@ -857,6 +862,7 @@ function makeTransport(options, fixture, readOnlyProbe = false, proposal = null,
       initialized: initializationComplete,
       closed: observedClose,
       failureCode: failure?.code || null,
+      ...(failure?.notification ? { stopReason: { code: failure.code, notification: failure.notification, text: failure.message } } : {}),
       actualProviderInvoked: !fixture && (handle !== null || proposal?.preflightStarted === true),
       ...contactFacts(),
       readOnlyProbe,
@@ -1382,6 +1388,14 @@ export function createCodexFreshProposalFixtureCapability({ scenario = "normal" 
       "wrong-event-thread",
       "wrong-event-turn",
       "early-notification",
+      "unexamined-early",
+      "unexamined-in-turn",
+      "unexamined-hook",
+      "unexamined-process",
+      "every-allowed",
+      "unowned-delta",
+      "prefix-unexamined-in-turn",
+      "prefix-every-allowed",
       "hang-turn",
       "enabled-mcp",
       "enabled-skill",

@@ -668,6 +668,7 @@ async function executeProposalInvocation(
           providerResult,
           threadStartAttempted: observed?.threadStartAttempted === true,
           modelCallAttempted: observed?.modelCallAttempted === true,
+          ...(observed?.stopReason ? { stopReason: observed.stopReason } : {}),
         };
         spool.complete(result);
         return { ...result, operationalErrors };
@@ -702,6 +703,7 @@ async function executeProposalInvocation(
     actualProviderInvoked: leased.result.receipt.providerBoundary.actualProviderInvoked,
     threadStartAttempted: leased.result.threadStartAttempted,
     modelCallAttempted: leased.result.modelCallAttempted,
+    ...(leased.result.stopReason ? { stopReason: leased.result.stopReason } : {}),
     descendantTreeOwnershipValidated: leased.result.receipt.processBoundary.descendantTreeOwnershipValidated,
     operationalErrors: leased.result.operationalErrors,
     receipt: leased.result.receipt,

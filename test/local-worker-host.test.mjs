@@ -589,6 +589,12 @@ test("a finished worker's status shows both provider facts, and an older record 
     modelCallAttempted: true,
     text: "Not recorded: whether a Codex thread was requested. Generation was requested.",
   });
+  assert.equal(Object.hasOwn(older, "stopReason"), false);
+  // Why Lode stopped a run is shown from the same record.
+  const stopReason = { code: "CODEX_RPC_PROPOSAL_NOTIFICATION_UNEXAMINED", notification: "hook/started", text: "Synthetic reason" };
+  const stopped = { ...terminal, result: { ...terminal.result, stopReason } };
+  fs.writeFileSync(file, JSON.stringify({ ...stopped, terminalDigest: crypto.createHash("sha256").update(JSON.stringify(stopped)).digest("hex") }));
+  assert.deepEqual(f.jobs.readBoundedWorkerJob(input, { onProcess }).stopReason, stopReason);
   // Neither a damaged nor a missing record changes the job's own status.
   fs.writeFileSync(file, "{}");
   assert.equal(f.jobs.readBoundedWorkerJob(input, { onProcess }).status, "completed");

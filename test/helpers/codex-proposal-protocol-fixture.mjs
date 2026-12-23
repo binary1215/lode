@@ -2,7 +2,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import readline from "node:readline";
-import { buildCodexFreshProposalPolicyPlan } from "../../scripts/lib/runtime/runtime-codex-proposal-policy.mjs";
+import { buildCodexFreshProposalPolicyPlan, CODEX_PROPOSAL_NOTIFICATIONS } from "../../scripts/lib/runtime/runtime-codex-proposal-policy.mjs";
 const scenario = process.argv[2] || "normal";
 const policy = buildCodexFreshProposalPolicyPlan({ executablePath: fs.realpathSync(process.execPath), codexHome: process.env.CODEX_HOME, evidenceMode: "protocol-fixture" });
 // Present only when an effort was requested: the real startup arguments follow
@@ -39,6 +39,17 @@ function emitTurn(turn, eventThreadId = threadId, seed = false) {
   if (fault === "missing-result") turn.items = turn.items.filter(item => item.type !== "agentMessage");
   write({ method: "turn/started", params: { threadId: eventThreadId,
     turn: { id: turn.id, status: "inProgress", items: [], itemsView: "notLoaded" } } });
+  // Names no list holds, or that the old effect pattern missed, carrying only
+  // an allowed item type.
+  const unexamined = { "unexamined-in-turn": "fixture/unexamined", "unexamined-hook": "hook/started", "unexamined-process": "process/outputDelta" }[fault];
+  if (unexamined) write({ method: unexamined, params: { threadId: eventThreadId, turnId: turn.id, content: "private fixture content",
+    item: { type: "reasoning", id: "synthetic-allowed", summary: [], content: [] } } });
+  // Every accepted name that a turn does not send anyway, with a run's ids.
+  if (fault === "every-allowed") for (const method of CODEX_PROPOSAL_NOTIFICATIONS.keys()) {
+    if (!["turn/started", "turn/completed", "item/started", "item/completed"].includes(method))
+      write({ method, params: { threadId: eventThreadId, turnId: turn.id, ...(method.startsWith("item/") ? { itemId: "synthetic-reasoning", delta: "x" } : {}) } });
+  }
+  if (fault === "unowned-delta") write({ method: "item/agentMessage/delta", params: { itemId: "synthetic-reasoning", delta: "x" } });
   for (const item of turn.items) {
     if (fault === "summary-without-direct" && item.type === "agentMessage") continue;
     write({ method: "item/started", params: { threadId: eventThreadId, turnId: turn.id, item } });
@@ -166,6 +177,10 @@ lines.on("line", line => {
     if (started) { process.exitCode = 10; lines.close(); return; }
     started = true;
     if (scenario === "lost-start") { lines.close(); process.stdin.destroy(); return; }
+    if (scenario === "unexamined-early") write({ method: "fixture/unexamined", params: { content: "private fixture content" } });
+    // Notices that name no turn may come before one exists.
+    if (/^(prefix-)?every-allowed$/.test(scenario)) for (const method of CODEX_PROPOSAL_NOTIFICATIONS.keys())
+      if (!/^(turn|item)\//.test(method)) write({ method, params: {} });
     if (scenario === "early-notification") write({ method: "thread/started", params: { thread: { id: "unowned-notification-thread" } } });
     const params = frame.params;
     const thread = { id: threadId, sessionId: "synthetic-proposal-session", preview: "", cliVersion: "synthetic",

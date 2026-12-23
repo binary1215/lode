@@ -23,6 +23,56 @@ const json = (value) => JSON.stringify(value);
 const fail = (message) => {
   throw Object.assign(new Error(message), { code: "CODEX_FRESH_PROPOSAL_POLICY_CONFLICT" });
 };
+// The notifications a proposal run accepts, by exact name, with what Lode does
+// with each. The names come from the protocol definitions at the source commit
+// above; which of them the build sends on a Lode run was not traced, so a real
+// run may end at a name that is not here. A name joins only after its meaning
+// was read at the pinned commit, never from a newer build.
+// Common to all: a notification of this run's thread is kept in the run's
+// output and its thread id (and turn id, when it has one) must be this run's;
+// one without a thread id is not read. Every item/ name needs both ids. The
+// item-type rule applies in addition.
+const NOT_READ = "content not read";
+export const CODEX_PROPOSAL_NOTIFICATIONS = new Map([
+  ["thread/started", NOT_READ],
+  ["thread/status/changed", NOT_READ],
+  ["turn/started", "reads turn.id"],
+  ["turn/completed", "reads turn: id, status, error and items, checked against the completed items"],
+  ["item/started", "reads item.type"],
+  ["item/completed", "reads item: the only source of the result"],
+  ["item/agentMessage/delta", NOT_READ],
+  ["item/reasoning/summaryTextDelta", NOT_READ],
+  ["item/reasoning/summaryPartAdded", NOT_READ],
+  ["item/reasoning/textDelta", NOT_READ],
+  // Passive notices. turn/completed, not error, says how the turn ended.
+  ["error", NOT_READ],
+  ["warning", NOT_READ],
+  ["configWarning", NOT_READ],
+  ["deprecationNotice", NOT_READ],
+  ["thread/tokenUsage/updated", NOT_READ],
+  ["thread/name/updated", NOT_READ],
+  ["account/updated", NOT_READ],
+  ["account/rateLimits/updated", NOT_READ],
+  // model/rerouted is not here: the worker is authorized for one exact model
+  // and the thread request allows no fallback.
+  ["model/verification", NOT_READ],
+  ["model/safetyBuffering/updated", NOT_READ],
+  ["turn/moderationMetadata", NOT_READ],
+  ["windows/worldWritableWarning", NOT_READ],
+]);
+export const CODEX_PROPOSAL_NOTIFICATION_UNEXAMINED = "CODEX_RPC_PROPOSAL_NOTIFICATION_UNEXAMINED";
+// Names the notification, never its content. A name that is not a plain
+// protocol name is not repeated either.
+export function assertCodexProposalNotification(method) {
+  if (CODEX_PROPOSAL_NOTIFICATIONS.has(method)) return;
+  const notification = /^[A-Za-z0-9_./-]{1,128}$/u.test(method || "") ? method : "(name not shown)";
+  throw Object.assign(
+    new Error(
+      `Codex sent the notification ${notification}, which is not one Lode has examined and accepts in a proposal run, so Lode did not continue. This is a refusal to continue, not a failure of the task.`,
+    ),
+    { code: CODEX_PROPOSAL_NOTIFICATION_UNEXAMINED, notification },
+  );
+}
 // A policy made for a build Lode no longer pins: a sound record, unlike a
 // policy conflict, that needs a new preparation.
 export const CODEX_FRESH_PROPOSAL_PINNED_BUILD_CHANGED = "CODEX_FRESH_PROPOSAL_PINNED_BUILD_CHANGED";

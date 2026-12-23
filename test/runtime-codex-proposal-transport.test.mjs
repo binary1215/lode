@@ -376,6 +376,22 @@ for (const scenario of ["wrong-event-thread", "wrong-event-turn"])
     });
   });
 
+test("an unexamined notification before the turn ends the run before generation is requested", async (t) => {
+  const f = await fixture(t, "unexamined-early");
+  await f.run(async (context) => {
+    await f.launch(context);
+    await f.ready();
+    const code = "CODEX_RPC_PROPOSAL_NOTIFICATION_UNEXAMINED";
+    const response = await f.request("thread/start", f.startParams).catch((cause) => assert.equal(cause.code, code));
+    await assert.rejects(f.request("turn/start", f.turnParams(response?.thread.id ?? "none")));
+    await f.transport.close().catch(() => {});
+    const state = f.transport.inspect();
+    assert.equal(state.failureCode, code);
+    assert.equal(state.stopReason.notification, "fixture/unexamined");
+    assert.equal(state.modelCallAttempted, false);
+  });
+});
+
 test("fresh startup notification cannot authorize another thread", async (t) => {
   const f = await fixture(t, "early-notification");
   await f.run(async (context) => {

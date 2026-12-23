@@ -606,13 +606,15 @@ export async function startBoundedWorkerJob(
   return readBoundedWorkerJob({ root: projectRoot, authorizationId });
 }
 
-// The run's own output record holds what was asked of the provider; the P3
-// receipt has no field for it. A missing or damaged record never blocks status.
-function recordedProviderContact(operationalRoot, authorization) {
+// The run's own output record holds what was asked of the provider and why Lode
+// stopped it; the P3 receipt has no field for either. A missing or damaged
+// record never blocks status.
+function recordedCodexRun(operationalRoot, authorization) {
   try {
-    return codexProviderContact(readRuntimeOutputSpool({ operationalRoot, authorization }).terminal?.result);
+    const result = readRuntimeOutputSpool({ operationalRoot, authorization }).terminal?.result;
+    return { providerContact: codexProviderContact(result), ...(result?.stopReason ? { stopReason: result.stopReason } : {}) };
   } catch (error) {
-    return codexProviderContact(null, { unreadable: error.code !== "ENOENT" });
+    return { providerContact: codexProviderContact(null, { unreadable: error.code !== "ENOENT" }) };
   }
 }
 
@@ -747,9 +749,7 @@ export function readBoundedWorkerJob({ root = ".", authorizationId } = {}, { onP
     ...(claudeFailure || {}),
     ...(guidance ? { guidance } : {}),
     ...(workspacePatch ? { workspacePatch } : {}),
-    ...(proposalPolicy(binding.policy) && !claudeProposalPolicy(binding.policy)
-      ? { providerContact: recordedProviderContact(operationalRoot, authorization) }
-      : {}),
+    ...(proposalPolicy(binding.policy) && !claudeProposalPolicy(binding.policy) ? recordedCodexRun(operationalRoot, authorization) : {}),
     result: {
       receiptId: record.receipt.receiptId,
       draftId: record.draft.draftId,

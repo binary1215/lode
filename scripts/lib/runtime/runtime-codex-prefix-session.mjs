@@ -5,7 +5,7 @@ import {
   codexNativePrefixForkParams,
   CODEX_NATIVE_PREFIX_SEED_REPLY,
 } from "./runtime-codex-prefix-policy.mjs";
-import { codexFreshProposalTurnParams, assertCodexFreshProposalInstructionSources } from "./runtime-codex-proposal-policy.mjs";
+import { codexFreshProposalTurnParams, assertCodexFreshProposalInstructionSources, assertCodexProposalNotification } from "./runtime-codex-proposal-policy.mjs";
 import { assertCodexProposalCompletion } from "./runtime-codex-turn-evidence.mjs";
 import { assertCodexControlledLegacyPrefix } from "./runtime-codex-legacy-prefix.mjs";
 import { sha256Hex as digest } from "../core/digest.mjs";
@@ -156,6 +156,7 @@ export function createCodexNativePrefixSession({ policy, executionRoot, inputDig
       (frame.params?.item && !allowedItems.has(frame.params.item.type))
     )
       fail("CODEX_NATIVE_PREFIX_EFFECT_REJECTED");
+    assertCodexProposalNotification(frame.method);
     if (turnEvent || itemEvent) {
       if (
         !turnId ||
