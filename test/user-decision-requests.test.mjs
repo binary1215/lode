@@ -10,13 +10,14 @@ import { raiseUserDecisionRequest, readUserDecisionRequests, reviseUserDecisionR
 import {
   createUserDecisionRevision,
   readUserDecisionChain,
+  readUserDecisionStore,
   USER_DECISION_LIMITS as LIMITS,
   userDecisionFile,
   userDecisionLink,
 } from "../scripts/lib/storage/user-decision-record.mjs";
+import { CHAINS, chainProject } from "./helpers/user-decision-chains.mjs";
 import { exact, fixture, pluginRoot, snapshot } from "./helpers/session-work-linkage-fixture.mjs";
 
-const FIXTURES = JSON.parse(fs.readFileSync(path.join(pluginRoot, "test/fixtures/user-decision-states.json"), "utf8")).cases;
 const refused = (code, pattern) => (error) => {
   assert.equal(error.code, code, error.message);
   if (pattern) assert.match(error.message, pattern);
@@ -53,9 +54,9 @@ test("raise, presented and answered leave three files and change none written be
   const words = "\t A — not on Friday.\r\n cafe\u0301 \u{1F44D}  ",
     answered = p.revise(p.lead, presented.request, "answered", { userWords: words, recorderNote: "They mean option A" }),
     third = bytesIn(p.folder(raised.request));
-  assert.deepEqual(Object.keys(third), ["request.json", "revision-0001.json", "revision-0002.json"]);
+  assert.deepEqual(Object.keys(third).sort(), ["request.json", `${presented.recordId}.json`, `${answered.recordId}.json`].sort());
   for (const name of Object.keys(second)) assert.equal(third[name], second[name]);
-  assert.equal(JSON.parse(third["revision-0002.json"]).content.userWords, words);
+  assert.equal(JSON.parse(third[`${answered.recordId}.json`]).content.userWords, words);
   const { request } = answered;
   assert.deepEqual([request.state, request.closed, request.answer.by, request.answer.userWords], ["answered", true, "user", words]);
   assert.equal(request.chainEnd, answered.recordId);
@@ -65,19 +66,51 @@ test("raise, presented and answered leave three files and change none written be
   assert.equal(p.list({ includeClosed: true }).requests.length, 1);
 });
 
-test("the shared chains give the states written beside them", (t) => {
-  const p = project(t);
-  for (const { name, decisionClass, steps, state, closed, waitingWork } of FIXTURES) {
-    let { request } = p.raise({ question: name, to: p.lead, waitingWork: [{ todoId: "todo-first" }], ...(decisionClass ? { decisionClass } : {}) });
-    for (const { kind, by, ...input } of steps) request = p.revise(by === "raiser" ? p.member : p.lead, request, kind, input).request;
-    assert.deepEqual([request.state, request.closed], [state, closed], name);
-    assert.deepEqual(
-      p.one(request.requestId).waitingWork.map((item) => item.todoId),
-      waitingWork ?? ["todo-first"],
-      name,
-    );
-  }
-});
+for (const item of CHAINS)
+  test(`shared case, read by the reader and from the store alone: ${item.name}`, (t) => {
+    const p = chainProject(t, item),
+      read = readUserDecisionRequests({ root: p.root, includeClosed: true, limit: null }),
+      store = readUserDecisionStore({ root: p.root, directory: ".lode", projectId: p.owner.project.projectId }),
+      entries = [...read.requests, ...read.unreadable],
+      stored = [...store.requests, ...store.unreadable];
+    assert.equal(entries.length, Object.keys(item.expected).length);
+    for (const [name, { state, closed, waitingWork, mayBeOlder, ends, replacedBy = [] }] of Object.entries(item.expected)) {
+      const requestId = p.ids.get(name),
+        entry = entries.find((one) => one.requestId === requestId),
+        fromStore = stored.find((one) => one.requestId === requestId);
+      for (const one of [entry, fromStore]) {
+        assert.equal(one.state, state, name);
+        if (one.request) assert.equal(one.closed, closed, name);
+        assert.deepEqual(
+          one.replacedBy.map((later) => later.requestId),
+          replacedBy.map((later) => p.ids.get(later)),
+        );
+      }
+      assert.deepEqual(entry.ends?.map((end) => end.kind).sort(), ends && [...ends].sort());
+      assert.deepEqual(fromStore.ends?.map((end) => end.content.kind).sort(), ends && [...ends].sort());
+      if (waitingWork) {
+        const seen = entry.waitingWork.map((todo) => [todo.todoId, todo.status === "found" ? todo.todoStatus : todo.status]);
+        assert.deepEqual(
+          seen,
+          Object.entries(waitingWork).map(([todo, status]) => [p.todoId(todo), status]),
+        );
+      }
+      if (mayBeOlder)
+        assert.deepEqual(
+          entry.waitingWork
+            .filter((todo) => todo.mayBeOlder)
+            .map((todo) => todo.todoId)
+            .sort(),
+          mayBeOlder.map(p.todoId),
+        );
+    }
+    const states = Object.values(item.expected);
+    assert.equal(read.counts.open, states.filter((one) => one.closed === false).length);
+    assert.equal(read.counts.unreadable, states.filter((one) => one.state === "unreadable").length);
+    // The record index changes nothing in the answer.
+    fs.rmSync(path.join(p.root, ".lode/graph-discovery"), { recursive: true, force: true });
+    assert.deepEqual(readUserDecisionRequests({ root: p.root, includeClosed: true, limit: null }).requests, read.requests);
+  });
 
 test("what waits is read from the to-dos, without any write to the request", (t) => {
   const p = project(t),
@@ -97,15 +130,19 @@ test("what waits is read from the to-dos, without any write to the request", (t)
   const { reason: _, nextAction: __, ...rest } = todo;
   const done = p.save({ todos: [{ ...rest, status: "completed", prior: exact(saved) }] });
   assert.deepEqual(seen()[0], ["found", "Build the thing", "completed", false]);
-  // Without its index the answer is the same.
-  fs.rmSync(path.join(p.root, ".lode/graph-discovery"), { recursive: true });
-  assert.deepEqual(seen()[0], ["found", "Build the thing", "completed", false]);
   assert.deepEqual(snapshot(p.folder(request)), before);
   assert.deepEqual(p.list({ readTodos: false }).requests[0].waitingWork[0], { todoId: "todo-build", sessionId: p.member });
   const gone = p.raise({ question: "Elsewhere?", waitingWork: [{ todoId: "todo-x", sessionId: "session-12345678-1234-1234-1234-123456789abc" }] });
   assert.equal(gone.request.waitingWork[0].status, "not-found");
   fs.appendFileSync(done.file, "x");
-  assert.equal(p.one(request.requestId).waitingWork[0].status, "unreadable");
+  assert.deepEqual(seen()[0], ["found", "Build the thing", "waiting", true]);
+  assert.equal(p.one(request.requestId).waitingWork[0].mayBeOlder, true);
+  // To-dos are read only for the requests a reader asks them for.
+  const some = p.list({ readTodos: (item) => item.requestId === request.requestId }).requests;
+  assert.deepEqual(
+    some.map((item) => Object.hasOwn(item.waitingWork[0], "status")),
+    some.map((item) => item.requestId === request.requestId),
+  );
 });
 
 test("each kind of record is accepted only from the Sessions it belongs to", (t) => {
@@ -145,7 +182,55 @@ test("each kind of record is accepted only from the Sessions it belongs to", (t)
   assert.match(closed.answer.label, /not the user/);
   who("USER_DECISION_CLOSED", () => p.revise(p.member, closed, "withdrawn", reason));
   who("USER_DECISION_SUPERSEDES_OPEN", () => p.raise({ question: "Again?", supersedes: own.requestId }));
-  assert.equal(p.raise({ question: "Again?", supersedes: closed.requestId }).request.state, "open");
+  const next = p.raise({ question: "Again?", supersedes: closed.requestId }).request;
+  assert.equal(next.state, "open");
+  assert.throws(() => p.raise({ question: "And again?", supersedes: closed.requestId }), refused("USER_DECISION_ALREADY_REPLACED", new RegExp(next.requestId)));
+  // No refusal of a recorder names a Session.
+  assert.throws(
+    () => p.revise(p.other, p.one(own.requestId), "answered", words),
+    (error) => /raising or the coordinating Session/.test(error.message) && !/session-[0-9a-f]/.test(error.message),
+  );
+});
+
+test("a question asked again after it was settled is refused, not answered with the old words", (t) => {
+  const p = project(t),
+    input = { question: "Deploy to production?", to: p.lead },
+    { request } = p.raise(input);
+  const presented = p.revise(p.lead, request, "presented").request;
+  assert.equal(p.raise(input).status, "user_decision_reused");
+  p.revise(p.lead, presented, "answered", { userWords: "Yes, this once." });
+  const before = snapshot(path.join(p.root, ".lode/user-decisions"));
+  assert.throws(
+    () => p.raise(input),
+    (error) =>
+      refused("USER_DECISION_ASKED_BEFORE", new RegExp(`earlier occasion, ${request.requestId}, has the state "answered"`))(error) &&
+      !error.message.includes("this once"),
+  );
+  assert.deepEqual(snapshot(path.join(p.root, ".lode/user-decisions")), before);
+  const next = p.raise({ ...input, supersedes: request.requestId }).request;
+  assert.equal(next.answer, null);
+  assert.throws(() => p.raise(input), refused("USER_DECISION_ASKED_BEFORE", new RegExp(`replaced by ${next.requestId}`)));
+  const replaced = p.one(request.requestId);
+  assert.deepEqual([replaced.state, replaced.recordedState, replaced.answer.userWords], ["replaced", "answered", "Yes, this once."]);
+  assert.deepEqual(
+    p.list().requests.map((item) => item.requestId),
+    [next.requestId],
+  );
+});
+
+test("a conflict takes no further record, and a repeat of a stored one still finds it", (t) => {
+  const p = chainProject(
+      t,
+      CHAINS.find((item) => item.name.startsWith("two copies merged: presented")),
+    ),
+    { root } = p,
+    requestId = p.ids.get("q"),
+    [item] = readUserDecisionRequests({ root, requestId }).requests;
+  assert.equal(item.chainEnd, null);
+  assert.equal(item.ends.find((end) => end.kind === "answered").userWords, "A");
+  const revise = (kind, input, follows) => withSessionRoute(root, p.raiser, () => reviseUserDecisionRequest({ root, requestId, follows, kind, input }));
+  for (const end of item.ends) assert.throws(() => revise("withdrawn", { reason: "x" }, end.recordId), refused("USER_DECISION_CONFLICT"));
+  assert.equal(revise("answered", { userWords: "A" }, requestId).persisted, false);
 });
 
 test("a repeated call finds its record, and an outdated one is told to read again", (t) => {
@@ -173,35 +258,35 @@ test("a record keeps how the call came to its Session", (t) => {
   assert.equal(through("Named beside a selection", { context, sessionId: p.other }), "explicit");
   assert.equal(through("Nothing", {}), "project-default");
   assert.equal(through("Unbound caller", { context: createSessionCallContext() }), "project-default");
+  // An inner route to the same Session keeps what the call did; one to another Session names it.
+  const inner = (question, sessionId) =>
+    withSessionCallContext({ root, context }, () => withSessionRoute(root, sessionId, () => raiseUserDecisionRequest({ root, input: { question } }))).request
+      .raisedThrough;
+  assert.equal(inner("Same Session inside", p.other), "verified-host-selection");
+  assert.equal(inner("Another Session inside", p.member), "explicit");
   const { request } = p.raise({ question: "Who?" }),
     { answer } = p.revise(p.member, request, "answered", { userWords: "me" }).request;
   assert.deepEqual([answer.recordedBy, answer.recordedThrough], [p.member, "explicit"]);
 });
 
-test("a well-formed record that breaks a rule makes its request unreadable", (t) => {
-  const p = project(t);
-  const forge = (request, sessionId, content) => {
-    const { bytes } = createUserDecisionRevision({
-      request: request.request,
-      follows: userDecisionLink(request.revisions.at(-1) ?? request.request),
-      sessionId,
-      sessionRoute: "explicit",
-      content,
-      recordedAt: new Date().toISOString(),
-    });
-    fs.writeFileSync(path.join(p.root, userDecisionFile(".lode", request.requestId, request.revisions.length + 1)), bytes);
-    return readUserDecisionChain({ root: p.root, directory: ".lode", projectId: request.request.projectId, requestId: request.requestId });
-  };
-  const guarded = p.raise({ question: "Guarded?", to: p.lead, decisionClass: "protected" }).request,
-    closed = p.revise(p.member, p.raise({ question: "Closed?" }).request, "withdrawn", { reason: "x" }).request,
-    fine = p.raise({ question: "Fine?" }).request;
-  assert.equal(forge(guarded, p.lead, { kind: "answered", userWords: "relayed" }).reasonCode, "USER_DECISION_RULE_BROKEN");
-  assert.equal(forge(closed, p.member, { kind: "presented" }).reasonCode, "USER_DECISION_RULE_BROKEN");
-  assert.equal(forge(fine, p.member, { kind: "presented" }).status, "readable");
-  assert.deepEqual(
-    p.list({ includeClosed: true }).requests.map((entry) => entry.requestId),
-    [fine.requestId],
-  );
+test("an answer stays readable whatever route it was recorded through", (t) => {
+  const p = project(t),
+    { request } = p.raise({ question: "Guarded?", decisionClass: "protected" }).request,
+    { requestId, projectId } = request;
+  for (const sessionRoute of ["verified-host-selection", "explicit", "project-default"]) {
+    const { bytes, id } = createUserDecisionRevision({
+        request,
+        follows: userDecisionLink(request),
+        sessionId: p.member,
+        sessionRoute,
+        content: { kind: "answered", userWords: "yes" },
+        recordedAt: new Date().toISOString(),
+      }),
+      file = path.join(p.root, userDecisionFile(".lode", requestId, id));
+    fs.writeFileSync(file, bytes);
+    assert.equal(readUserDecisionChain({ root: p.root, directory: ".lode", projectId, requestId }).state, "answered");
+    assert.equal(p.one(requestId).answer.recordedThrough, sessionRoute);
+  }
 });
 
 test("two processes adding to one request at once: one is accepted, one reads again", async (t) => {
@@ -235,19 +320,28 @@ test("a damaged request is named and the others are still listed", (t) => {
   const p = project(t),
     good = p.raise({ question: "Good?" }).request,
     make = (question) => p.revise(p.member, p.raise({ question }).request, "presented").request;
-  const damage = {
-    USER_DECISION_RECORD_INVALID: (folder) => fs.writeFileSync(path.join(folder, "request.json"), "{"),
-    USER_DECISION_FOREIGN_FILE: (folder) => fs.writeFileSync(path.join(folder, "revision-0001 (1).json"), "{}"),
-    USER_DECISION_CHAIN_BROKEN: (folder) => fs.renameSync(path.join(folder, "revision-0001.json"), path.join(folder, "revision-0002.json")),
-  };
-  const made = Object.entries(damage).map(([code, harm]) => {
-    const request = make(code);
-    harm(p.folder(request));
-    return [code, request.requestId];
+  const newer = (file) => fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file)), schemaVersion: 2 }));
+  // [reason code, the file the reader names, what happens to the folder]
+  const damage = [
+    ["USER_DECISION_RECORD_INVALID", "request", (folder) => fs.writeFileSync(path.join(folder, "request.json"), "{")],
+    ["USER_DECISION_FOREIGN_FILE", "notes (1).json", (folder) => fs.writeFileSync(path.join(folder, "notes (1).json"), "{}")],
+    ["USER_DECISION_CHAIN_BROKEN", null, (folder) => fs.rmSync(path.join(folder, "request.json"))],
+    ["USER_DECISION_NEWER_VERSION", "request", (folder) => newer(path.join(folder, "request.json"))],
+    ["USER_DECISION_NEWER_VERSION", "revision", (folder, revision) => newer(path.join(folder, revision))],
+    [
+      "USER_DECISION_RECORD_INVALID",
+      "revision",
+      (folder, revision) => fs.writeFileSync(path.join(folder, revision), fs.readFileSync(path.join(folder, revision), "utf8").replace(p.member, p.other)),
+    ],
+  ];
+  const expected = damage.map(([code, file, harm], index) => {
+    const request = make(`Damaged ${index}`),
+      revision = `${request.chainEnd}.json`,
+      folder = `.lode/user-decisions/${request.requestId}`;
+    harm(p.folder(request), revision);
+    return [request.requestId, code, file && `${folder}/${{ request: "request.json", revision }[file] ?? file}`];
   });
-  const edited = make("edited"),
-    file = path.join(p.folder(edited), "revision-0001.json");
-  fs.writeFileSync(file, fs.readFileSync(file, "utf8").replace(p.member, p.other));
+  const edited = { requestId: expected.at(-1)[0], chainEnd: "x" };
   fs.writeFileSync(path.join(p.root, ".lode/user-decisions/notes.txt"), "mine");
   fs.writeFileSync(path.join(p.folder(good), ".DS_Store"), "system");
   fs.mkdirSync(path.join(p.root, ".lode/user-decisions", `user-decision-${"0".repeat(24)}`));
@@ -256,16 +350,22 @@ test("a damaged request is named and the others are still listed", (t) => {
     listed.requests.map((entry) => entry.requestId),
     [good.requestId],
   );
-  const codes = Object.fromEntries(listed.unreadable.map((entry) => [entry.requestId ?? entry.path, entry.reasonCode]));
-  assert.deepEqual(codes, {
-    ...Object.fromEntries(made.map(([code, id]) => [id, code])),
-    [edited.requestId]: "USER_DECISION_RECORD_INVALID",
-    ".lode/user-decisions/notes.txt": "USER_DECISION_FOREIGN_FILE",
-  });
+  assert.deepEqual(listed.unreadable.map((entry) => [entry.requestId, entry.reasonCode, entry.file]).sort(), expected.sort());
+  // A file that is no request is named apart and is not counted as one.
+  assert.deepEqual(
+    listed.strayFiles.map((entry) => [entry.path, entry.reasonCode]),
+    [[".lode/user-decisions/notes.txt", "USER_DECISION_FOREIGN_FILE"]],
+  );
+  assert.deepEqual([listed.counts, listed.folderProblem], [{ stored: 7, open: 1, unreadable: 6, matching: 1 }, null]);
   const before = snapshot(path.join(p.root, ".lode/user-decisions"));
   assert.throws(() => p.revise(p.member, edited, "withdrawn", { reason: "x" }), refused("USER_DECISION_UNREADABLE"));
-  assert.throws(() => p.raise({ question: "edited" }), refused("USER_DECISION_UNREADABLE"));
+  assert.throws(() => p.raise({ question: "Damaged 5" }), refused("USER_DECISION_ASKED_BEFORE", /cannot be read/));
   assert.deepEqual(snapshot(path.join(p.root, ".lode/user-decisions")), before);
+  // The whole folder unreadable is one problem of its own.
+  fs.rmSync(path.join(p.root, ".lode/user-decisions"), { recursive: true });
+  fs.writeFileSync(path.join(p.root, ".lode/user-decisions"), "x");
+  const none = p.list();
+  assert.deepEqual([none.requests, none.unreadable, none.strayFiles, none.folderProblem.path], [[], [], [], ".lode/user-decisions"]);
 });
 
 test("the list is filtered and paged, oldest first", (t) => {
@@ -290,7 +390,7 @@ test("the list is filtered and paged, oldest first", (t) => {
   const times = pages.map((entry) => entry.recordedAt);
   assert.deepEqual(times, times.toSorted());
   assert.equal(new Set(pages.map((entry) => entry.requestId)).size, 5);
-  assert.deepEqual(p.list({ limit: 1 }).counts, { stored: 5, open: 4, matching: 4 });
+  assert.deepEqual(p.list({ limit: 1 }).counts, { stored: 5, open: 4, unreadable: 0, matching: 4 });
 });
 
 test("bounds and shapes are refused by name, and nothing is shortened or written", (t) => {
