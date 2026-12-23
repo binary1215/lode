@@ -188,6 +188,34 @@ test("an existing Project gets what is missing and never a fork or a replaced re
   assert.equal(fs.readFileSync(edited, "utf8"), "annotated");
 });
 
+test("a request travels with the ones that replaced it, whoever raised them", (t) => {
+  const p = project(t),
+    first = p.revise(p.raise("When do we release?"), "answered", { userWords: "Yes, Friday." }),
+    second = p.revise(p.raise("Still Friday?", { by: p.lead, supersedes: first.requestId }), "answered", { userWords: "No, Monday." }, { by: p.lead }),
+    third = p.raise("Monday morning?", { by: p.other, supersedes: second.requestId }),
+    foreign = p.raise("Unrelated", { by: p.other }),
+    all = [first, second, third].map((request) => request.requestId).sort();
+  let scope;
+  const { bundleRoot, userDecisions } = p.bundle({ onExportScope: (notice) => void (scope = notice) });
+  assert.deepEqual(scope.userDecisionsIncluded.requestIds, all);
+  assert.match(scope.userDecisionsIncluded.notice, /another Session and hold the user's later words/);
+  assert.match(userDecisions.replacements, /another Session wrote and the user's later words/);
+  assert.equal(userDecisions.notCarriedOfOtherSessions, 1);
+  const states = (list) => Object.fromEntries(list.map((request) => [request.requestId, request.state])),
+    expected = { [first.requestId]: "replaced", [second.requestId]: "replaced", [third.requestId]: "open" };
+  assert.deepEqual(states(userDecisions.carried), expected);
+  assert.deepEqual(states(projectBundleSummary(inspectProjectBundle({ bundleRoot })).userDecisions.requests), expected);
+  const target = p.folder();
+  assert.deepEqual(p.load(bundleRoot, target).userDecisions.written, all);
+  assert.deepEqual(states(readUserDecisionRequests({ root: target, includeClosed: true }).requests), expected);
+  assert(!fs.existsSync(path.join(target, STORE, foreign.requestId)));
+  // Without the request that links them, the last one does not belong to the Session.
+  const broken = p.folder();
+  fs.cpSync(bundleRoot, broken, { recursive: true });
+  forge(broken, ({ userDecisions: entry }) => void (entry.files = entry.files.filter((file) => !file.path.includes(second.requestId))));
+  assert.throws(() => p.load(broken, p.folder()), /does not concern its Session/);
+});
+
 test("an import that stops between two requests is finished by the next one", (t) => {
   const p = project(t),
     requests = ["One", "Two", "Three"].map((question) => p.revise(p.raise(question), "presented")),
