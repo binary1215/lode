@@ -45,12 +45,11 @@ export const explorerStatus = (() => {
     };
   }
 
-  // Requests the graph could not read, by the id it reports. The whole folder
-  // left out counts as one without an id.
-  const damagedDecisions = (snapshot) =>
-    new Set(
-      (snapshot?.graph?.integrity?.excluded || []).filter((item) => item.layer === "userDecisions" && (item.requestId || !item.path)).map((item) => item.requestId || ""),
-    );
+  // Requests the graph could not read, by the id it reports. A stray file in
+  // the folder is no request and is not counted; the folder itself is told apart.
+  const excludedOf = (snapshot) => snapshot?.graph?.integrity?.excluded || [];
+  const damagedDecisions = (snapshot) => new Set(excludedOf(snapshot).filter((item) => item.layer === "userDecisions" && item.requestId).map((item) => item.requestId));
+  const folderUnread = (snapshot) => excludedOf(snapshot).some((item) => (item.path ? /(?:^|\/)user-decisions$/.test(item.path) : item.layer === "userDecisions"));
 
   // The records of one request as one chain, two ends, or a problem:
   // { chain }: each record follows the one before it.
@@ -237,21 +236,21 @@ export const explorerStatus = (() => {
     // A to-do's current revision, by the rule the saved records' own reader
     // uses: the one no later revision of the same Session follows. Two such
     // revisions are a conflict, not a choice by time. While a work record of the
-    // Session cannot be read, what the readable ones show may be older (older),
+    // Session cannot be read, what the readable ones show may be older,
     // and a to-do none of them shows is "unreadable", never "not found". The same
     // goes for a to-do missing from a body that is only partly in the copy.
-    const excluded = (snapshot?.graph?.integrity?.excluded || []).map((item) => item.path || "").filter((path) => path.includes("/work-evidence/"));
+    const excluded = excludedOf(snapshot).map((item) => item.path || "").filter((path) => path.includes("/work-evidence/"));
     const unread = (sessionId) => excluded.some((path) => !path.includes("/by-id/") || path.includes(`/by-id/${sessionId}/`));
     const currentTodo = (sessionId, todoId) => {
       const own = [...records.values()].filter((record) => record.sessionId === sessionId);
       const last = own.flatMap((record) =>
         record.todos.filter((todo) => todo.todoId === todoId && !successors.has(`${record.id}#todo/${todoId}`)).map((todo) => ({ record, todo })),
       );
-      const older = unread(sessionId);
-      if (last.length === 1) return { sessionId, todoId, status: last[0].todo.status, task: last[0].todo.task, recordId: last[0].record.id, older };
-      if (last.length > 1) return { sessionId, todoId, status: "conflict", task: last[0].todo.task, recordId: null, older };
-      const unknown = older || own.some((record) => record.partial || !record.bodyIncluded);
-      return { sessionId, todoId, status: unknown ? "unreadable" : "not-found", task: null, recordId: null, older: false };
+      const mayBeOlder = unread(sessionId);
+      if (last.length === 1) return { sessionId, todoId, status: last[0].todo.status, task: last[0].todo.task, recordId: last[0].record.id, mayBeOlder };
+      if (last.length > 1) return { sessionId, todoId, status: "conflict", task: last[0].todo.task, recordId: null, mayBeOlder };
+      const unknown = mayBeOlder || own.some((record) => record.partial || !record.bodyIncluded);
+      return { sessionId, todoId, status: unknown ? "unreadable" : "not-found", task: null, recordId: null, mayBeOlder: false };
     };
     // The first later revision that ends the item: completed (finished) or
     // cancelled, directly or through later open revisions.
@@ -319,7 +318,7 @@ export const explorerStatus = (() => {
       sessions: ordered,
       records,
       items,
-      decisions: decisionRequests(nodes, snapshot?.generatedAt, damagedDecisions(snapshot), currentTodo),
+      decisions: { ...decisionRequests(nodes, snapshot?.generatedAt, damagedDecisions(snapshot), currentTodo), folderUnread: folderUnread(snapshot) },
       counts: {
         sessions: ordered.length,
         records: records.size,

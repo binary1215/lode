@@ -231,6 +231,21 @@ test("the last waiting-work list counts, two latest to-do versions are a conflic
   assert.equal(partial.decisions.open[0].waitingWork[0].status, "unreadable");
 });
 
+test("a folder that cannot be read is said; a stray file in it is not a request and shows nothing", () => {
+  const withExcluded = (excluded) => {
+    const snap = snapshotOf([]);
+    snap.graph.integrity = { excluded };
+    return visibleText(explorerDom(snap).ids.get("view-status"));
+  };
+  const folder = { path: ".lode/user-decisions", reasonCode: "PROJECT_GRAPH_PATH_INVALID" };
+  assert.match(withExcluded([folder]), /Waiting for the user's decision.*The folder that holds the decision requests could not be read\./);
+  assert.match(withExcluded([{ layer: "userDecisions", reasonCode: "X" }]), /could not be read/);
+  assert.doesNotMatch(
+    withExcluded([{ layer: "userDecisions", path: ".lode/user-decisions/notes.txt", reasonCode: "USER_DECISION_FOREIGN_FILE" }]),
+    /Waiting for the user's decision/,
+  );
+});
+
 test("beside a work record that cannot be read, a to-do keeps its state as possibly older and a missing one is unreadable", () => {
   const snap = snapshotOf([
     work("w1", "2026-12-20T08:00:00.000Z", [todo("t-a", "waiting", "Name the file")]),
@@ -240,7 +255,7 @@ test("beside a work record that cannot be read, a to-do keeps its state as possi
     excluded: [{ path: `.lode/sessions/by-id/${RAISER}/work-evidence/work-evidence-1.json`, reasonCode: "INVALID_SESSION_WORK_EVIDENCE" }],
   };
   assert.deepEqual(
-    explorerStatus.model(snap).decisions.open[0].waitingWork.map((item) => [item.todoId, item.status, item.older]),
+    explorerStatus.model(snap).decisions.open[0].waitingWork.map((item) => [item.todoId, item.status, item.mayBeOlder]),
     [
       ["t-a", "waiting", true],
       ["t-gone", "unreadable", false],
@@ -383,7 +398,7 @@ test("requests change no count and no pending item; without requests nothing of 
     without = explorerStatus.model(snapshotOf(plain));
   assert.deepEqual(withRequests.counts, without.counts);
   assert.deepEqual(withRequests.items, without.items);
-  assert.deepEqual(without.decisions, { open: [], closed: [], unreadable: [] });
+  assert.deepEqual(without.decisions, { open: [], closed: [], unreadable: [], folderUnread: false });
   for (const lang of ["en", "ko"]) {
     const text = explorerDom(snapshotOf(plain, lang)).ids.get("view-status").textContent;
     for (const key of ["decisionsTitle", "decisionsAsOf", "decisionsNote"]) assert(!text.includes(explorerText[lang][key]), key);

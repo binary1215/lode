@@ -204,7 +204,7 @@
     root.append(directionBlock());
     root.append(countsBlock());
     // Only in a copy that holds a request; without one the view is as it was.
-    if (status.decisions.open.length || status.decisions.unreadable.length) root.append(openDecisionsBlock());
+    if (status.decisions.open.length || status.decisions.unreadable.length || status.decisions.folderUnread) root.append(openDecisionsBlock());
     if (status.decisions.closed.length) root.append(closedDecisionsBlock());
     if (!status.records.size) root.append(block(t("noRecords"), el("p", { text: t("noRecordsBody") })));
     else {
@@ -343,7 +343,7 @@
     const row = el("div", { className: "item" }, badge(t(`todo_${item.status.replaceAll("-", "_")}`), known && !["completed", "cancelled"].includes(item.status) ? "pending" : "neutral"));
     row.append(known ? authored(item.task, "item-text") : el("code", { text: item.todoId }));
     if (item.recordId) row.append(button(t("showRecord"), () => openRecord(item.recordId)));
-    return item.older ? el("div", {}, row, el("div", { className: "hint", text: t("todoOlder") })) : row;
+    return item.mayBeOlder ? el("div", {}, row, el("div", { className: "hint", text: t("todoOlder") })) : row;
   }
 
   // One closing record, or one end of a conflict: what it says, then who
@@ -399,13 +399,14 @@
   }
 
   function openDecisionsBlock() {
-    const { open, unreadable } = status.decisions;
+    const { open, unreadable, folderUnread } = status.decisions;
     return el(
       "section",
       { className: "card" },
       el("div", { className: "card-head" }, el("h2", { text: t("decisionsTitle") }), el("span", { className: "hint", text: t("decisionsAsOf") })),
       open.length ? list(open, openDecision, "item-list") : null,
       unreadable.length ? el("p", { text: t("decisionsUnreadable", unreadable.length) }) : null,
+      folderUnread ? el("p", { text: t("decisionsFolderUnread") }) : null,
       el("p", { className: "hint", text: t("decisionsNote") }),
     );
   }
