@@ -47,10 +47,12 @@ conversation that applies it.
 | `answered` | Your answer is recorded, in your words. |
 | `coordinator-answered` | The coordinating conversation decided it itself and gave its reason. This is not your decision, and every view says so. |
 | `withdrawn` | The question no longer needs an answer. The reason is recorded. |
+| `replaced` | A later request names this one. The view leads to that question and keeps what was recorded here. |
+| `conflict` | Two copies of the Project recorded different things. Both are shown and neither counts. |
 
-The last three close the request, and nothing more is added to it. They can follow
-`open` directly: you may answer before anyone noted that the question was put to
-you.
+An answer, a decision of the coordinating conversation and a withdrawal close the
+request, and nothing more is added to it. They can follow `open` directly: you may
+answer before anyone noted that the question was put to you.
 
 **Asking again.** If you change your mind, or the same question comes up on a new
 occasion, that is a new request which names the earlier one. The earlier one is
@@ -143,7 +145,8 @@ standard input, so a file is the exact way there. `lode-agent help-all` lists th
 other commands and their options.
 
 A conversation uses `lode_user_decision_update` for the same steps. A subagent can
-read the requests but not change them.
+read the requests but not change them, unless you switched that protection off with
+`LODE_SUBAGENT_WRITE_GUARD=off` ([Runtime adapters](runtime-adapters.md)).
 
 ## Files
 

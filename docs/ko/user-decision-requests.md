@@ -46,8 +46,10 @@ ReviewDecision, Conformance Finding 처분처럼 Lode가 사용자의 현재 답
 | `answered` | 사용자의 답이 사용자가 한 말로 기록되었습니다. |
 | `coordinator-answered` | 조율 대화가 스스로 정하고 이유를 적었습니다. 사용자의 결정이 아니며, 모든 화면이 그렇게 밝힙니다. |
 | `withdrawn` | 더는 답이 필요 없습니다. 이유가 기록되어 있습니다. |
+| `replaced` | 뒤에 나온 요청이 이 요청을 가리킵니다. 화면은 그 질문으로 이어 주고, 여기에 기록된 내용도 남겨 둡니다. |
+| `conflict` | Project의 두 사본이 서로 다르게 기록했습니다. 둘 다 보여 주며 어느 쪽도 인정하지 않습니다. |
 
-뒤의 세 상태가 되면 요청이 닫히고 더는 아무것도 덧붙지 않습니다. `open`에서 바로 이
+사용자의 답, 조율 대화의 결정, 철회가 기록되면 요청이 닫히고 더는 아무것도 덧붙지 않습니다. `open`에서 바로 이
 상태가 될 수도 있습니다. 질문을 꺼냈다고 적기 전에 사용자가 답할 수 있기 때문입니다.
 
 **다시 묻기.** 사용자의 생각이 바뀌거나 같은 질문이 새로 생기면, 앞의 요청을 가리키는 새
@@ -134,7 +136,8 @@ lode-agent decision answered <project> --request <id> --follows <id> --user-word
 `lode-agent help-all`에 나옵니다.
 
 대화는 같은 일을 `lode_user_decision_update`로 합니다. 하위 에이전트는 요청을 읽을 수
-있지만 바꿀 수 없습니다.
+있지만 바꿀 수 없습니다. 다만 `LODE_SUBAGENT_WRITE_GUARD=off`로 이 보호를 껐다면
+바꿀 수 있습니다([런타임 어댑터](runtime-adapters.md)).
 
 ## 파일
 

@@ -182,8 +182,14 @@ test("an argument of another action is refused by name and nothing is written", 
     [{ action: "raise", ...named, question: "Again?" }, /Not accepted: request_id, follows/],
   ])
     assert.match(await p.refused(UPDATE, args, "USER_DECISION_ACTION_INVALID"), pattern);
-  await p.refused(UPDATE, { action: "answered", ...named, user_words: " \r\n" }, "USER_DECISION_INPUT_INVALID");
-  await p.refused(UPDATE, { action: "answered", ...named, user_words: "half \ud83d" }, "USER_DECISION_INPUT_INVALID");
+  assert.equal(
+    await p.refused(UPDATE, { action: "answered", ...named, user_words: " \r\n" }, "USER_DECISION_INPUT_INVALID"),
+    "user_words must be text that is not blank. Nothing was recorded.",
+  );
+  assert.match(
+    await p.refused(UPDATE, { action: "answered", ...named, user_words: "half \ud83d" }, "USER_DECISION_INPUT_INVALID"),
+    /^user_words holds half of a character pair[^.]*\. Nothing was recorded\.$/,
+  );
   await p.refused(LIST, { request_id: `user-decision-${"0".repeat(24)}` }, "USER_DECISION_NOT_FOUND");
   assert.deepEqual(snapshot(p.root), before);
 });
@@ -300,6 +306,11 @@ test("the CLI refuses words it cannot keep, missing options and an unfinished co
   const file = path.join(p.base, "words.txt");
   fs.writeFileSync(file, Buffer.from("\uFEFFJa, gerne", "utf16le"));
   await assert.rejects(runCommand(["decision", "answered", p.root, ...named, "--user-words-file", file]), { code: "USER_DECISION_WORDS_NOT_UTF8" });
+  fs.writeFileSync(file, " \n");
+  await assert.rejects(runCommand(["decision", "answered", p.root, ...named, "--user-words-file", file]), {
+    code: "USER_DECISION_INPUT_INVALID",
+    message: "--user-words-file must be text that is not blank. Nothing was recorded.",
+  });
   await assert.rejects(runCommand(["decision", "answered", p.root, ...named]), { code: "USER_DECISION_ACTION_INVALID", message: /Missing: --user-words-file/ });
   await assert.rejects(runCommand(["decision", "presented", p.root, ...named, "--reason", "x"]), { code: "USER_DECISION_ACTION_INVALID" });
   await assert.rejects(runCommand(["decision", "answered", p.root, "--words", "Yes"]), { code: "CLI_UNKNOWN_OPTION" });

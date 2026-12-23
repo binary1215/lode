@@ -159,6 +159,19 @@ export function listUserDecisions({ root, request_id = null, closed = false, to 
   };
 }
 
+// The record names its stored fields; the caller gave them under other names.
+function named(names, record) {
+  try {
+    return record();
+  } catch (error) {
+    if (["USER_DECISION_INPUT_INVALID", "USER_DECISION_TOO_LARGE"].includes(error.code)) {
+      for (const [name, field] of Object.entries(STORED_NAMES)) error.message = error.message.replace(new RegExp(`\\b${field}\\b`, "g"), names[name] ?? name);
+      if (!/recorded\.$/.test(error.message)) error.message += " Nothing was recorded.";
+    }
+    throw error;
+  }
+}
+
 // A question asked before is refused with the earlier request; a refusal carries
 // text only, so what was recorded then is added to it.
 function raise(call) {
@@ -171,14 +184,15 @@ function raise(call) {
   }
 }
 
-export function updateUserDecision({ root, action, ...given }, { caller = null } = {}) {
+export function updateUserDecision({ root, action, ...given }, { caller = null, names = {} } = {}) {
   const fields = Object.fromEntries(Object.entries(given).filter(([, value]) => value !== undefined));
   checkArguments(action, Object.keys(fields));
   const { request_id: requestId, follows, ...authored } = fields;
   const from = { root, conversation: identityFromCaller(caller)?.address ?? null };
   const input = recordInput(authored);
-  const result =
-    action === "raise" ? raise({ ...from, input }) : reviseUserDecisionRequest({ ...from, requestId, follows, kind: action.replaceAll("_", "-"), input });
+  const result = named(names, () =>
+    action === "raise" ? raise({ ...from, input }) : reviseUserDecisionRequest({ ...from, requestId, follows, kind: action.replaceAll("_", "-"), input }),
+  );
   return { ...result, action, readAt: new Date().toISOString(), request: view(result.request, sessionNames(root)) };
 }
 
@@ -236,5 +250,6 @@ export async function updateUserDecisionFromCli({ root, action, options }) {
   }
   checkArguments(action, [...Object.keys(fields), ...(wordsFile === undefined ? [] : ["user_words"])], CLI_NAMES);
   if (wordsFile !== undefined) fields.user_words = await exactText(wordsFile);
-  return updateUserDecision({ ...fields, root, action });
+  // Fields of an --input file keep their own names.
+  return updateUserDecision({ ...fields, root, action }, { names: { user_words: CLI_NAMES.user_words, recorder_note: CLI_NAMES.recorder_note } });
 }

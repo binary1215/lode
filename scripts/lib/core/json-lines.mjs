@@ -1,6 +1,11 @@
 import { EventEmitter } from "node:events";
 import { StringDecoder } from "node:string_decoder";
 
+// One value as a line of newline-delimited JSON. JSON.stringify leaves U+2028 and
+// U+2029 as they are, and a client that reads with node:readline or a similar
+// line reader would cut the line there; escaped they mean the same value.
+export const jsonLine = (value) => `${JSON.stringify(value).replaceAll("\u2028", "\\u2028").replaceAll("\u2029", "\\u2029")}\n`;
+
 // The lines of a newline-delimited JSON stream. Only a line feed ends a line:
 // JSON may hold U+2028 and U+2029 unescaped inside a string, and node:readline
 // would cut a request there. Emits "line" (without a trailing carriage return)

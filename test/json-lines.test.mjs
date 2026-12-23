@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import path from "node:path";
+import readline from "node:readline";
 import { PassThrough } from "node:stream";
 import test from "node:test";
-import { readJsonLines } from "../scripts/lib/core/json-lines.mjs";
+import { jsonLine, readJsonLines } from "../scripts/lib/core/json-lines.mjs";
 
 const server = path.resolve(import.meta.dirname, "../scripts/mcp-server.mjs");
 
@@ -35,6 +36,21 @@ test("close stops reading and is reported once", async () => {
   stream.end();
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(closed, 1);
+});
+
+test("a written line holds no other line separator and means the same value", () => {
+  const value = { "k\u2028": ["a\u2029b", "\\u2028", "한글 🙂\r\n"] };
+  const line = jsonLine(value);
+  assert.match(line, /^[^\n\r\u2028\u2029]*\n$/);
+  assert.deepEqual(JSON.parse(line), value);
+});
+
+test("a client with node:readline gets the server's answer whole", async (t) => {
+  const child = spawn(process.execPath, [server], { stdio: ["pipe", "pipe", "ignore"] });
+  t.after(() => child.kill());
+  const answered = new Promise((resolve) => readline.createInterface({ input: child.stdout }).once("line", resolve));
+  child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id: "a\u2028b\u2029c", method: "ping" })}\n`);
+  assert.equal(JSON.parse(await answered).id, "a\u2028b\u2029c");
 });
 
 test("the MCP server answers a request that holds an unescaped U+2028", async (t) => {
