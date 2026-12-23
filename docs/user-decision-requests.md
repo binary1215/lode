@@ -128,7 +128,7 @@ conveyed them, which one and when.
 - **In the [Graph Explorer](graph-explorer.md)**, on the status tab. The page is a
   copy from the moment it was made.
 - **In [published documents](work-document-projection.md)**, when you publish the
-  Project to Notion or Obsidian.
+  Project to Obsidian. For now a Notion publication leaves the questions out.
 
 None of these is live, and none of them alerts you.
 

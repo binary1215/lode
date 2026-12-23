@@ -120,8 +120,8 @@ ReviewDecision, Conformance Finding 처분처럼 Lode가 사용자의 현재 답
   요청도 찾습니다. [그래프 탐색](graph-discovery.md#사용자를-기다리는-질문)을 참고하세요.
 - **[그래프 탐색기](graph-explorer.md)**의 상태 탭에 나옵니다. 이 화면은 만든 시점의
   사본입니다.
-- **[게시한 문서](work-document-projection.md)**에 나옵니다. Project를 Notion이나
-  Obsidian에 게시할 때입니다.
+- **[게시한 문서](work-document-projection.md)**에 나옵니다. Project를 Obsidian에
+  게시할 때입니다. Notion 게시에는 지금은 질문이 들어가지 않습니다.
 
 어느 것도 실시간이 아니며 알림을 보내지 않습니다.
 
