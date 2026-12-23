@@ -6,6 +6,7 @@ import test from "node:test";
 import { pathToFileURL } from "node:url";
 import { createLodeSession, createSessionCallContext, withSessionCallContext, withSessionRoute } from "../scripts/lib/session/session-routing.mjs";
 import { recordSessionWorkEvidence } from "../scripts/lib/session/session-work-context.mjs";
+import { noteProjectGraphChange } from "../scripts/lib/world/discovery-index.mjs";
 import { raiseUserDecisionRequest, readUserDecisionRequests, reviseUserDecisionRequest } from "../scripts/lib/session/user-decision-requests.mjs";
 import {
   createUserDecisionRevision,
@@ -334,6 +335,116 @@ test("two processes adding to one request at once: one is accepted, one reads ag
   const results = await Promise.all([run(p.lead, "answered", { userWords: "one" }), run(p.member, "answered", { userWords: "two" })]);
   assert.deepEqual(results.sort(), ["USER_DECISION_CHAIN_MOVED", "accepted"]);
   assert.equal(p.one(request.requestId).revisions.length, 1);
+});
+
+test("the record index answers what reading every work record answers, and only while it covers them all", (t) => {
+  const p = project(t),
+    todo = (todoId, more = {}) => ({ todoId, task: `Do ${todoId}`, status: "pending", nextAction: "Go", origin: "user-directed", ...more }),
+    first = p.save({ todos: [todo("todo-a")] }),
+    plain = p.save({ summary: "No to-do here" }),
+    last = p.save({ todos: [{ ...todo("todo-a"), task: "Do it now", prior: exact(first) }] });
+  p.save({ todos: [todo("todo-b")] });
+  p.save({ todos: [todo("todo-b", { task: "Do it the other way" })] });
+  const ids = ["todo-a", "todo-b", "todo-none"],
+    { request } = p.raise({ question: "Go?", waitingWork: ids.map((todoId) => ({ todoId })) }),
+    folder = path.dirname(last.file),
+    index = path.join(p.root, ".lode/graph-discovery/index.json"),
+    original = fs.readFileSync;
+  // The states, and how many work records were read for them.
+  const look = (options = {}) => {
+    let reads = 0;
+    const mocked = t.mock.method(fs, "readFileSync", (file, ...rest) => {
+      if (path.basename(String(file)).startsWith("work-evidence-")) reads += 1;
+      return original(file, ...rest);
+    });
+    try {
+      const { waitingWork } = readUserDecisionRequests({ root: p.root, requestId: request.requestId, ...options }).requests[0];
+      return { reads, waitingWork };
+    } finally {
+      mocked.mock.restore();
+    }
+  };
+  // What reading every record gives, whatever the index says.
+  const readAll = () => {
+    fs.renameSync(index, `${index}.aside`);
+    try {
+      return look();
+    } finally {
+      fs.renameSync(`${index}.aside`, index);
+    }
+  };
+  const same = (label, { usesIndex }) => {
+    const { reads, waitingWork } = look(),
+      all = readAll();
+    assert.deepEqual(waitingWork, all.waitingWork, label);
+    assert.equal(reads < all.reads, usesIndex, `${label}: ${reads} of ${all.reads} reads`);
+    return waitingWork.map(({ status, mayBeOlder }) => [status, mayBeOlder]);
+  };
+  const healthy = [
+    ["found", false],
+    ["conflict", false],
+    ["not-found", false],
+  ];
+  assert.deepEqual(same("covered", { usesIndex: true }), healthy);
+  assert.equal(look({ todoRecordLimit: 0 }).waitingWork[0].status, "found", "a limit does not matter while the index covers the Session");
+
+  // A record the index does not know, and an index that does not say which records name to-dos.
+  const extra = path.join(folder, `work-evidence-${"0".repeat(24)}.json`);
+  fs.writeFileSync(extra, "{}");
+  const damaged = [
+    ["found", true],
+    ["conflict", true],
+    ["unreadable", false],
+  ];
+  assert.deepEqual(same("unknown record", { usesIndex: false }), damaged);
+  // Damaged before the index was built: the index holds no row for it.
+  noteProjectGraphChange(p.root);
+  assert.deepEqual(same("damaged before indexing", { usesIndex: false }), damaged);
+  const limited = look({ todoRecordLimit: 5 });
+  assert.deepEqual([limited.reads, limited.waitingWork.map(({ status, open }) => [status, open])], [0, ids.map(() => ["not-read", null])]);
+  assert.deepEqual(look({ todoRecordLimit: 6 }).waitingWork, readAll().waitingWork, "the limit itself is still read");
+  fs.unlinkSync(extra);
+  noteProjectGraphChange(p.root);
+  assert.deepEqual(same("built again", { usesIndex: true }), healthy);
+  const built = fs.readFileSync(index, "utf8"),
+    { sessionTodoNavigation, ...older } = JSON.parse(built);
+  fs.writeFileSync(index, JSON.stringify(older));
+  assert.deepEqual(same("an index without to-do rows", { usesIndex: false }), healthy);
+  fs.writeFileSync(index, "damaged");
+  assert.deepEqual(same("a damaged index", { usesIndex: false }), healthy);
+  fs.writeFileSync(index, built);
+  assert.deepEqual(same("put back", { usesIndex: true }), healthy);
+
+  // Damaged after it was indexed: another size, or the same size written later.
+  const file = path.join(folder, `${exact(plain).evidenceId}.json`),
+    bytes = fs.readFileSync(file),
+    times = fs.statSync(file),
+    broken = Buffer.from(bytes);
+  broken[0] = 120;
+  const later = new Date(fs.statSync(index).mtimeMs + 5000);
+  fs.writeFileSync(file, Buffer.concat([bytes, Buffer.from("x")]));
+  fs.utimesSync(file, times.atime, times.mtime);
+  assert.deepEqual(same("another size", { usesIndex: false }), damaged);
+  fs.writeFileSync(file, broken);
+  fs.utimesSync(file, later, later);
+  assert.deepEqual(same("the same size, written later", { usesIndex: false }), damaged);
+  // Neither shows: the state stands and only the line about an unreadable record is missing.
+  fs.utimesSync(file, times.atime, times.mtime);
+  assert.deepEqual(
+    look().waitingWork.map(({ status, mayBeOlder }) => [status, mayBeOlder]),
+    healthy,
+  );
+  fs.writeFileSync(file, bytes);
+  fs.utimesSync(file, times.atime, times.mtime);
+  // Unless that record holds the current version: it is read every time, and then all are.
+  const head = fs.readFileSync(last.file),
+    headTimes = fs.statSync(last.file);
+  fs.writeFileSync(last.file, Buffer.concat([Buffer.from("x"), head.subarray(1)]));
+  fs.utimesSync(last.file, headTimes.atime, headTimes.mtime);
+  const [older_] = look().waitingWork;
+  assert.deepEqual([older_.task, older_.mayBeOlder], ["Do todo-a", true]);
+  assert.deepEqual(older_, readAll().waitingWork[0]);
+  assert.throws(() => p.list({ todoRecordLimit: -1 }), { code: "USER_DECISION_INPUT_INVALID" });
 });
 
 test("a damaged request is named and the others are still listed", (t) => {
