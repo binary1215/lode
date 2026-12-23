@@ -64,8 +64,9 @@ If two copies each added something to one request, both records arrive and the
 request is shown as `conflict`, with both ends. Lode picks neither and adds nothing
 more to it; it still counts as waiting. A new request that names it settles the
 question. When both copies recorded the same thing after the same record, Git
-reports a conflict in that one file, because only the time differs. Either side is
-right.
+reports a conflict in that one file, because the time differs. Take either side
+whole; both say the same.
+[Moving a Project](project-portability.md) has the details.
 
 **Unreadable.** A request with a damaged or missing record, or with a record that
 breaks the rules below, is listed as unreadable and not counted as waiting. A new
@@ -101,7 +102,7 @@ that you answered in the conversation that asked:
 
 Your answer is stored exactly as it was given: no trimming, no changed line ends,
 nothing shortened. An answer that is too long, or that is not valid text, is
-refused instead of being changed. Views show your words first and in full. A note
+refused instead of being changed. Views show your words in full. A note
 by the conversation that recorded them is kept apart and labelled as a note.
 
 Lode cannot know that the words are yours. The record says that a conversation

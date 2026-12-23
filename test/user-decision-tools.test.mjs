@@ -11,6 +11,7 @@ import { SESSION_HOST_REQUEST_HELPER } from "../scripts/lib/session/session-host
 import { createNativeSessionHostBridge } from "../scripts/lib/session/session-native-host.mjs";
 import { createLodeSession } from "../scripts/lib/session/session-routing.mjs";
 import { fixture, pluginRoot, snapshot } from "./helpers/session-work-linkage-fixture.mjs";
+import { chainProject } from "./helpers/user-decision-chains.mjs";
 
 const LIST = "lode_user_decision_list";
 const UPDATE = "lode_user_decision_update";
@@ -21,9 +22,15 @@ const router = (name) => (name === LIST ? "lode_tools_read" : "lode_tools_call")
 const wire = (name, args) => ({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: router(name), arguments: { name, arguments: args } } });
 
 function project(t) {
-  const f = fixture(t, "Builds the login page"),
-    member = f.session.sessionId,
-    lead = createLodeSession({ root: f.root, purpose: "Coordinates the release" }).sessionId;
+  const f = fixture(t, "Builds the login page");
+  return decisionCalls(f, f.session.sessionId, createLodeSession({ root: f.root, purpose: "Coordinates the release" }).sessionId);
+}
+// The same calls over a case of the shared chain helper, damage included.
+function chains(t, item) {
+  const f = chainProject(t, item);
+  return decisionCalls(f, f.raiser, f.coordinator);
+}
+function decisionCalls(f, member, lead) {
   const send = (name, args, options = {}) => dispatch(wire(name, { project_root: f.root, ...args }), options);
   const call = async (name, args, options) => {
     const response = await send(name, args, options);
@@ -340,4 +347,105 @@ test("a request that cannot be read is named and the others are listed", async (
   );
   assert.equal(listed.unreadable[0].requestId, broken.request.requestId);
   assert.match(listed.text, /Cannot be read: \.lode\/user-decisions\/user-decision-/);
+});
+
+test("two copies that recorded different things: both ends are shown, none counts, and a new request settles it", async (t) => {
+  const p = chains(t, {
+    requests: { q: {} },
+    steps: [["q", "answered", "raiser", { userWords: "Yes,\r\n  ship it" }]],
+    damage: [["fork", "q", 0, "withdrawn", "coordinator", { reason: "Not needed" }]],
+  });
+  const requestId = p.ids.get("q");
+  const listed = await p.call(LIST, {});
+  const [request] = listed.requests;
+  assert.deepEqual([listed.counts.open, request.state, request.closed, request.chainEnd, request.answer], [1, "conflict", false, null, null]);
+  assert.deepEqual(request.ends.map((end) => [end.kind, end.recordedBy.sessionId]).sort(), [
+    ["answered", p.member],
+    ["withdrawn", p.lead],
+  ]);
+  assert.match(listed.text, /State: two copies of the Project recorded different things; neither counts/);
+  assert.match(listed.text, /End \d: answered by the user; recorded by "Raises the questions" \(through an explicit Session route\)/);
+  assert.match(listed.text, / {5}\| Yes,\n {5}\|   ship it\n/);
+  assert.match(listed.text, /Withdrawn because: Not needed/);
+  assert.match(listed.text, /takes no further record; a new request names this one in supersedes/);
+  const named = { request_id: requestId, follows: requestId, session_id: p.lead };
+  await p.refused(UPDATE, { action: "presented", ...named }, "USER_DECISION_CONFLICT");
+  await p.raise({ question: "Again?", supersedes: requestId });
+  const old = (await p.call(LIST, { request_id: requestId })).requests[0];
+  assert.deepEqual([old.state, old.closed, old.replacedBy.map((later) => later.question), old.ends.length], ["replaced", true, ["Again?"], 2]);
+  assert.deepEqual(
+    (await p.call(LIST, {})).requests.map((item) => item.question),
+    ["Again?"],
+  );
+});
+
+test("a question asked before is refused with its old answer marked as the earlier occasion", async (t) => {
+  const p = project(t);
+  const first = await p.raise();
+  assert.equal((await p.raise()).persisted, false);
+  await p.next(first, "answered", { user_words: "Yes,\nthis once" });
+  const before = snapshot(p.root);
+  const text = await p.refused(UPDATE, { action: "raise", question: "Ship the export now?", session_id: p.member }, "USER_DECISION_ASKED_BEFORE");
+  assert.match(text, /supersedes/);
+  assert.match(
+    text,
+    /The earlier occasion, which does not answer the question now:\n- Ship the export now\?\n[^\n]*user's words[^\n]*\n {5}\| Yes,\n {5}\| this once/,
+  );
+  assert.deepEqual(snapshot(p.root), before);
+  await assert.rejects(runCommand(["decision", "raise", p.root, "--question", "Ship the export now?", "--session", p.member]), {
+    code: "USER_DECISION_ASKED_BEFORE",
+    message: /this once/,
+  });
+  const later = await p.raise({ supersedes: first.request.requestId });
+  assert.equal(later.request.state, "open");
+  const shown = await p.call(LIST, { request_id: first.request.requestId });
+  assert.deepEqual([shown.requests[0].state, shown.requests[0].recordedState], ["replaced", "answered"]);
+  assert.match(
+    shown.text,
+    /1\. Ship the export now\?\n {3}Replaced by the question: Ship the export now\? \(user-decision-[a-f0-9]{24}\)\n {3}What was recorded on the earlier occasion:\n[^\n]*user's words/,
+  );
+  await p.refused(
+    UPDATE,
+    { action: "raise", question: "A third time?", supersedes: first.request.requestId, session_id: p.member },
+    "USER_DECISION_ALREADY_REPLACED",
+  );
+});
+
+test("an unreadable request is not called settled, and once replaced it leaves the list", async (t) => {
+  const p = chains(t, { requests: { q: {} }, damage: [["break", "q", 0]] });
+  const listed = await p.call(LIST, {});
+  assert.deepEqual([listed.counts.open, listed.counts.unreadable, listed.unreadable.length], [0, 1, 1]);
+  assert.match(listed.text, /^None of the questions that can be read is waiting/);
+  await p.raise({ question: "Again?", supersedes: p.ids.get("q") });
+  assert.deepEqual((await p.call(LIST, {})).unreadable, []);
+  const all = await p.call(LIST, { closed: true });
+  assert.equal(all.unreadable[0].state, "replaced");
+  assert.match(all.text, /Cannot be read: [^\n]*\n {3}Replaced by the question: Again\?/);
+});
+
+test("a damaged work record and a stray file are named beside what is still known", async (t) => {
+  const p = chains(t, {
+    todos: { export: ["pending"], other: ["pending"] },
+    requests: { q: { waitingWork: ["export"] } },
+    damage: [["break-work", "other"]],
+  });
+  fs.writeFileSync(path.join(p.root, ".lode/user-decisions/notes.txt"), "x");
+  const listed = await p.call(LIST, {});
+  assert.match(listed.text, /Waits for the answer: Task export \(pending\); a work record of this Session could not be read, so this may be older/);
+  assert.match(listed.text, /Not a request, left alone: \.lode\/user-decisions\/notes\.txt/);
+  assert.equal(listed.counts.unreadable, 0);
+});
+
+test("when the whole folder cannot be read, the list does not say that nothing waits", async (t) => {
+  const p = project(t);
+  fs.writeFileSync(path.join(p.root, ".lode/user-decisions"), "x");
+  const listed = await p.call(LIST, {});
+  assert.ok(listed.folderProblem);
+  assert.match(listed.text, /^The recorded questions cannot be read, so it is not known whether one is waiting: /);
+});
+
+test("a closed protected request says that its record decides nothing", async (t) => {
+  const p = project(t);
+  const { text } = await p.next(await p.raise({ decision_class: "protected" }), "answered", { user_words: "Yes" });
+  assert.match(text, /Protected: this record decides nothing\. The decision is made through its own operation, in the conversation that applies it\./);
 });

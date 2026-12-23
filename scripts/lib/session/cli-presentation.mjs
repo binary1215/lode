@@ -1651,30 +1651,22 @@ function decisionOutcome({ userWords, recorderNote, answer, reason }, kind) {
     return [...decisionLines("Decided by the coordinating conversation, not the user", answer), ...decisionLines("Its reason", reason)];
   return kind === "withdrawn" ? decisionLines("Withdrawn because", reason) : [];
 }
-const answerKind = (answer) => (answer.by === "user" ? "answered" : "coordinator-answered");
 const replacedLines = (request) =>
   (request.replacedBy ?? []).flatMap((later) => decisionLines("Replaced by the question", `${later.question} (${later.requestId})`));
 
 // One request for a person: the question first, the ids last.
 function formatDecisionRequest(request, readAt, mark) {
   const { state, answer, withdrawn } = request;
-  if (request.question === undefined)
-    return [
-      `${mark} A question that cannot be read`,
-      `   State: ${DECISION_STATES[state] ?? state}`,
-      ...replacedLines(request),
-      `   Ids: request ${request.requestId}\n`,
-    ].join("\n");
   const [question, ...more] = decisionText(request.question).split("\n");
   const lines = [`${mark} ${question}`, ...more.map((line) => `   ${line}`)];
   lines.push(...replacedLines(request));
-  if (request.replacedBy?.length && (answer || withdrawn)) lines.push("   What was recorded before it was replaced:");
-  if (answer) lines.push(...decisionOutcome(answer, answerKind(answer)));
+  if (request.replacedBy?.length && (answer || withdrawn || request.ends)) lines.push("   What was recorded on the earlier occasion:");
+  if (answer) lines.push(...decisionOutcome(answer, answer.by === "user" ? "answered" : "coordinator-answered"));
   if (withdrawn) lines.push(...decisionOutcome(withdrawn, "withdrawn"));
   for (const [index, end] of (request.ends ?? []).entries())
     lines.push(
       `   End ${index + 1}: ${DECISION_STATES[end.kind] ?? "a changed list of waiting to-dos"}; recorded by ${decisionRecorder(end.recordedBy)}, ${end.recordedAt}`,
-      ...decisionOutcome(end.content, end.kind),
+      ...decisionOutcome(end, end.kind),
     );
   lines.push(
     `   State: ${DECISION_STATES[state] ?? state}${request.closed ? "" : `; waiting for ${timeBetween(request.recordedAt, readAt)}`}`,
@@ -1719,11 +1711,17 @@ function formatUserDecision(value) {
   if (value?.status === "session_selection_unresolved") return formatUnavailableSession(value);
   if (value?.request)
     return `${value.persisted ? DECISION_RECORDED[value.action] : "This record already existed; nothing was written."}\n${formatDecisionRequest(value.request, value.readAt, "-")}`;
-  const { requests, unreadable, strayFiles = [], counts, next } = value;
+  const { requests, unreadable, strayFiles, counts, next } = value;
   const shown = requests.length < counts.matching ? ` This page shows ${requests.length} of ${counts.matching} matching requests.` : "";
-  let text = `${counts.open ? `Questions waiting for the user's decision in this Project: ${counts.open}.` : "No question is waiting for the user's decision in this Project."}${shown}\n`;
+  if (value.folderProblem)
+    return `The recorded questions cannot be read, so it is not known whether one is waiting: ${inertTerminalText(value.folderProblem.path)} (${value.folderProblem.reasonCode}): ${inertTerminalText(value.folderProblem.reason)}\n`;
+  const none = counts.unreadable
+    ? "None of the questions that can be read is waiting for the user's decision."
+    : "No question is waiting for the user's decision in this Project.";
+  let text = `${counts.open ? `Questions waiting for the user's decision in this Project: ${counts.open}.` : none}${shown}\n`;
   for (const [index, request] of requests.entries()) text += formatDecisionRequest(request, value.readAt, `${index + 1}.`);
-  for (const item of unreadable) text += `Cannot be read: ${inertTerminalText(item.path)} (${item.reasonCode}): ${inertTerminalText(item.reason)}\n`;
+  for (const item of unreadable)
+    text += `${[`Cannot be read: ${inertTerminalText(item.file ?? item.path)} (${item.reasonCode}): ${inertTerminalText(item.reason)}`, ...replacedLines(item)].join("\n")}\n`;
   for (const { path: stray } of strayFiles) text += `Not a request, left alone: ${inertTerminalText(stray)}\n`;
   if (next) text += `More requests follow; read on with after ${next}\n`;
   return text;

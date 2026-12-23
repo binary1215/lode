@@ -94,13 +94,10 @@ const recorder = (record, session) => ({
 const withoutRoute = ({ recordedThrough: _inRecordedBy, ...answer }) => answer;
 // One request without its record envelopes; `history` only when one is asked for.
 function view(item, session, { history = false } = {}) {
-  const { request, revisions, answer, ends = null, replacedBy = null } = item;
-  // An unreadable request that a later one replaced has no readable record.
-  if (!request) return { requestId: item.requestId, state: item.state, closed: item.closed, replacedBy };
+  const { request, revisions, answer, ends, replacedBy } = item;
   const { to, waitingWork: _raisedWith, ...content } = request.content;
   const last = (kind) => revisions.findLast((revision) => revision.content.kind === kind);
-  const withdrawn = answer || ends ? null : last("withdrawn");
-  const closing = answer ? last(answer.by === "user" ? "answered" : "coordinator-answered") : null;
+  const withdrawn = item.recordedState === "withdrawn" ? last("withdrawn") : null;
   return {
     requestId: item.requestId,
     state: item.state,
@@ -112,8 +109,8 @@ function view(item, session, { history = false } = {}) {
     raisedBy: recorder(request, session),
     to: session(to),
     waitingWork: item.waitingWork,
-    answer: answer ? { ...withoutRoute(answer), recordedBy: recorder(closing, session) } : null,
-    ...(replacedBy ? { replacedBy } : {}),
+    answer: answer ? { ...withoutRoute(answer), recordedBy: recorder(last(item.recordedState), session) } : null,
+    ...(replacedBy.length ? { replacedBy, recordedState: item.recordedState } : {}),
     ...(ends
       ? {
           ends: ends.map(({ recordedThrough: _route, ...end }) => ({
@@ -153,7 +150,13 @@ export function listUserDecisions({ root, request_id = null, closed = false, to 
   if (request_id && !requests.length && !unreadable.length)
     fail(`The decision request ${request_id} does not exist in this Project.`, "USER_DECISION_NOT_FOUND");
   const session = sessionNames(root);
-  return { ...rest, readAt: new Date().toISOString(), requests: requests.map((item) => view(item, session, { history: Boolean(request_id) })), unreadable };
+  return {
+    ...rest,
+    readAt: new Date().toISOString(),
+    requests: requests.map((item) => view(item, session, { history: Boolean(request_id) })),
+    // One that a later request replaced is closed, like a readable one.
+    unreadable: unreadable.filter((item) => closed || request_id || item.state !== "replaced"),
+  };
 }
 
 // A question asked before is refused with the earlier request; a refusal carries
@@ -162,7 +165,8 @@ function raise(call) {
   try {
     return raiseUserDecisionRequest(call);
   } catch (error) {
-    if (error.request) error.message += `\n${formatEarlierDecision(view(error.request, sessionNames(call.root)), new Date().toISOString()).trimEnd()}`;
+    const [earlier] = error.requestId ? readUserDecisionRequests({ root: call.root, requestId: error.requestId }).requests : [];
+    if (earlier) error.message += `\n${formatEarlierDecision(view(earlier, sessionNames(call.root)), new Date().toISOString()).trimEnd()}`;
     throw error;
   }
 }
