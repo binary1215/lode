@@ -301,6 +301,49 @@ test("what could fail after the Host was added is refused or read before", async
   assert.deepEqual(changed(before, files(root)), []);
 });
 
+test("a refusal after the call adopted a moved folder says that the folder was adopted", async (t) => {
+  const base = fs.realpathSync(fs.mkdtempSync(path.join(pluginRoot, ".qa-host-adopted-")));
+  t.after(() => fs.rmSync(base, { recursive: true, force: true }));
+  const move = (name) => {
+      const [from, to] = [path.join(base, `${name}-before`), path.join(base, name)];
+      fs.mkdirSync(from);
+      initializeProject({ root: from, pluginRoot, runtimes: ["codex"], writeRootInstructionFiles: false });
+      fs.writeFileSync(path.join(from, ".lode/context/product-model.json"), "{");
+      fs.renameSync(from, to);
+      return to;
+    },
+    adopted = /Before this, the call adopted this folder for the Project, and that stays\.$/,
+    byCli = async (root, ...rest) => (await runCommand(["resume", root, ...rest]).catch((error) => error)).message,
+    byTool = async (root, more) => {
+      const params = { name: "lode_project_initialize_or_resume", arguments: { project_root: root, ...more } };
+      return (await dispatch({ jsonrpc: "2.0", id: 1, method: "tools/call", params })).error?.message;
+    };
+  for (const [name, refused] of [
+    ["cli", (root) => byCli(root, "--profile", "product")],
+    ["tool", (root) => byTool(root, { profile: "product" })],
+  ]) {
+    const root = move(name),
+      first = await refused(root);
+    assert.match(first, adopted);
+    assert.equal(projectJson(root).projectRoot, root);
+    const second = await refused(root);
+    assert.doesNotMatch(second, adopted, "nothing was adopted in this call");
+    assert(first.startsWith(second), "the reason itself is unchanged");
+  }
+  // What the arguments alone decide is refused before the folder is adopted.
+  const untouched = move("untouched"),
+    before = files(untouched);
+  for (const rest of [
+    ["--add-runtime", "claude", "--profile", "product"],
+    ["--add-runtime", "claude", "--instruction-integration", "link"],
+    ["--add-runtime", "cursor"],
+    ["--add-runtime", "claude", "--runtime", "opencode"],
+  ]) {
+    assert.doesNotMatch(await byCli(untouched, ...rest), adopted);
+    assert.deepEqual(changed(before, files(untouched)), [], rest.join(" "));
+  }
+});
+
 test("a refused or failed addition changes nothing", async (t) => {
   const root = project(t, ["codex"]),
     unchanged = async (run, expected) => {

@@ -1051,7 +1051,15 @@ export async function initializeOrResumeProject(options = {}) {
   }
   const location = resumeProjectLocation({ root, pluginRoot, runtimes, copiedProject, validateSelection });
   if (location && byteRepair) location.byteRepair = byteRepair;
-  const operation = async () => await initializeOrResumeCurrentProject({ ...options, addRuntime, root, profile, onboardingInput, location, byteRepair });
+  const operation = async () => {
+    try {
+      return await initializeOrResumeCurrentProject({ ...options, addRuntime, root, profile, onboardingInput, location, byteRepair });
+    } catch (error) {
+      // What follows the adoption can still be refused; the folder stays adopted.
+      if (location) error.message += " Before this, the call adopted this folder for the Project, and that stays.";
+      throw error;
+    }
+  };
   if (!projectSessionRoute) return await operation();
   const unresolved = (reasonCode) => {
     const value = sessionSelectionUnresolved(root, { reasonCode });
