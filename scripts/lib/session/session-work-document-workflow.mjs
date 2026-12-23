@@ -209,9 +209,14 @@ export async function recordSessionWorkAndProjectDocuments({ root, input, docume
         executionReplayAllowed: false,
       };
     }
+    // Task-only connections that had nothing to do with this record are left out:
+    // their "outside the scope" would sit beside a result that was published.
+    const taskDocuments = ["outside-automatic-scope", "manual-exact-document-available"].includes(documentProjection.status)
+      ? {}
+      : { taskDocuments: documentProjection };
     return {
       ...result,
-      documentProjection: { status: projectDocuments.status, taskDocuments: documentProjection, projectDocuments, ordinaryWorkBlocked: false },
+      documentProjection: { status: projectDocuments.status, ...taskDocuments, projectDocuments, ordinaryWorkBlocked: false },
     };
   }
   return { ...result, documentProjection };

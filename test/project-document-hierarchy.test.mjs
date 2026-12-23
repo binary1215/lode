@@ -506,60 +506,58 @@ test("automatic publication files a saved analysis under its feature without a T
 });
 
 test("an automatic Project connection publishes only the chosen tasks, and everything when none is chosen", async (t) => {
-  const run = async (todoIds, tasks) => {
+  const connected = (todoIds) => {
     const f = fixture(t);
     configureWorkDocuments({
       root: f.root,
       sessionId: f.a,
       targets: [{ id: "docs", kind: "obsidian", vaultRoot: f.vault, automatic: true, todoIds, projectDocuments: true }],
     });
+    return f;
+  };
+  const save = async (f, tasks) => {
+    const todos = tasks.map((todoId) => ({
+      todoId,
+      task: "Work on " + todoId,
+      origin: "user-directed",
+      status: "partial",
+      progress: "Halfway",
+      nextAction: "Finish it",
+    }));
     const saved = await withSessionRoute(f.root, f.a, () =>
-      recordSessionWorkAndProjectDocuments({
-        root: f.root,
-        input: {
-          summary: "Saved result",
-          ...(tasks.length
-            ? {
-                todos: tasks.map((todoId) => ({
-                  todoId,
-                  task: "Work on " + todoId,
-                  origin: "user-directed",
-                  status: "partial",
-                  progress: "Halfway",
-                  nextAction: "Finish it",
-                })),
-              }
-            : {}),
-        },
-      }),
+      recordSessionWorkAndProjectDocuments({ root: f.root, input: { summary: "Result of " + tasks.join(" and "), ...(todos.length ? { todos } : {}) } }),
     );
     assert.equal(saved.status, "session_work_evidence_recorded", "the record is saved whatever is published");
-    return { projection: saved.documentProjection, files: vaultFiles(f.vault).length };
+    return saved.documentProjection;
   };
-  const outside = [
+  const published = async (f, projection) => {
+    assert.equal(projection.projectDocuments?.resultDocuments.status, "published", JSON.stringify(projection));
+    assert.ok(!JSON.stringify(projection).includes("outside-automatic-scope"), "published work is never called outside the scope");
+    if (projection.projectDocuments.followUp) await finish(f, projection.projectDocuments.followUp);
+    return vaultFiles(f.vault)
+      .map((file) => fs.readFileSync(path.resolve(f.vault, file), "utf8"))
+      .join("\n");
+  };
+
+  const chosen = connected(["todo-a", "todo-c", "todo-d", "todo-e"]);
+  for (const [tasks, status] of [
     [["todo-b"], "outside-automatic-scope"],
-    [["todo-a", "todo-b"], "manual-exact-document-available"],
+    [["todo-e", "todo-x"], "manual-exact-document-available"],
     [[], "manual-exact-document-available"],
-  ];
-  for (const [tasks, status] of outside) {
-    const { projection, files } = await run(["todo-a"], tasks);
+  ]) {
+    const projection = await save(chosen, tasks);
     assert.equal(projection.status, status, tasks.join());
     assert.equal(projection.projectDocuments, undefined);
-    assert.equal(files, 0, "nothing is written for work that was not chosen");
+    assert.equal(vaultFiles(chosen.vault).length, 0, "nothing is written for work that was not chosen");
   }
-  const inside = [
-    [["todo-a"], ["todo-a"]],
-    [
-      ["todo-a", "todo-b"],
-      ["todo-a", "todo-b"],
-    ],
-    [[], ["todo-b"]],
-  ];
-  for (const [chosen, tasks] of inside) {
-    const { projection, files } = await run(chosen, tasks);
-    assert.equal(projection.projectDocuments?.resultDocuments.status, "published", JSON.stringify([chosen, tasks, projection]));
-    assert.ok(files > 0);
+  for (const tasks of [["todo-a"], ["todo-c", "todo-d"]]) {
+    const text = await published(chosen, await save(chosen, tasks));
+    assert.ok(text.includes("Result of " + tasks.join(" and ")));
+    assert.ok(!/todo-[bx]/.test(text), "the earlier work that was not chosen does not come along");
   }
+
+  const all = connected([]);
+  assert.ok((await published(all, await save(all, ["todo-b"]))).includes("Result of todo-b"));
 });
 
 test("damaged optional publication configuration cannot hide or fail an already saved P3 result", async (t) => {
