@@ -135,6 +135,11 @@ worker는 `requires-session-or-run-authorization`으로 표시됩니다. 일반 
 않습니다. `profile`은 한 번의 초기화·재개 범위를 선택하는 값이며 숨은 프로젝트
 모드가 아닙니다.
 
+아직 저장된 것이 없는 상태에서 대화를 시작하면 Lode는 빈 맥락 대신 한 문장만 전달합니다.
+`LODE_AGENT_OPERATIONAL_STATE_ROOT`와 옛 이름 `HEAD_AGENT_OPERATIONAL_STATE_ROOT`가 서로
+다른 폴더를 가리키면 Lode는 메모리와 그 대화의 상태를 읽지 않으며, 시작할 때 그 사실과
+지울 이름을 알려 줍니다.
+
 CLI `resume`은 있는 Project를 재개할 뿐 아무것도 만들지 않습니다. `.lode`가 없는
 폴더에서는 거절하고 `init`을 알려 줍니다. `init`과 MCP 도구
 `lode_project_initialize_or_resume`은 여전히 Project를 만듭니다. 명령이 읽지 않는

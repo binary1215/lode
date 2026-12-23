@@ -140,6 +140,12 @@ projection: reading it never activates Product, creates a Run, grants authority,
 or repairs drift. `profile` remains a choice for one initialize/resume operation,
 not a hidden project mode.
 
+A conversation that starts before anything was saved gets one plain sentence from
+Lode instead of an empty context. When `LODE_AGENT_OPERATIONAL_STATE_ROOT` and its
+older name `HEAD_AGENT_OPERATIONAL_STATE_ROOT` name different folders, Lode reads
+neither memory nor its state for the conversation, and the start says so and which
+name to remove.
+
 The CLI `resume` resumes an existing Project and creates nothing: on a folder
 with no `.lode` it refuses and points to `init`. `init` and the MCP tool
 `lode_project_initialize_or_resume` still create a Project. A CLI option a

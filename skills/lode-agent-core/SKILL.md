@@ -13,6 +13,7 @@ Read the state you were given (Hook `additionalContext` or the result of
 
 | Incoming state | Call | Use of the result |
 | --- | --- | --- |
+| One plain sentence that nothing has been saved yet | none | Work on the request; there is no saved context to read. |
 | `conversation_ready` | none | Work from `workContext` records and `workContext.todoContext` directly. |
 | `conversation_direction_restored` (and its `_without_transport_continuation` / `_after_uncertain_continuation` variants) | none | Compare `currentProjectDirection` goal, constraints and cancellations with the current request; the current request wins. |
 | `session_selection_unresolved` + `reasonCode: SINGLE_SESSION_ENTRY_AVAILABLE` | `sessionDiscovery.call` as returned (= `lode_conversation_enter`) | The Project's only Session answers with its saved direction; nothing is bound. |

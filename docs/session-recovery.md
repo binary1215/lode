@@ -449,7 +449,8 @@ away from: when the Project has exactly one Session (`sessions/by-id` absent
 or empty, checked by reading at most one directory entry), a Claude Code call
 whose binding is absent, or that the PreToolUse hook did not prepare, is
 answered by that Session for the request, as a Codex thread is. No binding is
-written. The SessionStart Hook still selects nothing; it reports
+written. The SessionStart Hook still selects nothing. When that Session holds
+nothing yet, the start is one plain sentence that says so; otherwise it reports
 `reasonCode: SINGLE_SESSION_ENTRY_AVAILABLE` with `lode_conversation_enter` as
 the next call, so one entry call returns the saved direction. With two or more
 Sessions, or a binding that is lost, pending, corrupt or locally unconfirmed,
@@ -508,7 +509,8 @@ match the captured prompt's own turn. Neither published Hook contract supplies
 an explicit predecessor connecting Stop to the next prompt: adjacency is shown
 as `unverified`, and approval is `not-inferred`. Host-delivered prompts may be
 automatic continuations, scheduled work or messages; human origin is also
-`unverified`. Missing/null fields supply no proposal, StopFailure error text is
+`unverified`. Deliveries whose own envelope says that nobody typed them are not
+kept ([which ones](compaction-recovery.md)), and each excerpt shows its capture time. Missing/null fields supply no proposal, StopFailure error text is
 excluded, and OpenCode assistant adjacency remains unsupported. This is recent
 context with explicit uncertainty, not complete proposal/reply recovery.
 Published field contracts: [Codex Stop](https://learn.chatgpt.com/docs/hooks#stop)

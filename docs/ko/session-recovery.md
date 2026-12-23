@@ -409,7 +409,8 @@ initialize/resume은 계속 사용할 수 있습니다. 예외는 바뀔 대상�
 Project에 Session이 정확히 하나일 때(`sessions/by-id`가 없거나 비어 있음, 디렉터리
 항목을 많아야 하나만 읽어 확인), 연결이 없거나 PreToolUse 훅이 준비하지 못한 Claude
 Code 호출은 Codex 스레드처럼 그 요청에 한해 그 Session으로 답합니다. 연결은 쓰지
-않습니다. SessionStart Hook은 여전히 아무것도 고르지 않고
+않습니다. SessionStart Hook은 여전히 아무것도 고르지 않습니다. 그 Session에 저장된
+것이 아직 없으면 시작 안내는 그렇다고 알리는 한 문장이고, 있으면
 `reasonCode: SINGLE_SESSION_ENTRY_AVAILABLE`과 다음 호출 `lode_conversation_enter`를
 알려 주므로, 진입 한 번으로 저장된 방향이 돌아옵니다. Session이 둘 이상이거나 연결이
 lost, pending, corrupt 또는 로컬 미확인 상태이면 결과는 그대로입니다. 연결을 쓰지
@@ -461,7 +462,8 @@ Claude/Codex가 직접 전달하는 `Stop.last_assistant_message`에서 크기�
 캡처한 prompt 자신의 turn과 일치해야 합니다. 공개 Hook 계약에는 다음 prompt가 이전 Stop의
 응답이라는 명시 predecessor가 없으므로 인접성은 `unverified`, 승인은 `not-inferred`입니다.
 Host prompt는 자동 continuation·예약 작업·메시지일 수도 있어 인간 출처도 `unverified`로
-표시합니다. 누락/null은 제안을 만들지 않고 StopFailure의 오류 본문은 제외합니다.
+표시합니다. 사람이 입력하지 않았다는 사실이 겉모양에 드러나는 글은 저장하지 않으며
+([목록](compaction-recovery.md)), 발췌마다 저장한 시각을 보여 줍니다. 누락/null은 제안을 만들지 않고 StopFailure의 오류 본문은 제외합니다.
 OpenCode assistant 인접성은 미지원입니다. 최근 맥락과 불확실성을 보존하는 기능이며
 제안·응답 쌍 전체가 복원됐다는 뜻은 아닙니다.
 공개 필드 계약: [Codex Stop](https://learn.chatgpt.com/docs/hooks#stop),
