@@ -9,15 +9,18 @@ import { copiedProjectFile } from "./project-copy-evidence.mjs";
 // A question that waits for the user, kept as files that are written once:
 //
 //   .lode/user-decisions/<request id>/request.json
-//   .lode/user-decisions/<request id>/revision-0001.json, revision-0002.json, ...
+//   .lode/user-decisions/<request id>/<revision id>.json
 //
-// Each revision names the record before it, and its place is its file name, so
-// two writers cannot both take one place: a request has one linear chain. The
-// state is computed from the chain and stored nowhere. Everything here is P3
-// evidence. It grants nothing and decides nothing.
+// Each revision names the record it follows; these links alone give the order.
+// Lode's own writer keeps one linear chain. Two copies of a Project that each add
+// a revision merge in git as two files that follow the same record: the request is
+// then in "conflict", with both ends kept and none picked. The state is computed
+// from the records and stored nowhere. Everything here is P3 evidence. It grants
+// nothing and decides nothing.
 //
-// This module holds the shapes, the rules and the plain file reader. Writing and
-// the look-up of waiting to-dos are in session/user-decision-requests.mjs.
+// This module holds the shapes, the rules and the file readers, one request or the
+// whole store. It reads no Session. Writing and the look-up of waiting to-dos are
+// in session/user-decision-requests.mjs.
 export const USER_DECISION_FOLDER = "user-decisions";
 export const USER_DECISION_CLASSES = Object.freeze(["ordinary", "protected"]);
 export const USER_DECISION_KINDS = Object.freeze(["presented", "answered", "coordinator-answered", "withdrawn", "waiting-work"]);
@@ -25,9 +28,10 @@ export const USER_DECISION_KINDS = Object.freeze(["presented", "answered", "coor
 // cannot be added later.
 export const USER_DECISION_ROUTES = Object.freeze(["verified-host-selection", "explicit", "project-default"]);
 // The one place that says which routes may record the user's answer to a protected
-// request. To accept only a selection the Host verified, leave only that entry.
+// request. To accept only a selection the Host verified, leave only that entry. It
+// is asked when an answer is recorded, never when one is read.
 const PROTECTED_ANSWER_ROUTES = USER_DECISION_ROUTES;
-export const USER_DECISION_STATES = Object.freeze(["open", "presented", "answered", "coordinator-answered", "withdrawn"]);
+export const USER_DECISION_STATES = Object.freeze(["open", "presented", "answered", "coordinator-answered", "withdrawn", "conflict", "replaced"]);
 // Characters are UTF-16 units.
 export const USER_DECISION_LIMITS = Object.freeze({
   question: 2000,
@@ -45,7 +49,6 @@ export const USER_DECISION_LIMITS = Object.freeze({
   reason: 2000,
   recorderNote: 2000,
   recordBytes: 64 * 1024,
-  revisions: 9999,
 });
 // What a reader says beside these parts, so that nobody takes one for the user's decision.
 export const USER_DECISION_LABELS = Object.freeze({
@@ -62,7 +65,6 @@ const REVISION_ID = /^user-decision-revision-[a-f0-9]{24}$/;
 const SESSION_ID = /^session-[a-fA-F0-9-]{36}$/;
 const TODO_ID = /^todo-[a-z0-9][a-z0-9-]{0,79}$/;
 const DIGEST = /^[a-f0-9]{64}$/;
-const REVISION_FILE = /^revision-(\d{4})\.json$/;
 const REQUEST_FILE = "request.json";
 const REQUEST_SOURCE = "question-recorded-by-conversation";
 const REVISION_SOURCES = Object.freeze({
@@ -75,19 +77,20 @@ const REVISION_SOURCES = Object.freeze({
 
 export const isUserDecisionRequestId = (value) => typeof value === "string" && REQUEST_ID.test(value);
 export const userDecisionFolder = (directory, requestId) => `${directory}/${USER_DECISION_FOLDER}/${requestId}`;
-export const userDecisionFile = (directory, requestId, place) =>
-  `${userDecisionFolder(directory, requestId)}/${place ? `revision-${String(place).padStart(4, "0")}.json` : REQUEST_FILE}`;
-// The request and the place (0 = the request itself) a relative path names, or null.
+// The file of a request, or of one of its revisions.
+export const userDecisionFile = (directory, requestId, revisionId = null) =>
+  `${userDecisionFolder(directory, requestId)}/${revisionId ? `${revisionId}.json` : REQUEST_FILE}`;
+const revisionIdOf = (name) => (name?.endsWith(".json") && REVISION_ID.test(name.slice(0, -5)) ? name.slice(0, -5) : null);
+// The request and the revision (null = the request itself) a relative path names, or null.
 export function userDecisionPath(relative) {
-  const [directory, folder, requestId, name, ...rest] = String(relative).split("/");
-  const place = name === REQUEST_FILE ? 0 : Number(REVISION_FILE.exec(name ?? "")?.[1] ?? NaN);
+  const [directory, folder, requestId, name, ...rest] = String(relative).split("/"),
+    revisionId = revisionIdOf(name);
   return [".lode", ".head"].includes(directory) &&
     folder === USER_DECISION_FOLDER &&
     REQUEST_ID.test(requestId ?? "") &&
     !rest.length &&
-    Number.isInteger(place) &&
-    (place > 0 || name === REQUEST_FILE)
-    ? { directory, requestId, place }
+    (revisionId || name === REQUEST_FILE)
+    ? { directory, requestId, revisionId }
     : null;
 }
 
@@ -192,28 +195,36 @@ export function normalizeUserDecisionRevision(kind, input, { raisedBy, requestId
 }
 
 // Pure: the state from the revisions in chain order. waiting-work changes no state.
+// The state one line of revisions gives.
 export function userDecisionState(revisions) {
   const last = revisions.findLast((revision) => revision.content.kind !== "waiting-work");
   const state = last?.content.kind ?? "open";
   return { state, closed: !["open", "presented"].includes(state), stateSince: last?.recordedAt ?? null };
 }
 
-// Who may add which revision. This keeps records consistent with the Session a
-// call selected; an explicit route can name any Session, so it proves no identity.
-export function assertUserDecisionRevisionAllowed({ request, revisions, kind, sessionId, sessionRoute }) {
-  const raisedBy = request.sessionId,
-    { to, decisionClass } = request.content;
+// Who may add which revision to the line `revisions`. This keeps records consistent
+// with the Session a call selected; an explicit route can name any Session, so it
+// proves no identity.
+export function assertUserDecisionRevisionAllowed({ request, revisions, kind, sessionId }) {
+  const { to, decisionClass } = request.content;
   if (userDecisionState(revisions).closed)
     fail("This decision request is closed and takes no further record. Raise a new request that supersedes it.", "USER_DECISION_CLOSED");
   if (decisionClass === "protected" && kind === "coordinator-answered")
     fail("A protected decision needs the user's own answer; a coordinating conversation cannot decide it.", "USER_DECISION_PROTECTED");
-  if (decisionClass === "protected" && kind === "answered" && (sessionId !== raisedBy || !PROTECTED_ANSWER_ROUTES.includes(sessionRoute)))
-    fail("The user answers a protected question in the conversation that raised it. A relayed answer is not recorded.", "USER_DECISION_PROTECTED");
+  if (decisionClass === "protected" && kind === "answered" && sessionId !== request.sessionId) refuseRelayedAnswer();
   if (kind === "coordinator-answered" && !to)
     fail("This request names no coordinating Session, so only the user can answer it.", "USER_DECISION_RECORDER_REFUSED");
-  const allowed = (kind === "coordinator-answered" ? [to] : [raisedBy, to]).filter(Boolean);
-  if (!allowed.includes(sessionId))
-    fail(`Only ${allowed.join(" or ")} may record "${kind}" for this request, not ${sessionId}.`, "USER_DECISION_RECORDER_REFUSED");
+  if (![to, kind === "coordinator-answered" ? null : request.sessionId].filter(Boolean).includes(sessionId))
+    fail(
+      `Only ${kind === "coordinator-answered" ? "the coordinating Session" : "the raising or the coordinating Session"} may record "${kind}" for this request.`,
+      "USER_DECISION_RECORDER_REFUSED",
+    );
+}
+const refuseRelayedAnswer = () =>
+  fail("The user answers a protected question in the conversation that raised it. A relayed answer is not recorded.", "USER_DECISION_PROTECTED");
+// Asked by the writer only, so that a later change of the routes leaves stored answers readable.
+export function assertUserDecisionRouteAllowed({ request, kind, sessionRoute }) {
+  if (request.content.decisionClass === "protected" && kind === "answered" && !PROTECTED_ANSWER_ROUTES.includes(sessionRoute)) refuseRelayedAnswer();
 }
 
 function sealed(payload, idField, digestField) {
@@ -278,6 +289,8 @@ export const userDecisionLink = (record) =>
 
 const damaged = (message) => fail(message, "USER_DECISION_RECORD_INVALID");
 function verifyCommon(record, subtype, projectId, source, fields) {
+  if (Number.isInteger(record?.schemaVersion) && record.schemaVersion > 1)
+    fail("A newer version of Lode wrote this decision record. Read it with that version.", "USER_DECISION_NEWER_VERSION");
   const keys = [...Object.keys(common({})), "content", ...fields],
     stored = record && typeof record === "object" && !Array.isArray(record) ? Object.keys(record) : [];
   if (stored.some((key) => key !== "conversation" && !keys.includes(key)) || keys.some((key) => !Object.hasOwn(record ?? {}, key)))
@@ -309,9 +322,9 @@ function verifyRequest(record, projectId, requestId) {
   )
     damaged("A decision request does not match its own identity.");
 }
-function verifyRevision(record, request, previous, revisions) {
+function verifyRevision(record, request) {
   const kind = record?.content?.kind;
-  if (!USER_DECISION_KINDS.includes(kind)) damaged("A decision record has a kind this version of Lode does not know.");
+  if (record?.schemaVersion === 1 && !USER_DECISION_KINDS.includes(kind)) damaged("A decision record has a kind this version of Lode does not know.");
   verifyCommon(record, "UserDecisionRequestRevision", request.projectId, REVISION_SOURCES[kind], ["requestId", "follows", "revisionId", "revisionDigest"]);
   const { kind: _, ...input } = record.content;
   if (
@@ -321,27 +334,65 @@ function verifyRevision(record, request, previous, revisions) {
     record.revisionId !== revisionIdentity(request.requestId, record.sessionId, record.follows, record.content)
   )
     damaged("A decision revision does not match its own identity.");
-  if (canonicalJson(record.follows) !== canonicalJson(userDecisionLink(previous)))
-    fail("A decision revision does not follow the record before it.", "USER_DECISION_CHAIN_BROKEN");
-  try {
-    assertUserDecisionRevisionAllowed({ request, revisions, kind, sessionId: record.sessionId, sessionRoute: record.sessionRoute });
-  } catch (error) {
-    fail(`A decision revision breaks a rule of these records: ${error.message}`, "USER_DECISION_RULE_BROKEN");
-  }
 }
 
-// Verifies the parsed records of one request in chain order and gives the chain with its computed state.
-export function verifyUserDecisionChain(records, { projectId, requestId }) {
-  const [request, ...rest] = records;
+const byTime = (a, b) => Date.parse(a.recordedAt) - Date.parse(b.recordedAt) || (a.revisionId < b.revisionId ? -1 : 1);
+// Puts verified revisions in the order of their links, applies the rules along each
+// line and computes the state.
+function arrange(request, found) {
+  const following = new Map();
+  for (const record of found) following.set(record.follows.id, [...(following.get(record.follows.id) ?? []), record]);
+  const revisions = [],
+    lines = [];
+  const walk = (line) => {
+    for (;;) {
+      const link = userDecisionLink(line.at(-1) ?? request),
+        next = (following.get(link.id) ?? []).filter((record) => record.follows.digest === link.digest).sort(byTime);
+      for (const record of next)
+        try {
+          assertUserDecisionRevisionAllowed({ request, revisions: line, kind: record.content.kind, sessionId: record.sessionId });
+        } catch (error) {
+          throw Object.assign(new Error(`A decision revision breaks a rule of these records: ${error.message}`), {
+            code: "USER_DECISION_RULE_BROKEN",
+            revisionId: record.revisionId,
+          });
+        }
+      if (next.length !== 1) {
+        if (!next.length) lines.push(line);
+        for (const record of next) {
+          revisions.push(record);
+          walk([...line, record]);
+        }
+        return;
+      }
+      revisions.push(next[0]);
+      line.push(next[0]);
+    }
+  };
+  walk([]);
+  if (revisions.length !== found.length) fail("A record of this request is missing: a revision follows one that is not here.", "USER_DECISION_CHAIN_BROKEN");
+  const ends = lines.length > 1 ? lines.map((line) => line.at(-1)) : null,
+    shared = ends ? lines[0].filter((record) => lines.every((line) => line.includes(record))) : lines[0],
+    state = ends ? { state: "conflict", closed: false, stateSince: ends.toSorted(byTime).at(-1).recordedAt } : userDecisionState(shared);
+  return {
+    requestId: request.requestId,
+    request,
+    revisions,
+    ...state,
+    stateSince: state.stateSince ?? request.recordedAt,
+    chainEnd: ends ? null : userDecisionLink(shared.at(-1) ?? request).id,
+    ends,
+    waitingWork: shared.findLast((revision) => revision.content.kind === "waiting-work")?.content.waitingWork ?? request.content.waitingWork ?? [],
+  };
+}
+// Verifies the parsed records of one request, the request first and its revisions
+// in any order, and gives them in the order of their links with the computed state.
+// `ends` is null for a linear chain. In a conflict it holds the last record of each
+// line, and `waitingWork` is the list the lines still share.
+export function verifyUserDecisionChain([request, ...found], { projectId, requestId }) {
   verifyRequest(request, projectId, requestId);
-  const revisions = [];
-  for (const record of rest) {
-    verifyRevision(record, request, revisions.at(-1) ?? request, revisions);
-    revisions.push(record);
-  }
-  const end = revisions.at(-1) ?? request,
-    state = userDecisionState(revisions);
-  return { requestId, request, revisions, ...state, stateSince: state.stateSince ?? request.recordedAt, chainEnd: userDecisionLink(end).id };
+  for (const record of found) verifyRevision(record, request);
+  return arrange(request, found);
 }
 
 export function parseUserDecisionRecord(bytes) {
@@ -358,12 +409,15 @@ function readRecordFile(file) {
   return fs.readFileSync(file);
 }
 
-// The stored chain of one request: "readable", "absent", or "unreadable" with the
-// reason. Names that begin with a dot are staging or system files and are passed over.
-// `checkedFolder` is the store's folder when the caller has just checked its path.
+// The stored records of one request: "readable", "absent", or "unreadable" with the
+// reason, and with the file when one file is the reason. `files` has one entry per
+// record, in the order of [request, ...revisions]. Names that begin with a dot are
+// staging or system files and are passed over. `checkedFolder` is the store's
+// folder when the caller has just checked its path.
 export function readUserDecisionChain({ root, directory, projectId, requestId, checkedFolder = null }) {
-  const folder = userDecisionFolder(directory, requestId),
-    unreadable = (reasonCode, reason) => ({ status: "unreadable", requestId, path: folder, reasonCode, reason });
+  const folder = userDecisionFolder(directory, requestId);
+  let reading = null;
+  const unreadable = (reasonCode, reason, file = reading) => ({ status: "unreadable", requestId, path: folder, file, reasonCode, reason });
   try {
     const location = checkedFolder ? path.join(checkedFolder, requestId) : copiedProjectFile(root, folder),
       stat = fs.lstatSync(location, { throwIfNoEntry: false });
@@ -374,22 +428,35 @@ export function readUserDecisionChain({ root, directory, projectId, requestId, c
       .filter((name) => !name.startsWith("."))
       .sort();
     if (!names.length) return { status: "absent", requestId };
-    const foreign = names.find((name) => name !== REQUEST_FILE && !REVISION_FILE.test(name));
-    if (foreign) return unreadable("USER_DECISION_FOREIGN_FILE", `The folder holds ${JSON.stringify(foreign)}, which Lode did not write.`);
-    // "request.json" sorts before "revision-0001.json".
-    if (names.some((name, place) => `${folder}/${name}` !== userDecisionFile(directory, requestId, place)))
-      return unreadable("USER_DECISION_CHAIN_BROKEN", "A record of this request is missing.");
-    const files = [],
-      records = [];
-    for (const name of names) {
-      const relative = `${folder}/${name}`,
-        bytes = readRecordFile(path.join(location, name));
-      records.push(parseUserDecisionRecord(bytes));
-      files.push({ path: relative, bytes: bytes.length, sha256: sha256Hex(bytes) });
-    }
-    return { status: "readable", ...verifyUserDecisionChain(records, { projectId, requestId }), files };
+    const foreign = names.find((name) => name !== REQUEST_FILE && !revisionIdOf(name));
+    if (foreign)
+      return unreadable("USER_DECISION_FOREIGN_FILE", `The folder holds ${JSON.stringify(foreign)}, which Lode did not write.`, `${folder}/${foreign}`);
+    if (!names.includes(REQUEST_FILE)) return unreadable("USER_DECISION_CHAIN_BROKEN", "The request itself is missing; only later records are here.");
+    const files = new Map();
+    let request = null;
+    const read = (name) => {
+      reading = `${folder}/${name}`;
+      const bytes = readRecordFile(path.join(location, name)),
+        record = parseUserDecisionRecord(bytes);
+      if (name === REQUEST_FILE) verifyRequest(record, projectId, requestId);
+      else {
+        verifyRevision(record, request);
+        if (record.revisionId !== revisionIdOf(name)) damaged("A decision revision is stored under another name than its own.");
+      }
+      files.set(record.revisionId ?? null, { path: reading, bytes: bytes.length, sha256: sha256Hex(bytes) });
+      return record;
+    };
+    request = read(REQUEST_FILE);
+    const found = names.filter((name) => name !== REQUEST_FILE).map(read);
+    reading = null;
+    const chain = arrange(request, found);
+    return { status: "readable", ...chain, files: [files.get(null), ...chain.revisions.map((record) => files.get(record.revisionId))] };
   } catch (error) {
-    return unreadable(error.code ?? "USER_DECISION_RECORD_INVALID", error.message);
+    return unreadable(
+      error.code ?? "USER_DECISION_RECORD_INVALID",
+      error.message,
+      error.revisionId ? userDecisionFile(directory, requestId, error.revisionId) : reading,
+    );
   }
 }
 
@@ -415,5 +482,37 @@ export function listUserDecisionFolders({ root, directory }) {
     unreadable: names
       .filter((name) => !REQUEST_ID.test(name) && !name.startsWith("."))
       .map((name) => foreign(path.posix.join(folder, name), "This is not a decision request.")),
+  };
+}
+
+// The whole store, oldest request first, with what only the whole store shows: a
+// request that a readable request supersedes is "replaced" and closed, also when it
+// is in conflict or cannot be read. `recordedState` stays what its own records give,
+// and `replacedBy` names every replacing request, oldest first. A request that
+// cannot be read is in `unreadable`. A file that is no request is in `strayFiles`,
+// and `folderProblem` says why the folder itself could not be read.
+export function readUserDecisionStore({ root, directory, projectId }) {
+  const { checkedFolder, requestIds, unreadable: others } = listUserDecisionFolders({ root, directory }),
+    chains = requestIds.map((requestId) => readUserDecisionChain({ root, directory, projectId, requestId, checkedFolder })),
+    readable = chains
+      .filter((chain) => chain.status === "readable")
+      .sort((a, b) => Date.parse(a.request.recordedAt) - Date.parse(b.request.recordedAt) || (a.requestId < b.requestId ? -1 : 1)),
+    replacing = new Map();
+  for (const { requestId, request } of readable) {
+    const { supersedes, question } = request.content;
+    if (supersedes) replacing.set(supersedes, [...(replacing.get(supersedes) ?? []), { requestId, question, recordedAt: request.recordedAt }]);
+  }
+  const settled = (item, state) => {
+    const replacedBy = replacing.get(item.requestId) ?? [];
+    return { ...item, recordedState: state, replacedBy, ...(replacedBy.length ? { state: "replaced", closed: true } : { state, closed: item.closed ?? null }) };
+  };
+  const isFolder = (item) => item.path === `${directory}/${USER_DECISION_FOLDER}`,
+    withoutRequest = ({ path: where, reasonCode, reason }) => ({ path: where, reasonCode, reason }),
+    problem = others.find(isFolder);
+  return {
+    requests: readable.map((chain) => settled(chain, chain.state)),
+    unreadable: chains.filter((chain) => chain.status === "unreadable").map((item) => settled(item, "unreadable")),
+    strayFiles: others.filter((item) => !isFolder(item)).map(withoutRequest),
+    folderProblem: problem ? withoutRequest(problem) : null,
   };
 }

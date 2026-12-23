@@ -1,11 +1,17 @@
 // Builds the cases of test/fixtures/user-decisions/chains.json in a synthetic
 // Project, through Lode's own write functions, and applies their damage to the
-// files. Both readers of the state are run over the same Project.
+// files. Every reader of the state is run over the same Project.
 import fs from "node:fs";
 import path from "node:path";
 import { createLodeSession, withSessionRoute } from "../../scripts/lib/session/session-routing.mjs";
 import { raiseUserDecisionRequest, readUserDecisionRequests, reviseUserDecisionRequest } from "../../scripts/lib/session/user-decision-requests.mjs";
-import { createUserDecisionRevision, readUserDecisionChain, userDecisionFile, userDecisionLink } from "../../scripts/lib/storage/user-decision-record.mjs";
+import {
+  createUserDecisionRequest,
+  createUserDecisionRevision,
+  readUserDecisionChain,
+  userDecisionFile,
+  userDecisionLink,
+} from "../../scripts/lib/storage/user-decision-record.mjs";
 import { exact, fixture, pluginRoot } from "./session-work-linkage-fixture.mjs";
 
 export const CHAINS = JSON.parse(fs.readFileSync(path.join(pluginRoot, "test/fixtures/user-decisions/chains.json"), "utf8")).cases;
@@ -56,24 +62,47 @@ export function chainProject(t, { todos = {}, requests, steps = [], damage = [],
   };
   for (const [name, input] of Object.entries(requests)) raise(name, "raiser", input);
   steps.forEach(run);
-  const file = (name, place) => path.join(f.root, userDecisionFile(".lode", ids.get(name), place));
+  const projectId = f.owner.project.projectId,
+    chainOf = (name) => readUserDecisionChain({ root: f.root, directory: ".lode", projectId, requestId: ids.get(name) }),
+    // A record as another copy of the Project wrote it: in the store, but not by this one's writer.
+    put = (requestId, { id, bytes }) => {
+      const file = path.join(f.root, userDecisionFile(".lode", requestId, id === requestId ? null : id));
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, bytes, { flag: "wx" });
+    };
   for (const [what, name, ...rest] of damage) {
-    if (what === "remove") fs.rmSync(file(name, rest[0]));
-    else if (what === "break") fs.appendFileSync(file(name, rest[0]), "x");
-    else if (what === "break-work") fs.appendFileSync(works.get(name), "x");
-    else if (what === "append") {
-      const [kind, who, input = {}] = rest,
-        chain = readUserDecisionChain({ root: f.root, directory: ".lode", projectId: f.owner.project.projectId, requestId: ids.get(name) }),
-        { bytes } = createUserDecisionRevision({
-          request: chain.request,
-          follows: userDecisionLink(chain.revisions.at(-1) ?? chain.request),
+    if (what === "break-work") fs.appendFileSync(works.get(name), "x");
+    else if (what === "raise-copy") {
+      const [who, input] = rest,
+        copy = createUserDecisionRequest({
+          projectId,
           sessionId: sessions[who],
           sessionRoute: "explicit",
-          content: { kind, ...input },
+          content: { question: `Question ${name}`, decisionClass: "ordinary", to: coordinator, ...named(input) },
           recordedAt: new Date().toISOString(),
         });
-      fs.writeFileSync(file(name, chain.revisions.length + 1), bytes);
-    } else throw new Error(`Unknown damage: ${what}`);
+      ids.set(name, copy.id);
+      put(copy.id, copy);
+    } else {
+      const { request, revisions, files } = chainOf(name);
+      if (what === "remove") fs.rmSync(path.join(f.root, files[rest[0]].path));
+      else if (what === "break") fs.appendFileSync(path.join(f.root, files[rest[0]].path), "x");
+      else if (what === "append" || what === "fork") {
+        const place = what === "fork" ? rest.shift() : revisions.length,
+          [kind, who, input = {}] = rest;
+        put(
+          request.requestId,
+          createUserDecisionRevision({
+            request,
+            follows: userDecisionLink([request, ...revisions][place]),
+            sessionId: sessions[who],
+            sessionRoute: "explicit",
+            content: { kind, ...named(input) },
+            recordedAt: new Date().toISOString(),
+          }),
+        );
+      } else throw new Error(`Unknown damage: ${what}`);
+    }
   }
   then.forEach(run);
   return { ...f, ...sessions, ids, todoId };

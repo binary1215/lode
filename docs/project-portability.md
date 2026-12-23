@@ -134,13 +134,18 @@ Import adds what the target does not have and never replaces a record:
 | --- | --- |
 | None | Writes the request with all its records |
 | The same, or the same and newer ones | Nothing |
-| The same, but fewer | Adds the missing newer records |
+| The same, but fewer | Adds the missing records |
 | Different ones, or records that cannot be read | Leaves them as they are and archives the bundle's |
 
 Archived requests are in the imported Session's folder, under
 `imports/<bundle-id>/user-decisions/`. They are not in use: what the target
 recorded is what Lode shows. The result names each archived request and the
 reason.
+
+A request can also be in conflict in the source: two copies of the Project
+recorded different things for it. It arrives in a new folder with both records. A
+target that already has the request keeps what it has, and the bundle's copy is
+archived.
 
 Two things can look different after an import. A to-do of a Session that was not
 imported is shown as not available. A protected question can be answered only in
@@ -150,6 +155,21 @@ the Session that raised it, so import that Session too if it is still open.
 0.3.0-beta.146 imports everything else in the bundle. A work record that cites
 such a request then shows the reference as unavailable. Import the same bundle
 again with a newer version to add the questions.
+
+### The same question in two copies of a repository
+
+Requests are ordinary files under `.lode/user-decisions/`, so git carries them
+when you commit that folder. Two copies can each add a record to the same request
+before you merge them:
+
+- **They recorded different things.** Git merges without a conflict, because each
+  record has a file of its own. Lode then shows the request as in conflict, with
+  both records, and picks neither. Raise the question again and name the earlier
+  request in `supersedes`.
+- **They recorded the same thing.** Both copies made the same file, and only the
+  time and a few details of the call differ, so git reports a conflict in that one
+  file. Take either side whole; both say the same. If other records follow, take
+  the side they came from.
 
 ## Retained source originals and exact diffs
 

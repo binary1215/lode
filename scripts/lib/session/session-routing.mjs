@@ -406,12 +406,15 @@ export function validateRelocationSessionSelection({ root, storage, project }, {
   } else return resolveSessionRoute(canonicalRoot(root), selected, { storage, project });
 }
 
-export function withSessionRoute(root, sessionId, operation, selectedBy = "explicit") {
+// `selectedBy` says how the call came to this Session (routedSessionSelection). An
+// inner route to the Session the call already has keeps what the call itself did.
+export function withSessionRoute(root, sessionId, operation, selectedBy = null) {
   const base = canonicalRoot(root);
   if (sessionId == null || sessionId === "") return operation();
   const route = resolveSessionRoute(base, sessionId);
-  const active = new Map(routes.getStore() || []);
-  active.set(base, { ...route, selectedBy });
+  const active = new Map(routes.getStore() || []),
+    outer = active.get(base);
+  active.set(base, { ...route, selectedBy: selectedBy ?? (outer?.sessionId === route.sessionId ? outer.selectedBy : "explicit") });
   return routes.run(active, operation);
 }
 
