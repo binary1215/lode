@@ -231,8 +231,11 @@ more than 512 Ki characters of requests, whole records are left out instead, and
 each says so and can be read alone by its ID.
 
 A request that cannot be read is named in `integrity.excluded` with its path and
-the reason. The other requests and the rest of the graph stay usable. A Project
-without requests gives the same result as before.
+the reason. The graph takes in at most 10,000 record files and reaches requests
+last. In a larger Project a request past that limit is named there too, with
+`PROJECT_GRAPH_RECORD_LIMIT`: its files are intact, the graph did not take them
+in. The other requests and the rest of the graph stay usable. A Project without
+requests gives the same result as before.
 
 ### Scoped repeat reads
 
