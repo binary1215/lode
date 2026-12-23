@@ -8,7 +8,7 @@ import { pathToFileURL } from "node:url";
 import { initializeProject, inspectProject } from "../scripts/lib/session/lode-core.mjs";
 import { buildWorldModel, readWorldModel } from "../scripts/lib/world/world-model.mjs";
 import { readIncrementalRefreshReceipt, refreshWorldModel } from "../scripts/lib/world/incremental-refresh.mjs";
-import { inspectWorldRefresh, startWorldRefresh, WORLD_REFRESH_ANSWER_CHARACTERS } from "../scripts/lib/runtime/world-refresh-run.mjs";
+import { boundedRefreshAnswer, inspectWorldRefresh, startWorldRefresh, WORLD_REFRESH_ANSWER_CHARACTERS } from "../scripts/lib/runtime/world-refresh-run.mjs";
 
 const pluginRoot = path.resolve(import.meta.dirname, "..");
 const LONG = 600_000;
@@ -34,6 +34,7 @@ function project(t) {
     root,
     source,
     store: path.join(root, inspectProject(root).storage.directory),
+    clearLocalState: () => fs.rmSync(path.join(base, "operational"), { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }),
     edit: (value) => fs.writeFileSync(source, `def kept_value():\n    return ${value}\n`),
   };
 }
@@ -106,6 +107,10 @@ test("a refresh from a conversation gives the receipt of the command, and builds
 test("a finished refresh stays finished and its answer short, however many files changed", async (t) => {
   const f = project(t);
   await buildWorldModel({ root: f.root });
+  // A result that waits for review: the refresh has to say so, however long its receipt is.
+  const stateFile = path.join(f.store, "sessions/current.json"),
+    pendingReview = { runId: "run-waiting", wholePlanId: `whole-plan-${"a".repeat(24)}`, resultPacketId: `result-packet-${"b".repeat(24)}` };
+  fs.writeFileSync(stateFile, JSON.stringify({ ...JSON.parse(fs.readFileSync(stateFile, "utf8")), pendingReview }));
   const folder = path.join(f.root, "a-folder-with-a-long-name-for-many-files");
   fs.mkdirSync(folder);
   let total = 0;
@@ -114,23 +119,33 @@ test("a finished refresh stays finished and its answer short, however many files
       fs.writeFileSync(path.join(folder, `a-document-whose-name-makes-a-long-path-${String(total).padStart(40, "0")}.md`), "x\n");
     const answer = await startWorldRefresh({ root: f.root, waitMs: LONG });
     assert.equal(answer.status, "refreshed");
-    assert.equal(answer.receipt, null);
+    assert.equal(answer.receipt.executionDrift.requiredHeadAction, "review-result-against-recorded-contract-and-current-drift");
     assert.deepEqual(answer.receiptCoverage.changedPaths, { added, changed: 0, removed: 0 });
     assert.match(answer.nextStep, new RegExp(`incremental_refresh_receipt.*${answer.receiptCoverage.refreshReceiptId}`));
     assert.ok(JSON.stringify(answer).length <= WORLD_REFRESH_ANSWER_CHARACTERS);
-    return answer.receiptCoverage;
+    return answer;
   };
-  const coverage = await refreshWith(1_000);
+  const { receipt: shown, receiptCoverage: coverage } = await refreshWith(1_000);
   const status = await inspectWorldRefresh({ root: f.root });
   assert.equal(status.status, "current");
   assert.equal(status.lastRun.status, "finished");
-  assert.equal(status.receipt, null);
+  assert.deepEqual(status.receipt, shown);
   assert.deepEqual(status.receiptCoverage, coverage);
   const { receipt } = await readIncrementalRefreshReceipt({ root: f.root, refreshReceiptId: coverage.refreshReceiptId });
   assert.equal(receipt.observedChanges.added.length, 1_000);
+  assert.deepEqual({ ...shown, observedChanges: receipt.observedChanges }, receipt);
   assert.equal(JSON.stringify(receipt).length, coverage.totalCharacters);
   // Its receipt is longer than one megabyte.
-  assert.ok((await refreshWith(10_000)).totalCharacters > 1024 * 1024);
+  assert.ok((await refreshWith(10_000)).receiptCoverage.totalCharacters > 1024 * 1024);
+});
+
+test("an answer of 64 Ki characters keeps its paths and one more character leaves them out", () => {
+  const answer = (path) => ({ status: "refreshed", receipt: { refreshReceiptId: "one", observedChanges: { added: [path], changed: [], removed: [] } } });
+  const fits = answer("가".repeat(65_536 - JSON.stringify(answer("")).length));
+  assert.equal(boundedRefreshAnswer(fits), fits);
+  const bounded = boundedRefreshAnswer(answer(`${fits.receipt.observedChanges.added[0]}가`));
+  assert.deepEqual(bounded.receipt, { refreshReceiptId: "one" });
+  assert.deepEqual(bounded.receiptCoverage.changedPaths, { added: 1, changed: 0, removed: 0 });
 });
 
 test("a refresh that takes longer than the wait is running, never done, and its end can be read afterwards", async (t) => {
@@ -171,8 +186,22 @@ test("a refresh whose process ended says so, leaves the World as it was, and the
   assert.equal(left.currentWorldModelId, snapshot.worldModelId);
   assert.equal(left.lastRun.status, "ended-without-receipt");
   assert.equal(left.lastRun.outcome, null);
+  // Told by the lock in the Project, not by this computer's own record.
+  f.clearLocalState();
+  assert.equal((await inspectWorldRefresh({ root: f.root })).lastRun.status, "ended-without-receipt");
+  // The same lock, but taken on another computer by a process whose number is alive here.
+  const ownerFile = path.join(f.store, "refresh/writer.lock/owner.json"),
+    owner = fs.readFileSync(ownerFile, "utf8");
+  fs.writeFileSync(ownerFile, JSON.stringify({ ...JSON.parse(owner), hostIdentity: "0".repeat(16), pid: process.pid }));
+  const elsewhere = await inspectWorldRefresh({ root: f.root });
+  assert.equal(elsewhere.status, "not-refreshed");
+  assert.equal(elsewhere.lastRun.status, "held-by-another-computer");
+  await assert.rejects(startWorldRefresh({ root: f.root, waitMs: LONG }), { code: "REFRESH_WRITER_BUSY" });
+  fs.writeFileSync(ownerFile, owner);
   assert.equal((await startWorldRefresh({ root: f.root, waitMs: LONG })).status, "refreshed");
   assert.equal((await inspectWorldRefresh({ root: f.root })).lastRun.status, "finished");
+  f.clearLocalState();
+  assert.equal((await inspectWorldRefresh({ root: f.root })).lastRun, undefined);
 });
 
 test("the end of the server ends the refresh on Windows and leaves it running elsewhere", async (t) => {
