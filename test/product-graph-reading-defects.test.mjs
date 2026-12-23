@@ -52,7 +52,10 @@ test("a UI file whose only match is no wiring at all is still listed as screen c
   const screen = ["const el = document.querySelector('#a');", "const save = () => 1;"];
   // "state.online = save" looks like an on<event> property, but online is no event of the pattern.
   const discarded = build(t, { "a.js": lines(...screen, "const state = {};", "state.online = save;") });
-  assert.deepEqual(discarded.check.lists.uiWithoutRule.map((item) => item.path), ["a.js"]);
+  assert.deepEqual(
+    discarded.check.lists.uiWithoutRule.map((item) => item.path),
+    ["a.js"],
+  );
   assert.match(discarded.result.text, /화면 코드인데 규칙이 없음: 1개/);
   assert.deepEqual(discarded.check.lists.notTakenBindings, []);
   // The same file without that line.
@@ -60,4 +63,64 @@ test("a UI file whose only match is no wiring at all is still listed as screen c
   // A real wiring, taken as 기능 or listed as not taken, is read by a rule.
   assert.deepEqual(build(t, { "a.js": lines(...screen, "el.onclick = save;") }).check.lists.uiWithoutRule, []);
   assert.deepEqual(build(t, { "a.js": lines(...screen, "el.addEventListener('saved', save);") }).check.lists.uiWithoutRule, []);
+});
+
+// ---------- a method held by name ----------
+
+const callF = { "b.js": lines("export function f(x) {", "  return x.runx();", "}") };
+const HELD = {
+  "a key naming a function": lines("function runImpl() {", "  return 1;", "}", "export const api = { runx: runImpl };"),
+  "a key over lines, after a comment": lines(
+    "function runImpl() {",
+    "  return 1;",
+    "}",
+    "export const api = {",
+    "  a: 1, // the rest",
+    "  runx: runImpl,",
+    "};",
+  ),
+  "a quoted key": lines("function runImpl() {", "  return 1;", "}", 'export const api = { "runx": runImpl };'),
+  "a member of a member": lines("import { all } from './c.js';", "export const api = { inner: { runx: all.first } };"),
+  "a wrapped function": lines("export function make(wrap, runImpl) {", "  return { runx: wrap(runImpl) };", "}"),
+  "a local by its own name": lines("export function make(pick) {", "  const runx = pick();", "  return { runx };", "}"),
+  "a property": lines("function runImpl() {", "  return 1;", "}", "export const api = {};", "api.runx = runImpl;"),
+  "a property by a quoted name": lines("function runImpl() {", "  return 1;", "}", "export const api = {};", 'api["runx"] = runImpl;'),
+  "a parameter kept on this": lines("export class A {", "  constructor(callback) {", "    this.runx = callback;", "  }", "}"),
+  "a class field": lines("function runImpl() {", "  return 1;", "}", "export class A {", "  runx = runImpl;", "}"),
+  "a key holding an arrow (read right before)": lines("export const api = { runx: () => 1 };"),
+};
+const NOT_HELD = {
+  "a number": lines("export const api = { runx: 3 };"),
+  "a string": lines('export const api = { runx: "run" };'),
+  "a regular expression": lines("export const api = { runx: /run/ };"),
+  "a list and an object": lines("export const api = { runx: [1] };", "export const other = { runx: { a: 1 } };"),
+  "an instance": lines("export const api = { runx: new Map() };"),
+  "a destructuring pattern": lines("export function g(x) {", "  const { runx: local } = x;", "  return local;", "}"),
+  "a parameter pattern": lines("export function g({ runx: local }) {", "  return local;", "}", "export const h = ({ runx }) => 1;"),
+  "a comparison": lines("export function g(x) {", "  return x.runx === x;", "}"),
+};
+
+test("a member that holds a function by name keeps its calls among those that can be product code", (t) => {
+  for (const [name, text] of Object.entries(HELD)) {
+    const built = build(t, { "a.js": text, ...callF });
+    assert.deepEqual(built.reasonOf("x.runx"), ["unknown-receiver"], name);
+  }
+  for (const [name, text] of Object.entries(NOT_HELD)) {
+    const built = build(t, { "a.js": text, ...callF });
+    assert.deepEqual(built.reasonOf("x.runx"), ["member-nowhere"], name);
+  }
+});
+
+test("a standard method's name is the product's only when the member names something the product declares", (t) => {
+  const callMap = { "b.js": lines("export function f(x) {", "  return x.map(1);", "}") };
+  const reason = (files) => build(t, { ...files, ...callMap }).reasonOf("x.map");
+  const declared = lines("function mapImpl() {", "  return 1;", "}");
+  assert.deepEqual(reason({ "a.js": declared + "export const api = { map: mapImpl };\n" }), ["unknown-receiver"]);
+  assert.deepEqual(reason({ "a.js": declared + "export const api = {};\napi.map = mapImpl.bind(api);\n" }), ["unknown-receiver"]);
+  assert.deepEqual(reason({ "a.js": lines("import { mapImpl as m } from './c.js';", "export const api = { map: m };"), "c.js": `export ${declared}` }), [
+    "unknown-receiver",
+  ]);
+  // Data under that name, as in "{ map }" of a list's result.
+  assert.deepEqual(reason({ "a.js": lines("export function g(list) {", "  const map = list.join();", "  return { map };", "}") }), ["member-nowhere"]);
+  assert.deepEqual(reason({ "a.js": lines("export function g(x, y) {", "  x.map = y.size;", "}") }), ["member-nowhere"]);
 });

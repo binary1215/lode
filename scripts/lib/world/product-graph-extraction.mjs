@@ -580,6 +580,8 @@ function buildCodeLayer(sourceRoot, files, excludes, projectGlobals = null) {
       construction: true,
     }));
     const calls = [...analysis.semanticFacts.calls, ...constructions].sort((left, right) => left.line - right.line);
+    // Members of a standard method's name that hold something by name.
+    const heldNames = [];
     analyses.set(relative, {
       text,
       language,
@@ -587,7 +589,16 @@ function buildCodeLayer(sourceRoot, files, excludes, projectGlobals = null) {
       starts,
       facts,
       abstractMembers,
-      definedNames: definedMemberNames(text, maskedText, language, sites, signatures),
+      definedNames: definedMemberNames(
+        text,
+        maskedText,
+        language,
+        sites,
+        signatures,
+        classBodies.map((body) => body.open),
+        heldNames,
+      ),
+      heldNames,
       ...analysis,
       semanticFacts: { ...analysis.semanticFacts, calls },
     });
@@ -641,7 +652,18 @@ function buildCodeLayer(sourceRoot, files, excludes, projectGlobals = null) {
   // names, assignments of functions), whether or not it became a declaration.
   const memberNames = new Set(names);
   for (const values of valuesOf.values()) for (const name of values.keys()) memberNames.add(name);
-  for (const analysis of analyses.values()) for (const name of analysis.definedNames) memberNames.add(name);
+  const declaredNames = new Set(memberNames);
+  for (const [relative, analysis] of analyses) {
+    for (const name of analysis.definedNames) memberNames.add(name);
+    if (!analysis.heldNames.length) continue;
+    // A member of a standard method's name counts when what it holds is
+    // declared in this file, imported from a name the product declares, or a
+    // member ("handlers.run") whose name the product declares.
+    const here = new Set([...analysis.symbols.map((symbol) => symbol.name), ...valuesOf.get(relative).keys()]);
+    const imported = new Map(analysis.semanticFacts.bindings.map((binding) => [binding.local, binding.imported]));
+    for (const { name, value, member } of analysis.heldNames)
+      if (member ? declaredNames.has(value) : here.has(value) || declaredNames.has(imported.get(value))) memberNames.add(name);
+  }
   const found = (relative, qualifiedName) => declarations.get(relative)?.get(qualifiedName) || [];
   const unique = (relative, qualifiedName) => {
     const list = found(relative, qualifiedName);

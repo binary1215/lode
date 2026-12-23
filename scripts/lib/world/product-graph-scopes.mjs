@@ -227,10 +227,119 @@ export function javascriptFacts(text, masked, sites) {
   return { scopes, moduleScope, values, exports, constructions };
 }
 
+const NOT_CALLABLE_WORDS = new Set(["true", "false", "null", "undefined", "NaN", "Infinity", "typeof", "void", "delete"]);
+const TYPE_WORDS = new Set(["string", "number", "boolean", "bigint", "symbol", "object", "any", "unknown", "never"]);
+
+// Whether the value that starts after index (after ":" or "=") can be a
+// function held by name: anything but a literal or an instance. A string, a
+// template and a regular expression are blank in the masked text, so what
+// stands before the first code character is looked up in the text.
+function mayHoldFunction(text, masked, index, typed) {
+  let start = index;
+  while (start < masked.length && isBlank(masked[start])) start += 1;
+  if (start === masked.length) return false;
+  if (/\S/.test(text.slice(index, start).replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, " "))) return false;
+  if (masked[start] === "(") return true;
+  IDENTIFIER.lastIndex = start;
+  const word = IDENTIFIER.exec(masked)?.[0];
+  if (!word || NOT_CALLABLE_WORDS.has(word) || (typed && TYPE_WORDS.has(word))) return false;
+  return word !== "new" || /^new\s+(?:Proxy|Function)\b/.test(masked.slice(start, start + 40));
+}
+
+// Names of the standard methods of strings, arrays, maps, sets, promises,
+// regular expressions, dates, numbers and functions. A property of such a name
+// often holds plain data ("{ slice }", "row.values = cells"), so it defines the
+// name as a callable member only when its value is the name of something the
+// product declares. A fixed list: the same on every Node version.
+const STANDARD_METHODS = new Set(
+  (
+    "at concat copyWithin entries every fill filter find findIndex findLast findLastIndex flat flatMap forEach includes indexOf join keys lastIndexOf map pop push " +
+    "reduce reduceRight reverse shift slice some sort splice toReversed toSorted toSpliced unshift values with toLocaleString toString valueOf " +
+    "charAt charCodeAt codePointAt endsWith isWellFormed localeCompare match matchAll normalize padEnd padStart repeat replace replaceAll search split startsWith " +
+    "substr substring toLocaleLowerCase toLocaleUpperCase toLowerCase toUpperCase toWellFormed trim trimEnd trimStart " +
+    "add clear delete get has set size difference intersection isDisjointFrom isSubsetOf isSupersetOf symmetricDifference union deref " +
+    "then catch finally exec test compile apply bind call hasOwnProperty isPrototypeOf propertyIsEnumerable " +
+    "next return throw toFixed toExponential toPrecision toISOString toJSON toDateString toTimeString toUTCString getTime getDate getDay getFullYear getHours " +
+    "getMilliseconds getMinutes getMonth getSeconds getTimezoneOffset setDate setFullYear setHours setMilliseconds setMinutes setMonth setSeconds setTime"
+  ).split(" "),
+);
+
+// The name a value is, when it is only a name or a member path ("runImpl",
+// "handlers.run", "runImpl.bind(this)"): the path before its last part, and that part.
+const VALUE_PATH = /\s*((?:[A-Za-z_$][\w$]*\s*\.\s*)*?)([A-Za-z_$][\w$]*)\s*(?:\.\s*bind\s*\(|(?=[,;)}\]])|$|(?=\n))/y;
+
+const LITERAL_KEY = /\s*([A-Za-z_$][\w$]*)\s*([:,}])/y;
+const QUOTED_KEY = /\s*(["'])([A-Za-z_$][\w$]*)\1\s*:/y;
+const CLASS_FIELD =
+  /\s*(?:(?:static|readonly|public|private|protected|override|declare|accessor)\s+)*(#?[A-Za-z_$][\w$]*)\s*[?!]?\s*(?::[^=;{}()\n]+)?=(?![=>])/y;
+
+// Adds the names of members that hold a function by name: a key of an object
+// literal ("{ run: runImpl }", "{ 'run': pick(a) }", "{ run }"), a class field
+// ("run = runImpl;") and an assignment to a property ("x.run = runImpl",
+// "x['run'] = runImpl"). A destructuring pattern, a parameter and an import or
+// export list define no member. A standard method's name goes to held with the
+// name of its value instead (see STANDARD_METHODS).
+function addHeldMemberNames(text, masked, language, classOpens, addName, held) {
+  const typed = language === "typescript";
+  // valueAt: where the value starts; null when the key is the value ("{ run }").
+  const add = (name, valueAt) => {
+    if (valueAt !== null && !mayHoldFunction(text, masked, valueAt, typed)) return;
+    if (!STANDARD_METHODS.has(name)) return addName(name);
+    VALUE_PATH.lastIndex = valueAt ?? 0;
+    const [, path, value] = valueAt === null ? ["", "", name] : VALUE_PATH.exec(masked) || [];
+    if (value) held.push({ name, value, member: Boolean(path) });
+  };
+  const partners = bracketPartners(masked);
+  const next = (index) => {
+    while (index < masked.length && isBlank(masked[index])) index += 1;
+    return index;
+  };
+  const listOrPattern = (open) => {
+    if (partners[open] < 0 || /\b(?:const|let|var|import|export|type)\s*$/.test(masked.slice(Math.max(0, open - 12), open))) return true;
+    const after = next(partners[open] + 1);
+    return (masked[after] === "=" && masked[after + 1] !== "=" && masked[after + 1] !== ">") || /^(?:from|of)\b/.test(masked.slice(after, after + 5));
+  };
+  const parameterList = (open) => {
+    if (partners[open] < 0) return false;
+    const after = next(partners[open] + 1);
+    return masked[after] === "{" || (masked[after] === "=" && masked[after + 1] === ">") || (typed && masked[after] === ":");
+  };
+  // One entry per open bracket: "pattern" (its keys define nothing), "class",
+  // "literal" (any other "{", a block included) or null.
+  const stack = [];
+  for (let index = 0; index < masked.length; index += 1) {
+    const character = masked[index];
+    const outer = stack[stack.length - 1] ?? null;
+    if (character === "{") stack.push(outer === "pattern" || listOrPattern(index) ? "pattern" : classOpens.has(index) ? "class" : "literal");
+    else if (character === "[") stack.push(outer === "pattern" ? "pattern" : null);
+    else if (character === "(") stack.push(parameterList(index) ? "pattern" : null);
+    else if (character === ")" || character === "]" || character === "}") stack.pop();
+    const inside = stack[stack.length - 1] ?? null;
+    if (inside === "class" && (character === "{" || character === "}" || character === ";" || character === "\n")) {
+      CLASS_FIELD.lastIndex = index + 1;
+      const field = CLASS_FIELD.exec(masked);
+      if (field) add(field[1], CLASS_FIELD.lastIndex);
+    }
+    if (inside !== "literal" || (character !== "{" && character !== ",")) continue;
+    LITERAL_KEY.lastIndex = index + 1;
+    const key = LITERAL_KEY.exec(masked);
+    if (key) {
+      add(key[1], key[2] === ":" ? LITERAL_KEY.lastIndex : null);
+      continue;
+    }
+    QUOTED_KEY.lastIndex = index + 1;
+    const quoted = QUOTED_KEY.exec(text);
+    if (quoted) add(quoted[2], QUOTED_KEY.lastIndex);
+  }
+  for (const match of masked.matchAll(/\.\s*(#?[A-Za-z_$][\w$]*)\s*(?:\|\||&&|\?\?)?=(?![=>])/g)) add(match[1], match.index + match[0].length);
+  for (const match of text.matchAll(/\[\s*(["'])([A-Za-z_$][\w$]*)\1\s*\]\s*=(?![=>])/g))
+    if (masked[match.index] === "[") add(match[2], match.index + match[0].length);
+}
+
 // Every name the scanned code can define as a callable member, whether or not
 // it is a declaration: a deliberately wide net, so that a method name outside
 // it cannot be product code. Names built at run time are not seen.
-export function definedMemberNames(text, masked, language, sites = [], signatures = []) {
+export function definedMemberNames(text, masked, language, sites = [], signatures = [], classOpens = [], held = []) {
   const names = new Set();
   const add = (name) => {
     if (!name) return;
@@ -246,6 +355,7 @@ export function definedMemberNames(text, masked, language, sites = [], signature
   }
   for (const site of sites) add(site.name);
   for (const site of signatures) add(site.name);
+  addHeldMemberNames(text, masked, language, new Set(classOpens), add, held);
   // Members of any object literal ("key: (...) =>", "key: function").
   // (Each pattern starts at a word start: an identifier never starts inside one.)
   for (const match of masked.matchAll(/(?<![\w$])([A-Za-z_$][\w$]*)\s*:\s*(?:async\s*)?(?:function\b|\([^)]*\)\s*=>|[A-Za-z_$][\w$]*\s*=>)/g)) add(match[1]);
