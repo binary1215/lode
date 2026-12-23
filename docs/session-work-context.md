@@ -567,6 +567,7 @@ small `decisionRequests` part. It is there only when it concerns the conversatio
 | --- | --- |
 | Has a selected Session | How many questions wait there: those raised to it, and its own that were raised to no other Session. With the time of the oldest and up to three ids. |
 | Raised a question that is closed now, while a to-do named in it is still open | How many, and up to three ids, so that the result is read and the to-do continues. |
+| Raised a question that is closed now, but whether its to-do is still open was not read | How many, and up to three ids, under `closedTodoStateNotRead`. They are not counted as open work; the list shows the state. |
 | Has no selected Session | How many questions wait in the whole Project and the time of the oldest. No ids, and no Session is selected by it. |
 
 - It holds counts only, never a question or an answer, and names
@@ -590,9 +591,11 @@ small `decisionRequests` part. It is there only when it concerns the conversatio
 - OpenCode builds its system text for every request, so the questions are read again
   each time. Measured on one busy Windows 11 machine, that takes under 10 ms with one
   waiting question and about 0.5 seconds with 200.
-- Once a Session has a closed question that names a to-do, every work record of the
-  to-do's Session is read as well, also after that to-do is done. On the same machine
-  this took about 0.1 seconds with 50 work records, 0.3 with 200 and 0.7 with 500.
+- Once a Session has a closed question that names a to-do, the start also looks up
+  that to-do, even after it is done. The record index answers when it covers every work
+  record of the to-do's Session: under 0.1 seconds on the same machine, also with 500
+  records. Otherwise the records are read, up to 200 of them, in 0.3 to 0.5 seconds.
+  With more than 200 nothing is read, and the part says so.
 
 These rules are tested with synthetic Host events. Whether a real Host passes the
 text on to its model is a separate check.

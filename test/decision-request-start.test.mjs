@@ -11,7 +11,7 @@ import { createLodeSession, withSessionRoute } from "../scripts/lib/session/sess
 import { recordSessionWorkEvidence } from "../scripts/lib/session/session-work-context.mjs";
 import { raiseUserDecisionRequest, reviseUserDecisionRequest } from "../scripts/lib/session/user-decision-requests.mjs";
 import { sessionStartContext } from "../scripts/session-host-hook.mjs";
-import { startDecisionRequests } from "../scripts/lib/session/decision-request-start.mjs";
+import { START_TODO_RECORD_LIMIT, startDecisionRequests } from "../scripts/lib/session/decision-request-start.mjs";
 import { exact, fixture, snapshot } from "./helpers/session-work-linkage-fixture.mjs";
 import { CHAINS, chainProject } from "./helpers/user-decision-chains.mjs";
 
@@ -117,6 +117,26 @@ test("a closed question stays in its raiser's start while a to-do it names is op
   assert(done);
   f.todo(f.member, revision("cancelled"));
   assert.equal((await f.part("member")).closedWithOpenTodo.count, 1);
+});
+
+test("past the record limit a closed question is shown without a to-do state and not as open work", async (t) => {
+  const f = setup(t);
+  f.todo(f.member, { todos: [{ todoId: "todo-ship", status: "pending", task: "Ship it", nextAction: "Go on", origin: "lode-proposed" }] });
+  const closed = f.raise(f.member, { question: "Ship on Friday?", waitingWork: [{ todoId: "todo-ship" }] });
+  f.revise(f.member, closed, "answered", { userWords: "yes" });
+  // No record index covers this Session. Only the number of its records counts, so
+  // the others need no valid content.
+  const folder = path.dirname(fs.readdirSync(f.root, { recursive: true, encoding: "utf8" }).find((name) => /work-evidence-[a-f0-9]{24}\.json$/.test(name))),
+    present = fs.readdirSync(path.join(f.root, folder)).length;
+  const add = (from, to) => {
+    for (let index = from; index < to; index += 1) fs.writeFileSync(path.join(f.root, folder, `work-evidence-${String(index).padStart(24, "0")}.json`), "{}");
+  };
+  add(present, START_TODO_RECORD_LIMIT);
+  assert.deepEqual(await f.part("member"), { of: "session", closedWithOpenTodo: { count: 1, ids: [closed.requestId] } }, "at the limit the records are read");
+  add(START_TODO_RECORD_LIMIT, START_TODO_RECORD_LIMIT + 1);
+  assert.deepEqual(await f.part("member"), { of: "session", closedTodoStateNotRead: { count: 1, ids: [closed.requestId] } });
+  const { note } = JSON.parse(await f.start("claude", "member")).decisionRequests;
+  assert.match(note, /was not read at this start .* the list shows it/u);
 });
 
 test("a request that cannot be read is counted as such and hides no other", async (t) => {

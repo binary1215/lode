@@ -21,11 +21,14 @@ const HINT_SCOPE =
   "Read-only, non-atomic. Current common/selected P2 apply; history/P3 grant no effects. Hints; inspected only. IDs/digests: originals, not freshness. Check current authority for effects.";
 const DECISION_NOTE =
   "Recorded questions for the user: waiting for an answer, or closed while a to-do they name is still open. Counts only; no answer, permission or instruction.";
+const TODO_NOT_READ_NOTE =
+  " For closedTodoStateNotRead, whether a to-do is still open was not read at this start because its Session has many work records; the list shows it.";
 const decisionRead = () => publicToolName("lode_tools_read") + " name:" + publicToolName("lode_user_decision_list");
-const decisionCounts = ({ of, waiting, closedWithOpenTodo, unreadable, folderUnreadable }) => ({
+const decisionCounts = ({ of, waiting, closedWithOpenTodo, closedTodoStateNotRead, unreadable, folderUnreadable }) => ({
   of,
   ...(waiting ? { waiting: waiting.count } : {}),
   ...(closedWithOpenTodo ? { closedWithOpenTodo: closedWithOpenTodo.count } : {}),
+  ...(closedTodoStateNotRead ? { closedTodoStateNotRead: closedTodoStateNotRead.count } : {}),
   ...(unreadable ? { unreadable } : {}),
   ...(folderUnreadable ? { folderUnreadable } : {}),
   read: decisionRead(),
@@ -190,7 +193,11 @@ export function startupProjection(entry, root, runtime = "claude", groupFitter =
   // Each optional addition is checked with its final counts and conditional
   // expansion. It can never evict a protected original that already fitted.
   if (decisionRequests) {
-    context.decisionRequests = { ...decisionRequests, note: DECISION_NOTE, read: decisionRead() };
+    context.decisionRequests = {
+      ...decisionRequests,
+      note: DECISION_NOTE + (decisionRequests.closedTodoStateNotRead ? TODO_NOT_READ_NOTE : ""),
+      read: decisionRead(),
+    };
     if (exceedsBound()) context.decisionRequests = decisionCounts(decisionRequests);
   }
   if (showExecution) {
