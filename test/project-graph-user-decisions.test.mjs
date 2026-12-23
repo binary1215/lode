@@ -93,6 +93,7 @@ test("discovery finds a request by its question and by the last word of a long a
   assert.match(text, /Question for the user/);
   assert.match(text, /the user's words, as the recording conversation conveyed them/);
   assert.match(text, /advisory, not a decision/);
+  assert.match(text, /recorded through an explicit Session route/);
   assert.match(text, /zanzibar/);
 });
 
@@ -101,7 +102,7 @@ test("one detailed answer leaves out whole records past its bound and says so; e
     ids = [];
   // The files the writer would leave, without its index refresh after each one.
   for (let i = 0; i < 40; i++) {
-    const common = { projectId: p.owner.project.projectId, sessionId: p.member, recordedAt: "2026-01-01T00:00:00.000Z" },
+    const common = { projectId: p.owner.project.projectId, sessionId: p.member, sessionRoute: "explicit", recordedAt: "2026-01-01T00:00:00.000Z" },
       request = createUserDecisionRequest({ ...common, content: { question: `Overflow question ${i}`, decisionClass: "ordinary" } }),
       content = { kind: "answered", userWords: `${"w".repeat(15_900)} ${i}` },
       answer = createUserDecisionRevision({ ...common, request: request.record, follows: userDecisionLink(request.record), content });
