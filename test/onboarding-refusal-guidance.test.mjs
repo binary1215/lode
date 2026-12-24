@@ -11,6 +11,7 @@ import { verifyOnboardingCandidateSetForProjection } from "../scripts/lib/sessio
 import { readProductModelCanon } from "../scripts/lib/world/product-model.mjs";
 import { buildWorldModel } from "../scripts/lib/world/world-model.mjs";
 import { dispatch } from "../scripts/mcp-server.mjs";
+import { printedCommand } from "./helpers/printed-command.mjs";
 
 const pluginRoot = path.resolve(import.meta.dirname, "..");
 const MIGRATOR_DOCUMENT = "docs/onboarding-migrator.md";
@@ -224,13 +225,10 @@ test("ONBOARDING_PRODUCT_CANON_CONFLICT names the entry and points to document c
   );
   await buildWorldModel({ root });
   assert.equal((await inspectOnboarding({ root })).status, "awaiting_review");
-  const expected = (text) => {
+  const expected = (text, command) => {
     assert.match(text, /Product Canon already has Capability "delivery" with different content/);
-    // The refusal itself names a command that runs here; the terminal text shortens it.
-    assert.match(
-      text,
-      /document change review \((?:lode-agent|node "[^"]+\/scripts\/lode\.mjs") world-docs-capture <project>, then (?:lode-agent|node "[^"]+\/scripts\/lode\.mjs") world-docs-review <project>\), not through onboarding review/,
-    );
+    const route = `document change review (${command("world-docs-capture <project>")}, then ${command("world-docs-review <project>")}), not through onboarding review`;
+    assert(text.includes(route), text);
   };
   const input = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "lode-onboarding-review-input-")), "review.json");
   t.after(() => fs.rmSync(path.dirname(input), { recursive: true, force: true }));
@@ -238,7 +236,8 @@ test("ONBOARDING_PRODUCT_CANON_CONFLICT names the entry and points to document c
   const viaCli = cli("onboarding-review", root, "--input", input);
   assert.equal(viaCli.status, 1, viaCli.text);
   assert.match(viaCli.text, /ONBOARDING_PRODUCT_CANON_CONFLICT/);
-  expected(viaCli.text);
+  // A person reads the short name, and one line apart says what to type here.
+  expected(viaCli.text, (command) => `lode-agent ${command}`);
   const viaMcp = await mcp("lode_onboarding_review", {
     project_root: root,
     candidate_set_id: rebound.candidateSetId,
@@ -246,7 +245,7 @@ test("ONBOARDING_PRODUCT_CANON_CONFLICT names the entry and points to document c
     rationale: "Adopt.",
   });
   assert.equal(viaMcp.reasonCode, "ONBOARDING_PRODUCT_CANON_CONFLICT");
-  expected(viaMcp.message);
+  expected(viaMcp.message, printedCommand);
   await assert.rejects(reviewOnboarding({ root, candidateSetId: rebound.candidateSetId, disposition: "accept-all", rationale: "Adopt." }), {
     code: "ONBOARDING_PRODUCT_CANON_CONFLICT",
   });

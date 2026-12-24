@@ -70,7 +70,7 @@ import {
   formatSessionRestore,
   formatSessionWorkContext,
 } from "../scripts/lib/session/cli-presentation.mjs";
-import { runnableCommand } from "../scripts/lib/core/cli-launcher.mjs";
+import { printedCommand } from "./helpers/printed-command.mjs";
 
 function repeatedWorkFixture() {
   const common = {
@@ -456,7 +456,7 @@ test("World and document CLI summaries bound human output while preserving the r
   assert(text.includes("World: stale"));
   assert(text.includes("fileCount: 9000"));
   assert(text.includes("94 more in --json"));
-  assert(text.includes(`${runnableCommand('world-status "<project>"')} --json`));
+  assert(text.includes(`${printedCommand('world-status "<project>"')} --json`));
   assert(!text.includes("do-not-dump-original"));
   assert.equal(JSON.stringify(world), before);
   const docs = {
@@ -539,7 +539,7 @@ test("World refresh summary reads actual nested receipt changes and separate blo
     assert(output.length < 3000);
     if (candidate) {
       assert(output.includes(candidateSetId));
-      assert(output.includes(`${runnableCommand('world-docs-candidates "<project>"')} --candidate-set "${candidateSetId}" --json`));
+      assert(output.includes(`${printedCommand('world-docs-candidates "<project>"')} --candidate-set "${candidateSetId}" --json`));
       assert(output.includes("independent work continues"));
     } else assert(!output.includes("world-docs-candidates"));
     assert(!output.includes("World: failed"));
