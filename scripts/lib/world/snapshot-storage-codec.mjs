@@ -115,12 +115,35 @@ export function readSnapshotFile(file, limits = {}) {
     document: !compressed && limits.decodedBytes === undefined ? JSON.parse(bytes.toString("utf8")) : decodeSnapshotBytes(bytes, { ...limits, compressed }),
   };
 }
-// Every file is read again and compared by digest: its size and time prove nothing.
-export function storedBytesUnchanged(root, records) {
+// The bytes of a stored World file, for reading it and for comparing it alike. A plain
+// .json, which older versions wrote, is read whatever its size and however many links it has.
+export function storedFileBytes(file) {
+  return file.endsWith(".json") ? fs.readFileSync(file) : readStoredBytes(file, SNAPSHOT_STORAGE_LIMITS.compressedBytes);
+}
+const fileStamp = (file) => {
+  const { size, mtimeNs, ctimeNs } = fs.lstatSync(file, { bigint: true });
+  return `${size} ${mtimeNs} ${ctimeNs}`;
+};
+// Every file is read again and compared by digest: its size and time prove nothing. Gives
+// the files with their size and times as compared, or null when one differs.
+export function compareStoredBytes(root, records) {
   try {
-    return records.every(
-      (record) => sha256Hex(readStoredBytes(safeSnapshotPath(root, path.join(root, record.path)), SNAPSHOT_STORAGE_LIMITS.compressedBytes)) === record.digest,
-    );
+    const files = [];
+    for (const record of records) {
+      const file = safeSnapshotPath(root, path.join(root, record.path)),
+        stamp = fileStamp(file);
+      if (sha256Hex(storedFileBytes(file)) !== record.digest || fileStamp(file) !== stamp) return null;
+      files.push({ file, stamp });
+    }
+    return files;
+  } catch {
+    return null;
+  }
+}
+// Whether nobody has touched these files since they were compared. Reads none of them.
+export function untouchedSince(files) {
+  try {
+    return files.every(({ file, stamp }) => fileStamp(file) === stamp);
   } catch {
     return false;
   }

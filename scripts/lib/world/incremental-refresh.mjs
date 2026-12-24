@@ -833,6 +833,7 @@ async function refreshWorldModelLocked({
       revisionParentIds,
       expectedWorldModelId: nextPreview.snapshot.worldModelId,
       expectedCurrentWorldModelId: previousSnapshot.worldModelId,
+      requirePreviousWorld: true,
       writerLease,
       refreshInputStampBeforeRead: stampBeforeRead,
       verifiedWorlds,
@@ -986,8 +987,12 @@ async function fastUnchangedRefresh(options, inspected) {
     skipped: generation.skipped,
   });
   if (!covered) return null;
-  // Changed while the tree was compared: the full path begins with the World it names now.
-  if (canonicalJson(readJson(worldFile, "World Model pointer")) !== canonicalJson(worldPointer)) return null;
+  // Changed or removed while the tree was compared: the full path begins with what is there now.
+  try {
+    if (canonicalJson(readJson(worldFile, "World Model pointer")) !== canonicalJson(worldPointer)) return null;
+  } catch {
+    return null;
+  }
   const light = {
     worldModelId: generation.worldModelId,
     files: [],

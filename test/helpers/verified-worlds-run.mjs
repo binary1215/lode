@@ -28,6 +28,8 @@ const POINTS = {
   "world-model.mjs": {
     "before the last read": "const currentPointerEntry = adapter.readPointer();",
     "after the last read": "const existingSnapshot = await adapter.readSnapshot(worldModelId);",
+    "before the last comparison": "const previousFiles = requirePreviousWorld ?",
+    "before the pointers move": "if (!untouchedSince(previousFiles)) return false;",
     "after the last comparison": "graphPointerAttempted = true;",
   },
 };
@@ -83,7 +85,10 @@ const copy = (from, to) => {
 const write = (name, text, folder = root) => fs.writeFileSync(path.join(folder, name), text);
 let store, pointer, firstWorld, firstPointer;
 const currentWorld = () => readJson(pointer).worldModelId;
-const snapshotFile = () => path.join(store, "world-model/snapshots", `${currentWorld()}.json.gz`);
+const snapshotFile = () => {
+  const plain = path.join(store, "world-model/snapshots", `${currentWorld()}.json`);
+  return fs.existsSync(plain) ? plain : `${plain}.gz`;
+};
 
 async function plainProject(folder) {
   fs.mkdirSync(path.join(folder, "src"), { recursive: true });
@@ -131,6 +136,13 @@ const STARTS = {
       const pointerHash = sha256Hex(graphProjectionCanonicalJson(document));
       Object.assign(document, { pointerId: `graph-projection-pointer-${pointerHash.slice(0, 24)}`, pointerHash });
     });
+  },
+  // The current World in a plain file, as older versions wrote it.
+  "plain file": async () => {
+    await plainProject(root);
+    const file = snapshotFile();
+    fs.writeFileSync(file.slice(0, -".gz".length), zlib.gunzipSync(fs.readFileSync(file)));
+    fs.rmSync(file);
   },
   // The current World is in the Git snapshot store, which only older versions wrote.
   "Git store": async () => {
@@ -199,6 +211,7 @@ function filesNow() {
   return files;
 }
 // What a refresh publishes: the graph pointer, its own pointer and the receipts.
+const requests = () => Object.keys(filesNow()).filter((name) => name.includes("/refresh/requests/")).length;
 const published = () => Object.entries(filesNow()).filter(([name]) => /\/(graph-projection|refresh)\/current\.json$|\/incremental-refresh-receipt-/.test(name));
 const flip = (file) => {
   const bytes = fs.readFileSync(file);
@@ -241,12 +254,23 @@ const EVENTS = {
   "snapshot removed": onSnapshot((file) => fs.rmSync(file)),
   "snapshot packed again": onSnapshot((file) => {
     const before = fs.readFileSync(file),
-      again = zlib.gzipSync(zlib.gunzipSync(before), { level: 1 });
-    assert.notDeepEqual(again, before);
+      again = [1, 9].map((level) => zlib.gzipSync(zlib.gunzipSync(before), { level })).find((bytes) => !bytes.equals(before));
+    assert.ok(again);
     fs.writeFileSync(file, again);
+  }),
+  "snapshot touched": onSnapshot((file) => {
+    const { atime, mtimeMs } = fs.statSync(file);
+    fs.utimesSync(file, atime, new Date(mtimeMs + 60_000));
+  }),
+  // As a backup that copies by link does.
+  "snapshot linked": onSnapshot((file) => {
+    const link = path.join(base, "linked from outside");
+    fs.rmSync(link, { force: true });
+    fs.linkSync(file, link);
   }),
   "snapshot holds null": onSnapshot((file) => fs.writeFileSync(file, zlib.gzipSync("null"))),
   "pointer changed": () => () => fs.writeFileSync(pointer, firstPointer),
+  "pointer removed": () => () => fs.rmSync(pointer),
   "lock taken over": () => () => {
     const owner = path.join(store, "refresh/writer.lock/owner.json");
     fs.writeFileSync(owner, `${JSON.stringify({ ...readJson(owner), token: "0".repeat(32) }, null, 2)}\n`);
@@ -294,9 +318,10 @@ LocalJsonWorldModelStoreAdapter.prototype.readSnapshot = function (...args) {
 };
 
 // One run from the start; `event` happens once, at the first time `point` is reached, or
-// before the run when there is no point. `second`: the run is the second of two, so it
-// finds the caches the first one wrote. `afterwards`: also what a status read says then.
-async function run({ start = "plain", change = "nothing", options = {}, worldStore, event, point, second = false, read = false, afterwards = false }) {
+// before the run when there is no point; with `every`, each time it is reached. `second`: the run is the second of two, so it
+// finds the caches the first one wrote. `afterwards`: also what a status read says then;
+// `rebuild`: what an explicit rebuild does then, after pointer and files were looked at.
+async function run({ start = "plain", change = "nothing", options = {}, worldStore, event, point, every = false, second = false, read = false, afterwards = false, rebuild = false }) {
   await restore(start);
   if (second) await refreshWorldModel({ root });
   const before = currentWorld(),
@@ -305,12 +330,13 @@ async function run({ start = "plain", change = "nothing", options = {}, worldSto
     handed = [];
   CHANGES[change]();
   if (event && !point) act();
-  const earlier = JSON.stringify(published());
+  const earlier = JSON.stringify(published()),
+    earlierRequests = requests();
   const given = { root, ...options, ...(worldStore ? { storeAdapter: STORES[worldStore](handed) } : {}) };
   let acted = 0;
   reach = (name) => {
     passed.push(name);
-    if (name === point && !acted) {
+    if (name === point && (every || !acted)) {
       acted += 1;
       act();
     }
@@ -326,7 +352,7 @@ async function run({ start = "plain", change = "nothing", options = {}, worldSto
     reach = () => {};
   }
   const reads = worldReads;
-  if (point) assert.equal(acted, 1, `${point} was not reached`);
+  if (point) assert.ok(acted > 0, `${point} was not reached`);
   if (worldStore) {
     assert.ok(handed.length > 0, "The store was not asked");
     ended.frozen?.push(...handed.flatMap((document) => frozenIn(document)));
@@ -337,9 +363,16 @@ async function run({ start = "plain", change = "nothing", options = {}, worldSto
       ({ code }) => code,
     );
   ended.published = JSON.stringify(published()) !== earlier;
-  const now = currentWorld();
-  ended.pointer = now === before ? "as before" : now === firstWorld ? "the other World" : "new World";
-  return { ended: { ...ended, passed, files: filesNow() }, reads };
+  ended.requested = requests() - earlierRequests;
+  const now = fs.existsSync(pointer) ? currentWorld() : null;
+  ended.pointer = now === null ? "gone" : now === before ? "as before" : now === firstWorld ? "the other World" : "new World";
+  const files = filesNow();
+  if (rebuild)
+    ended.rebuilt = await buildWorldModel({ root }).then(
+      ({ status }) => status,
+      ({ code }) => code,
+    );
+  return { ended: { ...ended, passed, files }, reads };
 }
 
 const results = [];

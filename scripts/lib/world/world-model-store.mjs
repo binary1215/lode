@@ -2,7 +2,7 @@ import { verifyLooseSnapshotAddress } from "./snapshot-backend-reclamation.mjs";
 import { withSnapshotReferences, withSnapshotReferencesAsync } from "./snapshot-reference-lifetime.mjs";
 import { SHARED_DOMAIN_LAYOUT, CHUNKED_CODE_LAYOUT, createSnapshotComposition, hydrateSnapshotEntry } from "./snapshot-domain-bundles.mjs";
 import { GitSnapshotStore } from "./git-snapshot-store.mjs";
-import { storedSnapshotLocation, readSnapshotFile, writeStoredSnapshot, listStoredSnapshotIds } from "./snapshot-storage-codec.mjs";
+import { storedSnapshotLocation, readSnapshotFile, storedFileBytes, writeStoredSnapshot, listStoredSnapshotIds } from "./snapshot-storage-codec.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import { formatForVerifiedOwner, projectOwnsRecordedRoot } from "../storage/project-storage-format.mjs";
@@ -28,7 +28,7 @@ function snapshotId(value) {
 
 function parseDocument(file, label, onBytes = null) {
   try {
-    const read = file.endsWith(".json.gz") ? readSnapshotFile(file) : { bytes: fs.readFileSync(file) },
+    const read = file.endsWith(".json.gz") ? readSnapshotFile(file) : { bytes: storedFileBytes(file) },
       document = "document" in read ? read.document : JSON.parse(read.bytes.toString("utf8"));
     onBytes?.(read.bytes);
     return document;

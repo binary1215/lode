@@ -187,15 +187,18 @@ Some Worlds are verified in full at every step:
 
 Right before a refresh moves the pointers to the new World, it compares two things once more:
 
-- **The pointer to the current World.** If it no longer names the World the refresh began with, the refresh ends with `REFRESH_POINTER_CONFLICT`. A refresh that found no changes compares it too, before it writes its receipt.
-- **The stored files of the previous World.** If they differ, that World is read and verified in full again. If it is damaged or missing, the refresh is refused. If it still verifies, the refresh goes on. This comparison is not made for a World in the Git snapshot store or from a custom store adapter.
+- **The pointer to the current World.** If it names another World than the one the refresh works from, or was otherwise rewritten while the new World was being stored, the refresh ends with `REFRESH_POINTER_CONFLICT`. A refresh that found no changes compares the pointer too, before it writes its receipt. Only a change at the very start, before the refresh has settled on the World it works from, is taken up instead.
+- **The stored files of the previous World.** If they differ, that World is read and verified in full again, and its files are compared once more. If it is damaged or missing, the refresh is refused. If its files keep changing although it still verifies, the refresh gives up after three comparisons with `SNAPSHOT_STORAGE_DRIFT`; try again when nothing else writes to them.
 
-A refresh refused here has moved no pointer and written no receipt. The files of the new World may already be stored.
+A refresh refused by one of these comparisons has moved no pointer and written no receipt. Its refresh request, the files of the new World and those of its graph may already be stored; nothing points to them.
 
-A short moment remains between this comparison and the end of the refresh. What something else than Lode does to these files in it can go unnoticed:
+Not every file is covered by the second comparison. A custom store adapter names no files, so none are compared. Of a World in the Git snapshot store, only the bundle files outside that store are compared. An explicit rebuild (`world-index`) and the application of a document review do not make this comparison. If the previous World is already missing when they begin to store the new one, they go on without it.
 
-- **The previous World is damaged or removed.** The refresh succeeds and the new World is complete. The next operation that reads the previous World reports it.
-- **The pointer to the current World is changed.** A refresh with changes may replace it with its own. A refresh without changes may still answer `unchanged`; asking for the status afterwards gives `stale`.
+A short moment remains between the comparisons and the end of the refresh. This is what happens when something other than Lode changes these files in it:
+
+- **A bundle file of the previous World is damaged or removed.** The refresh succeeds and the new World is complete. The next operation that reads the previous World reports it.
+- **The snapshot file of the previous World is damaged or removed.** The refresh is refused with `INVALID_WORLD_MODEL_STORE_DOCUMENT` or `SNAPSHOT_POINTER_TARGET_MISSING`. By then the graph pointer has moved to the new graph, and the World pointer still names the previous World; the message says so. If the file is gone, `world-index` builds a new World. A damaged file is refused there too: put back an intact copy, or move the damaged file away and run `world-index`.
+- **The pointer to the current World is changed.** A refresh with changes may replace it with its own, or end with `REFRESH_POINTER_CONFLICT` after both pointers had moved; the message then says that the new World was published. A refresh without changes may still answer `unchanged`; asking for the status afterwards gives `stale`.
 
 ## Failure policy
 

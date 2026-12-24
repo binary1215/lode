@@ -1,6 +1,6 @@
 import { projectOwnsRecordedRoot } from "../storage/project-storage-format.mjs";
 import { verifyRefreshWriterLease } from "./refresh-writer-lease.mjs";
-import { storedBytesUnchanged } from "./snapshot-storage-codec.mjs";
+import { compareStoredBytes } from "./snapshot-storage-codec.mjs";
 import { createTemporalVerificationScope, freezeOwnedJsonGraph, ownWorldSnapshotForTemporalScope } from "./temporal-provenance.mjs";
 import { LocalJsonWorldModelStoreAdapter } from "./world-model-store.mjs";
 
@@ -53,7 +53,7 @@ function stateFor(verifiedWorlds, adapter, storage) {
 export async function readVerifiedWorld({ verifiedWorlds, adapter, storage, worldModelId, verify }) {
   const state = stateFor(verifiedWorlds, adapter, storage),
     known = state?.worlds.get(worldModelId);
-  if (known && known.entry.location === adapter.snapshotLocation(worldModelId) && storedBytesUnchanged(storage.projectRoot, known.records)) return known;
+  if (known && known.entry.location === adapter.snapshotLocation(worldModelId) && compareStoredBytes(storage.projectRoot, known.records)) return known;
   state?.worlds.delete(worldModelId);
   const records = [],
     entry = await adapter.readSnapshot(worldModelId, isLodeStore(adapter) ? { onStoredBytes: (record) => records.push(record) } : undefined);
@@ -70,11 +70,10 @@ export async function readVerifiedWorld({ verifiedWorlds, adapter, storage, worl
   return verified;
 }
 
-// Whether the files this World was read from still hold the same bytes. True as well when
-// the store named no files: a World from the Git store or from a custom store adapter.
+// The files this World was read from, when they still hold the same bytes, or null. None
+// for a World whose store named no files: of a custom store adapter, or whole in the Git store.
 export function storedAsRead(storage, snapshot) {
-  const records = filesReadFrom.get(snapshot);
-  return !records || storedBytesUnchanged(storage.projectRoot, records);
+  return compareStoredBytes(storage.projectRoot, filesReadFrom.get(snapshot) ?? []);
 }
 
 // The graph as a frozen object this operation owns, so that it is verified in full once.

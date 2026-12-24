@@ -67,6 +67,7 @@ import {
   verifyExternalRuntimeState,
 } from "../runtime/runtime-state.mjs";
 import { createWorldModelStoreAdapter, WORLD_MODEL_STORAGE_CONTRACT } from "./world-model-store.mjs";
+import { untouchedSince } from "./snapshot-storage-codec.mjs";
 import { ownGraph, readVerifiedWorld, storedAsRead } from "./verified-worlds.mjs";
 import {
   createGraphProjectionAdapter,
@@ -95,6 +96,8 @@ import { sha256Hex as digest } from "../core/digest.mjs";
 import { failWith } from "../core/errors.mjs";
 
 export const WORLD_MODEL_VERSION = "0.19.0";
+// How often a refresh compares the World before with its stored files before it gives up.
+const PREVIOUS_WORLD_COMPARISONS = 3;
 export const WORLD_MODEL_STORE = WORLD_MODEL_STORAGE_CONTRACT;
 export const WORLD_MODEL_STATUS_PROJECTION_VERSION = "0.1.0";
 export const WORLD_MODEL_STATUS_PROJECTION_MAX_BYTES = 512 * 1024;
@@ -1569,6 +1572,9 @@ async function buildWorldModelLocked({
   repositoryScanExecution = null,
   expectedWorldModelId = "",
   expectedCurrentWorldModelId = "",
+  // Set by a refresh: the World before must be stored, undamaged, until the pointers move.
+  // An explicit rebuild and the application of a document review go on without a missing one.
+  requirePreviousWorld = false,
   writerLease = null,
   // A string: the stamp the caller took before its own reads (a refresh scans
   // before it builds). false: write no generation. Otherwise taken here.
@@ -2111,8 +2117,7 @@ async function buildWorldModelLocked({
       // Only an explicitly requested rebuild may replace this missing P4 view.
       // readWorldModel already verified the pointer's Project/type/hash identity;
       // no prior snapshot content or canonical authority is inferred from it.
-      // A caller that names the World it began with has read it: it went missing since.
-      if (error.code !== "WORLD_MODEL_SNAPSHOT_MISSING" || expectedCurrentWorldModelId) throw error;
+      if (error.code !== "WORLD_MODEL_SNAPSHOT_MISSING" || requirePreviousWorld) throw error;
     }
   }
   const existingSnapshot = await adapter.readSnapshot(worldModelId);
@@ -2204,9 +2209,9 @@ async function buildWorldModelLocked({
   let publishedGraph;
   let graphPointerAttempted = false,
     worldPointerAttempted = false;
-  // Moves the pointers, or gives false, with none moved, when the previous World is no
-  // longer stored as it was read.
-  const publish = () =>
+  // Moves the pointers, or gives false, with none moved, when one of these files of the
+  // previous World was touched after it was compared.
+  const publish = (previousFiles) =>
     withProjectMutation({ root: project.projectRoot, storage, scope: "session-recovery" }, () => {
       const currentOwner = readyProject(project.projectRoot);
       if (currentOwner.project.projectId !== project.projectId) fail("World publication Project identity changed.", "WORLD_MODEL_IDENTITY_MISMATCH");
@@ -2214,7 +2219,7 @@ async function buildWorldModelLocked({
       if (canonicalJson(adapter.readPointer()?.document || null) !== initialPointerBasis) {
         fail("World Model current pointer changed during preparation.", "REFRESH_POINTER_CONFLICT");
       }
-      if (previous && !storedAsRead(storage, previous)) return false;
+      if (!untouchedSince(previousFiles)) return false;
       graphPointerAttempted = true;
       publishedGraph = publishPreparedGraphProjection(preparedGraph);
       assertCanonBasis(project.projectRoot, storage, productCanonBasis);
@@ -2229,11 +2234,19 @@ async function buildWorldModelLocked({
       return true;
     });
   try {
-    // The full read refuses a previous World that is damaged or gone. One that is stored
-    // in other bytes and still verifies is compared again with those.
-    while (!publish())
-      previous = (await readWorldModelSnapshot({ root: project.projectRoot, worldModelId: previous.worldModelId, storeAdapter: adapter, verifiedWorlds }))
-        .snapshot;
+    // The files are digested before the lock that others wait for, and only their sizes and
+    // times are looked at under it. The full read refuses a previous World that is damaged or
+    // gone; one that is stored in other bytes and still verifies is compared again with those.
+    for (let round = 1; ; round += 1) {
+      const previousFiles = requirePreviousWorld ? storedAsRead(storage, previous) : [];
+      if (previousFiles && publish(previousFiles)) break;
+      if (round === PREVIOUS_WORLD_COMPARISONS)
+        fail(
+          `The stored files of the World before (${previous.worldModelId}) changed at each of ${round} comparisons; no pointer was moved. Refresh again once nothing else writes to them.`,
+          "SNAPSHOT_STORAGE_DRIFT",
+        );
+      if (!previousFiles) previous = (await readWorldModel({ root: project.projectRoot, storeAdapter: adapter, verifiedWorlds })).snapshot;
+    }
   } catch (error) {
     if (graphPointerAttempted) {
       error.worldPublication = {

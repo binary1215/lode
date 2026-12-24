@@ -24,8 +24,10 @@ const MARKED = [
   "after the last comparison",
   "after the last read",
   "after the receipt",
+  "before the last comparison",
   "before the last read",
   "before the last status read",
+  "before the pointers move",
   "before the receipt",
   "before the scan",
   "before the storing build",
@@ -64,7 +66,9 @@ const BUNDLE = "INVALID_SNAPSHOT_BUNDLE_ENCODING",
   SNAPSHOT = "INVALID_WORLD_MODEL_STORE_DOCUMENT",
   MISSING = "WORLD_MODEL_SNAPSHOT_MISSING",
   POINTER = "REFRESH_POINTER_CONFLICT",
-  LEASE = "REFRESH_WRITER_LEASE_TOKEN_MISMATCH";
+  LEASE = "REFRESH_WRITER_LEASE_TOKEN_MISMATCH",
+  DRIFT = "SNAPSHOT_STORAGE_DRIFT",
+  UNSAFE = "UNSAFE_SNAPSHOT_PATH";
 
 test("a refresh stores the same bytes and gives the same answer as one that verifies every read in full", (t) => {
   const cases = [
@@ -153,23 +157,78 @@ test("a World that is damaged or gone, or another current one, is refused before
       ["edited", "snapshot removed", "before the last read"],
       ["edited", "pointer changed", "after the last read"],
       ["caches dropped", "pointer changed", "after publication"],
+      ["edited", "bundle damaged", "before the pointers move"], // Compared, then touched before the pointers move.
+      ["edited", "snapshot removed", "before the pointers move"],
     ],
     results = alike(
       t,
       cases.map(([change, event, point]) => ({ change, event, point })),
     );
   assert.deepEqual(
-    results.map((ended) => [ended.code, ended.pointer, ended.published]),
+    results.map((ended) => [ended.code, ended.pointer, ended.published, ended.requested]),
     [
-      [BUNDLE, "as before", false],
-      [MISSING, "as before", false],
-      [POINTER, "the other World", false],
-      [POINTER, "the other World", false],
+      // The refresh request is stored before the building that is refused here.
+      [BUNDLE, "as before", false, 1],
+      [MISSING, "as before", false, 1],
+      [POINTER, "the other World", false, 1],
+      [POINTER, "the other World", false, 1],
+      [BUNDLE, "as before", false, 1],
+      [MISSING, "as before", false, 1],
     ],
   );
   // The fast path sees it too, and leaves the refresh to the full path.
-  const [ended] = alike(t, [{ second: true, event: "pointer changed", point: "in the fast path" }]);
-  assert.deepEqual([ended.status, ended.published, ended.passed.includes("before the scan")], ["refreshed", true, true]);
+  const [changed, removed] = alike(
+    t,
+    ["pointer changed", "pointer removed"].map((event) => ({ second: true, event, point: "in the fast path" })),
+  );
+  assert.deepEqual([changed.status, changed.published, changed.passed.includes("before the scan")], ["refreshed", true, true]);
+  assert.deepEqual([removed.code, removed.pointer, removed.published], ["WORLD_MODEL_NOT_BUILT", "gone", false]);
+});
+
+test("the World before is compared again when its files were touched, and a refresh gives up when they are touched every time", (t) => {
+  const last = "before the last comparison",
+    move = "before the pointers move",
+    linked = { start: "plain file", change: "edited", event: "snapshot linked" },
+    // How it ends, and how often it compared.
+    cases = [
+      [{ change: "edited" }, "refreshed", 1],
+      [{ change: "edited", event: "snapshot packed again", point: last }, "refreshed", 2],
+      [{ change: "edited", event: "snapshot packed again", point: last, every: true }, DRIFT, 3],
+      [{ change: "edited", event: "snapshot touched", point: move }, "refreshed", 2],
+      [{ change: "edited", event: "snapshot touched", point: move, every: true }, DRIFT, 3],
+      // A plain file is read with a second link to it, so it is compared with one as well.
+      [{ start: "plain file", change: "edited" }, "refreshed", 1],
+      [linked, "refreshed", 1],
+      [{ ...linked, point: move }, "refreshed", 2],
+      // A packed one is not read with a second link: refused before anything is stored.
+      [{ change: "edited", event: "snapshot linked" }, UNSAFE, 0],
+      [{ change: "edited", event: "snapshot linked", point: last }, UNSAFE, 1],
+    ],
+    results = alike(
+      t,
+      cases.map(([one]) => one),
+    );
+  assert.deepEqual(
+    results.map((ended, index) => [cases[index][0], ended.code ?? ended.status, ended.passed.filter((point) => point === last).length]),
+    cases,
+  );
+  for (const { code, published, pointer } of results) if (code) assert.deepEqual([published, pointer], [false, "as before"]);
+});
+
+test("a World before whose snapshot file goes after the last comparison stops the refresh between its two pointers", (t) => {
+  const results = alike(
+    t,
+    ["snapshot removed", "snapshot damaged"].map((event) => ({ change: "edited", event, point: "after the last comparison", rebuild: true })),
+  );
+  // The Graph pointer has moved by then, the World pointer has not. An explicit rebuild goes
+  // on without a missing World, not without a damaged one.
+  assert.deepEqual(
+    results.map((ended) => [ended.code, ended.pointer, ended.published, ended.rebuilt]),
+    [
+      ["SNAPSHOT_POINTER_TARGET_MISSING", "as before", true, "indexed"],
+      [SNAPSHOT, "as before", true, SNAPSHOT],
+    ],
+  );
 });
 
 test("what a refresh does not notice, the next status read tells", (t) => {
