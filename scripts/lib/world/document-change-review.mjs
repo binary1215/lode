@@ -798,7 +798,7 @@ export async function applyDocumentChangeReview({
 // (`given`) can tell; a stored review cannot, and then the reviewer is asked again.
 function assertNoPolicyLostUnseen(stored, next, { given = null, waiting = false } = {}) {
   const lower = next.schemaVersion < stored.schemaVersion;
-  if (!stored.policies?.length || (!lower && (next.policies.length || given?.policies != null))) return;
+  if (!stored.policies?.length || (!lower && (next.policies?.length || given?.policies != null))) return;
   const keys = stored.policies.map((policy) => policy.key),
     named = keys.slice(0, 10).join(", ") + (keys.length > 10 ? ` and ${keys.length - 10} more` : ""),
     loss = `would remove ${keys.length} stored ${keys.length === 1 ? "Policy" : "Policies"}: ${named}. Nothing was written.`,
@@ -815,7 +815,7 @@ function assertNoPolicyLostUnseen(stored, next, { given = null, waiting = false 
   fail(
     cause +
       (waiting
-        ? ` This review stays unapplied.${unclear} To remove every Policy, hand in the same review again through world-docs-review with "policies": []. To keep any, ${again} a Product Model that lists them.`
+        ? ` This review stays unapplied.${unclear} To remove every Policy, hand in the same review again through world-docs-review with "policies": [] and "apply": true; everything else must match the recorded review, which world-docs-review-read shows. To keep any, ${again} a Product Model that lists them.`
         : ' Hand in the Product Model with the list: with these policies to keep them, or without them to remove them on purpose ("policies": [] removes all).'),
     "DOCUMENT_CHANGE_POLICY_REMOVAL_NOT_EXPLICIT",
   );

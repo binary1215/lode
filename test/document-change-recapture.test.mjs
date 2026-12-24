@@ -299,7 +299,7 @@ test("a waiting review that leaves no Policy is applied only after the empty lis
     assert.match(refused.text, cause);
     assert.match(
       refused.text,
-      /remove 1 stored Policy: rule-01\. Nothing was written\. This review stays unapplied\..* through world-docs-review with .*To keep any, change/,
+      /remove 1 stored Policy: rule-01\. Nothing was written\. This review stays unapplied\..* through world-docs-review with \\"policies\\": \[\] and \\"apply\\": true; .*world-docs-review-read shows\. To keep any, change/,
     );
     assert.deepEqual(contents(layout), before, "a refusal writes, changes and removes no file");
     assert.equal(await status(), "reviewed-awaiting-application");
@@ -313,6 +313,39 @@ test("a waiting review that leaves no Policy is applied only after the empty lis
   assert.deepEqual(JSON.parse(fs.readFileSync(canon, "utf8")).policies, []);
   for (const later of [review(unlisted), apply()]) assert.equal(later.json?.status, "already-applied", "nothing is left to lose");
   await assertWorldBuilds(root);
+});
+
+// The list was given, but the call stopped before it wrote the model: the record does not show that.
+test("a review with an empty list whose application stopped is handed in again", async (t) => {
+  const { root, changes, canon, next, request } = await waitingVersionLoss(t, { lowerReview: false }),
+    given = { ...request, apply: true, resultingProductModel: { ...next, policies: [] } };
+  fs.writeFileSync(path.join(root, "added.mjs"), "export const added = true;\n");
+  await assert.rejects(reviewDocumentChanges(given), { code: "DOCUMENT_CHANGE_WORLD_MODEL_STALE" });
+  await buildWorldModel({ root });
+  const [reviewDecisionId] = fs.readdirSync(path.join(changes, "review-decisions")).map((name) => path.basename(name, ".json"));
+  await assert.rejects(applyDocumentChangeReview({ root, reviewDecisionId }), { code: "DOCUMENT_CHANGE_POLICY_REMOVAL_NOT_EXPLICIT" });
+  assert.equal(JSON.parse(fs.readFileSync(canon, "utf8")).policies.length, 1, "the Policy is still there");
+  const applied = await reviewDocumentChanges(given);
+  assert.deepEqual([applied.status, applied.reviewDecision.reviewDecisionId], ["applied", reviewDecisionId]);
+});
+
+// Lode always writes the key; a record made by another program may lack it.
+test("a stored version 2 model without the policies key is refused like one with an empty list, and can be confirmed", async (t) => {
+  const { root, changes, next, request } = await waitingVersionLoss(t, { lowerReview: false }),
+    unlisted = { ...request, resultingProductModel: { ...next, policies: [] } },
+    { reviewDecision, productModelRevision } = await reviewDocumentChanges(unlisted),
+    { revisionHash, ...revision } = productModelRevision;
+  const { policies, ...document } = revision.document;
+  assert.deepEqual(policies, []);
+  revision.document = document;
+  fs.writeFileSync(
+    path.join(changes, "product-model-revisions", `${revision.productModelId}.json`),
+    JSON.stringify({ ...revision, revisionHash: digest(documentChangeReviewCanonicalJson(revision)) }),
+  );
+  await assert.rejects(applyDocumentChangeReview({ root, reviewDecisionId: reviewDecision.reviewDecisionId }), {
+    code: "DOCUMENT_CHANGE_POLICY_REMOVAL_NOT_EXPLICIT",
+  });
+  assert.equal((await reviewDocumentChanges({ ...unlisted, apply: true })).status, "applied");
 });
 
 test("a waiting review with a shorter Policy list is applied as recorded", async (t) => {
