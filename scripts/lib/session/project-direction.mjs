@@ -9,6 +9,7 @@ import { noteProjectGraphChange } from "../world/discovery-index.mjs";
 import { sha256CanonicalJson as hash } from "../core/digest.mjs";
 import { canonicalValue as canonical } from "../core/canonical-json.mjs";
 import { fail } from "../core/errors.mjs";
+import { cliCommand } from "../lode-artifact-composition.mjs";
 
 const read = (file) => {
   try {
@@ -155,7 +156,7 @@ export function updateProjectDirection({ root = ".", expectedDirectionId = null,
       if (expectedDirectionId == null)
         fail(
           `A common Project direction already exists (${current.directionId}); an update must name the revision it was derived from. ` +
-            "Read it (CLI project-direction-read, MCP lode_project_direction_read), then repeat with that id (CLI --expected-direction, MCP expected_direction_id).",
+            `Read it (${cliCommand("project-direction-read <project>")}, MCP lode_project_direction_read), then repeat with that id (CLI --expected-direction, MCP expected_direction_id).`,
           "PROJECT_DIRECTION_CONFLICT",
         );
       fail(

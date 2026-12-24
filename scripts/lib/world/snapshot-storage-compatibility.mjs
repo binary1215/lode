@@ -4,6 +4,7 @@ import { safeSnapshotPath } from "./snapshot-storage-codec.mjs";
 import { comparePublicationVersions } from "../core/semantic-version.mjs";
 import { atomicWriteText } from "../core/fs-atomic.mjs";
 import { failCode as fail } from "../core/errors.mjs";
+import { cliCommand } from "../lode-artifact-composition.mjs";
 
 const installedVersion = JSON.parse(fs.readFileSync(new URL("../../../package.json", import.meta.url), "utf8")).version;
 export const STORAGE_READER_VERSION = Object.freeze({
@@ -78,7 +79,7 @@ function mismatchMessage({ layout, requiredVersion }) {
     }
   } else relation = "The pointer does not name a usable minimum reader. This is a version mismatch, not corrupted storage.";
   const need = named ? `Lode ${requiredVersion} or newer` : `a reader that understands layout ${layout}`;
-  return `Storage layout ${layout} needs ${need}. This installation is ${installedVersion}. ${relation} No files were changed. Recovery: upgrade Lode to a version that can read this layout, or run world-index with that Lode to rebuild the world index from project sources. Rebuilding does not rewrite snapshot bytes this installation cannot read.`;
+  return `Storage layout ${layout} needs ${need}. This installation is ${installedVersion}. ${relation} No files were changed. Recovery: upgrade Lode to a version that can read this layout, or run ${cliCommand("world-index <project>")} with that Lode to rebuild the world index from project sources. Rebuilding does not rewrite snapshot bytes this installation cannot read.`;
 }
 
 function readPointer(root, file) {

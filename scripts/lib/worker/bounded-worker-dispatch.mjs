@@ -16,6 +16,7 @@ import { prepareRuntimeInvocationExecution, readRuntimeInvocationAuthorization }
 import { executeRuntimeInvocation } from "../runtime/runtime-one-shot-exec.mjs";
 import { writeRuntimeInvocationArtifactExclusive } from "../runtime/runtime-invocation-record.mjs";
 import { applyRuntimeRunResult, readRuntimeInvocationResult } from "../runtime/runtime-run-result-application.mjs";
+import { cliCommand } from "../lode-artifact-composition.mjs";
 
 export const BOUNDED_WORKER_DISPATCH_VERSION = "0.2.0";
 
@@ -467,7 +468,7 @@ export function applyBoundedWorkerDispatchResult({ root = ".", authorizationId }
   const { dispatch, authorization } = readBoundedWorkerDispatch({ root, authorizationId });
   if (authorization.scope.kind !== "run")
     fail(
-      "Session worker results are evidence for Lode consumption through worker-wait or runtime-invocation-result; Run application is not applicable.",
+      `Session worker results are evidence for Lode consumption through ${cliCommand("worker-wait <project>")} or ${cliCommand("runtime-invocation-result <project>")}; Run application is not applicable.`,
       "BOUNDED_WORKER_APPLY_RUN_REQUIRED",
     );
   const applied = applyRuntimeRunResult({ root, authorizationId, storage: originalFormat(authorization) });

@@ -263,7 +263,8 @@ lode-agent --version
 ```
 
 설치 프로그램은 내용이 검증된 릴리스를 현재 사용자의 데이터 디렉터리에
-준비하고 `~/.local/bin`에 실행 파일을 만듭니다. 이 폴더가 PATH에 있어야 `lode-agent`를
+준비하고 `~/.local/bin`이나 `--bin-dir` 또는 `LODE_AGENT_BIN_DIR`로 정한 폴더에
+실행 파일을 만듭니다. 이 폴더가 PATH에 있어야 `lode-agent`를
 이름만으로 실행할 수 있으며, 설치 프로그램이 PATH에 추가하지는 않습니다. 명시적인 `--project` 초기화
 단계 전에는 셸 프로필, Codex 캐시, 원격 GraphDB 또는 기존 프로젝트를
 수정하지 않습니다.

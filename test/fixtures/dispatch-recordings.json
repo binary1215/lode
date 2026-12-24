@@ -23604,7 +23604,7 @@
    "calls": [],
    "outcome": {
     "error": "Error",
-    "message": "world-refresh-events accepts only sourceKind ci; use world-refresh-watch for filesystem events."
+    "message": "world-refresh-events accepts only sourceKind ci; use lode-agent world-refresh-watch <project> for filesystem events."
    }
   },
   {

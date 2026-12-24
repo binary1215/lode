@@ -269,7 +269,7 @@ export function formatTerminalGraph(value, { columns, diagnostics = false } = {}
         `Read [${i + 1}] details (replace <project> with this Project folder)`,
         `${cliCommand('graph-query "<project>"')} --anchors "${node.nodeId}" --depth 0 --details${/^world-model-[a-f0-9]{24}$/u.test(world || "") ? ` --world-model "${world}"` : ""}`,
       );
-    } else if (node.nodeId) block("Exact anchor for graph-query --anchors (quote for your shell)", node.nodeId);
+    } else if (node.nodeId) block(`Exact anchor for ${cliCommand("graph-query <project>")} --anchors (quote for your shell)`, node.nodeId);
   }
   const context = value.contextLineage;
   if (context) {

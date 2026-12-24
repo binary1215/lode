@@ -3,6 +3,7 @@ import { workDocumentStore } from "../world/work-document-store.mjs";
 import { prepareWorkDocuments, publishWorkDocuments, readWorkDocumentSelections } from "../world/work-document-publication.mjs";
 import { workDocumentHash } from "../world/work-document-source.mjs";
 import { chosenByList, prepareAutomaticProjectDocuments, publishProjectDocuments } from "../world/project-document-publication.mjs";
+import { cliCommand } from "../lode-artifact-composition.mjs";
 
 function authoredSelection(selection, record) {
   const allowed = ["title", "evidenceIds", "related", "diffs", "excerpts", "graphAnchors", "featureKeys"];
@@ -103,8 +104,7 @@ export async function recordSessionWorkAndProjectDocuments({ root, input, docume
               previousSelections: published.length
                 ? published.map((item) => ({ projectionId: item.projectionId, title: item.title, selection: item.sourceSelection }))
                 : [{ projectionId: prior.draft.projectionId, title: prior.draft.title, selection: prior.draft.sourceSelection }],
-              guidance:
-                "Lode reads the result and authors explicit selection, then uses work-document-prepare and publish. No user JSON, new approval, P3 save or task-effect replay.",
+              guidance: `Lode reads the result and authors explicit selection, then uses ${cliCommand("work-document-prepare <project>")} and ${cliCommand("work-document-publish <project>")}. No user JSON, new approval, P3 save or task-effect replay.`,
             },
           };
         } else selection = { evidenceIds: [record.evidenceId] };
