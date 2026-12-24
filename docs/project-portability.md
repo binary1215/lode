@@ -130,8 +130,9 @@ too, so that an old answer never arrives as if it still stood. A newer request m
 come from another Session and hold what it wrote and the user's later words.
 
 Each request travels whole: the question, the user's recorded words and what
-other Sessions added to it. The notice before the export names these requests,
-so look at them before you give a bundle to someone else. The export result says
+other Sessions added to it. With `--json`, the notice before the export names these
+requests; the export result names them either way. Look at them before you give a
+bundle to someone else. The export result also says
 how many requests of other Sessions stayed behind and which could not be read.
 
 Import adds what the target does not have and never replaces a record:
@@ -195,8 +196,8 @@ or the absence of sensitive content in the selected file. Review before sharing.
 
 To carry references without source bodies, ask for references only, or use
 `--sources refs-only` / typed `source_mode: "refs-only"`. Missing, unsupported or
-unavailable originals remain explicit per-reference coverage in the scope notice,
-manifest, Handoff and import result. They do not block ordinary Session recovery.
+unavailable originals remain explicit per-reference coverage in the scope notice
+(with `--json`), manifest, Handoff and import result. They do not block ordinary Session recovery.
 Source sizes that could not be verified remain unknown. Export does not inspect
 local Git to classify missing originals; the existing bounded local Git query
 fallback remains available and is reported separately. Git-only source collection
