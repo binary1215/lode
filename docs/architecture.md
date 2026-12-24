@@ -279,7 +279,7 @@ conversation entry reuse this contract when recovery has a current pointer; the
 no-pointer fast path stays a cheap ordinary-work fact. CLI and typed MCP expose
 the full diagnosis on demand.
 
-Lode binds Runs to verified contracts, converts completion into a ResultPacket, builds a deterministic minimum Fresh Lode review projection, and requires that exact projection for the manual Lode ReviewDecision. `revise` and `expand` require a ReviewDecision-linked next WholePlanSnapshot before another Run. Candidate knowledge and Lode recommendations remain authority-free. Exact optional WorkspaceHost attachment is active only after P2 restore; general provider resume/stream, broader runtime controls, and authorized knowledge-promotion surfaces are not implemented.
+Lode binds Runs to verified contracts, converts completion into a ResultPacket, builds a deterministic minimum Fresh Lode review projection, and requires that exact projection for the manual Lode ReviewDecision. `revise` and `expand` require a ReviewDecision-linked next WholePlanSnapshot before another Run. Candidate knowledge and Lode recommendations remain authority-free. Exact optional WorkspaceHost attachment is active only after P2 restore; general provider resume/stream, broader runtime controls, and authorized knowledge-promotion surfaces are not implemented. [Conversation messaging](conversation-messaging.md) can resume a registered Codex thread, only to deliver a message.
 
 ## Repository World Model plane
 
