@@ -4,7 +4,7 @@
 // clock, and no absolute path enters the result.
 import fs from "node:fs";
 import path from "node:path";
-import { analyzeSourceFile, classifySourcePath, pythonImportSpans, signatureSites } from "./source-analysis.mjs";
+import { analyzeSourceFile, classifySourcePath, pythonImportSpans, pythonLists, signatureSites } from "./source-analysis.mjs";
 import { REPOSITORY_SCAN_EXCLUDED_DIRECTORIES } from "./repository-scan.mjs";
 import { BUILT_IN_UI_MARKERS, BUILT_IN_UI_PATTERNS } from "./product-graph-ui-patterns.mjs";
 import { codeMask, codeMaskKind } from "./source-code-mask.mjs";
@@ -1380,7 +1380,7 @@ function buildCodeLayer(sourceRoot, files, excludes, projectGlobals = null) {
 
 // Where each import statement (Python) and each require binding (JavaScript)
 // of a file stands: "local\0specifier" -> the scopes holding such a statement,
-// each the innermost function or class whose lines hold it, null at module
+// once each: the innermost function or class whose lines hold it, null at module
 // level (an import under a module-level if or try is module level). Read from
 // the code with comments and strings blanked; nothing is read when the file's
 // code mask is not trusted.
@@ -1403,18 +1403,20 @@ function importStatementScopes(analysis) {
     if (!local || !specifier) return;
     const key = `${local}\0${specifier}`;
     if (!sites.has(key)) sites.set(key, []);
-    sites.get(key).push(scopeAt(lineOfStarts(starts, index)));
+    const scope = scopeAt(lineOfStarts(starts, index));
+    if (!sites.get(key).some((held) => held?.line === scope?.line && held?.endLine === scope?.endLine)) sites.get(key).push(scope);
   };
   if (analysis.language === "python") {
     const view = viewOfAnalysis(analysis, "code");
+    const listEnd = pythonLists(view);
     for (const match of view.matchAll(/^[ \t]*(?:from[ \t]+([.\w]+)[ \t]+import\b|import\b)/gm)) {
       let at = match.index + match[0].length;
       let body = "";
       while (at < view.length && (view[at] === " " || view[at] === "\t")) at += 1;
-      if (view[at] === "(") {
-        const close = view.indexOf(")", at);
-        body = view.slice(at + 1, close < 0 ? view.length : close);
-      } else {
+      const close = listEnd(at);
+      if (close > at) body = view.slice(at + 1, close - 1);
+      else {
+        if (view[at] === "(") at += 1;
         // To the end of the line, joining lines continued with a backslash.
         for (let end = view.indexOf("\n", at); ; end = view.indexOf("\n", at)) {
           const line = view.slice(at, end < 0 ? view.length : end).replace(/\r$/, "");

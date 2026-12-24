@@ -5,7 +5,7 @@
 //    parameter or local" (바) and for "v = new C(...)" receivers (마);
 //  - values: module-level value bindings (const fail = failWith("X")), for 다;
 //  - exports: re-exports and local export lists, for 라.
-import { namesBeforeBrackets } from "./source-analysis.mjs";
+import { namesBeforeBrackets, pythonImportSpans } from "./source-analysis.mjs";
 
 const isBlank = (character) => character === " " || character === "\t" || character === "\n" || character === "\r" || character === "\v" || character === "\f";
 const IDENTIFIER = /[A-Za-z_$][\w$]*/y;
@@ -438,14 +438,14 @@ export function pythonFacts(text, masked, symbols, starts) {
   // An import statement's alias ("import pkg.mod as pm", "from pkg import
   // mod as m", also inside a function) names the import, not a local of
   // unknown type; "with … as" and "except … as" stay locals.
-  const importSpans = [];
-  for (const match of masked.matchAll(/^[ \t]*(?:from[ \t]+[\w.]+[ \t]+)?import\b[^\n]*/gm)) {
-    let end = match.index + match[0].length;
-    const open = match[0].indexOf("(");
-    if (open >= 0 && pairs[match.index + open] > 0) end = Math.max(end, pairs[match.index + open] + 1);
-    importSpans.push([match.index, end]);
-  }
-  const inImport = (index) => importSpans.some(([start, end]) => start <= index && index < end);
+  const importSpans = pythonImportSpans(masked);
+  // Asked for in order; the spans do not overlap.
+  let span = 0;
+  let spanEnd = 0;
+  const inImport = (index) => {
+    for (; span < importSpans.length && importSpans[span][0] <= index; span += 1) spanEnd = importSpans[span][1];
+    return index < spanEnd;
+  };
   for (const match of masked.matchAll(/\b(?:for|as)\s+([A-Za-z_]\w*)\b/g))
     if (!(match[0].startsWith("as") && inImport(match.index)))
       addLocal(ownerOf(match.index), match[1], { kind: "assign", className: null, index: match.index });
