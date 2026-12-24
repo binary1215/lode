@@ -76,7 +76,7 @@ function integrationNotices(value) {
           layer.reasonCode === "STORAGE_VERSION_MISMATCH"
             ? " Version mismatch, not corrupted storage. Recovery: upgrade Lode, or run world-index on a reader that can read this layout."
             : ""
-        } ${layer.message ? display(layer.message) + " " : ""}Core work continues; inspect only needed projection data with a compatible reader. Details: --json.`,
+        } ${layer.message ? (layer.reasonCode === "STORAGE_VERSION_MISMATCH" ? display(layer.message) : compactText(inertTerminalText(layer.message), 2000)) + " " : ""}Core work continues; inspect only needed projection data with a compatible reader. Details: --json.`,
       );
   }
   const opencode = value.opencodeConnection;
@@ -2308,7 +2308,7 @@ function formatSnapshotStorage(value) {
         : value.code || value.deferred?.length
           ? "Preserved remainder: " +
             (value.code || [...new Set(value.deferred.map((item) => item.code))].slice(0, 3).join(", ")) +
-            (value.message ? ". " + value.message : "") +
+            (value.message ? ". " + value.message.replace(/\.$/u, "") : "") +
             ". Details: --json."
           : "Retained references preserved. Details: --json.",
       "",
@@ -2327,6 +2327,9 @@ function formatSnapshotStorage(value) {
       value.observedUnreferencedBytes +
       " bytes (not certified safe to delete).",
     ...snapshotRetentionLines(value.retention, { applied: false, value }),
+    value.applyRefusal
+      ? `--apply would delete nothing (${value.applyRefusal.code}): ${compactText(inertTerminalText(value.applyRefusal.message), 2000)}`
+      : null,
     value.retention?.mode === "window"
       ? `This inspection would delete ${value.reclaimableBytes} snapshot-file bytes; --apply with the same window performs that cleanup.${value.retention.unseenBackends ? " The git snapshot store and bundle store were not read; the apply reads them and may keep more." : ""}`
       : "Inspection preserved every file. Explicit --apply verifies supported references before cleanup.",

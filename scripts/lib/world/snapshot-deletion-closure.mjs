@@ -589,6 +589,17 @@ export function selectRetainedClosure({
   return { retained, pinnedOids, pinnedPaths, releasedReferences };
 }
 
+// The first current pointer that keeps storage GC from deleting: it needs another
+// reader, declares its reader wrongly, or holds fields no Lode release writes.
+export function refusedPointer({ root, storage, projectId }) {
+  return inspectStorageReaderCompatibility({
+    root,
+    storage,
+    verifyWorldPointer: (pointer) => verifyWorldModelPointerOriginal(pointer, projectId),
+    verifyGraphPointer: (pointer) => verifyGraphProjectionPointer(pointer, null, storage),
+  }).layers.find((layer) => layer.message || layer.reasonCode === "INVALID_READER_REQUIREMENTS");
+}
+
 // The windowed dry run: the apply's own walk, root readers and selection,
 // without opening the git snapshot store or the bundle store and without
 // writing. Rows that live in those stores are not seen here; an id or a pin
@@ -619,18 +630,8 @@ export function observeSnapshotRetentionClosure({ root, retention = null, gitSto
   // The apply refuses a store whose pointers need a newer reader; so does the
   // preview. (Filesystem qualification and an active collection are checked
   // only by the apply; the preview says so.)
-  try {
-    const compatibility = inspectStorageReaderCompatibility({
-      root,
-      storage,
-      verifyWorldPointer: (pointer) => verifyWorldModelPointerOriginal(pointer, owner.projectId),
-      verifyGraphPointer: (pointer) => verifyGraphProjectionPointer(pointer, null, storage),
-    });
-    const mismatch = compatibility.layers.find((layer) => ["STORAGE_VERSION_MISMATCH", "INVALID_READER_REQUIREMENTS"].includes(layer.reasonCode));
-    if (mismatch) inventory.issue(storage.directory, mismatch.reasonCode);
-  } catch (error) {
-    if (error.code === "STORAGE_VERSION_MISMATCH") inventory.issue(storage.directory, error.code);
-  }
+  const refused = refusedPointer({ root, storage, projectId: owner.projectId });
+  if (refused) inventory.issue(storage.directory, refused.reasonCode);
   const decision = selectRetainedSnapshotIds({ snapshots: inventory.snapshots, roots: inventory.roots, policy: retentionPolicy });
   const backendPrefixes = deferredBackends.map((item) => item.replaceAll("\\", "/") + "/");
   const { retained, releasedReferences } = selectRetainedClosure({

@@ -652,13 +652,14 @@ test("reader requirements are pointer-bound and status uses zero-write bounded r
   assert.equal(closure.certified, true, JSON.stringify(closure.issues));
 });
 
-test("a graph pointer with fields this Lode does not know is a version mismatch only when it names a later reader", async (t) => {
+test("a graph pointer with fields this Lode does not know is a version mismatch only when it declares another reader", async (t) => {
   const f = fixture(t);
   await buildWorldModel({ root: f.root });
   const { inspectProjectExperience } = await import("../scripts/lib/session/project-bootstrap.mjs");
   const { refreshWorldModel } = await import("../scripts/lib/world/incremental-refresh.mjs");
   const { applySnapshotGarbageCollection } = await import("../scripts/lib/world/snapshot-gc.mjs");
   const { graphProjectionCanonicalJson } = await import("../scripts/lib/world/graph-projection-adapter.mjs");
+  const { formatCliResult, formatProjectStatus } = await import("../scripts/lib/session/cli-presentation.mjs");
   const file = path.join(f.root, f.storage.directory, "graph-projection", "current.json");
   const original = fs.readFileSync(file);
   const { pointerId, pointerHash, ...payload } = JSON.parse(original);
@@ -673,7 +674,9 @@ test("a graph pointer with fields this Lode does not know is a version mismatch 
 
   for (const changes of [
     { laterField: 1, readerRequirements: { ...requirements, minimumReader: "9.9.9" } },
-    { readerRequirements: { ...requirements, minimumReader: "9.9.9", laterField: 1 } },
+    { laterField: 1, readerRequirements: { ...requirements, minimumReader: "v9.9.9" } },
+    { laterField: 1, readerRequirements: { ...requirements, minimumReader: null } },
+    { laterField: 1, readerRequirements: { ...requirements, composition: { ...requirements.composition, schemaVersion: 99 } } },
     { protocol: { ...payload.protocol, laterField: 1 }, readerRequirements: { ...requirements, minimumReader: "9.9.9" } },
     { laterField: 1, readerRequirements: { ...requirements, layout: "later-layout" } },
   ]) {
@@ -688,19 +691,47 @@ test("a graph pointer with fields this Lode does not know is a version mismatch 
     assert(fs.readFileSync(file).equals(bytes));
   }
 
+  // A damaged declaration is neither a version mismatch nor covered by the unknown field.
+  for (const readerRequirements of [
+    null,
+    [],
+    "text",
+    { ...requirements, composition: null },
+    { ...requirements, layout: undefined, minimumReader: "9.9.9" },
+    { ...requirements, version: 2, layout: "later-layout" },
+  ])
+    for (const extra of [{}, { note: "x" }]) {
+      write({ readerRequirements, ...extra });
+      const { state, reasonCode } = await layer();
+      assert.deepEqual({ state, reasonCode }, { state: "unavailable", reasonCode: "INVALID_READER_REQUIREMENTS" }, JSON.stringify(readerRequirements));
+      await assert.rejects(refreshWorldModel({ root: f.root }), { code: "INVALID_READER_REQUIREMENTS" });
+      assert.equal((await applySnapshotGarbageCollection({ root: f.root })).code, "INVALID_READER_REQUIREMENTS");
+    }
+
+  // The declaration itself is not searched for unknown fields.
+  write({ readerRequirements: { ...requirements, note: "x" } });
+  assert.equal((await layer()).state, "declared-supported");
+
   for (const [changes, named] of [
     [{ note: "x" }, "note"],
-    [{ readerRequirements: { ...requirements, note: "x" } }, "readerRequirements\\.note"],
-    [{ readerRequirements: { ...requirements, composition: { ...requirements.composition, note: "x" } } }, "readerRequirements\\.composition\\.note"],
-    [{ readerRequirements: null }, "readerRequirements"],
-    [{ readerRequirements: [] }, "readerRequirements"],
-    [{ readerRequirements: "text" }, "readerRequirements"],
+    [{ protocol: { ...payload.protocol, note: "x" } }, "protocol\\.note"],
+    [{ note: "x", readerRequirements: undefined }, "note"],
   ]) {
-    write(changes);
+    const bytes = write(changes);
     const { state, reasonCode, message } = await layer();
     assert.deepEqual({ state, reasonCode }, { state: "unavailable", reasonCode: "INVALID_GRAPH_PROJECTION_POINTER" }, named);
     assert.match(message, new RegExp(`unsupported fields: ${named}\\. .*graph-projection/current\\.json.*world-index writes it again`));
     await assert.rejects(refreshWorldModel({ root: f.root }), { code: "INVALID_GRAPH_PROJECTION_POINTER", message });
+    // Every text a person sees names the field and the step.
+    const said = new RegExp(`unsupported fields: ${named}\\. .*world-index writes it again from the project sources`);
+    assert.match(formatProjectStatus(await inspectProjectExperience({ root: f.root })), said);
+    const preview = await runCommand(["storage-gc", f.root]);
+    assert.deepEqual([preview.applyAvailable, preview.applyRefusal], [false, { code: "INVALID_GRAPH_PROJECTION_POINTER", message }]);
+    assert.match(formatCliResult("storage-gc", preview), said);
+    const gc = await applySnapshotGarbageCollection({ root: f.root });
+    assert.deepEqual([gc.status, gc.code, gc.message, gc.deletedCount], ["gc_preserved", "INVALID_GRAPH_PROJECTION_POINTER", message, 0]);
+    assert.match(formatCliResult("storage-gc", gc), said);
+    assert(fs.readFileSync(file).equals(bytes));
   }
   await buildWorldModel({ root: f.root });
   assert.equal((await layer()).state, "declared-supported", "world-index writes the pointer again");

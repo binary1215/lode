@@ -806,9 +806,17 @@ function projectExperience(projectInspection, onboardingInspection = null, recov
           storage: projectInspection.storage,
           verifyWorldPointer: (pointer) => verifyWorldModelPointerOriginal(pointer, projectInspection.project.projectId),
           verifyGraphPointer: (pointer) => {
-            verifyGraphProjectionPointer(pointer, null, projectInspection.storage);
-            if (pointer.projectId !== projectInspection.project.projectId)
-              throw Object.assign(new Error("Graph pointer Project mismatch."), { code: "GRAPH_PROJECTION_PROJECT_MISMATCH" });
+            const ofThisProject = () => {
+              if (pointer.projectId !== projectInspection.project.projectId)
+                throw Object.assign(new Error("Graph pointer Project mismatch."), { code: "GRAPH_PROJECTION_PROJECT_MISMATCH" });
+            };
+            try {
+              verifyGraphProjectionPointer(pointer, null, projectInspection.storage);
+            } catch (error) {
+              if (error.unknownPointerFields) ofThisProject();
+              throw error;
+            }
+            ofThisProject();
           },
         }),
         recovery,

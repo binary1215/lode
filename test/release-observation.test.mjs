@@ -576,9 +576,12 @@ test("a release event is refused before its first write when any of its folders 
   }
   git(root, ["branch", "another"]);
   const files = () =>
-    diskSnapshot(root)
-      .filter((entry) => entry.type === "file")
-      .map(({ path, bytes }) => [path, bytes]);
+    fs
+      .readdirSync(root, { recursive: true, withFileTypes: true })
+      .filter((entry) => entry.isFile())
+      .map((entry) => path.join(entry.parentPath, entry.name))
+      .sort()
+      .map((file) => [file, sha(fs.readFileSync(file))]);
   const mebibyte = 1024 ** 2;
   for (const folder of Object.keys(kinds)) {
     const stored = fs.readdirSync(path.join(observations, folder)).map((name) => {

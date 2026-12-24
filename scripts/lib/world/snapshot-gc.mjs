@@ -15,6 +15,7 @@ import {
   observeSnapshotRetentionClosure,
   snapshotFileIdentity,
   sameSnapshotFileIdentity,
+  refusedPointer,
 } from "./snapshot-deletion-closure.mjs";
 import { qualifySnapshotFileSystem } from "./snapshot-filesystem.mjs";
 import { sha256Hex as sha } from "../core/digest.mjs";
@@ -381,6 +382,7 @@ export function inspectSnapshotGarbageCollection({ root = ".", apply = false, re
     };
   });
   const reclaimable = rows.filter((item) => item.disposition === "reclaim");
+  const refused = refusedPointer({ root: owner.projectRoot, storage: owner.storage, projectId: owner.project.projectId });
   return {
     kind: "SnapshotStorageInspection",
     authorityPlane: "P4",
@@ -389,7 +391,8 @@ export function inspectSnapshotGarbageCollection({ root = ".", apply = false, re
     status: apply ? "gc_apply_unavailable_preserved" : "gc_dry_run",
     requestedApply: apply,
     ...(apply && !typedBackendDeferred ? { code: "SNAPSHOT_GC_APPLY_UNAVAILABLE" } : {}),
-    applyAvailable: issues.length === 0 || typedBackendDeferred,
+    applyAvailable: !refused && (issues.length === 0 || typedBackendDeferred),
+    ...(refused ? { applyRefusal: { code: refused.reasonCode, message: refused.message || refused.reasonCode } } : {}),
     ...(nextAction ? { nextAction } : {}),
     applyPerformed: false,
     deletedCount: 0,
@@ -498,16 +501,7 @@ export async function applySnapshotGarbageCollection({
   }
   if (signal?.aborted) return { ...result, code: "SNAPSHOT_GC_CANCELLED" };
   try {
-    const { inspectStorageReaderCompatibility } = await import("./snapshot-storage-compatibility.mjs");
-    const { verifyWorldModelPointerOriginal } = await import("./world-model.mjs");
-    const { verifyGraphProjectionPointer } = await import("./graph-projection-adapter.mjs");
-    const compatibility = inspectStorageReaderCompatibility({
-      root: owner.projectRoot,
-      storage: owner.storage,
-      verifyWorldPointer: (pointer) => verifyWorldModelPointerOriginal(pointer, owner.project.projectId),
-      verifyGraphPointer: (pointer) => verifyGraphProjectionPointer(pointer, null, owner.storage),
-    });
-    const mismatch = compatibility.layers.find((layer) => ["STORAGE_VERSION_MISMATCH", "INVALID_READER_REQUIREMENTS"].includes(layer.reasonCode));
+    const mismatch = refusedPointer({ root: owner.projectRoot, storage: owner.storage, projectId: owner.project.projectId });
     if (mismatch)
       return {
         ...result,

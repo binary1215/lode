@@ -66,7 +66,7 @@ export function legacyReaderDeclaration(requirements) {
   );
 }
 
-function mismatchMessage({ layout, requiredVersion }) {
+function mismatchMessage({ layout, requiredVersion, inDatabase }) {
   const named = typeof requiredVersion === "string" && requiredVersion.length > 0;
   let relation = "This is a version mismatch, not corrupted storage.";
   if (named) {
@@ -78,22 +78,56 @@ function mismatchMessage({ layout, requiredVersion }) {
     }
   } else relation = "The pointer does not name a usable minimum reader. This is a version mismatch, not corrupted storage.";
   const need = named ? `Lode ${requiredVersion} or newer` : `a reader that understands layout ${layout}`;
+  if (inDatabase)
+    return `Storage layout ${layout} needs ${need}. This installation is ${installedVersion}. ${relation} This is the pointer record of this Project in the selected ArcadeDB database, and it was left as it is. Recovery: upgrade Lode to a version that can read this layout.`;
   return `Storage layout ${layout} needs ${need}. This installation is ${installedVersion}. ${relation} No files were changed. Recovery: upgrade Lode to a version that can read this layout, or run world-index with that Lode to rebuild the world index from project sources. Rebuilding does not rewrite snapshot bytes this installation cannot read.`;
 }
 
-// The mismatch text when a pointer declares a reader or a layout beyond this
-// installation, otherwise null. A later Lode that adds a pointer field raises
-// minimumReader; this is asked before an unknown field is called unknown.
-export function laterReaderRequired(requirements) {
-  if (!requirements || typeof requirements !== "object" || Array.isArray(requirements) || typeof requirements.layout !== "string") return null;
-  const requiredVersion = typeof requirements.minimumReader === "string" ? requirements.minimumReader : null;
-  let later = requirements.version === 1 && !compositionSupported(requirements);
-  try {
-    later ||= requiredVersion !== null && comparePublicationVersions(installedVersion, requiredVersion) < 0;
-  } catch {
-    /* An unusable version names no later reader. */
+// What a pointer declares about its reader, judged without the snapshot. Also asked
+// before an unknown pointer field is refused: a pointer that needs another reader
+// is a version mismatch, whatever else it holds.
+export function judgeReaderDeclaration(requirements, snapshotId, { inDatabase = false } = {}) {
+  if (requirements === undefined) return { state: "not-inspected", snapshotId, reasonCode: "READER_REQUIREMENTS_NOT_RECORDED" };
+  if (!requirements || requirements.version !== 1 || requirements.snapshotId !== snapshotId || typeof requirements.layout !== "string")
+    fail("INVALID_READER_REQUIREMENTS");
+  if (["domain-bundles-v1", "shared-domains-v2", "chunked-code-v3"].includes(requirements.layout)) {
+    const composition = requirements.composition;
+    if (
+      !composition ||
+      typeof composition !== "object" ||
+      !Number.isInteger(composition.schemaVersion) ||
+      typeof composition.producer?.name !== "string" ||
+      typeof composition.producer?.version !== "string"
+    )
+      fail("INVALID_READER_REQUIREMENTS");
+  } else if (requirements.layout !== "whole") {
+    /* Unknown layouts stay unsupported below. */
   }
-  return later ? mismatchMessage({ layout: requirements.layout, requiredVersion }) : null;
+  const legacy = legacyReaderDeclaration(requirements);
+  const requiredVersion = Object.hasOwn(requirements, "minimumReader") ? requirements.minimumReader : null;
+  let versionSupported = false;
+  if (!legacy && typeof requiredVersion === "string") {
+    try {
+      versionSupported = comparePublicationVersions(installedVersion, requiredVersion) >= 0;
+    } catch {
+      /* A malformed declaration is not permission to write this storage. */
+    }
+  }
+  const supported = (legacy || versionSupported) && compositionSupported(requirements);
+  return {
+    state: supported ? "declared-supported" : "unsupported",
+    snapshotId,
+    requirements,
+    installedVersion,
+    ...(legacy ? { legacyDeclaration: true } : {}),
+    ...(requiredVersion ? { requiredVersion } : {}),
+    ...(supported
+      ? {}
+      : {
+          reasonCode: "STORAGE_VERSION_MISMATCH",
+          message: mismatchMessage({ layout: requirements.layout, requiredVersion: typeof requiredVersion === "string" ? requiredVersion : null, inDatabase }),
+        }),
+  };
 }
 
 function readPointer(root, file) {
@@ -153,58 +187,17 @@ export function inspectStorageReaderCompatibility({ root, storage, verifyWorldPo
         layers.push({ layer, state: "absent" });
         continue;
       }
+      let unknownFields = null;
       try {
         verify(pointer);
       } catch (error) {
-        // Its digest held; the declaration below names the reader it needs.
-        if (error.code !== "STORAGE_VERSION_MISMATCH") throw error;
+        // Everything but the field list held; what the pointer declares goes first.
+        if (!error.unknownPointerFields) throw error;
+        unknownFields = error;
       }
-      const requirements = pointer.readerRequirements;
-      if (requirements === undefined) {
-        layers.push({ layer, state: "not-inspected", snapshotId: pointer[field], reasonCode: "READER_REQUIREMENTS_NOT_RECORDED" });
-        continue;
-      }
-      if (!requirements || requirements.version !== 1 || requirements.snapshotId !== pointer[field] || typeof requirements.layout !== "string")
-        fail("INVALID_READER_REQUIREMENTS");
-      if (["domain-bundles-v1", "shared-domains-v2", "chunked-code-v3"].includes(requirements.layout)) {
-        const composition = requirements.composition;
-        if (
-          !composition ||
-          typeof composition !== "object" ||
-          !Number.isInteger(composition.schemaVersion) ||
-          typeof composition.producer?.name !== "string" ||
-          typeof composition.producer?.version !== "string"
-        )
-          fail("INVALID_READER_REQUIREMENTS");
-      } else if (requirements.layout !== "whole") {
-        /* Unknown layouts stay unsupported below. */
-      }
-      const legacy = legacyReaderDeclaration(requirements);
-      const requiredVersion = Object.hasOwn(requirements, "minimumReader") ? requirements.minimumReader : null;
-      let versionSupported = false;
-      if (!legacy && typeof requiredVersion === "string") {
-        try {
-          versionSupported = comparePublicationVersions(installedVersion, requiredVersion) >= 0;
-        } catch {
-          /* A malformed declaration is not permission to write this storage. */
-        }
-      }
-      const supported = (legacy || versionSupported) && compositionSupported(requirements);
-      layers.push({
-        layer,
-        state: supported ? "declared-supported" : "unsupported",
-        snapshotId: pointer[field],
-        requirements,
-        installedVersion,
-        ...(legacy ? { legacyDeclaration: true } : {}),
-        ...(requiredVersion ? { requiredVersion } : {}),
-        ...(supported
-          ? {}
-          : {
-              reasonCode: "STORAGE_VERSION_MISMATCH",
-              message: mismatchMessage({ layout: requirements.layout, requiredVersion: typeof requiredVersion === "string" ? requiredVersion : null }),
-            }),
-      });
+      const judged = judgeReaderDeclaration(pointer.readerRequirements, pointer[field]);
+      if (unknownFields && judged.state !== "unsupported") throw unknownFields;
+      layers.push({ layer, ...judged });
     } catch (error) {
       layers.push({
         layer,

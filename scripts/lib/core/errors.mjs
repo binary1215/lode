@@ -2795,7 +2795,7 @@ export const REASON_CODES = Object.freeze([
 export const plainLine = (text) => String(text).replace(/[\p{C}\p{Zl}\p{Zp}]/gu, "?");
 
 // Field names a caller made up, as a refusal may repeat them: at most ten, each
-// one bounded line.
+// one bounded line. A list of texts, such as Object.keys gives.
 export const listedFields = (names) =>
   names
     .slice(0, 10)
