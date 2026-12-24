@@ -67,8 +67,9 @@ Core 결과를 없애거나 재실행을 허가하지 않습니다. legacy trans
 유지됩니다. OpenCode의 MCP 호출은 어느 대화에서 왔는지 알려 주지 않으므로 Lode가 그 대화의
 Session 선택을 보존하지 않습니다. `session_id`가 없는 호출은 기본 Session이 받습니다.
 선택적으로 쓰는 패키지 플러그인은 다른 경로로 동작하며, 각 모델 요청에 읽기 전용 맥락을
-덧붙이고, 선택된 Session 자리에 기본 Session을 넣지 않습니다. 이 구현과 합성 protocol 시험은
-설치 GUI·실제 모델/ 계정·실제 compaction 성공의 증거가 아닙니다. [Host 지원 범위와
+덧붙이고, 선택된 Session 자리에 기본 Session을 넣지 않습니다. 대화끼리 주고받는 메시지에는
+플러그인이 보낸 대화도 알려 주지만, 그것으로 Session이 선택되지는 않습니다. 이 구현과 합성
+protocol 시험은 설치 GUI·실제 모델/계정·실제 compaction 성공의 증거가 아닙니다. [Host 지원 범위와
 한계](session-work-context.md#식별자-추정-없는-host-지원)를 참고하세요.
 
 ## World 도메인

@@ -169,9 +169,9 @@ post-compaction event. The supported source contract is OpenCode v1.19.0 at
 claim. The plugin preserves user and summary prompts and other plugins' system
 text. It rechecks the exact native Session, Project and directory, then reads
 the current shared constraints and the selected Session, if there is one. An OpenCode
-conversation normally has none, because its MCP calls carry no caller. Missing or lost
-selection never substitutes the default or parent Session and does not block
-ordinary work.
+conversation normally has none, because its MCP calls carry no caller for Session
+selection. Missing or lost selection never substitutes the default or parent Session
+and does not block ordinary work.
 
 The OpenCode addition is capped at 32,768 UTF-16 characters, matching the
 existing Codex delivery resource bound; Claude retains its 10,000-character

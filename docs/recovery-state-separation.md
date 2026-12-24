@@ -75,6 +75,8 @@ OpenCode's MCP calls do not say which conversation they come from, so Lode retai
 no Session selection for one: a call without `session_id` gets the default Session.
 Its optional packaged plugin works on another path: it appends read-only context to
 each model request, and it never puts the default Session in the place of a selected one.
+For messages between conversations the plugin also names the sender; that selects no
+Session.
 These implemented paths and synthetic protocol tests are not proof of installed
 GUI, real model/account or actual compaction success. See
 [Host support and limits](session-work-context.md#host-support-without-identity-guesses).

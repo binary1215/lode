@@ -144,15 +144,15 @@ Codex와 Claude는 이미 패키지의 `SessionStart` hook으로 기록된 Lode 
 모델 요청 전에 이 hook을 실행합니다.
 [Codex hook 계약](https://learn.chatgpt.com/docs/hooks#sessionstart)을 참고하세요.
 
-OpenCode V1 플러그인은 각 모델 요청의 `experimental.chat.system.transform`에
-읽기 전용 맥락을 추가합니다. 요약 요청과 다음 일반 요청 모두에 적용하며,
-압축 직후 정확히 한 번 실행되는 이벤트는 아닙니다. 지원 근거는 OpenCode
-v1.19.0의 `733b2c627e5aec39cb33cc22373bdce33053ef2c` 소스입니다.
-Code-mode/V2는 지원 주장에 포함하지 않습니다. 사용자·요약 prompt와 다른
-플러그인의 system 문장은 보존합니다. 매번 정확한 native Session·Project·경로를
-확인한 뒤 현재 공통 제약과, 선택된 Session이 있으면 그 Session을 읽습니다. OpenCode의
-MCP 호출에는 caller가 없으므로 OpenCode 대화에는 보통 선택된 Session이 없습니다. 선택이 없거나
-상실돼도 기본·부모 Session으로 대신하지 않으며 일반 작업을 막지 않습니다.
+OpenCode V1 플러그인은 각 모델 요청의 `experimental.chat.system.transform`에 읽기 전용
+맥락을 추가합니다. 요약 요청과 다음 일반 요청 모두에 적용하며, 압축 직후 정확히 한 번
+실행되는 이벤트는 아닙니다. 지원 근거는 OpenCode v1.19.0의
+`733b2c627e5aec39cb33cc22373bdce33053ef2c` 소스입니다. Code-mode/V2는 지원 주장에 포함하지
+않습니다. 사용자·요약 prompt와 다른 플러그인의 system 문장은 보존합니다. 매번 정확한 native
+Session·Project·경로를 확인한 뒤 현재 공통 제약과, 선택된 Session이 있으면 그 Session을
+읽습니다. OpenCode의 MCP 호출에는 Session 선택에 쓸 caller가 없으므로 OpenCode 대화에는 보통
+선택된 Session이 없습니다. 선택이 없거나 상실돼도 기본·부모 Session으로 대신하지 않으며 일반
+작업을 막지 않습니다.
 
 추가 맥락은 기존 Codex 전달 경계와 같은 32,768 UTF-16 문자 이내이며,
 Claude의 10,000문자 경계는 유지합니다. 이는 직렬화 용량 경계이고 맥락이

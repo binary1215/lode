@@ -608,7 +608,7 @@ descriptor는 전체를 보존하고 추측하지 않습니다. 해시는 압축
 | 신뢰된 embedding Host | public 선택·등록 → 재시작 조회 → 요청별 resolver → 같은 Session | 실제 요청별 caller를 구분해 얻는 것은 Host의 책임 |
 | Codex native MCP transport | 실제 요청의 `params._meta.threadId` → 기존 초기화·재개 선택 → P5 연결 → 요청별 resolver; 순수 SessionStart 조회는 읽기 전용이고 별도 Hook 관측은 P5 | 설치 엔진 `0.162.0-alpha.17.2` transport 확인; GUI 모델·fork/child·실제 재시작/압축은 별도 검증 필요 |
 | stock Claude Code | 같은 서버의 PreToolUse 연결 → 기존 초기화·재개 선택 → P5 연결 → 후속 direct/router 요청 해석; 순수 SessionStart·재개 투영은 읽기 전용이고 별도 Hook 관측은 P5 | 설치 CLI `2.1.289`와 합성 로컬 프로토콜로 부모·자식 분리 및 새 프로세스 재개 확인; 실제 모델·계정·압축은 별도 검증 |
-| OpenCode | Core와 신뢰된 Host 연결 지점. 선택적으로 쓰는 패키지 플러그인이 각 모델 요청에 읽기 전용 시작 맥락, 메모리, 대기 중인 질문, 저장해 둔 prompt 참조를 덧붙이고, 생명주기 이벤트를 P5로 기록하며, 자식 세션의 보호된 상태 쓰기를 거절 | MCP 호출에 caller가 없어 선택을 보존하지 않음: 호출마다 Session을 지정하지 않으면(`session_id`) 기본 Session이 답함. 플러그인은 저절로 설치되지 않으며, 시험은 설치된 OpenCode가 아니라 로컬 SDK stub으로 함 |
+| OpenCode | Core와 신뢰된 Host 연결 지점. 선택적으로 쓰는 패키지 플러그인이 각 모델 요청에 읽기 전용 시작 맥락, 메모리, 대기 중인 질문, 저장해 둔 prompt 참조를 덧붙이고, 생명주기 이벤트를 P5로 기록하며, 자식 세션의 보호된 상태 쓰기를 거절 | MCP 호출에 Session 선택에 쓸 caller가 없어 선택을 보존하지 않음: 호출마다 Session을 지정하지 않으면(`session_id`) 기본 Session이 답함. 플러그인은 저절로 설치되지 않으며, 시험은 설치된 OpenCode가 아니라 로컬 SDK stub으로 함 |
 
 Codex tool Hook는 child에도 부모 session ID를 제공하므로 그 필드만으로 caller 선택을
 안전하게 등록할 수 없습니다. Codex 인자 수정에는 allow 결정도 필요해 routing에
