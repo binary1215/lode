@@ -4,7 +4,8 @@ import { inspectProject, SCHEMA_VERSION } from "../head-core.mjs";
 import { formatForVerifiedOwner, familyFormatForOriginal } from "../storage/project-storage-format.mjs";
 import { readIncrementalRefreshReceipt, readPostRefreshProjectionReceipt, refreshWorldModel } from "./incremental-refresh.mjs";
 import { inspectRefreshWriterLease, withRefreshWriterLease } from "./refresh-writer-lease.mjs";
-import { managedRootFilesForProject, REPOSITORY_SCAN_EXCLUDED_DIRECTORIES } from "./repository-scan.mjs";
+import { managedRootFilesForProject, REPOSITORY_SCAN_EXCLUDED_DIRECTORIES, sourceTreeSignature } from "./repository-scan.mjs";
+import { readRepositorySourceScope } from "./repository-source-scope.mjs";
 import { inspectWorldModel, readWorldModel, readWorldModelSnapshot } from "./world-model.mjs";
 import { sha256Hex as digest } from "../core/digest.mjs";
 import { canonicalJson, canonicalValue as canonical } from "../core/canonical-json.mjs";
@@ -80,13 +81,15 @@ function normalizeRelativePath(value, label) {
   return normalized;
 }
 
-function ignoredPath(relativePath, managedRootFiles, storage = null) {
-  const segments = relativePath.split("/");
+// A folder's name is compared without case, as the scan does. Batches stored before it was so may
+// hold paths below a folder spelled otherwise; those stay readable (`stored`).
+function ignoredPath(relativePath, managedRootFiles, storage = null, { stored = false } = {}) {
+  const segments = (stored ? relativePath : relativePath.toLowerCase()).split("/");
   const ownedManagementSubtree = formatForVerifiedOwner(storage).dialect === "lode" && managedRootFiles.includes(".lode") && relativePath.startsWith(".lode/");
   return segments.some((segment) => EXCLUDED_DIRECTORIES.has(segment)) || managedRootFiles.includes(relativePath) || ownedManagementSubtree;
 }
 
-function normalizeTriggerEvent(event, index, managedRootFiles, storage = null) {
+function normalizeTriggerEvent(event, index, managedRootFiles, storage = null, options = {}) {
   assertFields(event, ["kind", "operation", "path", "evidenceId"], `events[${index}]`);
   if (!EVENT_KINDS.has(event.kind)) fail(`events[${index}].kind is unsupported.`, "INVALID_REFRESH_TRIGGER_EVENT");
   const operation = normalizeOperation(event.operation, `events[${index}].operation`);
@@ -96,7 +99,7 @@ function normalizeTriggerEvent(event, index, managedRootFiles, storage = null) {
     return { event: { kind: "project-signal", operation, path: null, evidenceId }, ignored: false };
   }
   const relativePath = normalizeRelativePath(event.path, `events[${index}].path`);
-  if (ignoredPath(relativePath, managedRootFiles, storage)) return { event: null, ignored: true };
+  if (ignoredPath(relativePath, managedRootFiles, storage, options)) return { event: null, ignored: true };
   return { event: { kind: "path-hint", operation, path: relativePath, evidenceId }, ignored: false };
 }
 
@@ -248,7 +251,7 @@ export function verifyRefreshTriggerBatch(batch, expectedOwner = null) {
   if (!Array.isArray(batch.events) || batch.events.length > MAX_REFRESH_EVENT_LIMIT)
     fail("Refresh trigger batch events are invalid.", "INVALID_REFRESH_TRIGGER_BATCH");
   const normalizedEvents = batch.events.map((event, index) => {
-    const normalized = normalizeTriggerEvent(event, index, []);
+    const normalized = normalizeTriggerEvent(event, index, [], null, { stored: true });
     if (normalized.ignored || !normalized.event) fail("Persisted trigger events cannot be excluded paths.", "INVALID_REFRESH_TRIGGER_BATCH");
     return normalized.event;
   });
@@ -744,6 +747,8 @@ export async function processRefreshTriggerBatch(options = {}) {
   return await processRefreshTriggerBatchInternal(options);
 }
 
+const PROJECT_SIGNAL = Object.freeze({ kind: "project-signal", operation: "unknown", path: null, evidenceId: null });
+
 export class DebouncedRefreshTriggerQueue {
   constructor({
     root = ".",
@@ -826,19 +831,17 @@ export class DebouncedRefreshTriggerQueue {
     this.buffer = [];
     this.overflowEventCount = 0;
     this.overflowRescanRequired = false;
-    const delivery = this.tail
-      .catch(() => {})
-      .then(() =>
-        this.deliverBatch({
-          root: this.root,
-          sourceKind: this.sourceKind,
-          events,
-          maxEvents: this.maxEvents,
-          overflowEventCount,
-          overflowRescanRequired,
-          documentProjectionAdapter: this.documentProjectionAdapter,
-        }),
-      );
+    const delivery = this.tail.then(() =>
+      this.deliverBatch({
+        root: this.root,
+        sourceKind: this.sourceKind,
+        events,
+        maxEvents: this.maxEvents,
+        overflowEventCount,
+        overflowRescanRequired,
+        documentProjectionAdapter: this.documentProjectionAdapter,
+      }),
+    );
     const operation = delivery.then(
       (result) => {
         this.consecutiveBusyRetries = 0;
@@ -855,13 +858,16 @@ export class DebouncedRefreshTriggerQueue {
           this.totalBusyRetries += 1;
           this.consecutiveBusyRetries += 1;
           this.schedule(Math.max(this.debounceMs, 1000));
-        }
+        } else this.consecutiveBusyRetries = 0;
         throw error;
       },
     );
-    this.tail = operation;
+    // A failure belongs to who asked for this flush (schedule() reports its own); the next
+    // delivery and close() only wait for the turn to end.
+    this.tail = operation.catch(() => {});
     operation.then(
       (result) => {
+        if (!result) return;
         this.totalDeliveredBatches += 1;
         try {
           this.onDelivery(result);
@@ -879,6 +885,8 @@ export class DebouncedRefreshTriggerQueue {
   async close({ flush = true } = {}) {
     if (this.closed) return this.status();
     try {
+      // First the delivery under way: when it finds the writer busy, its changes come back here.
+      await this.tail;
       if (flush) await this.flush();
       await this.tail;
     } finally {
@@ -919,12 +927,76 @@ export function createFileSystemRefreshWatcher({
   armAttemptLimit: armAttemptLimitOption = 50,
   armIntervalMs: armIntervalMsOption = 40,
 } = {}) {
-  const queue = new DebouncedRefreshTriggerQueue({ root, sourceKind: "filesystem", debounceMs, maxEvents, documentProjectionAdapter, onDelivery, onError });
-  const reportError = (error) => {
+  let ended = false;
+  // Nothing more can come of this watcher. Said once; the caller closes it.
+  const reportEnd = (error) => {
+    if (ended) return;
+    ended = true;
     try {
-      onError(error);
+      onError(error, { watcherFailed: true });
     } catch {}
   };
+  const folderGone = () => Object.assign(new Error("The Project folder is no longer where it was."), { code: "REFRESH_WATCHED_FOLDER_GONE" });
+  const queue = new DebouncedRefreshTriggerQueue({
+    root,
+    sourceKind: "filesystem",
+    debounceMs,
+    maxEvents,
+    deliverBatch: deliverWatched,
+    documentProjectionAdapter,
+    onDelivery,
+    onError: (error) => {
+      if (folderIsThere()) onError(error);
+      else reportEnd(folderGone());
+    },
+  });
+
+  // The folder that is watched, not merely one of its name. A file system that gives folders no
+  // number cannot tell the two apart: there any folder at the path counts. EPERM is what Windows
+  // answers for a folder whose removal is under way; a share that does not answer is not a folder gone.
+  const folderIdentity = () => {
+    const { dev, ino } = fs.statSync(queue.root, { bigint: true });
+    return dev && ino ? `${dev}:${ino}` : "no number";
+  };
+  const watchedIdentity = folderIdentity();
+  const folderIsThere = () => {
+    try {
+      return folderIdentity() === watchedIdentity;
+    } catch (error) {
+      return !["ENOENT", "ENOTDIR", "EPERM"].includes(error.code);
+    }
+  };
+
+  // Windows reports a change without a name when too many come at once, and what a refresh writes
+  // under the storage folder is enough for that. Each refresh would then start the next. So the
+  // source files are looked at right before a refresh, and a batch that names no project file starts
+  // one only when they are no longer as they were at the last look. A look that fails is an answer like
+  // any other, except the first: then the next batch starts a refresh, which says what is wrong.
+  const lookAtSources = () => {
+    try {
+      const { root: projectRoot, managedRootFiles, storage } = queue;
+      return sourceTreeSignature({ projectRoot, managedRootFiles, storage, sourceScope: readRepositorySourceScope({ projectRoot, storage }).sourceScope });
+    } catch (error) {
+      return { digest: error.code || error.message, settled: true, failed: true };
+    }
+  };
+  let lastLook = lookAtSources();
+  if (lastLook.failed) lastLook = { settled: false };
+  async function deliverWatched(input) {
+    if (!folderIsThere()) throw folderGone();
+    // What a busy writer turned away is still due.
+    if (!queue.consecutiveBusyRetries) {
+      const named = input.events.some((event, index) => {
+        const { event: usable } = normalizeTriggerEvent(event, index, queue.managedRootFiles, queue.storage);
+        return usable && usable.kind !== "project-signal";
+      });
+      const look = lookAtSources();
+      if (!named && lastLook.settled && look.digest === lastLook.digest) return null;
+      lastLook = look;
+    }
+    return processRefreshTriggerBatch(input);
+  }
+
   // macOS FSEvents drops writes that happen before the stream is listening and does not replay them.
   // A private file under the selected storage directory is rewritten until that stream reports it,
   // or until the attempt bound says the watcher is not armed. Callers that must not lose the first
@@ -963,7 +1035,8 @@ export function createFileSystemRefreshWatcher({
   const writeArm = () => {
     if (armSettled) return;
     armAttempts += 1;
-    if (armAttempts > armAttemptLimit) {
+    // Never at the path of a folder that was moved away.
+    if (armAttempts > armAttemptLimit || !folderIsThere()) {
       settleArm("not-armed");
       return;
     }
@@ -975,27 +1048,40 @@ export function createFileSystemRefreshWatcher({
       /* the next interval retries until the stream reports the file, the bound, or close */
     }
   };
+  // Windows and macOS find the storage folder under another spelling too, and name its files by that
+  // one. It can change at any time, so it is asked for when such a name comes.
+  const projectPath = (name) => {
+    const [top] = name.split(/[\\/]/, 1);
+    if (top === storageDirectory || top.toLowerCase() !== storageDirectory) return name;
+    const spelling = path.basename(fs.realpathSync.native(path.join(queue.root, storageDirectory)));
+    return top === spelling ? storageDirectory + name.slice(top.length) : name;
+  };
   let watcher;
   try {
-    watcher = fs.watch(fs.realpathSync.native(queue.root), { recursive: true, encoding: "utf8" }, async (eventType, filename) => {
+    const watchedFolder = fs.realpathSync.native(queue.root);
+    watcher = fs.watch(watchedFolder, { recursive: true, encoding: "utf8" }, (eventType, filename) => {
+      if (ended || queue.closed) return;
       if (armSignal(filename)) {
         settleArm("armed");
         return;
       }
       try {
-        await queue.enqueue(
+        queue.enqueue(
           filename == null
-            ? { kind: "project-signal", operation: "unknown", path: null, evidenceId: null }
-            : { kind: "path-hint", operation: eventType === "rename" ? "rename" : "change", path: String(filename), evidenceId: null },
+            ? PROJECT_SIGNAL
+            : { kind: "path-hint", operation: eventType === "rename" ? "rename" : "change", path: projectPath(String(filename)), evidenceId: null },
         );
-      } catch (error) {
-        reportError(error);
+      } catch {
+        // Windows names the watched folder itself, without end, once it is removed.
+        if (path.toNamespacedPath(String(filename)) === path.toNamespacedPath(watchedFolder) || !folderIsThere()) reportEnd(folderGone());
+        // Any other name that is no project path: the change is there all the same.
+        else queue.enqueue(PROJECT_SIGNAL);
       }
     });
   } catch (error) {
     fail(`Filesystem refresh watcher could not start: ${error.message}`, "REFRESH_WATCHER_START_FAILED");
   }
-  watcher.on("error", reportError);
+  watcher.on("error", reportEnd);
   writeArm();
   if (!armSettled) {
     armTimer = setInterval(writeArm, armIntervalMs);
@@ -1017,12 +1103,22 @@ export function createFileSystemRefreshWatcher({
   };
 }
 
-export async function runFileSystemRefreshWatcher(options = {}) {
+// Watches until it is told to stop, the Project folder is gone or the file watcher itself breaks.
+// A refresh that fails does not end it: the changes a busy writer turned away are tried again, and
+// after any other failure the next change starts a refresh that looks at every file. `onNotice`
+// hears of each at once, because the summary comes only at the end.
+export async function runFileSystemRefreshWatcher({ onNotice = () => {}, ...options } = {}) {
   const deliveries = [];
   const errors = [];
   let deliveryCount = 0;
   let errorCount = 0;
   let finishWatcher = null;
+  const recordError = (error) => {
+    const reported = { code: error.code || "REFRESH_WATCHER_ERROR", message: error.message };
+    errorCount += 1;
+    recordBounded(errors, reported);
+    return reported;
+  };
   const recordBounded = (collection, value) => {
     if (collection.length === 100) collection.shift();
     collection.push(value);
@@ -1037,35 +1133,36 @@ export async function runFileSystemRefreshWatcher(options = {}) {
         status: result.status,
       });
     },
-    onError: (error) => {
-      errorCount += 1;
-      recordBounded(errors, { code: error.code || "REFRESH_WATCHER_ERROR", message: error.message });
-      if (finishWatcher) void finishWatcher("WATCHER_ERROR");
+    onError: (error, { watcherFailed = false } = {}) => {
+      const busy = !watcherFailed && error.code === "REFRESH_WRITER_BUSY";
+      const reported = busy ? { code: error.code, message: error.message } : recordError(error);
+      if (watcherFailed) void finishWatcher?.("WATCHER_ERROR", { flush: error.code !== "REFRESH_WATCHED_FOLDER_GONE" });
+      // A writer that stays busy is asked again every second and named once.
+      if (!busy || handle.queue.consecutiveBusyRetries === 1)
+        onNotice({ kind: watcherFailed ? "watcher-ended" : busy ? "writer-busy" : "refresh-failed", ...reported });
     },
   });
-  return new Promise((resolve, reject) => {
+  if (!fs.existsSync(path.join(handle.projectRoot, handle.queue.storage.directory, "world-model/current.json"))) onNotice({ kind: "no-world" });
+  return new Promise((resolve) => {
     let closing = false;
-    const finish = async (signal) => {
+    const finish = async (signal, { flush = true } = {}) => {
       if (closing) return;
       closing = true;
       process.off("SIGINT", onSigint);
       process.off("SIGTERM", onSigterm);
-      try {
-        const queue = await handle.close({ flush: true });
-        resolve({
-          status: errorCount ? "stopped-with-errors" : "stopped",
-          signal,
-          queue,
-          deliveryCount,
-          retainedDeliveryCount: deliveries.length,
-          deliveries,
-          errorCount,
-          retainedErrorCount: errors.length,
-          errors,
-        });
-      } catch (error) {
-        reject(error);
-      }
+      // What still waited and could not be delivered is one more failure in the summary.
+      await handle.close({ flush }).catch(recordError);
+      resolve({
+        status: errorCount ? "stopped-with-errors" : "stopped",
+        signal,
+        queue: handle.queue.status(),
+        deliveryCount,
+        retainedDeliveryCount: deliveries.length,
+        deliveries,
+        errorCount,
+        retainedErrorCount: errors.length,
+        errors,
+      });
     };
     const onSigint = async () => {
       void (await finish("SIGINT"));
