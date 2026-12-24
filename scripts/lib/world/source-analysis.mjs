@@ -1250,32 +1250,39 @@ function pythonImportedModules(text, behind = pythonImportsBehind(text)) {
   return modules;
 }
 
-// Reads the import lists in braces of JavaScript text, asked for in order: the
-// index behind the list that opens at start, or -1. A "}" in a comment does not
-// close it, and it holds no line that starts another import, so what lists that
-// do not close hold is read once; so is a comment that does not.
+// A line that starts another import statement: not an item of a list named so
+// ("import as x", "import$ as x"), with or without comments behind the word.
+const NEXT_JAVASCRIPT_IMPORT = /[^\S\n]*import(?![\w$])(?!\s*(?:(?:\/\*[^]{0,1000}?\*\/|\/\/[^\n]*\n)\s*){0,8}(?:as(?![\w$])|[,}]))/y;
+
+// Reads the import lists in braces of JavaScript text: the index behind the list
+// that opens at start, or -1. A "}" in a comment does not close it, and it holds
+// no line that starts another import. Where a list that reaches an index as code
+// ends does not depend on where it opened, so this is told for every index once,
+// from the end of the text back.
 function javascriptLists(text) {
-  const nextImport = /[^\S\n]*import\b(?!\s*(?:as\b|,))/y;
-  let block = { from: 0, to: -1 };
-  const blockEnd = (index) => {
-    if (index < block.from || index > block.to) {
-      const end = text.indexOf("*/", index);
-      block = { from: index, to: end < 0 ? text.length : end };
+  let ends = null;
+  const read = () => {
+    ends = new Int32Array(text.length + 1).fill(-1);
+    let blockEnd = -1;
+    let lineEnd = -1;
+    for (let index = text.length - 1; index >= 0; index -= 1) {
+      if (text[index + 2] === "*" && text[index + 3] === "/") blockEnd = index + 2;
+      const character = text[index];
+      if (character === "}") ends[index] = index + 1;
+      else if (character === "/" && text[index + 1] === "*") ends[index] = blockEnd < 0 ? -1 : ends[blockEnd + 2];
+      else if (character === "/" && text[index + 1] === "/") ends[index] = lineEnd < 0 ? -1 : ends[lineEnd];
+      else {
+        ends[index] = ends[index + 1];
+        if (character !== "\n") continue;
+        lineEnd = index;
+        NEXT_JAVASCRIPT_IMPORT.lastIndex = index + 1;
+        if (NEXT_JAVASCRIPT_IMPORT.test(text)) ends[index] = -1;
+      }
     }
-    return block.to;
   };
   return (start) => {
-    for (let index = start + 1; index < text.length; index += 1) {
-      if (text[index] === "}") return index + 1;
-      if (text.startsWith("/*", index)) index = blockEnd(index + 2) + 1;
-      else if (text.startsWith("//", index)) {
-        index = text.indexOf("\n", index);
-        if (index < 0) return -1;
-      }
-      nextImport.lastIndex = index + 1;
-      if (text[index] === "\n" && nextImport.test(text)) return -1;
-    }
-    return -1;
+    if (!ends) read();
+    return ends[start + 1] ?? -1;
   };
 }
 
