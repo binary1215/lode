@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { inspectProject, SCHEMA_VERSION } from "../head-core.mjs";
 import { formatForVerifiedOwner, familyFormatForOriginal } from "../storage/project-storage-format.mjs";
-import { readIncrementalRefreshReceipt, readPostRefreshProjectionReceipt, refreshWorldModel } from "./incremental-refresh.mjs";
+import { readIncrementalRefreshReceipt, readPostRefreshProjectionReceipt, refreshWorldModel, sourceTreeIsAsPublished } from "./incremental-refresh.mjs";
 import { inspectRefreshWriterLease, withRefreshWriterLease } from "./refresh-writer-lease.mjs";
 import { managedRootFilesForProject, REPOSITORY_SCAN_EXCLUDED_DIRECTORIES } from "./repository-scan.mjs";
 import { inspectWorldModel, readWorldModel, readWorldModelSnapshot } from "./world-model.mjs";
@@ -744,40 +744,45 @@ export async function processRefreshTriggerBatch(options = {}) {
   return await processRefreshTriggerBatchInternal(options);
 }
 
-// The files outside the ignored folders by name, size, times and inode, none read.
-function watchedTreeStamp({ root, managedRootFiles, storage }) {
-  const rows = [],
-    folders = [""];
-  while (folders.length) {
-    const folder = folders.pop();
-    for (const entry of fs.readdirSync(path.join(root, folder), { withFileTypes: true })) {
-      const relative = folder ? `${folder}/${entry.name}` : entry.name;
-      if (ignoredPath(relative, managedRootFiles, storage)) continue;
-      if (entry.isDirectory()) folders.push(relative);
-      const stat = fs.lstatSync(path.join(root, relative), { bigint: true });
-      rows.push(entry.isDirectory() ? [relative] : [relative, String(stat.size), String(stat.mtimeNs), String(stat.ctimeNs), String(stat.ino)]);
-    }
-  }
-  return digest(JSON.stringify(rows.sort((left, right) => compareText(left[0], right[0]))));
-}
+// How long a refresh that nothing but nameless signals asked for, and that failed or found
+// nothing, keeps the next such refresh waiting.
+const SIGNAL_REFRESH_PAUSE_MS = 30_000;
+const PROJECT_SIGNAL = Object.freeze({ kind: "project-signal", operation: "unknown", path: null, evidenceId: null });
 
 // Windows reports a change without a name when too many come at once, and what a refresh writes
-// under the storage folder is enough for that. Such a signal alone starts a refresh only when a
-// watched file differs from what it was before the last one began; otherwise each refresh would
-// start the next.
-function deliverWatchedBatch(input) {
-  let stamp = null;
-  try {
-    stamp = watchedTreeStamp(this);
-  } catch {
-    /* a file went away meanwhile: refresh, and compare nothing with this moment */
+// under the storage folder is enough for that. Each refresh would then start the next. So a batch
+// that names no project file starts a refresh only when the source files are no longer the ones the
+// World was read from, and where that cannot be told, not again and again without a pause.
+async function deliverWatchedBatch(input) {
+  const named = input.events.some((event, index) => {
+    const { event: usable } = normalizeTriggerEvent(event, index, this.managedRootFiles, this.storage);
+    return usable && usable.kind !== "project-signal";
+  });
+  if (!named) {
+    try {
+      if (sourceTreeIsAsPublished({ projectRoot: this.root, managedRootFiles: this.managedRootFiles, storage: this.storage })) return null;
+    } catch {
+      /* a file went away meanwhile: let the refresh look */
+    }
+    const pause = this.signalRefreshAfter - Date.now();
+    if (pause > 0 && !this.closing) {
+      this.enqueue(PROJECT_SIGNAL);
+      this.schedule(pause);
+      return null;
+    }
   }
-  const named = input.events.some(
-    (event) => event.kind !== "project-signal" && !ignoredPath(normalizeRelativePath(event.path), this.managedRootFiles, this.storage),
-  );
-  if (!named && !input.overflowRescanRequired && stamp && stamp === this.lastWatchedTreeStamp) return null;
-  this.lastWatchedTreeStamp = stamp;
-  return processRefreshTriggerBatch(input);
+  this.signalRefreshAfter = 0;
+  const pauseNext = () => {
+    if (!named) this.signalRefreshAfter = Date.now() + this.signalRefreshPauseMs;
+  };
+  try {
+    const result = await processRefreshTriggerBatch(input);
+    if (result.status !== "refreshed") pauseNext();
+    return result;
+  } catch (error) {
+    if (error?.code !== "REFRESH_WRITER_BUSY") pauseNext();
+    throw error;
+  }
 }
 
 export class DebouncedRefreshTriggerQueue {
@@ -812,7 +817,10 @@ export class DebouncedRefreshTriggerQueue {
     this.overflowRescanRequired = false;
     this.timer = null;
     this.tail = Promise.resolve();
+    this.closing = false;
     this.closed = false;
+    this.signalRefreshAfter = 0;
+    this.signalRefreshPauseMs = SIGNAL_REFRESH_PAUSE_MS;
     this.totalInputEvents = 0;
     this.totalDeliveredBatches = 0;
     this.totalBusyRetries = 0;
@@ -915,6 +923,7 @@ export class DebouncedRefreshTriggerQueue {
 
   async close({ flush = true } = {}) {
     if (this.closed) return this.status();
+    this.closing = true;
     try {
       // First the delivery under way: when it finds the writer busy, its changes come back here.
       await this.tail;
@@ -958,6 +967,16 @@ export function createFileSystemRefreshWatcher({
   armAttemptLimit: armAttemptLimitOption = 50,
   armIntervalMs: armIntervalMsOption = 40,
 } = {}) {
+  let ended = false;
+  // Nothing more can come of this watcher. Said once; the caller closes it.
+  const reportEnd = (error) => {
+    if (ended) return;
+    ended = true;
+    try {
+      onError(error, { watcherFailed: true });
+    } catch {}
+  };
+  const reportFolderGone = () => reportEnd(Object.assign(new Error("The Project folder is no longer where it was."), { code: "REFRESH_WATCHED_FOLDER_GONE" }));
   const queue = new DebouncedRefreshTriggerQueue({
     root,
     sourceKind: "filesystem",
@@ -966,14 +985,11 @@ export function createFileSystemRefreshWatcher({
     deliverBatch: deliverWatchedBatch,
     documentProjectionAdapter,
     onDelivery,
-    onError,
+    onError: (error) => {
+      if (!fs.existsSync(queue.root)) reportFolderGone();
+      else onError(error);
+    },
   });
-  const reportError = (error, detail) => {
-    try {
-      onError(error, detail);
-    } catch {}
-  };
-  const projectSignal = { kind: "project-signal", operation: "unknown", path: null, evidenceId: null };
   // macOS FSEvents drops writes that happen before the stream is listening and does not replay them.
   // A private file under the selected storage directory is rewritten until that stream reports it,
   // or until the attempt bound says the watcher is not armed. Callers that must not lose the first
@@ -1024,29 +1040,32 @@ export function createFileSystemRefreshWatcher({
       /* the next interval retries until the stream reports the file, the bound, or close */
     }
   };
+  const watchedFolder = fs.realpathSync.native(queue.root);
   let watcher;
   try {
-    watcher = fs.watch(fs.realpathSync.native(queue.root), { recursive: true, encoding: "utf8" }, async (eventType, filename) => {
+    watcher = fs.watch(watchedFolder, { recursive: true, encoding: "utf8" }, (eventType, filename) => {
+      if (ended || queue.closed) return;
       if (armSignal(filename)) {
         settleArm("armed");
         return;
       }
       try {
-        await queue.enqueue(
+        queue.enqueue(
           filename == null
-            ? projectSignal
+            ? PROJECT_SIGNAL
             : { kind: "path-hint", operation: eventType === "rename" ? "rename" : "change", path: String(filename), evidenceId: null },
         );
-      } catch (error) {
-        reportError(error);
-        // The hint could not be used, the change is there all the same.
-        if (error?.code !== "REFRESH_TRIGGER_QUEUE_CLOSED") queue.enqueue(projectSignal);
+      } catch {
+        // Windows names the watched folder itself, without end, once it is removed.
+        if (path.toNamespacedPath(String(filename)) === path.toNamespacedPath(watchedFolder) || !fs.existsSync(watchedFolder)) reportFolderGone();
+        // Any other name that is no project path: the change is there all the same.
+        else queue.enqueue(PROJECT_SIGNAL);
       }
     });
   } catch (error) {
     fail(`Filesystem refresh watcher could not start: ${error.message}`, "REFRESH_WATCHER_START_FAILED");
   }
-  watcher.on("error", (error) => reportError(error, { watcherFailed: true }));
+  watcher.on("error", reportEnd);
   writeArm();
   if (!armSettled) {
     armTimer = setInterval(writeArm, armIntervalMs);
@@ -1068,10 +1087,10 @@ export function createFileSystemRefreshWatcher({
   };
 }
 
-// Watches until it is told to stop or the file watcher itself breaks. A refresh that fails does not
-// end it: the changes a busy writer turned away are tried again, and after any other failure the next
-// change starts a refresh that looks at every file. `onNotice` hears of each at once, because the
-// summary comes only at the end.
+// Watches until it is told to stop, the Project folder is gone or the file watcher itself breaks.
+// A refresh that fails does not end it: the changes a busy writer turned away are tried again, and
+// after any other failure the next change starts a refresh that looks at every file. `onNotice`
+// hears of each at once, because the summary comes only at the end.
 export async function runFileSystemRefreshWatcher({ onNotice = () => {}, ...options } = {}) {
   const deliveries = [];
   const errors = [];
@@ -1099,7 +1118,7 @@ export async function runFileSystemRefreshWatcher({ onNotice = () => {}, ...opti
         errorCount += 1;
         recordBounded(errors, reported);
       }
-      if (watcherFailed) void finishWatcher?.("WATCHER_ERROR");
+      if (watcherFailed) void finishWatcher?.("WATCHER_ERROR", { flush: error.code !== "REFRESH_WATCHED_FOLDER_GONE" });
       // A writer that stays busy is asked again every second and named once.
       if (!busy || handle.queue.consecutiveBusyRetries === 1)
         onNotice({ kind: watcherFailed ? "watcher-ended" : busy ? "writer-busy" : "refresh-failed", ...reported });
@@ -1107,13 +1126,13 @@ export async function runFileSystemRefreshWatcher({ onNotice = () => {}, ...opti
   });
   return new Promise((resolve, reject) => {
     let closing = false;
-    const finish = async (signal) => {
+    const finish = async (signal, { flush = true } = {}) => {
       if (closing) return;
       closing = true;
       process.off("SIGINT", onSigint);
       process.off("SIGTERM", onSigterm);
       try {
-        const queue = await handle.close({ flush: true });
+        const queue = await handle.close({ flush });
         resolve({
           status: errorCount ? "stopped-with-errors" : "stopped",
           signal,

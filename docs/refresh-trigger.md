@@ -143,14 +143,14 @@ node scripts/lode.mjs world-refresh-trigger-read <project> --delivery refresh-tr
 
 `world-refresh-watch` intentionally runs in the foreground. `SIGINT` or `SIGTERM` closes the filesystem watcher, flushes a pending real project batch, waits for the serialized delivery, releases the writer lease, and returns a bounded shutdown summary. Service installation and background daemon ownership remain deferred.
 
-A refresh that fails does not end the watcher. It writes one line to standard error at once, because the summary comes only at the end, and goes on:
+A refresh that fails does not end the watcher. It writes one line to standard error at once, because the summary comes only at the end, and goes on. If any refresh failed, the command's exit code is 1 when it ends:
 
-- another process is writing the World: the changes are kept and tried again about every second until they are delivered. This is named once, and only the queue's busy count in the summary records it;
+- another process is writing the World: the changes are kept and tried again every second, or after the debounce time where that is longer, until they are delivered. This is named once, and only the queue's busy count in the summary records it;
 - any other failure: it is not tried again by itself. The next change in the Project starts a refresh, which looks at every file and so finds the earlier changes too. The summary lists the failure and ends as `stopped-with-errors`.
 
-Only a stop signal or an error of the file watcher itself ends it. Changes that still wait are delivered before it stops; when they cannot be, the command fails with the reason.
+Only a stop signal, an error of the file watcher itself or the end of the Project folder, removed or moved, ends it. Changes that still wait are delivered before it stops, unless the folder is gone; when they cannot be, the command fails with the reason.
 
-Windows reports a change without a name when too many come at once, and the files a refresh writes under `.lode` are enough for that. A signal without a name therefore starts a refresh only when a watched file differs in name, size, times or file id from what it was before the last refresh began.
+Windows reports a change without a name when too many come at once, and the files a refresh writes under `.lode` are enough for that. When no Project file is named, a refresh therefore starts only if the source files are no longer the ones the current World was read from, by name, size, times and file id. Where that cannot be told, for example because there is no World yet, the refresh runs; if it fails or finds nothing, the next one of this kind waits 30 seconds.
 
 The event-ingestion command accepts only `sourceKind`, `events`, and optional `maxEvents`. It does not accept commands, environment values, credentials, endpoints, GraphDB records, Product Canon mutations, or exact changed-path assertions.
 
