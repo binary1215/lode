@@ -6,6 +6,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
+import { extractProductGraphCode } from "../scripts/lib/world/product-graph-extraction.mjs";
 import { buildProductGraph } from "../scripts/lib/world/product-graph.mjs";
 import { definedMemberNames } from "../scripts/lib/world/product-graph-scopes.mjs";
 import {
@@ -330,11 +331,13 @@ test("a column is what stands between the commas of the columns themselves", (t)
   };
   // A comment behind a column's comma, beside one before it.
   both(lines("CREATE TABLE a (", "  x INT, -- the first, the only", "  y INT /* old: q INT, r INT */, # no", "  z INT", ");"), ["a(x y z)"]);
-  // A "#" starts a comment, whatever that holds.
-  both(lines("CREATE TABLE a (", "  x INT, # no, not", "  y INT", ");"), ["a(x y)"]);
+  // A "#" starts a comment, whatever that holds; from the first one on, what the
+  // plain pattern reads stays too (not, never, ok, one).
+  both(lines("CREATE TABLE a (", "  x INT, # no", "  y INT", ");"), ["a(x y)"]);
+  both(lines("CREATE TABLE a (", "  x INT, # no, not", "  y INT", ");"), ["a(not x y)"]);
   both(lines("CREATE TABLE a (", "  x INT, # was (y INT);", "  z INT # one, two", ");"), ["a(x z)"]);
-  both(lines("CREATE TABLE a (", "  x INT, # don't, never", "  y INT, # it's, [ok", "  z INT", ");"), ["a(x y z)"]);
-  both(lines("CREATE TABLE a (x INT# the user's, one", ", y INT);"), ["a(x y)"]);
+  both(lines("CREATE TABLE a (", "  x INT, # don't, never", "  y INT, # it's, [ok", "  z INT", ");"), ["a(never ok x y z)"]);
+  both(lines("CREATE TABLE a (x INT# the user's, one", ", y INT);"), ["a(one x y)"]);
   // Not at the end of a column's name, in a "#{", or where the columns would not close.
   both("CREATE TABLE a (serial# INT, line# INT, z INT, PRIMARY KEY (serial#, line#));", ["a(line serial z)"]);
   both(lines("CREATE TABLE a (x INT DEFAULT #{v}, y INT,", " z INT);"), ["a(x y z)"]);
@@ -357,9 +360,9 @@ test("a column is what stands between the commas of the columns themselves", (t)
       both(`CREATE TABLE a (${columns}${end}`, [`a(${expected})`, ...(end.includes("b (") ? ["b(k)"] : [])]);
   // On one line with the next table, a commented-out one between them.
   both("CREATE TABLE a (x INT DEFAULT 5 # 3, y INT /* CREATE TABLE q (k INT); */) DISTRIBUTED BY (x); CREATE TABLE b (k INT -- one)\n);", ["a(x y)", "b(k)"]);
-  // A comment all the same, where nothing in it reads as a column.
-  both(lines("CREATE TABLE a (", "  x INT DEFAULT 0 # off, on", "  , y INT DEFAULT 'a' # one, two", "  # three, four", ");"), ["a(x y)"]);
-  both(lines("CREATE TABLE a (", "  x INT NOT NULL # was w INT, v INT", "  , y INT, # was u INT, t INT", "  z INT", ");"), ["a(x y z)"]);
+  // A comment all the same: what the plain pattern reads in it, and no more.
+  both(lines("CREATE TABLE a (", "  x INT DEFAULT 0 # off, on", "  , y INT DEFAULT 'a' # one, two", "  # three, four", ");"), ["a(four on two x y)"]);
+  both(lines("CREATE TABLE a (", "  x INT NOT NULL # was w INT, v INT", "  , y INT, # was u INT, t INT", "  z INT", ");"), ["a(t v x y z)"]);
   // Lists of values, one in another too.
   both("CREATE TABLE a (m INT[][] DEFAULT ARRAY[[lo, hi]], tags TEXT[], y INT);", ["a(m tags y)"]);
   both("CREATE TABLE a (m BOOL[][] DEFAULT ARRAY[[true,false],[false,true]], tags TEXT[], y INT);", ["a(m tags y)"]);
@@ -382,8 +385,8 @@ test("a column is what stands between the commas of the columns themselves", (t)
     ["x INT DEFAULT $t$[2], y $t$, z VARCHAR($t$)", "x y z"],
     ['x INT DEFAULT $t$[2],\n  y "T" DEFAULT -$t$, z INT', "x y z"],
     ["x INT DEFAULT $fn$(1), -- one\n  y public.num DEFAULT $fn$, z INT", "x y z"],
-    // A string all the same.
-    ["x TEXT DEFAULT $q$a, b$q$, y TEXT DEFAULT $q$-- c, d$q$, z TEXT DEFAULT $q$/* e$q$, w INT", "w x y z"],
+    // A string all the same: what the plain pattern reads in it, and no more.
+    ["x TEXT DEFAULT $q$a, b$q$, y TEXT DEFAULT $q$-- c, d$q$, z TEXT DEFAULT $q$/* e$q$, w INT", "b d w x y z"],
   ])
     both(`CREATE TABLE a (${columns});`, [`a(${expected})`]);
   both(
@@ -403,10 +406,49 @@ test("a column is what stands between the commas of the columns themselves", (t)
   both("CREATE TABLE a (x TEXT CHECK (x > 1), y TEXT DEFAULT 'one', z INT);", ["a(x y z)"]);
 });
 
+test("columns the plain pattern reads stay, whatever a #, a $name$ or a quote among them can mean", (t) => {
+  const texts = [];
+  // Two readings, one of them right: each of the three columns stays.
+  for (const [columns, names] of [
+    ["x INT /* one */ NOT NULL # 3, y INT,\n  z INT", "x y z"],
+    ["x INT -- one\n  NOT NULL # 3, y INT,\n  z INT", "x y z"],
+    ["x INT /* one */ PRIMARY KEY # 3, y INT,\n  z INT", "x y z"],
+    ["x INT NOT NULL # 3, y INT,\n  z INT", "x y z"],
+    ["x INT DEFAULT 5 # 3,\n    # 1, y INT,\n  z INT", "x y z"],
+    ["x INT DEFAULT $fn$(1), pay$ NUMERIC DEFAULT $fn$, z INT", "x pay z"],
+    ["emp# NUMBER DEFAULT $seq$.NEXTVAL, dept# NUMBER DEFAULT $seq$, z INT", "emp dept z"],
+    ['x INT DEFAULT $fn$(1), "my-col" INT DEFAULT $fn$, z INT', "x z"],
+    ["x INT DEFAULT $fn$(1), y /* the y */ public.num DEFAULT $fn$, z INT", "x y z"],
+    ["x INT DEFAULT $fn$(1), y `num` DEFAULT $fn$, z INT", "x y z"],
+    ["x INT DEFAULT $fn$(1), y -- c\n  INT DEFAULT $fn$, z INT", "x y z"],
+    ["x INT DEFAULT $fn$(1), größe INT DEFAULT $fn$, z INT", "x gr z"],
+  ])
+    texts.push({ columns, names: names.split(" ") });
+  // Words, marks, quotes and brackets in any order, from a fixed seed.
+  let state = 11;
+  const pick = (list) => list[(state = (state * 48271) % 2147483647) % list.length];
+  const words = "a INT|b|c d|,|,|, |,\n|(|)|'|'|\"|`|#|# |$n$|$n$|$q$|$$|-- x\n|/*|*/|\\'|\n|[|]|q'[|]'|x#|e.f|NOT NULL |;|\"my-col\" INT|größe INT".split("|");
+  for (const start of ["x INT DEFAULT 5 # 3", "x INT DEFAULT $n$ + $n$", "x TEXT DEFAULT 'it\\'s'"])
+    for (let index = 0; index < 500; index += 1)
+      texts.push({ columns: `${start}, ${Array.from({ length: 1 + (index % 12) }, () => pick(words)).join(" ")}`, names: [] });
+  const sql = texts.map(({ columns }, at) => `CREATE TABLE t${at} (${columns});\n`);
+  const lost = [];
+  for (const [at, found] of readTexts(t, sql).entries())
+    for (const [index, { names }] of texts.entries()) {
+      // Each text alone: what stands behind the end of its own is the next one's.
+      const plain = plainTables(at ? JSON.stringify(sql[index]).slice(1, -1) : sql[index]).get(`t${index}`) ?? [];
+      const read = found.get(`t${index}`)?.columns ?? [];
+      for (const name of new Set([...plain, ...names])) if (name && !read.includes(name)) lost.push(`${at ? "code" : ".sql"} ${name}: ${sql[index]}`);
+    }
+  assert.deepEqual(lost, []);
+});
+
 test("an odd quote in a dollar string, a bracket name or a q'[...]' takes no column", (t) => {
   const texts = {
     "x TEXT DEFAULT $$it's$$, y INT, z TEXT DEFAULT $$don't$$, w INT": "w x y z",
-    "x TEXT DEFAULT $q$it's$q$, y INT, z TEXT DEFAULT $q$a, b) (c$q$, w INT": "w x y z",
+    // $q$ can be a place of a template: what the plain pattern reads stays (b).
+    "x TEXT DEFAULT $q$it's$q$, y INT, z TEXT DEFAULT $q$a, b) (c$q$, w INT": "b w x y z",
+    "x TEXT DEFAULT $$it's$$, y INT, z TEXT DEFAULT $$a, b) (c$$, w INT": "w x y z",
     "[user's id] INT, y INT, [owner's id] INT, w INT": "owner user w y",
     "x TEXT DEFAULT q'[it's]', y INT, z TEXT DEFAULT nq'!don't!', w INT": "w x y z",
     "x TEXT DEFAULT 'c:\\', y INT, z TEXT DEFAULT q'{it's}'": "x y z",
@@ -863,64 +905,84 @@ test("a name before a bracket is found with whatever may stand between", () => {
   assert.deepEqual(names("type T = { a: (x) => void; b?: (x) => void; c ? : (x) => void; d(x): void; e<T>: (x) => void; 1: (x) => void };"), ["a", "b", "c"]);
 });
 
-// Time by size, for what no step count can bound: spent(size) gives the
-// milliseconds one run takes. Relative only: of each size the least of three
-// runs, sizes in steps of two, and no step takes more than three times as long as
-// the one before. A step counts from 100 ms on, and two are compared, however
-// large the size grows until then. It shows a square and what grows faster; not
-// one hidden under a larger linear part, nor a power below about 1.6. What
-// explodes at the first step that counts ends only with the test runner's limit.
-function assertGrowsNoFaster(name, first, spent) {
-  const least = (size) => Math.min(spent(size), spent(size), spent(size));
+// Time by size, for what no step count can bound: run(text) is timed on the text
+// textOf(size, turn) gives. Relative only: of each size the least of three runs,
+// less what the text of size 0 takes; sizes in steps of two, and no step takes
+// more than three times as long as the one before. A step counts from 100 ms on;
+// two are compared, or as many as there are below 1 MiB, the most a build reads
+// of a file. A shape too cheap for one says "run, not compared". It shows a square
+// and what grows faster; not one hidden under a larger linear part, nor a power
+// below about 1.6. What explodes at the first step that counts ends only with the
+// test runner's limit.
+function assertGrowsNoFaster(t, name, first, textOf, run) {
+  let turn = 0;
+  const least = (size) => {
+    const took = [];
+    for (let done = 0; done < 3; done += 1) {
+      // Each run its own text: what is kept from the one before must not help.
+      const text = textOf(size, (turn += 1));
+      if (Buffer.byteLength(text) >= 1024 * 1024) return null;
+      const start = performance.now();
+      run(text);
+      took.push(performance.now() - start);
+    }
+    return Math.min(...took);
+  };
+  const base = least(0);
   let small = least(first);
-  for (let size = first, compared = 0; compared < 2; size *= 2) {
+  assert.notEqual(small, null, `${name}: the first size is more than a build reads`);
+  let compared = 0;
+  for (let size = first; compared < 2; size *= 2) {
     const large = least(size * 2);
-    if (small >= 100) {
+    if (large === null) break;
+    if (small - base >= 100) {
       compared += 1;
-      assert.ok(large <= 3 * small, `${name}: size ${size} ${small.toFixed(0)} ms, size ${size * 2} ${large.toFixed(0)} ms`);
+      const [before, after] = [small - base, large - base];
+      assert.ok(after <= 3 * before, `${name}: size ${size} ${before.toFixed(0)} ms, size ${size * 2} ${after.toFixed(0)} ms`);
     }
     small = large;
   }
+  if (!compared)
+    t.diagnostic(`${name}: run, not compared: no size with twice as much still below 1 MiB takes 100 ms (the largest takes ${(small - base).toFixed(0)} ms)`);
 }
 
-// The same by lines: run takes the text of n lines.
-function assertGrowsWithSize(name, line, count, run) {
-  let texts = 0;
-  assertGrowsNoFaster(name, count, (size) => {
-    // Each run its own text: what is kept from the one before must not help.
-    const text = Array.from({ length: size }, (_, index) => line(index)).join("\n") + "\n".repeat((texts += 1));
-    const start = performance.now();
-    run(text);
-    return performance.now() - start;
-  });
+// The same by lines: line(index) gives one, and end stands behind them all.
+function assertGrowsWithSize(t, name, line, count, run, { join = "\n", end = "" } = {}) {
+  assertGrowsNoFaster(t, name, count, (size, turn) => Array.from({ length: size }, (_, index) => line(index)).join(join) + "\n".repeat(turn) + end, run);
 }
 
-test("the time to read a Python import list that does not close grows no faster than the comment lines in it", () => {
+// Reads one file as a build does, without what the build does around it.
+function readsAs(t, name) {
+  const base = fs.realpathSync(fs.mkdtempSync(path.join(process.env.HEAD_AGENT_TEST_TMP || os.tmpdir(), "lode-reading-defects-")));
+  t.after(() => fs.rmSync(base, { recursive: true, force: true }));
+  return (text) => {
+    fs.writeFileSync(path.join(base, name), text);
+    extractProductGraphCode({ sourceRoot: base });
+  };
+}
+
+test("the time to read a Python import list that does not close grows no faster than the comment lines in it", (t) => {
   // Read in more than one way, each such line took ten times as long as the one
   // before: the step from one line to two shows it, and more would never end.
   const text = (count) => lines('"""', "from mylib import (Thing,", "    Other, ...", ...Array(count).fill("# note note"), '"""', "import os");
   assert.deepEqual(imported(text(1)), ["mylib", "os"]);
-  const timed = (count, times) => {
-    const read = text(count);
-    const start = performance.now();
-    for (let done = 0; done < times; done += 1) imported(read);
-    return performance.now() - start;
-  };
   // As many times over as one line takes 200 ms, the same for every size.
   let times = 1;
-  while (timed(1, times) < 200) times *= 2;
-  assertGrowsNoFaster("comment lines", 1, (count) => timed(count, times));
+  const run = (read) => {
+    for (let done = 0; done < times; done += 1) imported(read);
+  };
+  for (let took = 0; took < 200;) {
+    times *= 2;
+    const start = performance.now();
+    run(text(1));
+    took = performance.now() - start;
+  }
+  assertGrowsNoFaster(t, "comment lines", 1, (count, turn) => text(count) + "\n".repeat(turn), run);
   assert.deepEqual(imported(text(7)), ["mylib", "os"]);
 });
 
 test("the time to look for a path in a long string grows no faster than the string", (t) => {
-  assertGrowsWithSize(
-    "a string",
-    () => "x".repeat(100),
-    100,
-    // The line ends as another character: their number makes each text its own.
-    (text) => build(t, { "a.js": `export const s = "${text.replaceAll("\n", "y")}";\n` }),
-  );
+  assertGrowsNoFaster(t, "a string", 1000, (size, turn) => `export const s = "${"x".repeat(size)}";\n${"\n".repeat(turn)}`, readsAs(t, "a.js"));
 });
 
 for (const [name, line] of [
@@ -932,8 +994,8 @@ for (const [name, line] of [
   ["lists that do not close, behind another statement", () => "pass; import (a"],
   ["lists that do not close, behind a form feed", () => "\f from m import (a"],
 ])
-  test(`the time to read Python imports grows no faster than the file: ${name}`, () => {
-    assertGrowsWithSize(name, line, 2000, (text) => {
+  test(`the time to read Python imports grows no faster than the file: ${name}`, (t) => {
+    assertGrowsWithSize(t, name, line, 2000, (text) => {
       extractSourceDependencies(text, "python");
       extractSemanticSourceFacts(text, "python");
     });
@@ -951,8 +1013,8 @@ for (const [name, line] of [
   ],
   ["comments behind the word that do not close", (index) => (index ? "" : "import {\n") + "import /* a"],
 ])
-  test(`the time to read JavaScript imports grows no faster than the file: ${name}`, () => {
-    assertGrowsWithSize(name, line, 1000, (text) => extractSemanticSourceFacts(text, "typescript"));
+  test(`the time to read JavaScript imports grows no faster than the file: ${name}`, (t) => {
+    assertGrowsWithSize(t, name, line, 1000, (text) => extractSemanticSourceFacts(text, "typescript"));
   });
 
 for (const [name, line] of [
@@ -961,7 +1023,7 @@ for (const [name, line] of [
   ["modules under another name", (index) => `import m${index} as a${index}`],
 ])
   test(`the time to tell Python imports from uses grows no faster than the file: ${name}`, (t) => {
-    assertGrowsWithSize(name, line, 1000, (text) => build(t, { "u.py": text }));
+    assertGrowsWithSize(t, name, line, 1000, readsAs(t, "u.py"));
   });
 
 for (const [name, use] of [
@@ -970,7 +1032,7 @@ for (const [name, use] of [
 ])
   test(`the time to tell the methods' own functions of one name apart grows no faster than the methods: ${name}`, (t) => {
     const method = (index) => `${index ? "" : "const i = 1; export class C {\n"}  m${index}() { const inner = () => i; ${use} }`;
-    assertGrowsWithSize(name, method, 100, (text) => build(t, { "a.js": `${text}\n}\n` }));
+    assertGrowsWithSize(t, name, method, 100, readsAs(t, "a.js"), { end: "}\n" });
   });
 
 test("a class field typed by a template is read whatever stands in the file's templates", (t) => {
@@ -1017,8 +1079,8 @@ for (const [name, line] of [
   ["templates that do not close, as types", (index) => `const f${index}: \`\${a`],
   ["class fields of string types, with comments", (index) => `${index ? "" : "class C {\n"}f${index}: 'a' | 'b' /* c */ // d`],
 ])
-  test(`the time to read types beside strings, templates and comments grows no faster than the file: ${name}`, () => {
-    assertGrowsWithSize(name, line, 1000, (text) => analyzeSourceFile(text, "typescript", "a.tsx", { maxSymbols: 1000 }));
+  test(`the time to read types beside strings, templates and comments grows no faster than the file: ${name}`, (t) => {
+    assertGrowsWithSize(t, name, line, 1000, (text) => analyzeSourceFile(text, "typescript", "a.tsx", { maxSymbols: 1000 }));
   });
 
 for (const [name, line, joined] of [
@@ -1031,5 +1093,18 @@ for (const [name, line, joined] of [
   ["signs that can be operators, on one line", (index) => `${index ? "" : "CREATE TABLE t ("}x INT DEFAULT 5 # 3, y INT DEFAULT $n$ # (1),`, " "],
 ])
   test(`the time to read tables grows no faster than the text: ${name}`, (t) => {
-    assertGrowsWithSize(name, line, joined ? 1000 : 3000, (text) => build(t, { "t.sql": joined ? text.replaceAll("\n", joined) : text }));
+    assertGrowsWithSize(t, name, line, joined ? 500 : 1500, readsAs(t, "t.sql"), { join: joined ?? "\n" });
   });
+
+test("the time to read tables grows no faster than the text: places of a template before a run of comments", (t) => {
+  // Both grow: the places and the comment lines that follow them all.
+  const names = (size, text) => Array.from({ length: size }, (_, index) => text(`$a${index}$`)).join("");
+  assertGrowsNoFaster(
+    t,
+    "places",
+    16,
+    (size, turn) =>
+      `CREATE TABLE t (c INT CHECK (c${names(size, (name) => `=${name}x`)}\n${"--,\n".repeat(size * 90)}), y INT ${names(size, (name) => `${name},`)} z INT);${"\n".repeat(turn)}`,
+    readsAs(t, "t.sql"),
+  );
+});
