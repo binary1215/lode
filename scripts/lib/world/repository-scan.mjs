@@ -868,9 +868,13 @@ function* sourceTreeEntries(input, maxFileBytes) {
 // a second write in that tick would leave the digest as it is.
 export function sourceTreeSignature({ projectRoot, managedRootFiles = [], storage, sourceScope = buildRepositorySourceScope({ storage }), limits = {} } = {}) {
   const input = buildRepositoryScanInput({ projectRoot, managedRootFiles, sourceScope, storage });
+  const { maxFiles, maxFileBytes } = normalizeComputeLimits(limits);
   const rows = [];
-  let settled = true;
-  for (const { relative, reason, unreadable, identity } of sourceTreeEntries(input, normalizeComputeLimits(limits).maxFileBytes)) {
+  let settled = true,
+    fileCount = 0;
+  for (const { relative, reason, unreadable, identity } of sourceTreeEntries(input, maxFileBytes)) {
+    // The scan ends here too: more files are not walked for a refresh that cannot succeed.
+    if (identity && ++fileCount > maxFiles) fail(`Repository scan exceeds ${maxFiles} files.`, "REPOSITORY_SCAN_FILE_LIMIT");
     rows.push(JSON.stringify([relative, reason ?? unreadable ?? identity]));
     if (identity && !timestampSettled(identity) && !timestampInFuture(identity)) settled = false;
   }

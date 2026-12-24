@@ -181,9 +181,9 @@ test("one edit does not start refresh after refresh, whatever the Project holds 
     let seen = -1,
       since = 0,
       stored;
-    await until(`${name}: three seconds without a refresh`, () => {
+    await until(`${name}: five seconds without a refresh`, () => {
       if (attempts() !== seen) [seen, since, stored] = [attempts(), Date.now(), storedFiles(root)];
-      return Date.now() - since > 3000;
+      return Date.now() - since > 5000;
     });
     assert.equal(storedFiles(root), stored, `${name}: an idle Project does not grow`);
     watcher.stop();
@@ -204,6 +204,16 @@ test("a change reported without a name starts a refresh only when the source fil
     return (await watcher.queue.flush())?.status ?? "nothing done";
   };
   assert.equal(await after(null), "nothing done");
+  // Many such reports cost one look at the tree.
+  const { readdirSync } = fs;
+  let looks = 0;
+  fs.readdirSync = (folder, ...rest) => {
+    if (folder === root) looks += 1;
+    return readdirSync(folder, ...rest);
+  };
+  assert.equal(await after(...Array(50).fill(null)), "nothing done");
+  fs.readdirSync = readdirSync;
+  assert.equal(looks, 1);
   fs.writeFileSync(source, "export const watched = 2;\n");
   assert.equal(await after("src/watched.mjs"), "refreshed");
   // What the refresh wrote itself, named or not, also when there is no room for it.
@@ -255,6 +265,49 @@ test("a folder the scan leaves out is left out in any spelling, and an older bat
   assert.equal(verifyRefreshTriggerBatch(stored), stored);
 });
 
+test("the storage folder's own files are left out under the spelling the system gives, also when it changes meanwhile", async (t) => {
+  const { root } = projectWithSource(t);
+  await buildWorldModel({ root, persist: true });
+  // Stands in for a system that ignores case, so that every system runs this.
+  const { native } = fs.realpathSync;
+  let spelling = ".lode";
+  fs.realpathSync.native = (name, ...rest) => (path.basename(name) === ".lode" ? path.join(path.dirname(name), spelling) : native(name, ...rest));
+  t.after(() => (fs.realpathSync.native = native));
+  const { made: watcher, report } = reportedWatcher(() => createFileSystemRefreshWatcher({ root, debounceMs: 60_000, armAttemptLimit: 0 }));
+  t.after(() => watcher.close({ flush: false }));
+  const after = async (name) => {
+    report(name);
+    return (await watcher.queue.flush())?.status ?? "nothing done";
+  };
+  assert.equal(await after(".Lode/a.json"), "unchanged", "another folder of the Project");
+  spelling = ".Lode";
+  assert.equal(await after(".Lode/a.json"), "nothing done");
+  assert.equal(await after(".Lode"), "nothing done");
+  assert.equal(await after(".LODE/a.json"), "unchanged");
+});
+
+test("sources that cannot be looked at are told once, also when it is so from the start", async (t) => {
+  const { root } = projectWithSource(t);
+  await buildWorldModel({ root, persist: true });
+  const scope = path.join(root, ".lode", "context", "repository-source-scope.json");
+  fs.mkdirSync(path.dirname(scope), { recursive: true });
+  fs.writeFileSync(scope, "{");
+  const { made: watcher, report } = reportedWatcher(() => createFileSystemRefreshWatcher({ root, debounceMs: 60_000, armAttemptLimit: 0 }));
+  t.after(() => watcher.close({ flush: false }));
+  report(null);
+  await assert.rejects(watcher.queue.flush());
+  report(null);
+  assert.equal(await watcher.queue.flush(), null);
+});
+
+test("a look at the sources ends where the scan does", (t) => {
+  const { root, storage } = projectWithSource(t);
+  fs.writeFileSync(path.join(root, "src", "second.mjs"), "export const second = 2;\n");
+  const look = (maxFiles) => sourceTreeSignature({ projectRoot: root, managedRootFiles: [".lode"], storage, limits: { maxFiles } });
+  assert.equal(look(2).settled, true);
+  assert.throws(() => look(1), { code: "REPOSITORY_SCAN_FILE_LIMIT" });
+});
+
 test("after a refresh that failed, a change without a name is looked at only when the source files have changed", async (t) => {
   const { root, projectId, storage } = projectWithSource(t);
   const { made: watcher, report } = reportedWatcher(() => createFileSystemRefreshWatcher({ root, debounceMs: 60_000, armAttemptLimit: 0 }));
@@ -296,7 +349,7 @@ test("after a refresh that failed, a change without a name is looked at only whe
   assert.equal((await watcher.close()).closed, true, "a stop has nothing left to do");
 });
 
-test("a second edit inside the tick of a coarse clock is not taken for none", (t) => {
+test("a source file written in the running tick of a coarse clock is not settled, and one dated later is", (t) => {
   const { root, storage } = projectWithSource(t);
   const source = path.join(root, "src", "watched.mjs");
   const look = (seconds) => {
@@ -361,6 +414,7 @@ test("the watcher ends at the next change under a moved Project folder, and leav
       ["REFRESH_WATCHED_FOLDER_GONE"],
     );
     assert.deepEqual(watcher.kinds(), ["no-world", "watcher-ended"]);
+    if (!replaced) assert.equal(fs.existsSync(root), false, "nothing is written where the folder was");
     if (replaced) assert.equal(fs.existsSync(path.join(root, ".lode", "refresh", "triggers")), false);
   }
 });
@@ -402,7 +456,7 @@ test("the command says in one line each what goes wrong, and its answer and exit
   for (const line of lines)
     assert.match(
       line,
-      /^(World refresh failed \(WORLD_MODEL_NOT_BUILT\): .+ Still watching: the next changed source file starts it again\.|World refresh waits: another process is writing this Project's World\. The changes are kept and tried again\.)$/,
+      /^(World refresh failed \(WORLD_MODEL_NOT_BUILT\): .+ Still watching: the next changed file starts it again\.|World refresh waits: another process is writing this Project's World\. The changes are kept and tried again\.)$/,
     );
   const summary = JSON.parse(stdout);
   assert.equal(summary.signal, "SIGINT");

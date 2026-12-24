@@ -6222,7 +6222,7 @@ export const OPERATIONS = Object.freeze([
           "no-world": () =>
             "This Project has no World yet (WORLD_MODEL_NOT_BUILT). Build it once with the command world-index. Watching goes on: after that, the next changed source file refreshes it.",
           "writer-busy": () => "World refresh waits: another process is writing this Project's World. The changes are kept and tried again.",
-          "refresh-failed": ({ code, message }) => `World refresh failed (${code}): ${message} Still watching: the next changed source file starts it again.`,
+          "refresh-failed": ({ code, message }) => `World refresh failed (${code}): ${message} Still watching: the next changed file starts it again.`,
           "watcher-ended": ({ code, message }) => `Watching ends (${code}): ${message} Start the command again to go on.`,
         };
         return await runFileSystemRefreshWatcher({

@@ -951,10 +951,12 @@ export function createFileSystemRefreshWatcher({
     },
   });
 
-  // The folder that is watched, not merely one of its name. A share that does not answer is not a folder gone.
+  // The folder that is watched, not merely one of its name. A file system that gives folders no
+  // number cannot tell the two apart: there any folder at the path counts. EPERM is what Windows
+  // answers for a folder whose removal is under way; a share that does not answer is not a folder gone.
   const folderIdentity = () => {
     const { dev, ino } = fs.statSync(queue.root, { bigint: true });
-    return `${dev}:${ino}`;
+    return dev && ino ? `${dev}:${ino}` : "no number";
   };
   const watchedIdentity = folderIdentity();
   const folderIsThere = () => {
@@ -968,16 +970,18 @@ export function createFileSystemRefreshWatcher({
   // Windows reports a change without a name when too many come at once, and what a refresh writes
   // under the storage folder is enough for that. Each refresh would then start the next. So the
   // source files are looked at right before a refresh, and a batch that names no project file starts
-  // one only when they are no longer as they were at the last look.
+  // one only when they are no longer as they were at the last look. A look that fails is an answer like
+  // any other, except the first: then the next batch starts a refresh, which says what is wrong.
   const lookAtSources = () => {
     try {
       const { root: projectRoot, managedRootFiles, storage } = queue;
       return sourceTreeSignature({ projectRoot, managedRootFiles, storage, sourceScope: readRepositorySourceScope({ projectRoot, storage }).sourceScope });
     } catch (error) {
-      return { digest: error.code || error.message, settled: true };
+      return { digest: error.code || error.message, settled: true, failed: true };
     }
   };
   let lastLook = lookAtSources();
+  if (lastLook.failed) lastLook = { settled: false };
   async function deliverWatched(input) {
     if (!folderIsThere()) throw folderGone();
     // What a busy writer turned away is still due.
@@ -1031,7 +1035,8 @@ export function createFileSystemRefreshWatcher({
   const writeArm = () => {
     if (armSettled) return;
     armAttempts += 1;
-    if (armAttempts > armAttemptLimit) {
+    // Never at the path of a folder that was moved away.
+    if (armAttempts > armAttemptLimit || !folderIsThere()) {
       settleArm("not-armed");
       return;
     }
@@ -1043,15 +1048,17 @@ export function createFileSystemRefreshWatcher({
       /* the next interval retries until the stream reports the file, the bound, or close */
     }
   };
-  const watchedFolder = fs.realpathSync.native(queue.root);
-  // Windows and macOS find the storage folder under another spelling too, and name its files by that one.
-  const storageSpelling = path.basename(fs.realpathSync.native(path.join(queue.root, storageDirectory)));
-  const projectPath = (name) =>
-    storageSpelling.toLowerCase() === storageDirectory && name.split(/[\\/]/, 1)[0] === storageSpelling
-      ? storageDirectory + name.slice(storageSpelling.length)
-      : name;
+  // Windows and macOS find the storage folder under another spelling too, and name its files by that
+  // one. It can change at any time, so it is asked for when such a name comes.
+  const projectPath = (name) => {
+    const [top] = name.split(/[\\/]/, 1);
+    if (top === storageDirectory || top.toLowerCase() !== storageDirectory) return name;
+    const spelling = path.basename(fs.realpathSync.native(path.join(queue.root, storageDirectory)));
+    return top === spelling ? storageDirectory + name.slice(top.length) : name;
+  };
   let watcher;
   try {
+    const watchedFolder = fs.realpathSync.native(queue.root);
     watcher = fs.watch(watchedFolder, { recursive: true, encoding: "utf8" }, (eventType, filename) => {
       if (ended || queue.closed) return;
       if (armSignal(filename)) {
