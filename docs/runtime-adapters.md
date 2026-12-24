@@ -680,12 +680,12 @@ either fact.
 
 "No Codex thread was requested" is a statement about the thread only. A started
 app-server may contact the account and model services by itself, before and without
-a thread request, and every run asks it for `account/read` and `model/list` before it
-asks for a thread. Neither fact covers that. Lode does not prevent or observe such
-contact, except in the tests that run with a connection blocker. This is read from a
-newer public source of Codex. Not established are what the pinned build does, whether
-a credential is refreshed on the way, and how long a stored list of models is used
-instead of a new request.
+a thread request. This is read from a newer public source of Codex. Every run also
+asks it for `account/read` and `model/list` before it asks for a thread. Neither fact
+covers that, and Lode does not prevent or observe such contact, except in the tests
+that run with a connection blocker. Not established are what the pinned build does,
+whether a credential is refreshed on the way, and how long a stored list of models is
+used instead of a new request.
 
 Each fact is `true`, `false` or one of two words that do not mean no:
 
@@ -703,10 +703,11 @@ the code `CODEX_FRESH_PROPOSAL_CLEANUP_UNCERTAIN`, whatever ended it first, and 
 run's lease keeps only the digest of that code. What ended it first, such as a
 cancellation, a time limit or an unexamined notification, is only the `cause` of the
 thrown error; the owner of a job writes the code of that cause to the job's own
-`stderr.bin`, and status does not show it. A stop from Lode counts as the end of these
-processes only when it reached a supervisor that was still there. The job is
-`incomplete`, unless the job itself was cancelled, ran out of time or was stopped for
-another reason; then the status says that.
+`stderr.bin`, and status does not show it. On Windows a stop from Lode counts as the
+end of these processes only when it reached a supervisor that was still there and had
+reported them. On other systems a stop never counts; only the supervisor's own report
+does. The job is `incomplete`, unless the job itself was cancelled, ran out of time or
+was stopped for another reason; then the status says that.
 
 A Codex proposal job holds no [admission](worker-admission.md) slot; only the bounded
 worker dispatch takes one.

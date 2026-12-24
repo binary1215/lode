@@ -87,11 +87,13 @@ function schemaSpawn(_command, args) {
 // one, not the value it found.
 const stateRootBeforeTest = new WeakMap();
 
-// The longest limit an authorization takes, and longer than the test runner lets
-// one test last. So a run's time ends only when a test moves the clock.
-const RUN_BUDGET_MS = 3_600_000;
-// For a run that has to end by itself: one that does not ends as timed out.
-const ENDS_BY_ITSELF_MS = 60_000;
+// Every run here has to end by itself. One that does not ends as timed out, and
+// its test fails.
+const RUN_BUDGET_MS = 60_000;
+// For the tests that move the clock: the longest limit an authorization takes, and
+// longer than the test runner lets one test last. So such a run's time ends only
+// when its test moves the clock.
+const MOVED_BUDGET_MS = 3_600_000;
 // Acts once the fixture says that it hangs, however long the start took.
 async function whenHanging(f, running, act) {
   let settled = false;
@@ -100,6 +102,29 @@ async function whenHanging(f, running, act) {
   while (!settled && !fs.existsSync(path.join(f.codexHome, "fixture-hanging"))) await new Promise((resolve) => setTimeout(resolve, 20));
   if (!settled) await act(() => settled);
   return done;
+}
+// Replaces one spawn, and that call puts the real function back: with
+// --test-isolation=none other files share this module.
+function replaceNextSpawn(t) {
+  const realSpawn = childProcess.spawn;
+  const setSpawn = (spawn) => {
+    childProcess.spawn = spawn;
+    syncBuiltinESMExports();
+  };
+  const replaced = {
+    child: null,
+    arm(spawnInstead) {
+      setSpawn((...call) => {
+        setSpawn(realSpawn);
+        return (replaced.child = spawnInstead(realSpawn, ...call));
+      });
+    },
+  };
+  t.after(() => {
+    setSpawn(realSpawn);
+    if (replaced.child?.pid && !processEnded(replaced.child.pid)) replaced.child.kill("SIGKILL");
+  });
+  return replaced;
 }
 // The peer reports every remote control notice it sent on its error output.
 const remoteControlSent = (outputs) => outputs.stderr.toString("utf8").split('"fixtureEvent":"remote-control-sent"').length - 1;
@@ -117,7 +142,10 @@ async function passLimit(f, clock, { earliest, latest }, isSettled) {
   clock.moveTo(latest);
 }
 
-async function fixture(t, { taskKey = "fresh-proposal", nativePrefix = false, effort = undefined, authorizedEffort = effort, maxEvents = undefined } = {}) {
+async function fixture(
+  t,
+  { taskKey = "fresh-proposal", nativePrefix = false, effort = undefined, authorizedEffort = effort, maxEvents = undefined, timeoutMs = RUN_BUDGET_MS } = {},
+) {
   const parent = fs.realpathSync(process.env.LODE_AGENT_TEST_TMP || process.env.HEAD_AGENT_TEST_TMP || os.tmpdir());
   const directory = fs.mkdtempSync(path.join(parent, "head-fresh-proposal-"));
   // A run that a failed test left behind ends with the test, not with its budget.
@@ -195,7 +223,7 @@ async function fixture(t, { taskKey = "fresh-proposal", nativePrefix = false, ef
       proposalPaths: ["selected.txt"],
       executionBoundary,
     },
-    limits: { timeoutMs: RUN_BUDGET_MS, ...(maxEvents ? { maxEvents } : {}) },
+    limits: { timeoutMs, ...(maxEvents ? { maxEvents } : {}) },
     persist: true,
   }).authorization;
   const processEvents = [];
@@ -581,12 +609,12 @@ for (const [mode, status, modelCallAttempted = true] of [
   ["deadline of the Host", "timed-out"],
 ]) {
   test(`fresh ${mode} holds the consumed lease until owned-tree cleanup`, async (t) => {
-    const f = await fixture(t);
+    const f = await fixture(t, { timeoutMs: MOVED_BUDGET_MS });
     const clock = movableClock(t);
     const leaseCheckpoints = [];
     const controller = new AbortController();
-    const limit = { earliest: Date.now() + RUN_BUDGET_MS };
-    const hostDeadline = Date.now() + (mode === "deadline of the Host" ? RUN_BUDGET_MS / 2 : RUN_BUDGET_MS * 2);
+    const limit = { earliest: Date.now() + MOVED_BUDGET_MS };
+    const hostDeadline = Date.now() + (mode === "deadline of the Host" ? MOVED_BUDGET_MS / 2 : MOVED_BUDGET_MS * 2);
     let turnDeadline;
     const control = createCodexProposalExecutionControl({
       authorizationHash: f.authorization.authorizationHash,
@@ -610,7 +638,7 @@ for (const [mode, status, modelCallAttempted = true] of [
       },
       control,
     );
-    limit.latest = Date.now() + RUN_BUDGET_MS;
+    limit.latest = Date.now() + MOVED_BUDGET_MS;
     const result = await whenHanging(f, running, (isSettled) => {
       if (mode === "timeout") return passLimit(f, clock, limit, isSettled);
       return status === "cancelled" ? controller.abort() : clock.moveTo(hostDeadline);
@@ -632,14 +660,54 @@ for (const [mode, status, modelCallAttempted = true] of [
   });
 }
 
-// The stop meets a supervisor that has reported its processes, so it can count as
-// their end. A supervisor lost before that report is among the tests below.
+// A stop that meets a supervisor before its first report cannot be verified. The
+// peer that stands in for the supervisor never reports, so the stop always comes
+// first, however fast the machine is.
+for (const [phase, cause] of [
+  ["preflight", "CODEX_FRESH_PROPOSAL_CANCELLED"],
+  ["provider", "CODEX_RPC_CANCELLED"],
+])
+  test(`a cancel before the ${phase}'s supervisor reports claims no cleanup and keeps the cancel as its cause`, async (t) => {
+    const f = await fixture(t);
+    const controller = new AbortController();
+    let cleanup;
+    const control = createCodexProposalExecutionControl({
+      authorizationHash: f.authorization.authorizationHash,
+      deadlineAt: Date.now() + RUN_BUDGET_MS,
+      onCleanup(value) {
+        cleanup = value;
+      },
+    });
+    const replaced = replaceNextSpawn(t);
+    const onProcessEvent = (event) => {
+      f.processEvents.push(event);
+      if (event.phase !== phase) return;
+      if (event.type === "planned") replaced.arm((spawn, command, args, options) => spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], options));
+      if (event.type === "spawn") controller.abort();
+    };
+    const scenario = phase === "preflight" ? "preflight-normal" : "normal";
+    await assert.rejects(f.execute(scenario, { signal: controller.signal, onProcessEvent }, control), (error) => {
+      assert.deepEqual([error.code, error.cause?.code], ["CODEX_FRESH_PROPOSAL_CLEANUP_UNCERTAIN", cause]);
+      return true;
+    });
+    assert.equal(replaced.child.killed, true, "Lode's own stop ended the peer");
+    assert.equal(processEnded(replaced.child.pid), true);
+    assert.equal(cleanup.cleanup, null);
+    assert.equal(cleanup.threadStartAttempted, false);
+    const { status, release } = f.lease();
+    assert.deepEqual([status, release.operationStatus, release.lifecycleReceiptId], ["consumed-released", "threw", null]);
+    assert.equal(verifyRuntimeInvocationNeverStarted({ projectRoot: f.root, authorization: f.authorization }), false);
+    f.assertP2();
+  });
+
+// Here the stop meets a supervisor that has reported its processes, so it can count
+// as their end.
 test("a cancel as soon as the app-server runs, before any thread request, ends cancelled with a verified close", async (t) => {
   const f = await fixture(t);
   const controller = new AbortController();
   const control = createCodexProposalExecutionControl({
     authorizationHash: f.authorization.authorizationHash,
-    deadlineAt: Date.now() + ENDS_BY_ITSELF_MS,
+    deadlineAt: Date.now() + RUN_BUDGET_MS,
     onEvent(event) {
       if (event.event === "supervisor-control" && event.control.type === "provider.started") controller.abort();
     },
@@ -760,11 +828,11 @@ for (const [scenario, threadStartAttempted] of [
 
 for (const scenario of ["preflight-normal", "preflight-enabled", "preflight-hang"]) {
   test(`fresh ${scenario} preserves exact preflight cleanup and observed stderr`, async (t) => {
-    const f = await fixture(t);
+    const f = await fixture(t, { timeoutMs: MOVED_BUDGET_MS });
     const clock = movableClock(t);
-    const limit = { earliest: Date.now() + RUN_BUDGET_MS };
+    const limit = { earliest: Date.now() + MOVED_BUDGET_MS };
     const running = f.execute(scenario);
-    limit.latest = Date.now() + RUN_BUDGET_MS;
+    limit.latest = Date.now() + MOVED_BUDGET_MS;
     const result = await whenHanging(f, running, (isSettled) => passLimit(f, clock, limit, isSettled));
     assert.equal(result.receipt.status, scenario === "preflight-normal" ? "completed" : scenario === "preflight-hang" ? "timed-out" : "failed");
     assert.equal(result.actualProviderInvoked, false);
@@ -809,7 +877,7 @@ for (const [scenario, lostWhen, late = false] of [
     };
     const control = createCodexProposalExecutionControl({
       authorizationHash: f.authorization.authorizationHash,
-      deadlineAt: Date.now() + ENDS_BY_ITSELF_MS,
+      deadlineAt: Date.now() + RUN_BUDGET_MS,
       onTerminal() {
         if (lostWhen !== "completed") return;
         // By the next check phase the close has begun to wait for the exit.
@@ -849,28 +917,18 @@ for (const [scenario, lostWhen, late = false] of [
 
 test("an app-server that could not be spawned leaves the preflight's cleanup as the run's own", async (t) => {
   const f = await fixture(t);
-  // Only the app-server's spawn is replaced, and that one call puts the real
-  // function back: with --test-isolation=none other files share this module.
   const realSpawn = childProcess.spawn;
-  const setSpawn = (spawn) => {
-    childProcess.spawn = spawn;
-    syncBuiltinESMExports();
-  };
-  t.after(() => setSpawn(realSpawn));
-  let failedSpawn;
+  const replaced = replaceNextSpawn(t);
   const result = await f.execute("preflight-normal", {
     onProcessEvent: (event) => {
       f.processEvents.push(event);
       // The operating system refuses the next spawn: its folder does not exist.
       if (event.phase === "provider" && event.type === "planned")
-        setSpawn((command, args, options) => {
-          setSpawn(realSpawn);
-          return (failedSpawn = realSpawn(command, args, { ...options, cwd: path.join(f.directory, "missing") }));
-        });
+        replaced.arm((spawn, command, args, options) => spawn(command, args, { ...options, cwd: path.join(f.directory, "missing") }));
     },
   });
   assert.equal(childProcess.spawn, realSpawn);
-  assert.equal(failedSpawn.pid, undefined);
+  assert.equal(replaced.child.pid, undefined);
   assert.equal(result.receipt.status, "failed");
   assert.equal(result.threadStartAttempted, false);
   assert.equal(result.receipt.processBoundary.treeCleanupVerified, true);

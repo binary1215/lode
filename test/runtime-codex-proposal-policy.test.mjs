@@ -61,7 +61,10 @@ test("a policy made for a build that is no longer pinned has its own reason code
   const pinned = madeFor(CODEX_FRESH_PROPOSAL_EXECUTABLE_DIGEST),
     earlier = madeFor("a".repeat(64));
   assert.deepEqual(verifyCodexFreshProposalPolicyPlan(pinned), pinned);
-  assert.throws(() => verifyCodexFreshProposalPolicyPlan(earlier), { code: "CODEX_FRESH_PROPOSAL_PINNED_BUILD_CHANGED" });
+  assert.throws(() => verifyCodexFreshProposalPolicyPlan(earlier), {
+    code: "CODEX_FRESH_PROPOSAL_PINNED_BUILD_CHANGED",
+    message: /it cannot start\. Prepare the task again under another task key\.$/u,
+  });
   const prefix = buildCodexNativePrefixPolicyPlan({ freshPolicy: pinned, seedText: "Synthetic seed." });
   assert.throws(() => verifyCodexNativePrefixPolicyPlan({ ...prefix, recipe: earlier }), { code: "CODEX_FRESH_PROPOSAL_PINNED_BUILD_CHANGED" });
   // A recipe that moved together with the pin is still the same answer.
