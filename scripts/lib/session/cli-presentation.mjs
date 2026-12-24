@@ -1192,10 +1192,9 @@ export function formatFeatureMappingStatus(value) {
   } else if (value?.status === "reviewed") {
     lines.push("Feature mappings have an explicit review.", "Next: use reviewed relationships as task evidence when relevant.");
   } else {
-    lines.push(
-      `Feature mapping: ${value?.status || "not started"}.`,
-      `Next: ${compactText(value?.nextAction || "inspect only when the task needs this mapping.")}`,
-    );
+    const next = commandsForReading(String(value?.nextAction || "inspect only when the task needs this mapping."));
+    lines.push(`Feature mapping: ${value?.status || "not started"}.`, `Next: ${compactText(next.text)}`);
+    if (next.note) lines.push(next.note);
   }
   lines.push("", "Product Canon is unchanged; technical IDs remain in the structured result.");
   return `${lines.join("\n")}\n`;
@@ -1621,8 +1620,34 @@ function formatGraphInventory(value) {
 // 제품 그래프: readable Korean text first, then the structured result.
 function formatProductGraph(value) {
   if (!value || typeof value.text !== "string") return null;
-  const { text, ...structured } = value;
-  return `${text}\n구조화된 결과:\n${JSON.stringify(structured)}\n`;
+  const { text, launcherNote: note, ...structured } = value;
+  return `${text}\n${note ? `${note}\n` : ""}구조화된 결과:\n${JSON.stringify(structured)}\n`;
+}
+
+// What an export is about to carry, shown before anything is written. The --json form holds the same whole.
+const EXPORT_NOTICE_ENTRIES = 20;
+export function formatExportScope(scope) {
+  const lines = [scope.message, scope.sourceNotice],
+    { mode, references } = scope.retainedSourceOriginals,
+    leftOut = references.filter((reference) => reference.status !== "included-verified-retained-original");
+  if (mode === "refs-only") {
+    if (references.length) lines.push(`Cited originals: their contents stay behind, as asked. References that travel: ${references.length}.`);
+  } else if (leftOut.length) {
+    lines.push(`Cited originals that stay behind: ${leftOut.length} of ${references.length}.`);
+    for (const reference of leftOut.slice(0, EXPORT_NOTICE_ENTRIES)) lines.push(`- ${recordedText(reference.path)} (${recordedText(reference.reasonCode)})`);
+    if (leftOut.length > EXPORT_NOTICE_ENTRIES) lines.push(`- and ${leftOut.length - EXPORT_NOTICE_ENTRIES} more; --json names them all.`);
+  }
+  if (scope.memoryFilesIncluded) lines.push(`Memory that travels: ${scope.memoryFilesIncluded.map(recordedText).join(", ")}.`);
+  if (scope.userDecisionsIncluded) {
+    const { notice, requestIds } = scope.userDecisionsIncluded,
+      more = requestIds.length - EXPORT_NOTICE_ENTRIES,
+      named = requestIds.slice(0, EXPORT_NOTICE_ENTRIES).map(recordedText).join(", ");
+    lines.push(
+      inertTerminalText(notice),
+      `Request${requestIds.length === 1 ? "" : "s"}: ${named}${more > 0 ? ` and ${more} more; --json names them all` : ""}.`,
+    );
+  }
+  return `${lines.join("\n")}\n`;
 }
 
 // One memory layer: how full it is, then the items as they are in the file.

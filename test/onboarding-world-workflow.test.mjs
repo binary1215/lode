@@ -16,7 +16,7 @@ import { refreshWorldModel } from "../scripts/lib/world/incremental-refresh.mjs"
 import { inspectFeatureMapping, startFeatureMapping, reviewFeatureMapping } from "../scripts/lib/world/feature-mapping.mjs";
 import { inspectWorldModel } from "../scripts/lib/world/world-model.mjs";
 import { compileContext } from "../scripts/lib/session/context-compiler.mjs";
-import { runnableCommand } from "../scripts/lib/core/cli-launcher.mjs";
+import { printedCommand } from "./helpers/printed-command.mjs";
 
 const pluginRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -237,7 +237,7 @@ test("missing World guidance executes a rebuild and converges without reapproval
     assert.equal(status.nextAction.entrypoint.worldOperation, "rebuild");
     assert.match(status.nextAction.summary, /Until then lode_project_graph answers from the Project's records .* and finds nothing about code/);
     assert(!(await search(root, "deliver")).includes("src/delivery.mjs"));
-    assert.equal(status.nextAction.entrypoint.cli, runnableCommand("world-index <project>"));
+    assert.equal(status.nextAction.entrypoint.cli, printedCommand("world-index <project>"));
     assert.equal((await inspectConversationalOnboarding({ root })).nextAction, "refresh_or_reconcile_world");
     assert.deepEqual(bytes(root), beforeRead);
     const { cli, mcpTool, mcpArguments } = status.nextAction.entrypoint;
