@@ -639,7 +639,9 @@ async function executeProposalInvocation(
           !cleanup.supervision.providerChildStarted ||
           cleanup.actualProviderInvoked !== actual
         )
-          fail("CODEX_FRESH_PROPOSAL_CLEANUP_UNCERTAIN");
+          throw Object.assign(new Error("Fresh proposal process cleanup was not verified", { cause: failure }), {
+            code: "CODEX_FRESH_PROPOSAL_CLEANUP_UNCERTAIN",
+          });
         if (!failure && (cleanup.exitCode !== 0 || cleanup.terminationRequested || !cleanup.supervision.providerChildExitObserved))
           fail("CODEX_FRESH_PROPOSAL_UNCLEAN_EXIT");
         const status = failure ? failureStatus(failure) : "completed";

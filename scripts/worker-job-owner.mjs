@@ -7,6 +7,7 @@ function ownerFailureDiagnostic(error) {
   const text = (value, limit) => (typeof value === "string" ? value.slice(0, limit) : undefined);
   return {
     message: text(error?.message, 1000),
+    causeCode: text(error?.cause?.code, 128),
     syscall: text(error?.syscall, 64),
     path: text(error?.path, 1000),
     dest: text(error?.dest, 1000),

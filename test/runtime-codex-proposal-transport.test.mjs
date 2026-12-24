@@ -44,10 +44,11 @@ import { buildCodexProposalResultSchema } from "../scripts/lib/runtime/runtime-c
 import { skipReason, supervisorFixtureRoot } from "./helpers/native-fixtures.mjs";
 import { holdLoopAfterInputEnded } from "./helpers/late-close.mjs";
 
-// No test here is about running out of time. This is far more than a run takes, and
-// less than the ten minutes the test runner gives one test: a product that never
-// sends what a test waits for fails that test with its own code.
-const RUN_BUDGET_MS = 300_000;
+// No test here is about running out of time. This is several times what a whole test
+// takes on a busy machine, and far less than the ten minutes the test runner gives
+// one test: a product that never sends what a test waits for fails that test with
+// its own code.
+const RUN_BUDGET_MS = 60_000;
 const pluginRoot = path.resolve(import.meta.dirname, "..");
 const installedExecutable = process.env.LODE_AGENT_PREFIX_CAPTURE_EXECUTABLE || process.env.HEAD_AGENT_PREFIX_CAPTURE_EXECUTABLE;
 const hash = (value) => crypto.createHash("sha256").update(value).digest("hex");

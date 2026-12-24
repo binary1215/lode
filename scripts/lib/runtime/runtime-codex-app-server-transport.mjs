@@ -1093,7 +1093,7 @@ async function featurePreflight({
     await exactClose;
     const supervision = handle.finalize({ exactSupervisorExitObserved: closed, terminationRequested: terminated });
     if (!closed || !supervision.treeCleanupVerified || !supervision.ownershipEstablished || !supervision.requestWritten || !supervision.providerChildStarted)
-      fail("CODEX_FRESH_PROPOSAL_CLEANUP_UNCERTAIN");
+      throw Object.assign(new Error("Feature preflight cleanup was not verified", { cause: failure }), { code: "CODEX_FRESH_PROPOSAL_CLEANUP_UNCERTAIN" });
     const cleanup = {
       started: true,
       actualProviderInvoked: fixtureScenario === null,

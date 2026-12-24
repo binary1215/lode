@@ -95,6 +95,21 @@ function schemaSpawn(_command, args) {
   });
   return child;
 }
+// After its process has gone, "close" also waits for whoever else holds its pipes.
+// Nobody should; if somebody does, the test fails instead of waiting for them.
+async function closeWithin(child, closed, ms) {
+  let timer;
+  const late = new Promise((resolve) => (timer = setTimeout(resolve, ms, "late")));
+  try {
+    if ((await Promise.race([closed, late])) !== "late") return;
+  } finally {
+    clearTimeout(timer);
+  }
+  child.kill();
+  for (const stream of [child.stdin, child.stdout, child.stderr]) stream.destroy();
+  child.unref();
+  throw Error(`Process ${child.pid} was not closed within ${ms} ms`);
+}
 async function frontDoor(file, args, root, request = null, environment = process.env, command = process.execPath) {
   // These retained managed-work scenarios explicitly target maintenance.
   // Ordinary discovery/rejection is exercised separately, without this wrapper.
@@ -136,7 +151,8 @@ async function frontDoor(file, args, root, request = null, environment = process
   });
   if (request) child.stdin.write(JSON.stringify(request) + "\n");
   child.stdin.end();
-  const code = await new Promise((resolve) => child.once("close", resolve));
+  let code;
+  await closeWithin(child, new Promise((resolve) => child.once("close", (value) => resolve((code = value)))), 150_000);
   clearTimeout(timer);
   onProcess({ type: "exit", pid: child.pid, parentPid: process.pid, exitCode: code, ports: [] });
   if (err.length) console.log(Buffer.concat(err).toString());
@@ -632,21 +648,11 @@ test("a finished worker's status shows both provider facts, and an older record 
     text: "Not recorded: whether a Codex thread was requested. Generation was requested.",
   });
   assert.equal(Object.hasOwn(older, "stopReason"), false);
-  // Why Lode stopped a run is shown from the same record.
-  const reason = { code: "CODEX_RPC_PROPOSAL_NOTIFICATION_UNEXAMINED", notification: "hook/started", text: "A sentence that is not Lode's" };
-  const recordReason = (stopReason) => {
-    const stopped = { ...terminal, result: { ...terminal.result, stopReason } };
-    fs.writeFileSync(file, JSON.stringify({ ...stopped, terminalDigest: crypto.createHash("sha256").update(JSON.stringify(stopped)).digest("hex") }));
-  };
-  recordReason(reason);
-  const shown = (await read()).stopReason;
-  assert.deepEqual([shown.code, shown.notification], [reason.code, reason.notification]);
-  assert.match(shown.text, /^Codex sent the notification hook\/started, which is not one Lode has examined .* not a failure of the task\.$/u);
-  // The file is not trusted for more than the name.
-  for (const other of [{ ...reason, code: "SOMETHING_ELSE" }, { ...reason, notification: "two words" }, { ...reason, notification: "a".repeat(129) }, "text"]) {
-    recordReason(other);
-    assert.equal(Object.hasOwn(await read(), "stopReason"), false);
-  }
+  // A completed run was not stopped, whatever its record says.
+  const stopReason = { code: "CODEX_RPC_PROPOSAL_NOTIFICATION_UNEXAMINED", notification: "hook/started", text: "Synthetic reason" };
+  const stopped = { ...terminal, result: { ...terminal.result, stopReason } };
+  fs.writeFileSync(file, JSON.stringify({ ...stopped, terminalDigest: crypto.createHash("sha256").update(JSON.stringify(stopped)).digest("hex") }));
+  assert.equal(Object.hasOwn(await read(), "stopReason"), false);
   // Neither a damaged nor a missing record changes the job's own status.
   fs.writeFileSync(file, "{}");
   const damaged = await read();
@@ -689,6 +695,17 @@ test("a run whose processes were not verified as closed is incomplete and has no
   const state = await closedJob(t, f, member);
   assert.equal(state.status, "incomplete", workerJobEvidence(f, member, state));
   assert.equal(state.result, null);
+  // What ended the run first is only in the owner's own diagnostic.
+  const { projectId } = inspectProject(f.root).project;
+  const failure = JSON.parse(
+    fs
+      .readFileSync(path.join(f.operational, "worker-jobs", projectId, member.authorizationId, "stderr.bin"), "utf8")
+      .trim()
+      .split("\n")
+      .at(-1),
+  );
+  assert.equal(failure.code, "CODEX_FRESH_PROPOSAL_CLEANUP_UNCERTAIN");
+  assert.match(failure.diagnostic.causeCode, /^CODEX_RPC_[A-Z_]+$/u);
   assert.equal(state.replayAllowed, false);
   assert.equal(Object.hasOwn(state, "providerContact"), false);
   assert.equal(Object.hasOwn(state, "stopReason"), false);
@@ -1419,6 +1436,9 @@ test(
       () => fs.existsSync(path.join(directory, "terminal.json")),
     );
     assert.equal(markers.length, 1, "Observed one real synthetic provider turn before crash");
+    const patch = () => f.jobs.readBoundedWorkerPatch({ root: f.root, authorizationId: authorization_id }, { onProcess });
+    // "unknown" when the system did not answer in time whether the owner runs.
+    assert.throws(patch, { code: "WORKER_PATCH_NOT_AVAILABLE", message: /; the worker's job is (?:running|unknown)\.$/u });
     const leases = await f.importLocal("lib/runtime/runtime-execution-lease.mjs");
     const lease = () =>
       leases.inspectRuntimeExecutionLease({ projectRoot: f.root, projectId: authorization.projectId, authorizationId: authorization_id, storage: f.storage });
@@ -1671,13 +1691,13 @@ async function keepFrontendOpen(f, request) {
   );
   const closeFrontend = async () => {
     // It is gone already, and by now its number may belong to another program.
-    if (child.exitCode !== null || child.signalCode !== null) return await closed;
+    if (child.exitCode !== null || child.signalCode !== null) return await closeWithin(child, closed, 30_000);
     child.stdin.end();
     const fallback = setTimeout(() => {
       if (child.exitCode === null && child.signalCode === null) child.kill();
     }, 3000);
     try {
-      await closed;
+      await closeWithin(child, closed, 30_000);
     } finally {
       clearTimeout(fallback);
     }

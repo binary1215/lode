@@ -95,11 +95,12 @@ export function assertCodexProposalNotification(method, params) {
   throw Object.assign(new Error(unexaminedText(notification)), { code: "CODEX_RPC_PROPOSAL_NOTIFICATION_UNEXAMINED", notification });
 }
 // A stop reason read back from a run's record. Only the name is taken from the
-// file, by the rule that wrote it; the sentence is Lode's own. Anything else is
-// not a stop reason.
+// file, by the rule that wrote it; the sentence is Lode's own. Anything else,
+// a name Lode accepts included, is not a stop reason.
 export function codexRecordedStopReason(recorded) {
   const { code, notification } = recorded ?? {};
   if (code !== "CODEX_RPC_PROPOSAL_NOTIFICATION_UNEXAMINED" || !(isPlainName(notification) || notification === NAME_NOT_SHOWN)) return null;
+  if (CODEX_PROPOSAL_NOTIFICATIONS.has(notification) && notification !== CODEX_REMOTE_CONTROL_STATUS) return null;
   return { code, notification, text: unexaminedText(notification) };
 }
 
@@ -406,9 +407,14 @@ export function verifyCodexFreshProposalPolicyPlan(policy) {
   // policy conflict, that needs a new preparation. Before the recipe comparison:
   // the recipe belongs to the pinned build and may have changed with it.
   if (policy.evidenceMode === "actual-provider" && policy.executableIdentity.contentDigest !== CODEX_FRESH_PROPOSAL_EXECUTABLE_DIGEST)
-    throw Object.assign(new Error("This proposal policy was made for a Codex build other than the one Lode pins now."), {
-      code: "CODEX_FRESH_PROPOSAL_PINNED_BUILD_CHANGED",
-    });
+    throw Object.assign(
+      new Error(
+        "This proposal policy was made for a Codex build other than the one Lode pins now, so it cannot start. Prepare the task again under another task key.",
+      ),
+      {
+        code: "CODEX_FRESH_PROPOSAL_PINNED_BUILD_CHANGED",
+      },
+    );
   const instructionState = policy.globalInstructionState.map((item, index) => {
     if (
       !item ||

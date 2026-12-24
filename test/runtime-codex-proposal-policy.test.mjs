@@ -15,6 +15,7 @@ import {
   codexFreshProposalEnvironment,
   assertCodexFreshProposalInstructionSources,
   codexProviderContact,
+  codexRecordedStopReason,
   CODEX_FRESH_PROPOSAL_EXECUTABLE_DIGEST,
   CODEX_PROPOSAL_NOTIFICATIONS,
   CODEX_REMOTE_CONTROL_STATUS,
@@ -109,6 +110,26 @@ test("of the 83 notifications defined at the pinned commit 23 are accepted, and 
       () => assertCodexProposalNotification(name),
       (error) => error.notification === "(name not shown)" && !error.message.includes(name),
     );
+});
+
+test("a recorded stop reason gives back only its code and a refused name, in Lode's own words", () => {
+  const code = "CODEX_RPC_PROPOSAL_NOTIFICATION_UNEXAMINED";
+  for (const name of ["hook/started", "(name not shown)", CODEX_REMOTE_CONTROL_STATUS]) {
+    const reason = codexRecordedStopReason({ code, notification: name, text: "A sentence that is not Lode's", other: 1 });
+    assert.deepEqual(Object.keys(reason), ["code", "notification", "text"]);
+    assert.equal(reason.text.startsWith(`Codex sent the notification ${name}, `), true);
+    assert.match(reason.text, /This is a refusal to continue, not a failure of the task\.$/u);
+  }
+  for (const recorded of [
+    undefined,
+    null,
+    "text",
+    [],
+    { notification: "hook/started" },
+    { code: "SOMETHING_ELSE", notification: "hook/started" },
+    ...["two words", "a".repeat(129), "", 7, null, ["hook/started"], "turn/started"].map((notification) => ({ code, notification })),
+  ])
+    assert.equal(codexRecordedStopReason(recorded), null);
 });
 
 test("the remote control notice is accepted only while it says disabled, and nothing else of it is repeated", () => {

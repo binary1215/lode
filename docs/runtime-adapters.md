@@ -675,9 +675,17 @@ From the thread request on, Codex may contact the provider before any turn. That
 was seen on one newer build whose network connections were blocked. It was never
 observed on the pinned build. So the first fact says that the point was reached,
 not that a contact happened, and "no generation was requested" does not mean that
-nothing went to the provider. Before the thread request a run also sends
-`account/read` and `model/list`; neither fact covers them. No decision of Lode's about replay or retry reads
+nothing went to the provider. No decision of Lode's about replay or retry reads
 either fact.
+
+"No Codex thread was requested" is a statement about the thread only. A started
+app-server may contact the account and model services by itself, before and without
+a thread request, and every run asks it for `account/read` and `model/list` before it
+asks for a thread. Neither fact covers that. Lode does not prevent or observe such
+contact, except in the tests that run with a connection blocker. This is read from a
+newer public source of Codex. Not established are what the pinned build does, whether
+a credential is refreshed on the way, and how long a stored list of models is used
+instead of a new request.
 
 Each fact is `true`, `false` or one of two words that do not mean no:
 
@@ -693,9 +701,15 @@ in such a run all the same. A run whose processes Lode started but could not ver
 as closed gets no receipt, because a receipt would state that they were. It ends with
 the code `CODEX_FRESH_PROPOSAL_CLEANUP_UNCERTAIN`, whatever ended it first, and the
 run's lease keeps only the digest of that code. What ended it first, such as a
-cancellation, a time limit or an unexamined notification, is only in the `cause` of the
-thrown error. Its job is `incomplete`, unless the job itself was cancelled, ran out of
-time or was stopped for another reason; then the status says that.
+cancellation, a time limit or an unexamined notification, is only the `cause` of the
+thrown error; the owner of a job writes the code of that cause to the job's own
+`stderr.bin`, and status does not show it. A stop from Lode counts as the end of these
+processes only when it reached a supervisor that was still there. The job is
+`incomplete`, unless the job itself was cancelled, ran out of time or was stopped for
+another reason; then the status says that.
+
+A Codex proposal job holds no [admission](worker-admission.md) slot; only the bounded
+worker dispatch takes one.
 
 **Notifications.** In a proposal run Lode accepts 23 notification names: the start
 and progress of its own thread and turn, their text and reasoning, and passive
@@ -747,7 +761,7 @@ preparation stays as it is, so its task key keeps giving this answer. Prepare th
 task again under another key: `task_key` in MCP, `--task-key` on the command line,
 or the field `taskKey` in the file given to `worker-prepare --input`. The answer of
 the built-in Host names the first two and the old key, also when Lode had derived
-it because none was given; other entries give the same code without the key. A task
+it because none was given; other entries name the same step without the key. A task
 whose job already exists is not refused: starting it again only reads that job.
 
 ## Claude fresh patch-proposal backend

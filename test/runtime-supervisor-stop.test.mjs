@@ -7,9 +7,9 @@ import { PassThrough } from "node:stream";
 import test from "node:test";
 import { createProcessSupervisorManifest, spawnSupervisedProcess } from "../scripts/lib/runtime/runtime-process-supervisor.mjs";
 
-test("graceful stop lets its native owner complete cleanup; explicit force retains the platform's exact owned fallback", async (t) => {
-  const windows = process.platform === "win32",
-    strategy = windows ? "windows-job-object" : "posix-process-group";
+const windows = process.platform === "win32",
+  strategy = windows ? "windows-job-object" : "posix-process-group";
+function stoppable(t) {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "lode-stop-contract-"))),
     directory = path.join(root, "dist", (windows ? "windows" : process.platform) + "-" + process.arch);
   t.after(() => {
@@ -66,12 +66,20 @@ test("graceful stop lets its native owner complete cleanup; explicit force retai
     child.stderr.destroy();
   });
   const frame = (value) => JSON.stringify({ protocolVersion: "0.1.0", ...value }) + "\n";
-  fs.writeFileSync(
-    controlFile,
-    frame({ type: "supervisor.ready", strategy, treeOwnershipEstablished: true }) +
-      frame({ type: "provider.started", strategy, treeOwnershipEstablished: true, providerPid: 424242 }),
-  );
-  await observed;
+  const started = () => {
+    fs.writeFileSync(
+      controlFile,
+      frame({ type: "supervisor.ready", strategy, treeOwnershipEstablished: true }) +
+        frame({ type: "provider.started", strategy, treeOwnershipEstablished: true, providerPid: 424242 }),
+    );
+    return observed;
+  };
+  return { child, handle, calls, controlFile, frame, started };
+}
+
+test("graceful stop lets its native owner complete cleanup; explicit force retains the platform's exact owned fallback", async (t) => {
+  const { handle, calls, controlFile, frame, started } = stoppable(t);
+  await started();
   handle.terminate(false);
   assert.deepEqual(calls, [{ target: "owner", signal: "SIGTERM" }]);
   assert.equal(
@@ -91,3 +99,19 @@ test("graceful stop lets its native owner complete cleanup; explicit force retai
   assert.equal(receipt.ownershipEstablished, true);
   assert.equal(receipt.treeCleanupVerified, true);
 });
+
+for (const [when, reached] of [
+  ["reached a live supervisor", true],
+  ["was sent after the supervisor had gone", false],
+])
+  test(`a stop that ${when} ${reached ? "stands in for" : "does not replace"} its missing cleanup event`, async (t) => {
+    const f = stoppable(t);
+    f.child.kill = () => reached;
+    await f.started();
+    f.handle.terminate(false);
+    f.handle.terminate(true);
+    const supervision = f.handle.finalize({ exactSupervisorExitObserved: true, terminationRequested: true });
+    assert.equal(supervision.ownershipEstablished, true);
+    // Only the Windows job ends its processes together with the supervisor.
+    assert.equal(supervision.treeCleanupVerified, reached && process.platform === "win32");
+  });

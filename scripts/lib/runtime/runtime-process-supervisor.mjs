@@ -566,6 +566,9 @@ export function spawnSupervisedProcess({
     };
   }
   let terminationRequested = false;
+  // Whether a stop met a supervisor that was still there. Windows refuses one that
+  // is sent after the supervisor has gone, also before Node has seen its exit.
+  let stopReachedSupervisor = false;
   const terminate = (force = false) => {
     terminationRequested = true;
     const signal = force ? "SIGKILL" : "SIGTERM";
@@ -575,7 +578,7 @@ export function spawnSupervisedProcess({
     if (force) processGroupSignal(state.providerPid, signal);
     if (child.exitCode === null && child.signalCode === null) {
       try {
-        child.kill(signal);
+        if (child.kill(signal)) stopReachedSupervisor = true;
       } catch {}
     }
   };
@@ -584,8 +587,12 @@ export function spawnSupervisedProcess({
     if (controlBuffer.trim()) consume(controlBuffer);
     const expectedStrategy = process.platform === "win32" ? "windows-job-object" : "posix-process-group";
     const windowsKernelBoundary = state.strategy === "windows-job-object" && state.ownershipEstablished && state.providerStarted && exactSupervisorExitObserved;
+    // A stopped Windows supervisor cannot write its cleanup event; the stop that
+    // reached it stands in for the event. A supervisor that was gone before any
+    // stop left no evidence, however late its exit was seen.
     const cleanupVerified =
-      state.cleanup?.cleanupVerified === true || (windowsKernelBoundary && (state.cleanup?.kernelCleanupOnExit === true || terminationRequested));
+      state.cleanup?.cleanupVerified === true ||
+      (windowsKernelBoundary && (state.cleanup?.kernelCleanupOnExit === true || (terminationRequested && stopReachedSupervisor)));
     return Object.freeze({
       supervisionMode: "native-process-tree",
       supervisionStrategy: state.strategy || "unavailable",

@@ -90,6 +90,8 @@ const stateRootBeforeTest = new WeakMap();
 // The longest limit an authorization takes, and longer than the test runner lets
 // one test last. So a run's time ends only when a test moves the clock.
 const RUN_BUDGET_MS = 3_600_000;
+// For a run that has to end by itself: one that does not ends as timed out.
+const ENDS_BY_ITSELF_MS = 60_000;
 // Acts once the fixture says that it hangs, however long the start took.
 async function whenHanging(f, running, act) {
   let settled = false;
@@ -630,39 +632,27 @@ for (const [mode, status, modelCallAttempted = true] of [
   });
 }
 
-test("a cancel between the app-server's spawn and its first message ends cancelled, with a receipt only for a verified close", async (t) => {
+// The stop meets a supervisor that has reported its processes, so it can count as
+// their end. A supervisor lost before that report is among the tests below.
+test("a cancel as soon as the app-server runs, before any thread request, ends cancelled with a verified close", async (t) => {
   const f = await fixture(t);
   const controller = new AbortController();
-  let cleanup;
   const control = createCodexProposalExecutionControl({
     authorizationHash: f.authorization.authorizationHash,
-    deadlineAt: Date.now() + RUN_BUDGET_MS,
-    onCleanup(value) {
-      cleanup = value;
+    deadlineAt: Date.now() + ENDS_BY_ITSELF_MS,
+    onEvent(event) {
+      if (event.event === "supervisor-control" && event.control.type === "provider.started") controller.abort();
     },
   });
-  const onProcessEvent = (event) => {
-    f.processEvents.push(event);
-    if (event.phase === "provider" && event.type === "spawn") controller.abort();
-  };
-  const result = await f.execute("normal", { signal: controller.signal, onProcessEvent }, control).catch((error) => error);
-  assert.equal(cleanup.threadStartAttempted, false);
-  assert.equal(cleanup.modelCallAttempted, false);
-  const { status, release } = f.lease();
-  assert.equal(status, "consumed-released");
-  // The stop meets a supervisor that has reported its processes, or one that has
-  // not come so far. Only the first can say that they closed.
-  if (cleanup.cleanup) {
-    assert.equal(result.receipt.status, "cancelled");
-    assert.equal(result.receipt.processBoundary.ownershipEstablished, true);
-    assert.equal(result.receipt.processBoundary.treeCleanupVerified, true);
-    assert.equal(result.draft.providerResult, null);
-    assert.equal(release.lifecycleReceiptId, result.receipt.receiptId);
-  } else {
-    assert.equal(result.code, "CODEX_FRESH_PROPOSAL_CLEANUP_UNCERTAIN");
-    assert.match(result.cause.code, /_CANCELLED$/u);
-    assert.deepEqual([release.operationStatus, release.lifecycleReceiptId], ["threw", null]);
-  }
+  const result = await f.execute("normal", { signal: controller.signal }, control);
+  assert.equal(controller.signal.aborted, true);
+  assert.equal(result.receipt.status, "cancelled");
+  assert.equal(result.threadStartAttempted, false);
+  assert.equal(result.modelCallAttempted, false);
+  assert.equal(result.receipt.processBoundary.ownershipEstablished, true);
+  assert.equal(result.receipt.processBoundary.treeCleanupVerified, true);
+  assert.equal(result.draft.providerResult, null);
+  assert.equal(result.executionLease.release.lifecycleReceiptId, result.receipt.receiptId);
   f.assertP2();
 });
 
@@ -791,27 +781,43 @@ for (const scenario of ["preflight-normal", "preflight-enabled", "preflight-hang
   });
 }
 
-for (const [scenario, lostWhen] of [
+// "late": this event loop is held until well after the close has given up waiting
+// for the exit, so its stop is sent to a supervisor that is already gone. What is
+// recorded must not depend on that.
+for (const [scenario, lostWhen, late = false] of [
   ["preflight-normal", "started"],
   ["normal", "started"],
   ["preflight-normal", "completed"],
+  ["preflight-normal", "completed", true],
+  ["normal", "completed"],
+  ["normal", "completed", true],
 ])
-  test(`fresh ${scenario} claims no cleanup when its app-server is lost as soon as it has ${lostWhen}`, async (t) => {
+  test(`fresh ${scenario} claims no cleanup when its app-server is lost as soon as it has ${lostWhen}${late ? ", also when that is seen late" : ""}`, async (t) => {
     const f = await fixture(t);
+    // The provider outlives its input, so only the loss below ends the supervisor.
+    if (late) fs.writeFileSync(path.join(f.codexHome, "fixture-after-input.json"), JSON.stringify({ stayMs: 5000 }));
     let supervisorPid,
       cleanup,
+      closed,
       lost = false;
     // Without its supervisor nothing can report that the owned processes closed.
-    const lose = () => {
+    const lose = (holdMs = 0) => {
+      const start = performance.now();
       process.kill(supervisorPid, "SIGKILL");
-      const end = performance.now() + 60_000;
-      while (!(lost = processEnded(supervisorPid)) && performance.now() < end) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5);
+      while ((!(lost = processEnded(supervisorPid)) || performance.now() - start < holdMs) && performance.now() - start < 60_000)
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5);
     };
     const control = createCodexProposalExecutionControl({
       authorizationHash: f.authorization.authorizationHash,
-      deadlineAt: Date.now() + RUN_BUDGET_MS,
+      deadlineAt: Date.now() + ENDS_BY_ITSELF_MS,
       onTerminal() {
-        if (lostWhen === "completed") lose();
+        if (lostWhen !== "completed") return;
+        // By the next check phase the close has begun to wait for the exit.
+        if (late) setImmediate(lose, 700);
+        else lose();
+      },
+      onEvent(event) {
+        if (event.event === "process-closed") closed = event;
       },
       onCleanup(value) {
         cleanup = value;
@@ -825,7 +831,10 @@ for (const [scenario, lostWhen] of [
     };
     await assert.rejects(f.execute(scenario, { onProcessEvent }, control), { code: "CODEX_FRESH_PROPOSAL_CLEANUP_UNCERTAIN" });
     assert.equal(lost, true, "the supervisor was gone before the run went on");
+    assert.equal(closed.supervision.treeCleanupVerified, false);
+    if (late) assert.equal(closed.forced, true, "the close sent its stop after the supervisor had gone");
     assert.equal(f.processEvents.filter((event) => event.type === "exit" && event.phase === "preflight").length, scenario === "normal" ? 0 : 1);
+    if (late) assert.ok(closed.cleanupTiming.softStopAtMs > closed.cleanupTiming.startedAtMs + 700);
     assert.equal(cleanup.cleanup, null);
     assert.equal(cleanup.modelCallAttempted, lostWhen === "completed");
     const { status, release } = f.lease();
