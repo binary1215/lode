@@ -23,6 +23,7 @@ import { formatProjectStatus } from "../scripts/lib/session/cli-presentation.mjs
 import { inspectProjectExperience } from "../scripts/lib/session/project-bootstrap.mjs";
 import { LocalJsonWorldModelStoreAdapter } from "../scripts/lib/world/world-model-store.mjs";
 import { LocalJsonGraphProjectionAdapter } from "../scripts/lib/world/graph-projection-adapter.mjs";
+import { printedCommand } from "./helpers/printed-command.mjs";
 
 const pluginRoot = path.resolve(import.meta.dirname, "..");
 
@@ -122,6 +123,13 @@ test("a newer minimum reader is a downgrade mismatch with a recovery, not corrup
   assert.doesNotMatch(layer.message, /a newer reader or newer/);
   assert.match(formatProjectStatus(status), /world-index/);
   assert.match(formatProjectStatus(status), /not corrupted storage/);
+  // The message is bounded in this line, so the recovery and its command stand there once, whole.
+  const line = formatProjectStatus(status)
+    .split("\n")
+    .find((item) => item.includes("STORAGE_VERSION_MISMATCH"));
+  assert.equal(line.split("Recovery: ").length, 2, line);
+  assert(line.includes(`or run ${printedCommand("world-index <project>")} with a Lode that can read this layout.`), line);
+  assert.doesNotMatch(line, /…/);
   const before = fs.readFileSync(worldPointer);
   const gc = await applySnapshotGarbageCollection({ root: f.root });
   assert.equal(gc.code, "STORAGE_VERSION_MISMATCH");
@@ -307,7 +315,7 @@ test("a store written by beta.80 commit 6d9f6be stays readable and keeps its sna
     false,
   );
   assert.equal(dryRun.applyAvailable, true);
-  assert.match(dryRun.nextAction, /node "[^"]+\/scripts\/lode\.mjs" storage-gc <project> --apply/);
+  assert(dryRun.nextAction.includes(`Run ${printedCommand("storage-gc <project> --apply")}. `), dryRun.nextAction);
   const refreshed = await refreshWorldModel({ root: projectRoot });
   assert.equal(refreshed.status, "unchanged");
   assert.equal(fs.readFileSync(snapshotFile).equals(snapshotBytes), true);
@@ -385,7 +393,7 @@ test("gc dry-run and apply agree when snapshot backends are present", async (t) 
     false,
   );
   assert.equal(dryRun.applyAvailable, true);
-  assert.match(dryRun.nextAction, /node "[^"]+\/scripts\/lode\.mjs" storage-gc <project> --apply/);
+  assert(dryRun.nextAction.includes(`Run ${printedCommand("storage-gc <project> --apply")}. `), dryRun.nextAction);
   const applied = await applySnapshotGarbageCollection({ root: f.root });
   assert.equal(applied.status, "gc_applied");
   assert.equal(applied.applyAvailable, true);

@@ -1,5 +1,5 @@
 import { resolveOperation } from "../core/lode-operation-contract.mjs";
-import { publicHintText } from "../lode-artifact-composition.mjs";
+import { cliCommand, publicHintText } from "../lode-artifact-composition.mjs";
 import { commandsForReading, runnableCommand } from "../core/cli-launcher.mjs";
 import { runtimeAdditionText } from "../core/refusal-text.mjs";
 import { organizeSelectedWorkBodies, SESSION_TODO_EXPANSION, workBodyTuples } from "./session-work-body-organization.mjs";
@@ -77,7 +77,7 @@ function integrationNotices(value) {
           layer.reasonCode === "STORAGE_VERSION_MISMATCH"
             ? ` Version mismatch, not corrupted storage. Recovery: upgrade Lode, or run ${runnableCommand("world-index <project>")} with a Lode that can read this layout.`
             : ""
-        } ${layer.message ? display(layer.message) + " " : ""}Core work continues; inspect only needed projection data with a compatible reader. Details: --json.`,
+        } ${layer.message ? display(layer.message.split(" Recovery: ")[0]) + " " : ""}Core work continues; inspect only needed projection data with a compatible reader. Details: --json.`,
       );
   }
   const opencode = value.opencodeConnection;
@@ -1624,6 +1624,32 @@ function formatProductGraph(value) {
   return `${text}\n${note ? `${note}\n` : ""}구조화된 결과:\n${JSON.stringify(structured)}\n`;
 }
 
+// What an export is about to carry, shown before anything is written. The --json form holds the same whole.
+const EXPORT_NOTICE_ENTRIES = 20;
+export function formatExportScope(scope) {
+  const lines = [scope.message, scope.sourceNotice],
+    { mode, references } = scope.retainedSourceOriginals,
+    leftOut = references.filter((reference) => reference.status !== "included-verified-retained-original");
+  if (mode === "refs-only") {
+    if (references.length) lines.push(`Cited originals: their contents stay behind, as asked. References that travel: ${references.length}.`);
+  } else if (leftOut.length) {
+    lines.push(`Cited originals that stay behind: ${leftOut.length} of ${references.length}.`);
+    for (const reference of leftOut.slice(0, EXPORT_NOTICE_ENTRIES)) lines.push(`- ${recordedText(reference.path)} (${recordedText(reference.reasonCode)})`);
+    if (leftOut.length > EXPORT_NOTICE_ENTRIES) lines.push(`- and ${leftOut.length - EXPORT_NOTICE_ENTRIES} more; --json names them all.`);
+  }
+  if (scope.memoryFilesIncluded) lines.push(`Memory that travels: ${scope.memoryFilesIncluded.map(recordedText).join(", ")}.`);
+  if (scope.userDecisionsIncluded) {
+    const { notice, requestIds } = scope.userDecisionsIncluded,
+      more = requestIds.length - EXPORT_NOTICE_ENTRIES,
+      named = requestIds.slice(0, EXPORT_NOTICE_ENTRIES).map(recordedText).join(", ");
+    lines.push(
+      inertTerminalText(notice),
+      `Request${requestIds.length === 1 ? "" : "s"}: ${named}${more > 0 ? ` and ${more} more; --json names them all` : ""}.`,
+    );
+  }
+  return `${lines.join("\n")}\n`;
+}
+
 // One memory layer: how full it is, then the items as they are in the file.
 export function formatMemoryLayer(layer) {
   const { limits, used, remaining } = layer;
@@ -1936,12 +1962,17 @@ export function formatCheckpoint(value) {
   ].join("\n")}\n`;
 }
 
+// The one line that says what to type for the short name, under a text that shows it.
+const withNoteLine = (text, note) => (note && text.includes(cliCommand("")) ? `${text.replace(/\n*$/u, "")}\n${note}\n` : text);
+
 export function formatCliResult(command, value, presentation = {}) {
-  if (["product-graph-build", "product-graph-check"].includes(command) && typeof value?.text === "string")
-    return command === "product-graph-build"
-      ? `${value.text}\n${value.baseline?.message ? `${value.baseline.message}\n` : ""}만든 파일: ${value.outputLocation}\n`
-      : value.text;
-  if (["product-graph-query", "product-graph-baseline"].includes(command) && typeof value?.text === "string") return value.text;
+  if (["product-graph-build", "product-graph-check", "product-graph-query", "product-graph-baseline"].includes(command) && typeof value?.text === "string")
+    return withNoteLine(
+      command === "product-graph-build"
+        ? `${value.text}\n${value.baseline?.message ? `${value.baseline.message}\n` : ""}만든 파일: ${value.outputLocation}\n`
+        : value.text,
+      value.launcherNote,
+    );
   if (command === "session-list") return formatSessionList(value);
   if (command === "tools-read-chain")
     return `${JSON.stringify(value)}

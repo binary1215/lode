@@ -30,6 +30,7 @@ import { diffGraphLineage } from "../scripts/lib/world/graph-lineage.mjs";
 import { runCommand } from "../scripts/lode.mjs";
 import { spawn } from "node:child_process";
 import { createSnapshotBatchDecoder } from "../scripts/lib/world/git-snapshot-batch.mjs";
+import { printedCommand } from "./helpers/printed-command.mjs";
 const pluginRoot = path.resolve(import.meta.dirname, "..");
 const digest = (bytes) => crypto.createHash("sha256").update(bytes).digest("hex");
 function fixture(t, legacy = false) {
@@ -255,7 +256,7 @@ test("storage inspection traces retained history and reports unreferenced bytes 
   assert.equal(report.status, "gc_dry_run");
   assert.equal(report.deletedCount, 0);
   assert.equal(report.applyAvailable, true);
-  assert.match(report.nextAction, /node "[^"]+\/scripts\/lode\.mjs" storage-gc <project> --apply/);
+  assert(report.nextAction.includes(`Run ${printedCommand("storage-gc <project> --apply")}. `), report.nextAction);
   assert.equal(
     report.coverage.issues.every((issue) => issue.reasonCode === "TYPED_BACKEND_OBSERVATION_REQUIRED"),
     true,

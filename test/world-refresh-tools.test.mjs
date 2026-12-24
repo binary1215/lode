@@ -109,7 +109,7 @@ test("the text answers count the paths a receipt leaves out and name a Run that 
   assert.match(shown, /Unfinished work\n  \| At this refresh the active Run kept the World/);
   assert(shown.includes(`Read them: ${printedCommand('world-refresh-read "<project>"')} --receipt "${receiptId}" --json\n`), shown);
   // That answer leaves the paths out in --json as well, so it is not called the full result.
-  assert.match(shown, /The other details: node "[^"]+\/scripts\/lode\.mjs" world-refresh-status "<project>" --json\n/);
+  assert(shown.includes(`The other details: ${printedCommand('world-refresh-status "<project>"')} --json\n`), shown);
   assert.doesNotMatch(shown, /Full original result/);
   const odd = { ...answer, leftOut: { ...answer.leftOut, refreshReceiptId: 'x" --json; other' } };
   assert.doesNotMatch(formatCliResult("world-refresh-status", odd), /; other/);

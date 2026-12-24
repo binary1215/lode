@@ -140,12 +140,21 @@ the plugin folder filled in. A longer text may keep the short name and say once,
 `Command:`, what to type instead. Some limits:
 
 - Lode looks for `lode-agent` once per process, on the PATH that this process has. When
-  it cannot tell, it writes the `node` form. After an upgrade, a conversation that is
-  still open keeps writing `lode-agent`, which then starts the new release.
+  it cannot tell, it writes the `node` form. It does not see that your own shell has
+  another PATH or an alias of that name, or that cmd.exe looks in the current folder
+  first.
+- A conversation that is still open keeps the spelling it started with. After an upgrade,
+  `lode-agent` there starts the new release. After an uninstall, or when another
+  `lode-agent` has come first on PATH since, it starts that other program or nothing.
 - The lines are written for a POSIX shell, and on Windows for Git Bash and PowerShell.
-  In cmd.exe, a folder name with `%`, `$`, `!` or a backtick can come out wrong.
-- Texts that Lode stores in a Project, puts in a shared copy or shows on an Explorer page
-  can keep the short name alone, because they name no folder of your computer.
+  In cmd.exe, a folder name with `%`, `$`, `!`, a backtick or a typographic double quote
+  can come out wrong.
+- On Windows, some folder names cannot be written so that every shell reads them right,
+  for example one with both `$` and `&`. A placeholder such as `<plugin-root>` or `<path>`
+  then stands in the command; put the folder in yourself.
+- Texts that Lode stores in a Project or puts in a shared copy keep the short name alone,
+  so that they name no folder of your computer. Some texts on an Explorer page keep it
+  alone too.
 
 `lode-agent help` lists the everyday commands and `lode-agent help-all` nearly all.
 Commands that change managed runs are written `lode-agent managed <command>`;
