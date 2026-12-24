@@ -17,7 +17,7 @@ import {
 import { sha256Hex } from "../scripts/lib/core/digest.mjs";
 import { canonicalJson } from "../scripts/lib/core/canonical-json.mjs";
 import { withRefreshWriterLease } from "../scripts/lib/world/refresh-writer-lease.mjs";
-import { sourceTreeSignature } from "../scripts/lib/world/repository-scan.mjs";
+import { buildRepositoryScanInput, scanRepositoryReference, sourceTreeSignature } from "../scripts/lib/world/repository-scan.mjs";
 import { buildWorldModel, inspectWorldModel } from "../scripts/lib/world/world-model.mjs";
 
 const pluginRoot = path.resolve(import.meta.dirname, "..");
@@ -302,10 +302,14 @@ test("sources that cannot be looked at are told once, also when it is so from th
 
 test("a look at the sources ends where the scan does", (t) => {
   const { root, storage } = projectWithSource(t);
-  fs.writeFileSync(path.join(root, "src", "second.mjs"), "export const second = 2;\n");
-  const look = (maxFiles) => sourceTreeSignature({ projectRoot: root, managedRootFiles: [".lode"], storage, limits: { maxFiles } });
-  assert.equal(look(2).settled, true);
-  assert.throws(() => look(1), { code: "REPOSITORY_SCAN_FILE_LIMIT" });
+  const tree = { projectRoot: root, managedRootFiles: [".lode"], storage };
+  const scan = (limits) => scanRepositoryReference(buildRepositoryScanInput(tree), { limits });
+  const look = (limits) => sourceTreeSignature({ ...tree, limits });
+  const maxFiles = scan().files.length;
+  for (const read of [scan, look]) {
+    read({ maxFiles });
+    assert.throws(() => read({ maxFiles: maxFiles - 1 }), { code: "REPOSITORY_SCAN_FILE_LIMIT" });
+  }
 });
 
 test("after a refresh that failed, a change without a name is looked at only when the source files have changed", async (t) => {
