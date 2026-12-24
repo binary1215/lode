@@ -7,6 +7,8 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { buildProductGraph } from "../scripts/lib/world/product-graph.mjs";
+import { definedMemberNames } from "../scripts/lib/world/product-graph-scopes.mjs";
+import { analyzeSourceFile, maskSourceText, signatureSites } from "../scripts/lib/world/source-analysis.mjs";
 
 const RULES = { schemaVersion: 1, kind: "LodeProductGraphEntryRules", rules: [] };
 const lines = (...items) => `${items.join("\n")}\n`;
@@ -52,7 +54,10 @@ test("a UI file whose only match is no wiring at all is still listed as screen c
   const screen = ["const el = document.querySelector('#a');", "const save = () => 1;"];
   // "state.online = save" looks like an on<event> property, but online is no event of the pattern.
   const discarded = build(t, { "a.js": lines(...screen, "const state = {};", "state.online = save;") });
-  assert.deepEqual(discarded.check.lists.uiWithoutRule.map((item) => item.path), ["a.js"]);
+  assert.deepEqual(
+    discarded.check.lists.uiWithoutRule.map((item) => item.path),
+    ["a.js"],
+  );
   assert.match(discarded.result.text, /화면 코드인데 규칙이 없음: 1개/);
   assert.deepEqual(discarded.check.lists.notTakenBindings, []);
   // The same file without that line.
@@ -60,4 +65,48 @@ test("a UI file whose only match is no wiring at all is still listed as screen c
   // A real wiring, taken as 기능 or listed as not taken, is read by a rule.
   assert.deepEqual(build(t, { "a.js": lines(...screen, "el.onclick = save;") }).check.lists.uiWithoutRule, []);
   assert.deepEqual(build(t, { "a.js": lines(...screen, "el.addEventListener('saved', save);") }).check.lists.uiWithoutRule, []);
+});
+
+// ---------- 오래 걸리는 읽기 ----------
+
+test("looking for names before brackets takes steps by the length of the text, whatever blanks stand there", () => {
+  const LONG = 100_000;
+  for (const [name, text] of [
+    ["a string behind a word", `class C {\n  run() {\n    return "${"x".repeat(LONG)}";\n  }\n}\n`],
+    ["a template", `class C {\n  static styles = css\`${"color: red;\n".repeat(LONG / 11)}\`;\n  run() { return 1; }\n}\n`],
+    ["a comment behind a field", `class C {\n  a: string /* ${"x".repeat(LONG)} */\n  b() { return 1; }\n}\n`],
+    ["comment lines behind a type", `interface I {\n  a?: string\n${"  // a line of it\n".repeat(LONG / 18)}  run(): void;\n}\n`],
+    ["words, brackets and blanks", `interface I {\n${"  a ? < b > ( c : ( d ) )  \n".repeat(LONG / 28)}}\n`],
+  ]) {
+    const masked = maskSourceText(text, "typescript");
+    const bodies = [masked.indexOf("{")];
+    for (const [where, look] of [
+      ["signatures", (work) => signatureSites(masked, bodies, null, work)],
+      ["defined names", (work) => definedMemberNames(text, masked, "typescript", [], [], work)],
+    ]) {
+      const work = { steps: 0 };
+      look(work);
+      assert.ok(work.steps > 0 && work.steps <= 2 * text.length, `${where}, ${name}: ${work.steps} steps for ${text.length} characters`);
+    }
+    // The whole scan of the file ends too, and reads what stands behind.
+    const { symbols } = analyzeSourceFile(`${text}export function last() {}\n`, "typescript", "a.ts", { maxSymbols: 1000 });
+    assert.ok(
+      symbols.some((symbol) => symbol.name === "last"),
+      name,
+    );
+  }
+});
+
+test("a name before a bracket is found with whatever may stand between", () => {
+  const sites = (...body) => {
+    const masked = lines("interface I {", ...body, "}");
+    return signatureSites(masked, []).map((site) => site.name);
+  };
+  assert.deepEqual(
+    sites("  a(): void;", "  b?(): void;", "  c<T>(): void;", "  d ? < T > (): void;", "  e", "    (): void;", "  #f(): void;", "  $g1(): void;"),
+    ["a", "b", "c", "d", "e", "#f", "$g1"],
+  );
+  assert.deepEqual(sites("  x.a(): void;", "  1(): void;", "  if(): void;", "  b<T<U>>(): void;", "  c!(): void;", "  (): void;", "  d: (): void;"), []);
+  const names = (text) => [...definedMemberNames(text, text, "typescript")];
+  assert.deepEqual(names("type T = { a: (x) => void; b?: (x) => void; c ? : (x) => void; d(x): void; e<T>: (x) => void; 1: (x) => void };"), ["a", "b", "c"]);
 });
