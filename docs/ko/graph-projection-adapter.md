@@ -67,7 +67,7 @@ project canon, 지시, 승격 또는 유일한 권위를 주장하는 adapter는
 
 새 로컬 스냅샷은 공백을 줄인 `.json.gz`를 사용하며 기존 `.json`은 원본 바이트를 유지합니다. 물리 인코딩과 현재 조회 전용 GC 표면은 [스냅샷 저장과 보존](snapshot-storage.md)을 참고하세요.
 
-snapshot은 불변이며 canonical JSON 기준으로 현재 World Model에 내장된 검증된 graph와 byte-semantic하게 동등합니다. pointer는 콘텐츠 주소 기반이며 project, GraphSnapshot, GraphSnapshot hash, SourceSnapshot identity와 비권위 프로젝션 flag를 기록합니다.
+snapshot은 불변이며 canonical JSON 기준으로 현재 World Model에 내장된 검증된 graph와 byte-semantic하게 동등합니다. pointer는 콘텐츠 주소 기반이며 project, GraphSnapshot, GraphSnapshot hash, SourceSnapshot identity와 비권위 프로젝션 flag를 기록합니다. Lode의 어느 release도 쓰지 않는 field가 든 로컬 또는 원격 pointer는 digest가 맞아도 검증을 통과하지 못하며, 거부 메시지가 그 field를 알려 줍니다.
 
 World Model indexing은 불변 World Model snapshot을 쓰고 검증한 뒤, graph projection을 구체화하고 다시 읽은 다음 World Model pointer를 전진시킵니다. 따라서 프로젝션 실패가 검증되지 않은 graph를 World Model의 현재 상태로 만들 수 없습니다. 이후 pointer 실패 전에 남겨진 projection snapshot은 무해한 파생 데이터이며 재사용 전에 다시 검증됩니다.
 

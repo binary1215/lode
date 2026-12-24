@@ -2118,6 +2118,17 @@ function formatWorldSummary(command, value) {
       lines.push(`- ${compactText(inertTerminalText(path), 200)} holds ${compactText(inertTerminalText(recordId), 80)}`);
     lines.push("Take a copy out, or give a renamed file its record's id as its name again. No reader accepts a record under another name.");
   }
+  const withoutEvidence = (value?.sourceDiagnostics || value?.diagnostics)?.releaseObservationRecords?.withoutVcsEvidence;
+  if (withoutEvidence?.length) {
+    lines.push(
+      `Stored releases whose VCS evidence does not show their commit in their ChangeSet: ${withoutEvidence.length}${withoutEvidence.length > 6 ? " (the first 6; the rest in --json)" : ""}`,
+    );
+    for (const { path, changeSetId, vcsEvidenceId } of withoutEvidence.slice(0, 6))
+      lines.push(
+        `- ${compactText(inertTerminalText(path), 200)} names ${compactText(inertTerminalText(changeSetId), 80)} and ${compactText(inertTerminalText(vcsEvidenceId), 80)}`,
+      );
+    lines.push("Do not rely on their link to the ChangeSet. Lode changes no stored release.");
+  }
   // An old receipt whose World retention released: say so, not "missing".
   if (value?.status === "released-by-retention") lines.push(value.message + " The receipt and its request still verify by digest.");
   lines.push("Derived evidence only; counts do not prove semantic sufficiency, approval or execution success.");

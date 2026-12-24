@@ -79,6 +79,7 @@ import {
   InMemoryGraphProjectionAdapter,
   LocalJsonGraphProjectionAdapter,
   buildGraphProjectionPointer,
+  graphProjectionCanonicalJson,
   buildPreparedTraversalRequest,
   createActivatedArcadeDbGraphProjectionAdapter,
   inspectArcadeDbGraphProjectionActivation,
@@ -3422,6 +3423,24 @@ test("activates an ArcadeDB projection only after adapter-neutral conformance an
   assert.equal(advancedTopology.activation.graphSnapshotId, advancedGraph.graphSnapshotId);
   assert.equal(transport.topologies.has(`${activated.projectId}:${advancedGraph.graphSnapshotId}`), true);
   assert.equal((await inspectArcadeDbGraphProjectionStatus({ root, transport })).status, "verified-active-current");
+  // A remote pointer that is signed correctly but holds a field no Lode release wrote.
+  const signedPointer = transport.pointers.get(activated.projectId);
+  for (const [extra, named] of [
+    [{ note: "x" }, "note"],
+    [{ protocol: { ...JSON.parse(signedPointer).protocol, note: "x" } }, "protocol.note"],
+  ]) {
+    const { pointerId, pointerHash, ...payload } = { ...JSON.parse(signedPointer), ...extra };
+    const hash = crypto.createHash("sha256").update(graphProjectionCanonicalJson(payload)).digest("hex");
+    transport.pointers.set(
+      activated.projectId,
+      graphProjectionCanonicalJson({ ...payload, pointerId: `graph-projection-pointer-${hash.slice(0, 24)}`, pointerHash: hash }),
+    );
+    await assert.rejects(async () => await inspectArcadeDbGraphProjectionStatus({ root, transport }), {
+      code: "INVALID_GRAPH_PROJECTION_POINTER",
+      message: `Graph projection pointer contains unsupported fields: ${named}.`,
+    });
+  }
+  transport.pointers.set(activated.projectId, signedPointer);
   const advancedSync = inspectArcadeDbIncrementalSyncReceipt({ projectRoot: root, storage, graph: advancedGraph });
   assert.equal(advancedSync.status, "verified-current");
   const advancedManifest = JSON.parse(transport.syncManifests.get(`${activated.projectId}:${advancedSync.receipt.syncId}`));

@@ -29,6 +29,7 @@ import { atomicWriteText as atomicWrite } from "../core/fs-atomic.mjs";
 import { readProductModelCanon } from "./product-model.mjs";
 import { openVerifiedWorlds } from "./verified-worlds.mjs";
 import { createWorldModelStoreAdapter } from "./world-model-store.mjs";
+import { listedFields } from "../core/refusal-text.mjs";
 
 export const INCREMENTAL_REFRESH_VERSION = "0.2.0";
 const LEGACY_INCREMENTAL_REFRESH_VERSION = "0.1.0";
@@ -64,7 +65,7 @@ function recordedInputsMatch(snapshot, scannedFiles, projectRoot, storage) {
 function assertFields(record, allowed, label) {
   if (!record || typeof record !== "object" || Array.isArray(record)) fail(`${label} must be an object.`, "INVALID_REFRESH_SCHEMA");
   const unexpected = Object.keys(record).filter((key) => !allowed.includes(key));
-  if (unexpected.length) fail(`${label} contains unsupported fields: ${unexpected.sort().join(", ")}`, "INVALID_REFRESH_SCHEMA");
+  if (unexpected.length) fail(`${label} contains unsupported fields: ${listedFields(unexpected.sort())}`, "INVALID_REFRESH_SCHEMA");
 }
 
 function readyProject(root) {
@@ -909,6 +910,9 @@ async function refreshWorldModelLocked({
     diagnostics: {
       repositoryScan: repositoryScanExecution.diagnostics,
       ...(nextPreview?.sourceDiagnostics.changeSetRecords ? { changeSetRecords: nextPreview.sourceDiagnostics.changeSetRecords } : {}),
+      ...(nextPreview?.sourceDiagnostics.releaseObservationRecords
+        ? { releaseObservationRecords: nextPreview.sourceDiagnostics.releaseObservationRecords }
+        : {}),
       semanticConformance: "validated-by-repository-scan-contract; full-reference equivalence is covered by conformance tests",
     },
   };

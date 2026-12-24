@@ -66,7 +66,7 @@ The default local adapter stores:
 
 New local snapshot files use compact `.json.gz`; existing `.json` snapshots remain byte-for-byte intact. See [Snapshot storage and preservation](snapshot-storage.md) for physical encoding and the current inspection-only GC surface.
 
-The snapshot is immutable and byte-semantically equivalent under canonical JSON to the verified graph embedded in the current World Model. The pointer is content-addressed and records the project, GraphSnapshot, GraphSnapshot hash, and SourceSnapshot identities plus the non-authoritative projection flags.
+The snapshot is immutable and byte-semantically equivalent under canonical JSON to the verified graph embedded in the current World Model. The pointer is content-addressed and records the project, GraphSnapshot, GraphSnapshot hash, and SourceSnapshot identities plus the non-authoritative projection flags. A local or remote pointer with a field that no Lode release writes does not verify, even when its digest matches; the refusal names the field.
 
 World Model indexing writes and verifies the immutable World Model snapshot, materializes and re-reads the graph projection, then advances the World Model pointer. A projection failure therefore cannot make an unverified graph current in the World Model. A projection snapshot left behind before a later pointer failure is harmless derived data and is verified again before reuse.
 

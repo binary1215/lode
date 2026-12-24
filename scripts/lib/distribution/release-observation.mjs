@@ -9,6 +9,7 @@ import {
   RELEASE_OBSERVATION_VERSION,
   releaseObservationCanonicalJson,
   releaseObservationDigest,
+  releaseObservationFileText,
   verifyBranchStateObservation,
   verifyDeploymentResultObservation,
   verifyReleaseObservation,
@@ -35,8 +36,6 @@ export {
   verifyReleaseObservationProjectionInput,
   loadReleaseObservationProjection,
 } from "./release-observation-projection.mjs";
-
-const json = (value) => `${JSON.stringify(value, null, 2)}\n`;
 
 function exactFields(value, fields, label) {
   if (!value || typeof value !== "object" || Array.isArray(value)) fail(`${label} must be an object.`, "INVALID_RELEASE_OBSERVATION_INPUT");
@@ -72,7 +71,7 @@ function persistImmutable(projectRoot, relative, id, document) {
       fail(`Immutable identity collision: ${id}`, "RELEASE_OBSERVATION_IMMUTABLE_COLLISION");
     return { status: "existing", file };
   }
-  atomicWrite(file, json(document));
+  atomicWrite(file, releaseObservationFileText(document));
   return { status: "recorded", file };
 }
 
@@ -320,12 +319,21 @@ export async function observeReleaseState({ root = ".", input = null, adapter = 
           unusableStoredResult(inspected.project.projectRoot, directories, currentProjection, conflicting),
         "DIVERGENT_DEPLOYMENT_RESULT_REPLAY",
       );
+    const release =
+      deployment.status === "succeeded" && deployment.approved && branchStates.length
+        ? releaseObservation(inspected.project.projectId, deployment, branchStates, storage)
+        : null;
+    // The new World reads the stored records together with these; what it would refuse is refused here.
+    loadReleaseObservationProjection({
+      projectRoot: inspected.project.projectRoot,
+      projectId: inspected.project.projectId,
+      storage,
+      additional: { branchStates, deploymentResults: [deployment], releases: release ? [release] : [] },
+    });
     for (const branch of branchStates) persistImmutable(inspected.project.projectRoot, directories.branchStates, branch.branchStateObservationId, branch);
     persistImmutable(inspected.project.projectRoot, directories.deploymentResults, deployment.deploymentResultObservationId, deployment);
-    let release = null;
     let releaseStatus = deployment.status === "succeeded" && deployment.approved ? "awaiting_matching_product_ref" : "not_release_eligible";
-    if (deployment.status === "succeeded" && deployment.approved && branchStates.length) {
-      release = releaseObservation(inspected.project.projectId, deployment, branchStates, storage);
+    if (release) {
       persistImmutable(inspected.project.projectRoot, directories.releases, release.releaseObservationId, release);
       releaseStatus = "release_observed";
     }

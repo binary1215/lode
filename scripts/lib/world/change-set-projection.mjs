@@ -456,8 +456,13 @@ function readArtifacts(projectRoot, relative, { label, limit, idField, misnamed 
     } catch (error) {
       fail(`${label} artifact is invalid JSON: ${error.message}`, "INVALID_CHANGE_SET_ARTIFACT");
     }
-    documents.push(document);
     const recordId = document?.[idField];
+    if (typeof recordId !== "string" || !recordId)
+      fail(
+        `${label} artifact ${folder}/${path.basename(file)} holds no ${idField}, so it is not a record. Restore it from a copy, or take it out of the folder.`,
+        "INVALID_CHANGE_SET_ARTIFACT",
+      );
+    documents.push(document);
     if (!storedUnderOwnIdentity(file, recordId)) misnamed.push({ path: `${folder}/${path.basename(file)}`, recordId });
   }
   return documents;

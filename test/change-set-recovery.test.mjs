@@ -483,6 +483,18 @@ test("a record copied under another name is not cited by the project graph and i
     assert.ok(text.includes("Take a copy out"));
   }
 
+  // A file that holds no record at all ends the build with its path, alone or beside others.
+  for (const content of ["{}", "null", '{"changeSetId":7}']) {
+    const damaged = `${records[0].folder}/damaged.json`;
+    fs.writeFileSync(path.join(f.root, damaged), content);
+    await assert.rejects(buildWorldModel({ root: f.root, persist: true }), ({ code, message }) => {
+      assert.equal(code, "INVALID_CHANGE_SET_ARTIFACT", content);
+      assert.ok(message.includes(`${damaged} holds no changeSetId`), message);
+      return true;
+    });
+    fs.rmSync(path.join(f.root, damaged));
+  }
+
   // A renamed file is the only one that holds its record: named as well, and not cited.
   for (const copy of copies) fs.rmSync(path.join(f.root, copy.path));
   const [, , decision] = records;

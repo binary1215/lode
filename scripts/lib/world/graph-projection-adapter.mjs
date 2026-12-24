@@ -30,6 +30,7 @@ import {
 } from "./arcadedb-incremental-sync.mjs";
 import { sha256Hex as digest } from "../core/digest.mjs";
 import { failWith } from "../core/errors.mjs";
+import { listedFields } from "../core/refusal-text.mjs";
 import { atomicWriteText as atomicWrite } from "../core/fs-atomic.mjs";
 
 export const GRAPH_PROJECTION_ADAPTER_VERSION = "0.1.0";
@@ -315,6 +316,26 @@ export function replaceGraphPointerReaderRequirements(document, readerRequiremen
   return verifyGraphProjectionPointer(next, null, storage);
 }
 
+// Every field a Lode release has written into a pointer. A new field needs a new
+// adapter version, because an earlier reader refuses what it does not know.
+const POINTER_FIELDS = new Set([
+  "schemaVersion",
+  "kind",
+  "protocol",
+  "projectId",
+  "graphSnapshotId",
+  "graphSnapshotHash",
+  "sourceSnapshotId",
+  "authority",
+  "rebuildable",
+  "uniqueAuthority",
+  "instructionAuthority",
+  "promotionAuthority",
+  "readerRequirements",
+  "pointerId",
+  "pointerHash",
+]);
+
 export function verifyGraphProjectionPointer(document, expectedGraph = null, storage = null) {
   if (
     !document ||
@@ -335,6 +356,14 @@ export function verifyGraphProjectionPointer(document, expectedGraph = null, sto
   ) {
     fail("Graph projection pointer is invalid.", "INVALID_GRAPH_PROJECTION_POINTER");
   }
+  const unsupported = [
+    ...Object.keys(document).filter((field) => !POINTER_FIELDS.has(field)),
+    ...Object.keys(document.protocol)
+      .filter((field) => field !== "name" && field !== "version")
+      .map((field) => `protocol.${field}`),
+  ];
+  if (unsupported.length)
+    fail(`Graph projection pointer contains unsupported fields: ${listedFields(unsupported.sort())}.`, "INVALID_GRAPH_PROJECTION_POINTER");
   const payload = { ...document };
   delete payload.pointerId;
   delete payload.pointerHash;

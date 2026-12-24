@@ -13,6 +13,8 @@ import { buildWorldModel, inspectWorldModel, inspectWorldDomainFreshness } from 
 import { dispatch as dispatchMcp } from "../scripts/mcp-server.mjs";
 import { runCommand } from "../scripts/lode.mjs";
 import { buildTemporalProvenanceGraph, verifyTemporalProvenanceGraph } from "../scripts/lib/world/temporal-provenance.mjs";
+import { refreshWorldModel } from "../scripts/lib/world/incremental-refresh.mjs";
+import { formatCliResult } from "../scripts/lib/session/cli-presentation.mjs";
 import { ConformanceTriggerRegistry } from "../scripts/lib/runtime/conformance-trigger-adapter.mjs";
 import { queryProjectGraph } from "../scripts/lib/world/project-graph.mjs";
 import { createWholePlanSnapshot } from "../scripts/lib/runtime/execution-lineage.mjs";
@@ -466,7 +468,67 @@ test("a ChangeSet copied under another id is not that record, and a World build 
     return true;
   });
   fs.rmSync(releaseFile);
+
+  // The copied VCS evidence id: the World builds, and a build and a refresh name the release.
+  const { snapshot: before, sourceDiagnostics } = await buildWorldModel({ root, persist: true });
+  assert.equal(sourceDiagnostics.releaseObservationRecords, undefined, "the release with its own evidence is not named");
+  const copied = resigned(paired.release, "release-observation", "releaseObservationId", "releaseObservationHash", { vcsEvidenceId: alias.vcsEvidenceId });
+  fs.writeFileSync(path.join(observations, "releases", `${copied.releaseObservationId}.json`), JSON.stringify(copied));
+  const named = {
+    withoutVcsEvidence: [
+      {
+        path: `${layout.directory}/release-observations/releases/${copied.releaseObservationId}.json`,
+        changeSetId: pair.changeSetId,
+        vcsEvidenceId: alias.vcsEvidenceId,
+      },
+    ],
+  };
+  const refreshed = await refreshWorldModel({ root });
+  assert.deepEqual(refreshed.diagnostics.releaseObservationRecords, named);
+  const built = await buildWorldModel({ root, persist: true });
+  assert.notEqual(built.snapshot.worldModelId, before.worldModelId);
+  assert.deepEqual(built.sourceDiagnostics.releaseObservationRecords, named);
+  for (const [command, value] of [
+    ["world-index", built],
+    ["world-refresh", refreshed],
+  ]) {
+    const text = formatCliResult(command, value);
+    assert.ok(text.includes(named.withoutVcsEvidence[0].path) && text.includes(alias.vcsEvidenceId), text);
+  }
+});
+
+test("a release event that does not fit beside the stored records is refused before its first write", async (t) => {
+  const { root, layout } = fixture();
+  t.after(() => cleanupFixture(root));
+  const commit = git(root, ["rev-parse", "HEAD"]);
+  const input = deployment(commit, "seed");
+  const first = await observeReleaseState({ root, input });
+  const { deploymentResultObservationId, deploymentResultObservationHash, ...payload } = first.deploymentResult;
+  const folder = path.join(root, layout.directory, "release-observations", "deployment-results");
+  for (let index = 1; index < 1024; index += 1) {
+    const record = identified(
+      { ...payload, sourceEventKeyDigest: sha(`event:${index}`) },
+      "deployment-result-observation",
+      "deploymentResultObservationId",
+      "deploymentResultObservationHash",
+    );
+    fs.writeFileSync(path.join(folder, `${record.deploymentResultObservationId}.json`), JSON.stringify(record));
+  }
+  // The new event would also write a branch state: the ref is new at this commit.
+  git(root, ["branch", "another"]);
+  const files = () =>
+    diskSnapshot(root)
+      .filter((entry) => entry.type === "file")
+      .map(({ path, bytes }) => [path, bytes]);
+  const before = files();
+  await assert.rejects(observeReleaseState({ root, input: deployment(commit, "one-more") }), ({ code, message }) => {
+    assert.equal(code, "RELEASE_OBSERVATION_LIMIT");
+    assert.match(message, /deployment-results cannot take 1 more: .*at most 1024 files.*now holds 1024\. Nothing was written\.$/);
+    return true;
+  });
+  assert.deepEqual(files(), before);
   await buildWorldModel({ root, persist: true });
+  assert.equal((await observeReleaseState({ root, input })).status, "release_observed", "an event already stored needs no room");
 });
 
 test("after-World failure propagates its exact error after all three release records without a final describe", async (t) => {
@@ -508,6 +570,9 @@ test("after-World failure propagates its exact error after all three release rec
   assert.ok(projection.branchStates.length);
   assert.equal(projection.deploymentResults.length, 1);
   assert.equal(projection.releases.length, 1);
+  const again = await observeReleaseState({ root, input });
+  assert.equal(again.status, "release_observed", "the same event sent again builds the World");
+  assert.deepEqual(inspectReleaseObservations({ root }).projection, projection, "and adds no record");
 });
 
 test("stored releases reach World, temporal, exact Conformance and lazy Project Graph consumers without management writes", async (t) => {
