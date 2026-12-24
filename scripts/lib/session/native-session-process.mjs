@@ -10,6 +10,8 @@ import { sha256Hex as hash } from "../core/digest.mjs";
 // controller. Never enumerate a process table or Claude sessions directory.
 const pidValue = (x) => Number.isSafeInteger(x) && x > 0 && x <= 0xffffffff;
 const birthCache = new Map();
+// How long a failed answer about the own start time stands before it is asked again.
+const FAILED_BIRTH_MS = 60_000;
 
 export function processExists(pid) {
   if (!Number.isSafeInteger(pid) || pid < 1) return false;
@@ -40,7 +42,8 @@ export function absoluteSystemExecutable(name) {
 export function processBirth(pid, { platform = process.platform, spawnSyncImpl = spawnSync, readFile = fs.readFileSync } = {}) {
   if (!Number.isSafeInteger(pid) || pid <= 1) return null;
   const key = `${platform}:${pid}`;
-  if (pid === process.pid && birthCache.has(key)) return birthCache.get(key);
+  const kept = pid === process.pid ? birthCache.get(key) : null;
+  if (kept && (kept.value !== null || performance.now() - kept.at < FAILED_BIRTH_MS)) return kept.value;
   let value = null;
   if (platform === "linux") {
     try {
@@ -79,9 +82,10 @@ export function processBirth(pid, { platform = process.platform, spawnSyncImpl =
     const text = String(result?.stdout || "").trim();
     value = result?.status === 0 && /^\d+$/u.test(text) ? `windows-filetime-${text}` : null;
   }
-  // The own start time never changes, so it is asked once. A failed answer is
-  // kept too: asking again for every message of a batch would use up a Hook's time.
-  if (pid === process.pid) birthCache.set(key, value);
+  // The own start time never changes, so a good answer is kept for good. A failed
+  // one is kept for a minute: asking again for every message of a batch would use
+  // up a Hook's time, and a process that runs for long recovers after it.
+  if (pid === process.pid) birthCache.set(key, { value, at: performance.now() });
   return value;
 }
 // The query text never contains this line (a test checks it).

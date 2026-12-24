@@ -1282,20 +1282,24 @@ test("a blocked OpenCode prompt does not deliver the same message twice", async 
   assert.equal(finished.length, 1);
 });
 
-// For a child process: every way to read a process start time fails, as when the
-// query runs out of time, and is counted.
+// For a child process: every way to read a process start time is counted, and it
+// fails, as when the query runs out of time, until `answering` is set.
 const noStartTime = `
     import childProcess from "node:child_process";
     import { syncBuiltinESMExports } from "node:module";
-    let startTimeQueries = 0;
-    const readFileSync = fs.readFileSync;
+    let startTimeQueries = 0,
+      answering = false;
+    const { readFileSync } = fs,
+      { spawnSync } = childProcess;
     fs.readFileSync = (file, ...rest) => {
       if (!/^\\/proc\\/\\d+\\/stat$/.test(String(file))) return readFileSync(file, ...rest);
       startTimeQueries += 1;
+      if (answering) return readFileSync(file, ...rest);
       throw Object.assign(new Error("no start time"), { code: "EACCES" });
     };
-    childProcess.spawnSync = () => {
+    childProcess.spawnSync = (...call) => {
       startTimeQueries += 1;
+      if (answering) return process.platform === "win32" ? { status: 0, stdout: "2" } : spawnSync(...call);
       return { status: null, stdout: "", error: Object.assign(new Error("timed out"), { code: "ETIMEDOUT" }) };
     };
     syncBuiltinESMExports();
@@ -1378,6 +1382,76 @@ test("one Hook asks for its own start time once, also when there is no answer", 
   const result = await runNode(script, environment);
   assert.equal(result.code, 0, result.err);
   assert.deepEqual(JSON.parse(result.out), { asked: 1, handed: bodies, starts: 0 });
+});
+
+test("a process that runs for long asks again for its start time a minute after a failed answer", async (t) => {
+  const { root, environment } = isolated(t);
+  for (const id of ["codex-long", "codex-other"]) register(root, environment, caller("codex", id), { kind: "codex-next-prompt" }, Date.now);
+  const modules = `
+    import fs from "node:fs";
+    import path from "node:path";
+    ${noStartTime}
+    const { processStartId } = await import(${JSON.stringify(new URL("../scripts/lib/core/process-exists.mjs", import.meta.url).href)});
+    const messaging = await import(${JSON.stringify(new URL("../scripts/lib/session/conversation-messaging.mjs", import.meta.url).href)});
+    const root = ${JSON.stringify(root)};
+    const environment = ${JSON.stringify(environment)};
+    const send = (from, to, body) =>
+      messaging.sendProjectConversation({ root, environment, caller: { runtime: "claude", nativeSessionId: from, agentId: null, subagent: false, parentSessionId: null }, to, body, waitMs: 0 });
+  `;
+  // Another process, for which every start time can be read, sends a message meanwhile.
+  const other = modules + `
+    answering = true;
+    process.stdout.write((await send("claude-other", "codex:codex-other", "meanwhile")).state);
+  `;
+  const script = modules + `
+    let clock = 1000;
+    performance.now = () => clock;
+    const { spawn } = childProcess;
+    const sent = await send("claude-long", "codex:codex-long", "long");
+    const asked = [startTimeQueries];
+    answering = true;
+    clock += 59_999;
+    const inside = processStartId(process.pid);
+    asked.push(startTimeQueries);
+    clock += 1;
+    const event = { hook_event_name: "UserPromptSubmit", cwd: root, session_id: "codex-long" };
+    const held = messaging.prepareHookInjection({ runtime: "codex", event, environment });
+    asked.push(startTimeQueries);
+    clock += 600_000;
+    const start = processStartId(process.pid);
+    asked.push(startTimeQueries);
+    const record = () => {
+      for (const kind of ["inflight", "archive"]) {
+        const folder = path.join(root, ".lode", "messaging", kind);
+        const name = fs.existsSync(folder) && fs.readdirSync(folder, { recursive: true }).find((item) => item.endsWith(sent.id + ".json"));
+        if (name) return { kind, ...JSON.parse(readFileSync(path.join(folder, name), "utf8")) };
+      }
+    };
+    const meanwhile = await new Promise((resolve) => {
+      const child = spawn(process.execPath, ["--input-type=module", "--eval", ${JSON.stringify(other)}], { windowsHide: true });
+      let out = "";
+      child.stdout.on("data", (chunk) => (out += chunk));
+      child.on("close", () => resolve(out));
+    });
+    const during = record();
+    held.commit();
+    const after = record();
+    process.stdout.write(JSON.stringify({
+      asked, inside, meanwhile, during: during.kind,
+      stamped: typeof start === "string" && during.claim.start === start,
+      after: [after.kind, after.state, after.evidence, after.handedToHost],
+    }));
+  `;
+  const result = await runNode(script, environment);
+  assert.equal(result.code, 0, result.err);
+  assert.deepEqual(JSON.parse(result.out), {
+    asked: [1, 1, 2, 2],
+    inside: null,
+    meanwhile: "queued",
+    during: "inflight",
+    stamped: true,
+    after: ["archive", "sent", "prompt-hook", true],
+  });
 });
 
 test("a clock three minutes behind does not delete another conversation", async (t) => {
