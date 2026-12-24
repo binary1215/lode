@@ -16,7 +16,7 @@
 
 work-id는 Lode sessionId, runId나 provider 대화 ID가 아닙니다. 실제 존재하고 관련 있는 Session/Run/contract/result 참조만 선택적으로 기록합니다. 없는 참조를 만들거나 provider 대화 ID를 복구 키로 쓰지 않습니다.
 
-단일 결과는 work 폴더 바로 아래에 둡니다. 단계 근거를 구분할 필요가 있을 때만 `steps/01-inspect/`, `steps/02-implement/`, `steps/03-verify/`처럼 두 자리 이상 순번과 짧은 동작 slug를 씁니다. 완료된 Step을 재번호하지 않습니다. 안정적인 경로일 뿐 실행 상태나 권한이 아니며 모든 도구 호출을 Step으로 만들지 않습니다.
+단일 결과는 work 폴더 바로 아래에 두어도 됩니다. 단계 근거를 구분할 필요가 있을 때만 `steps/01-inspect/`, `steps/02-implement/`, `steps/03-verify/`처럼 두 자리 이상 순번과 짧은 동작 slug를 씁니다. 완료된 Step을 재번호하지 않습니다. 안정적인 경로일 뿐 실행 상태나 권한이 아니며 모든 도구 호출을 Step으로 만들지 않습니다.
 
 `review.md`, `summary.json`, `scope-check.stdout.log`, `scope-check.stderr.log`처럼 내용을 설명하는 이름을 권합니다. 비교나 실패 분석에 재시도 구분이 필요할 때만 `attempt-01/`, `attempt-02/`를 씁니다. 실패 근거와 이미 참조된 근거를 성공 결과로 덮어쓰지 않습니다. 작업 초안과 work 폴더의 `README.md`는 갱신할 수 있으며 공식 불변 기록이 아닙니다. 기존 프로젝트 파일명 관례를 보존합니다.
 

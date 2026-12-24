@@ -111,8 +111,9 @@ that you answered in the conversation that asked:
 
 Your answer is stored exactly as it was given: no trimming, no changed line ends,
 nothing shortened. An answer that is too long, or that is not valid text, is
-refused instead of being changed. Views show your words in full; only when Lode
-refuses to record the same request again does it quote just the start and say so. A note
+refused instead of being changed. Views show your words in full, with two
+exceptions. A search in the project graph shows the start unless details are asked for,
+and when Lode refuses to record the same request again it quotes just the start and says so. A note
 by the conversation that recorded them is kept apart and labelled as a note.
 
 Lode cannot know that the words are yours. The record says that a conversation
@@ -145,11 +146,11 @@ lode-agent decision presented <project> --request <id> --follows <id>
 lode-agent decision answered <project> --request <id> --follows <id> --user-words-file <file>
 ```
 
-`--follows` names the record the new one continues; every answer of these commands
-shows it. If another conversation wrote in between, the command is refused and
-tells you to read again, so two conversations never overwrite each other. A new
-question that replaces an earlier one is raised with `--input` and names it in
-`supersedes`.
+`--follows` names the record the new one continues; the answers of these commands show
+it as long as the request can take another record. If another conversation wrote in
+between, the command is refused and tells you to read again, so two conversations
+never overwrite each other. A new question that replaces an earlier one is raised with
+`--input` and names it in `supersedes`.
 
 The answer is read from a UTF-8 file, or from standard input with
 `--user-words-file -`, because a shell can change quotes, line ends and special
@@ -157,9 +158,10 @@ characters in a command. PowerShell adds a line end to text it passes on through
 standard input, so a file is the exact way there. `lode-agent help-all` lists the
 other commands and their options.
 
-A conversation uses `lode_user_decision_update` for the same steps. A subagent can
-read the requests but not change them, unless you switched that protection off with
-`LODE_SUBAGENT_WRITE_GUARD=off` ([Runtime adapters](runtime-adapters.md)).
+A conversation uses `lode_user_decision_update` for the same steps. When Lode
+recognizes a tool call as a subagent's, that call can read the requests but not change
+them, unless you switched that protection off with `LODE_SUBAGENT_WRITE_GUARD=off`
+([Runtime adapters](runtime-adapters.md)).
 
 ## Files
 

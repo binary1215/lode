@@ -27,10 +27,10 @@ original recorded digest is reproduced exactly. Lode preserves the observed
 before bytes and checks each immediate before/after state. It never removes a
 BOM, rewrites historical paths, edits arbitrary JSON or changes hashes to accept
 a divergent record. Partial publication is recoverable, not globally atomic.
-Only explicit resume repairs. Read-only status and conversation entry for a moved
-Project in that state report `relocation_available`
-(`PROJECT_RELOCATION_AVAILABLE`) with `projectLocation.byteRepair` and name
-resume as the next step; for a Project that did not move, status reports
+Only explicit resume repairs. For a moved Project in that state, read-only status
+reports `relocation_available` with `projectLocation.byteRepair`, and conversation
+entry answers `PROJECT_RELOCATION_AVAILABLE` and carries that status in
+`projectStatus`. Both name resume as the next step; for a Project that did not move, status reports
 `core_drifted` with `byteRepair` and the next action `resume_line_ending_repair`.
 A repair is reported in the resume result's `byteRepair`, also when the folder
 did not move. When a managed file changed beyond line endings or is missing,
@@ -41,7 +41,7 @@ code.
 ## A selected portable bundle
 
 The agent supplies arguments; the user does not write JSON or collect IDs.
-Advanced CLI equivalents, from the plugin directory:
+Advanced CLI equivalents ([how to run them](README.md#running-the-command-line)):
 
 ```sh
 lode-agent project-export "<project>" --destination "<new-bundle-folder>" --session "<selected-logical-session>"
@@ -159,7 +159,9 @@ the Session that raised it, so import that Session too if it is still open.
 **Older versions leave these questions out without saying so.** Lode before
 0.3.0-beta.146 imports everything else in the bundle. A work record that cites
 such a request then shows the reference as unavailable. Import the same bundle
-again with a newer version to add the questions.
+again with a newer version to add the questions. Do that before you go on working in
+the imported Session: once its state has changed, for example by a checkpoint, the
+import is refused with `PROJECT_COPY_SOURCE_CHANGED` and changes nothing.
 
 ### The same question in two copies of a repository
 

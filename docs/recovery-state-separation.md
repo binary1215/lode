@@ -36,18 +36,18 @@ non-replayable pending their existing ownership/lease evidence.
 
 ## Logical Session selection
 
-Explicit `session_id`/`--session`, deliberate sharing and legacy default remain.
-An embedding Host may inject branded `createSessionCallContext` per caller, or
-resolve one per request. This is P5, not provider identity in Canon or one
-shared-process selector. Known loss makes selected-Session reads/mutations
-unresolved while common direction and independent graph/code discovery continue.
-Explicit verified selection can restore only that caller's binding.
-If an optional Host resolver fails, a verified explicit Session still routes the
-current request. MCP `_meta.headSessionBinding` discloses unavailable persistence;
-it does not claim binding for later requests. Without explicit selection or a
-verified binding, dependent calls remain unresolved. CLI information and audited
-Project-only evidence calls share MCP's independence boundary. Views that expose
-the selected Session (including Product operating status) still require binding.
+Explicit `session_id`/`--session`, deliberate sharing and legacy default remain. An
+embedding Host may inject branded `createSessionCallContext` per caller, or resolve
+one per request. This is P5, not provider identity in Canon or one shared-process
+selector. Known loss makes selected-Session reads/mutations unresolved while common
+direction and independent graph/code discovery continue. Explicit verified selection
+can restore only that caller's binding. If an optional Host resolver fails, a verified
+explicit Session still routes the current request. MCP `_meta.headSessionBinding` (a
+name from when Lode was called HEAD) discloses unavailable persistence; it does not
+claim binding for later requests. Without explicit selection or a verified binding,
+dependent calls remain unresolved. CLI information and audited Project-only evidence
+calls share MCP's independence boundary. Views that expose the selected Session
+(including Product operating status) still require binding.
 
 When selection is lost/unavailable, existing conversation-entry/status reads
 (CLI `conversation-enter`, `status`, `doctor`) return a partial Project-only view:
@@ -71,7 +71,10 @@ init/resume flow can retain verified selection in P5; read-only SessionStart
 lookup uses that linkage when retention succeeds. Optional linkage failure does
 not erase the original Core result or permit replay. Legacy transports keep
 explicit/default behavior.
-OpenCode exposes the trusted Host seam but has no native Hook integration claim.
+OpenCode's MCP calls do not say which conversation they come from, so Lode retains
+no Session selection for one: a call without `session_id` gets the default Session.
+Its optional packaged plugin works on another path: it appends read-only context to
+each model request, and it never puts the default Session in the place of a selected one.
 These implemented paths and synthetic protocol tests are not proof of installed
 GUI, real model/account or actual compaction success. See
 [Host support and limits](session-work-context.md#host-support-without-identity-guesses).

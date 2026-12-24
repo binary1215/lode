@@ -61,15 +61,16 @@ Each item is one line with its date, its text and where it comes from. Lode adds
 and removes items with `lode_memory_update` and reads them with `lode_memory_list`;
 on the command line these are `lode-agent memory add`, `memory remove` and
 `memory list`. A full layer refuses a new item: nothing is dropped or shortened
-to make room. A subagent can read the memory but not change it.
+to make room. When Lode recognizes a tool call as a subagent's, that call can read
+the memory but not change it.
 
-You can edit the files by hand. Lode keeps every line it did not write itself. If
-you save the file at the very moment Lode writes it, your save can be lost, so check
-the file if you edited it while Lode was adding or removing an item. If an edit
-takes a file over its limit, the items that fit are delivered with a note saying how
-many are left out, and new items are refused until the file fits again.
-A file that is a link, is not UTF-8 text or is larger than 64 KiB is not used, and
-Lode says why instead of repairing it.
+You can edit the files by hand. Lode keeps every line it did not write itself. If you
+save the file at the very moment Lode writes it, your save can be lost, so check the
+file if you edited it while Lode was adding or removing an item. If an edit takes a
+file over its limit, the items above the first one that does not fit are
+delivered with a note saying how many are left out, and new items are refused
+until the file fits again. A file that is a link, is not UTF-8 text or is larger than
+64 KiB is not used, and Lode says why instead of repairing it.
 
 **Do not put secrets in them.** The files are ordinary text in the Project
 folder. They travel with the folder and with exports, and Git tracks them like any
@@ -107,17 +108,18 @@ under “Bounded memory at the start of a conversation” below.
 - `lode_session` (`work_read`) expands known exact originals or an explicitly anchored
   ID inspection page. Use it when needed, not as a compulsory tool chain.
 
-For automation, CLI `session-work-record <project> --input <file.json>` takes the
-same keys as `lode_session` (`work_record`) `evidence`: at least one of `summary`,
-`judgments`, `observedWork`, `pending`, `unknowns`, `suggestedFollowUp`,
-`references`, `todos`, plus optional `workTopics`, `workLink`,
-`executionObservation` and `occurrenceKey`. Unknown keys are refused with
-`INVALID_SESSION_WORK_EVIDENCE` and the error names them. A Todo needs `todoId`
-(`todo-<lowercase words>`), `task`, `status` and `origin`; unresolved ones also
-need `nextAction`. `origin` is recorded attribution, not approval: `user-directed`,
-`lode-proposed`, or its former spelling `head-proposed`. Either proposed spelling
-is stored in the project's own spelling: `lode-proposed` in `.lode` projects,
-`head-proposed` in `.head` projects.
+For automation, CLI `session-work-record <project> --input <file.json>` takes the same
+keys as `lode_session` (`work_record`) `evidence`: at least one of `summary`,
+`judgments`, `observedWork`, `pending`, `unknowns`, `suggestedFollowUp`, `references`,
+`todos`, `executionObservation`, plus optional `workTopics`, `workLink` and
+`occurrenceKey`. Unknown keys are refused with `INVALID_SESSION_WORK_EVIDENCE` and the
+error names them. A Todo needs `todoId` (`todo-<lowercase words>`), `task`, `status`
+and `origin`; `status` is `pending`, `partial`, `waiting`, `completed` or `cancelled`.
+The first three also need `nextAction`; `waiting` and `cancelled` also need `reason`.
+`origin` is recorded attribution, not approval: `user-directed`, `lode-proposed`, or
+its former spelling `head-proposed`. Either proposed spelling is stored in the
+project's own spelling: `lode-proposed` in `.lode` projects, `head-proposed` in
+`.head` projects.
 
 ```json
 {
@@ -536,12 +538,12 @@ none, and neither does a Project that was moved and not yet resumed.
 
 - **No memory, no output.** Without memory items the start output is exactly what
   it was before memory existed.
-- **When no Session is selected.** A new Claude Code or Codex conversation has no
-  selected Session yet. If the Project has exactly one Session, that Session's
-  items are delivered too, and their heading names the Session. This selects
-  nothing: the conversation still has no Session afterwards. With two or more
-  Sessions, or if an earlier selection was lost, only the Project items are
-  delivered; Lode does not guess which Session you mean.
+- **When no Session is selected.** A new conversation has no selected Session yet, and
+  an OpenCode conversation normally never gets one. If the Project has exactly one
+  Session, that Session's items are delivered too, and their heading names the
+  Session. This selects nothing: the conversation still has no Session afterwards.
+  With two or more Sessions, or if an earlier selection was lost, only the Project
+  items are delivered; Lode does not guess which Session you mean.
 - **Memory keeps its own room.** In Claude Code a second start command prints only
   the memory. Codex and OpenCode receive it as the last part of the start context,
   and the other parts are reduced to fit beside it, never the memory.
@@ -594,13 +596,17 @@ small `decisionRequests` part. It is there only when it concerns the conversatio
 - Once a Session has a closed question that names a to-do, the start also looks up
   that to-do, even after it is done. The record index answers when it covers every work
   record of the to-do's Session: under 0.1 seconds on the same machine, also with 500
-  records. Otherwise the records are read, up to 200 of them, in 0.3 to 0.5 seconds.
+  records. Otherwise, or when there are only a few records beside a large index, the
+  records are read, up to 200 of them, in 0.3 to 0.5 seconds.
   With more than 200 nothing is read, and the part says so.
 
 These rules are tested with synthetic Host events. Whether a real Host passes the
 text on to its model is a separate check.
 
 ### Startup context
+
+When nothing has been saved yet, the start is one plain sentence that says so. The
+rest of this section describes the start context of a Project that holds something.
 
 Startup includes the selected Session's current `sessionPurpose` even without a
 checkpoint, separately from historical checkpoint purpose and decisions. It also
@@ -641,7 +647,8 @@ even if optional detailed coverage must yield to current purpose/P2. Full
 coverage or compact source counts retain their actual inspected/included basis;
 the shorter notice does not claim a fresh archive scan or require expansion.
 Where existing restore supplies `currentExecution`, a separate small axis keeps
-its exact status and canonical active/pending-review/required-plan facts. Incomplete
+its exact status and canonical active/pending-review/required-plan facts. It is left
+out when the status is `verified` and there is no such fact to report. Incomplete
 or conflict stays so; a raw pointer is not verified execution. No checkpoint means
 no new execution scan. This axis and all history yield to protected common/P2
 direction and purpose within the applicable complete-output ceiling. The minimal
@@ -677,7 +684,7 @@ memory required to read already-valid unbounded P2 inputs.
 | Trusted embedding Host | Public select/register → restart lookup → request-local resolver → same Session | Host must actually acquire distinct per-request callers |
 | Codex native MCP transport | Actual request `params._meta.threadId` → existing init/resume selection → P5 link → request-local resolver; pure SessionStart lookup is read-only, separate Hook observation is P5 | Installed engine `0.162.0-alpha.17.2` transport observed; GUI model, fork/child and actual restart/compaction require separate verification |
 | Stock Claude Code | Same-instance PreToolUse correlation → existing init/resume selection → P5 link → subsequent direct/router resolution; pure SessionStart/resume projection is read-only, separate Hook observation is P5 | Installed CLI `2.1.289` with synthetic local protocol tested root/child separation and fresh-process resume; real model/account and actual compaction are separate |
-| OpenCode | Core and trusted Host seam | No native Hook integration claimed |
+| OpenCode | Core and trusted Host seam. The optional packaged plugin appends read-only start context, memory, waiting questions and the kept prompt reference to each model request, records lifecycle events as P5 and refuses protected state writes of child sessions | MCP calls carry no caller, so no selection is retained: name the Session in each call (`session_id`), or the default Session answers. The plugin is not installed by itself; tests use a local SDK stub, not an installed OpenCode |
 
 Codex tool Hooks expose the parent's session ID for child agents and cannot
 safely register caller selection from that field alone. Codex argument rewriting
@@ -706,24 +713,28 @@ transient registry without Session/P2/inventory reads or persistence. A
 claim or missing native metadata cannot enable default protection. Such paths
 are unsupported/unknown, not protection successes or blanket denials.
 
-When explicitly enforced, Codex still recognizes `_meta.agent_id` or
-`_meta.subagent`, and a `SubagentStart` observation whose native ID matches
-`params._meta.threadId`. Unset/off does not add those optional lookup costs.
+Codex sub-conversations are detected from the request itself: `_meta.agent_id`,
+`_meta.subagent`, or a session ID that differs from `params._meta.threadId`. When
+explicitly enforced, Lode also looks for a `SubagentStart` observation whose native ID
+matches that thread. Unset/off does not add this lookup cost.
 OpenCode applies the same policy in the actual awaited before-hook using its
 owned server, exact call ID, Project/directory and Session `parentID`. It does
 not publish a cross-call child ticket. Ordinary source tools and read-only calls
-need no policy Session lookup; missing call ID, unsupported scope, lookup error
-or timeout does not assert protection or block independent work. Neither path
+need no policy Session lookup; unsupported scope, lookup error or timeout does not
+assert protection or block independent work. A missing call ID does not either, unless
+the guard is explicitly enforced. Neither path
 is malicious-client isolation or proof of actual installed Host delivery.
 
 ### Which operations retain a selection?
 
 Only the existing successful `lode_project_initialize_or_resume` selection is
-retained. Initial setup keeps the verified default; explicit resume can share or
-separate existing Sessions. Repeating an unchanged choice writes nothing. There
-is no extra select/bind tool, user ID form, save ritual or permission decision.
-Creating a Session alone, an explicit read, writing evidence/checkpoints for a
-different Session, and worker integration do not silently select it for the chat.
+retained. The one other link is made by Claude Code's `/clear`: the new conversation
+continues the Session of the one it replaces. Initial setup keeps the verified
+default; explicit resume can share or separate existing Sessions. Repeating an
+unchanged choice writes nothing. There is no extra select/bind tool, user ID form,
+save ritual or permission decision. Creating a Session alone, an explicit read,
+writing evidence/checkpoints for a different Session, and worker integration do not
+silently select it for the chat.
 
 Pure bootstrap validation and identity checks precede optional P5 preparation.
 The executing request keeps its already verified route while its selection is
@@ -735,19 +746,21 @@ uncertainty. Host persistence failure never changes the original Core outcome or
 replays its effect. Bindings and caller metadata remain P5, not P2 direction.
 
 One MCP process may receive multiple callers: every request uses its own outer
-transport metadata, not a last-caller selector or arguments named `_meta`.
-Embedding Host resolvers retain precedence. A never-bound caller keeps existing
-default semantics without read-side writes. Known lost/pending/corrupt linkage,
-including a missing binding in an existing namespace, never substitutes default.
-Complete deletion of that namespace cannot prove its unwritten/deleted history.
-Legacy transport without caller metadata does not claim automatic continuity;
-once native metadata is observed, its loss affects only dependent calls. Valid
-explicit requests and independent Project work remain usable.
+transport metadata, not a last-caller selector or arguments named `_meta`. Embedding
+Host resolvers retain precedence. A never-bound Codex caller keeps existing default
+semantics without read-side writes. A never-bound Claude Code caller gets the
+Project's Session only when there is just one; with more, it has to select or name
+one. Known lost/pending/corrupt linkage, including a missing binding in an existing
+namespace, never substitutes default. Complete deletion of that namespace cannot prove
+its unwritten/deleted history. Legacy transport without caller metadata does not claim
+automatic continuity; once native metadata is observed, its loss affects only
+dependent calls. Valid explicit requests and independent Project work remain usable.
 
 ### Claude request correlation, without another permission gate
 
-Bundled PreToolUse Hooks target only this plugin's Session-dependent tools and
-generic routers, on their exact local or plugin-scoped MCP server. The Hook
+Bundled PreToolUse Hooks target only this plugin's Session-dependent tools, tools that
+can write, `lode_conversation_list` and generic routers, on their exact local or
+plugin-scoped MCP server. The Hook
 sends the real `session_id`, distinct child `agent_id`, `tool_use_id`, outer tool
 name and original outer arguments to that same server. The actual ordinary MCP
 call supplies outer `claudecode/toolUseId`; the in-memory registry verifies its
@@ -762,8 +775,8 @@ router).
 
 The helper returns `{}` and never supplies `permissionDecision`, `updatedInput`,
 logical Session, approval or P2 direction. Native permission remains Host-owned.
-Direct independent tools add zero RPCs; a generic router adds one internal Hook
-RPC even for an independent inner operation, where preparation immediately does
+Other direct read tools add zero RPCs. A generic router adds one internal Hook
+RPC even for an independent inner read, where preparation immediately does
 nothing (no registry, Session/P5 read, graph scan or original write). No new user
 question, binding form, Run, Capsule, save receipt or daemon is required.
 
@@ -774,7 +787,8 @@ is in `finally`, and transport close clears the cache. Denied calls may leave a
 pending memory entry until sweep/close, not a durable per-call artifact. The
 bounded spent cache is not durable replay protection or an execution lease.
 Cold Claude metadata without a matching Hook fails only dependent automatic
-routing, never guesses default. Valid explicit routes and independent work remain
+routing, never guesses default. In a Project with a single Session there is nothing to
+guess: that Session answers, and nothing is bound. Valid explicit routes and independent work remain
 usable; a new Project may initialize without claiming native linkage. Missing
 Hook activation, expiry and optional storage loss are diagnostic gaps, not a
 reason to repeat completed effects. Resume needs the same native chat, project

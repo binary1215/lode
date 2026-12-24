@@ -25,11 +25,12 @@ Project ID가 있는 모든 파일을 신뢰한다는 뜻은 아닙니다.
 알려진 텍스트 파일이 LF/CRLF 변환으로만 달라졌고, 기존에 기록된 digest를 정확히
 재현할 수 있으면 복구할 수 있습니다. 관측한 변경 전 원문을 보관하고 파일별로 적용
 직전의 before/after를 확인합니다. BOM 제거, 과거 경로 치환, 임의 JSON 수정이나
-변경된 내용을 받아들이기 위한 재해시는 하지 않습니다. 중단 후 확인 가능한 게시이지,
-모든 파일을 한꺼번에 바꾸는 원자적 트랜잭션은 아닙니다.
-복구는 명시적 resume만 합니다. 이 상태인 옮긴 Project에 대해 읽기 전용 status와 대화
-진입은 `relocation_available`(`PROJECT_RELOCATION_AVAILABLE`)과
-`projectLocation.byteRepair`를 보고하고 다음 단계로 resume을 안내합니다. 옮기지 않은
+변경된 내용을 받아들이기 위한 재해시는 하지 않습니다. 게시가 중단되면 이어서 복구할 수
+있지만, 모든 파일을 한꺼번에 바꾸는 원자적 트랜잭션은 아닙니다.
+복구는 명시적 resume만 합니다. 이 상태인 옮긴 Project에 대해 읽기 전용 status는
+`relocation_available`과 `projectLocation.byteRepair`를 보고합니다. 대화 진입은
+`PROJECT_RELOCATION_AVAILABLE`로 답하며 그 status를 `projectStatus`에 담습니다. 둘 다
+다음 단계로 resume을 안내합니다. 옮기지 않은
 Project의 status는 `core_drifted`와 `byteRepair`, 다음 단계
 `resume_line_ending_repair`를 보고합니다. 복구 결과는 폴더를 옮기지 않은 경우에도
 resume 결과의 `byteRepair`에 나옵니다. 관리 파일이 줄 끝 이외의 내용까지 바뀌었거나
@@ -39,7 +40,7 @@ resume 결과의 `byteRepair`에 나옵니다. 관리 파일이 줄 끝 이외�
 ## 선택한 기록을 번들로 옮기기
 
 인자는 에이전트가 작성합니다. 사용자가 JSON이나 ID 목록을 직접 만들 필요는 없습니다.
-플러그인 폴더에서 사용할 수 있는 고급 CLI는 다음과 같습니다.
+고급 CLI 명령은 다음과 같습니다([실행 방법](README.md#running-the-command-line)).
 
 ```sh
 lode-agent project-export "<project>" --destination "<new-bundle-folder>" --session "<selected-logical-session>"
@@ -151,6 +152,8 @@ Session이 올린 요청, 조율을 맡은 요청, 작업 기록에서 인용한
 **이전 버전은 이 요청을 빼고 가져오면서 알려 주지 않습니다.** 0.3.0-beta.146보다 오래된
 Lode는 번들의 나머지를 모두 가져옵니다. 이런 요청을 인용한 작업 기록은 참조를 읽을 수
 없다고 표시합니다. 더 새로운 버전에서 같은 번들을 다시 가져오면 요청이 더해집니다.
+가져온 Session에서 작업을 이어 가기 전에 하세요. checkpoint를 저장하는 등 Session의
+상태가 바뀐 뒤에는 `PROJECT_COPY_SOURCE_CHANGED`로 거절하고 아무것도 바꾸지 않습니다.
 
 ### 저장소의 두 사본에 있는 같은 질문
 
@@ -183,7 +186,8 @@ Lode는 번들의 나머지를 모두 가져옵니다. 이런 요청을 인용�
 manifest, Handoff, 가져오기 결과에서 참조별 이유로 표시하고 일반 Session 복구는
 계속합니다. 확인하지 못한 바이트수는 알 수 없음으로 남깁니다. 내보내기는 로컬 Git을
 조회해 누락 원문을 분류하지 않습니다. 기존 조회의 제한된 로컬 Git fallback은 유지하며
-그때 찾은 근거와 이관한 원문을 구별합니다. Git 전용 원문 수집은 후속 범위입니다.
+그때 찾은 근거와 이관한 원문을 구별합니다. Git에만 있는 원문의 수집은 이
+이관에 포함되지 않습니다.
 
 새 Project와 기존 동일 Project의 Session 가져오기 모두 원문을 공통 불변 저장 경로에
 설치합니다. 검증된 채택·Session 영수증의 정확한 연결로 원문을 직접 찾아, 무관한 보관
@@ -227,6 +231,7 @@ x64의 정확히 정해진 클라이언트 빌드에서만 동작했고, Lode는
 
 “이 HANDOFF.md를 읽고 현재 요청에 맞게 미완료 작업을 이어가자”라고 요청하면 됩니다.
 파일을 읽는 데 Project·DB·provider·checkpoint·새 초기화가 필요하지 않습니다.
+기존 확인 명령에 이 파일의 경로를 직접 줄 수도 있습니다.
 
 ```sh
 lode-agent project-bundle-inspect "<HANDOFF.md>"

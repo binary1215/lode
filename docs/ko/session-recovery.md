@@ -2,16 +2,16 @@
 
 # Session 복원 및 검토된 result 통합
 
-이 계약은 숨겨진 공급자 대화를 재개하거나 Herdr 전용 process, pane, CLI, socket 또는
-TUI 동작을 내장하지 않으면서, 원래 Lode Session 복원 및 worker-result 통합 흐름의
-공급자 중립적 결과를 구현합니다.
+이 계약은 두 가지를 다룹니다. 저장된 기록에서 Session을 복원하는 일과, 검토를 마친
+worker 결과를 통합하는 일입니다. 둘 다 숨겨진 공급자 대화를 재개하지 않으며, 특정
+터미널·프로세스·클라이언트에 의존하지 않습니다.
 
 ## 프로젝트 폴더 이동
 
 프로젝트 폴더 전체를 이동하거나 복사했다면 Lode에 새 경로에서 이어서 작업해 달라고
-요청하거나, 플러그인 폴더에서 `node scripts/lode.mjs resume "<new-project-directory>"`를
-실행합니다. 같은 typed 초기화·재개 도구로 처리하며, 명시적인 논리 `session_id`를
-주면 기존의 해당 Session을 선택합니다.
+요청하거나, `lode-agent resume "<new-project-directory>"`를 실행합니다
+([명령줄 실행 방법](README.md#running-the-command-line)). 같은 typed 초기화·재개 도구로
+처리하며, 명시적인 논리 `session_id`를 주면 기존의 해당 Session을 선택합니다.
 
 Project ID·기본 및 이름 있는 Session ID·체크포인트·Work 기록·World 원본을
 유지합니다. 이전 Project 메타데이터의 정확한 원문을 로컬에 보존하고 ID 계보를
@@ -29,20 +29,16 @@ Project ID·기본 및 이름 있는 Session ID·체크포인트·Work 기록·W
 선택한 기록의 내보내기·가져오기와 검증한 구형 사본은
 [Project 이관](project-portability.md)을 참고합니다.
 
-## 원래 Feature 매핑
+## 이 계약이 다루는 것
 
-원래 소스 번호는 다른 용도로 바꾸지 않고 그대로 보존합니다.
+| 단계 | Lode가 하는 방법 |
+|---|---|
+| 압축 뒤에 이어서 작업하기 | 별도 계약: [압축 복구](compaction-recovery.md) |
+| Session 복원 | 저장된 기록만 사용: 새 대화가 같은 방향을 받지만 공급자 자신의 세션(OpenCode의 `ses_*`)을 다시 열지는 않음 |
+| worker에게 작업 맡기기 | 여기서 설명하는 통합보다 앞서는 별도 단계 |
+| worker 결과 통합 | ResultPacket 검토를 수락한 뒤 Lode가 명시적으로 checkpoint 작성 |
 
-| Original Feature | 원래 결과 | 이 플러그인과의 관계 |
-|---|---|---|
-| HF-007 | context compaction을 거쳐 계속 진행 | 별도의 공급자 중립적 compaction recovery 계약으로 구현 |
-| HF-008 | 이전 Lode OpenCode Session 복원 | artifact-only restore가 의미적 consumer input을 재현하며, 공급자 `ses_*` resume은 의도적으로 주장하지 않음 |
-| HF-009 | 독립적으로 소유할 수 있는 worker task dispatch | 별도의 bounded runtime/coordination vertical에 속하며, 이 통합 transaction은 dispatch가 아님 |
-| HF-010 | 완료된 worker branch 통합 | 수락된 ResultPacket review와 명시적인 Lode 소유 checkpoint 통합으로 공급자 중립적으로 표현 |
-
-이 매핑은 동작의 동등성과 절차의 동일성을 구분합니다. 공급자 손실 연속성을 HF-010으로
-이름 바꾸거나, checkpoint transaction만으로 원래 dispatch/wait lifecycle이 완결된다고
-주장하지 않습니다.
+checkpoint만으로 작업을 맡기고 기다리는 과정이 끝나지는 않습니다.
 
 ## 권위 경계
 
@@ -114,7 +110,7 @@ constraints, decisions, cancelledActions는 과거 checkpoint 필드와 구분�
 projection 0.2는 checkpoint 의미와 현재 실행 사실을 분리합니다. 옛 위치·다음 결과는
 `consumerInstruction.historicalCheckpointContext`에 표시하고 현재 지시로 재발행하지
 않습니다. pointer 차이만으로 복구를 거부하지 않되 변조·소유/참조 모순·현재 필수
-계보 유실은 관련 작업에 표시합니다. 공급자 ID·transcript·summary를 사용하거나
+계보 유실은 그것에 의존하는 작업의 실패로 남습니다. 공급자 ID·transcript·summary를 사용하거나
 resume/streaming을 활성화하지 않습니다. [상태 분리](recovery-state-separation.md)를 참조하세요.
 
 `lode_conversation_enter`는 필요한 현재 진입 맥락이 아직 제공되지 않았을 때 같은
@@ -165,17 +161,18 @@ projection은 다음 사례를 구별합니다.
 - pointer가 가리키는 checkpoint ledger 파일 누락
 - checkpoint 또는 필수 lineage의 구조/digest 실패
 - 필수 Session, Run, lineage 또는 Capsule artifact 누락
-- Session이나 필수 lineage가 drift한 검증된 checkpoint
+- 필수 참조가 현재 Session이나 lineage와 모순되는 checkpoint
+- checkpoint는 검증됐지만 현재 실행 사실이 불완전하거나 충돌하는 상태
 - 선택적 P3 ResultPacket 증거가 누락됐지만 P2 복구는 검증된 상태
 - 읽기 순서 중 state 변경
 
 선택적 ResultPacket 누락은 자체 완결적인 P2 방향을 무효화하지 않지만, review 의존 작업에는
 그 증거가 필요합니다. 필수 artifact 누락이나 integrity 실패를 선택적 누락, staleness 또는
-부재로 낮추지 않습니다. artifact 복구와 sync 가능 여부는 별도 축입니다. 안정적으로 관찰된
-pointer drift 때문에 기존 checkpoint를 복원할 수 없어도 새 Lode-authored 방향은 기계적으로
-게시 가능할 수 있습니다. 어느 사실도 의미적 최신성을 증명하지 않습니다. ID, hash 또는
+부재로 낮추지 않습니다. artifact 복구와 sync 가능 여부는 별도 축입니다. 프로토콜 `0.1.0`이나
+`0.2.0`의 checkpoint는 복원할 수 없지만, 그때도 새 Lode-authored 방향은 기계적으로
+게시할 수 있습니다. 어느 사실도 의미적 최신성을 증명하지 않습니다. ID, hash 또는
 basis byte가 같아도 자연어 방향이 최신 사용자 의도를 여전히 나타내는지는 알 수 없으며,
-checkpoint 작업이 실질적으로 필요할 때만 현재 provider Lode가 이를 평가합니다.
+이는 checkpoint 작업이 실질적으로 관련될 때 현재 provider Lode만이 평가합니다.
 
 ## 최신성 gate를 적용한 checkpoint 동기화
 
@@ -266,8 +263,8 @@ BoundedWorkerDispatch (P3)
   -> SessionRunCheckpoint (P2)
 ```
 
-`worker-dispatch`는 등록된 non-Lode role 하나를 정확한 현재 Run의
-`ExecutionAuthorization`에 바인딩합니다. 같은 role은 멱등적으로 retry할 수 있습니다.
+`worker-dispatch`는 등록된 non-Lode role 하나를 현재 Run의, 또는 Run이 없는 Session의
+정확한 `ExecutionAuthorization`에 바인딩합니다. 같은 role은 멱등적으로 retry할 수 있습니다.
 경쟁 role과는 충돌하며, 권한은 한 번만 소비할 수 있습니다. `worker-wait`는 지속되지
 않는 운영 outcome을 반환합니다. WholePlan을 변경하거나, recovery direction을
 제공하거나, ReviewDecision을 생성할 수 없습니다. `worker-apply`는 검증된 네이티브
@@ -281,7 +278,7 @@ result acceptance가 아니라 start-evidence aggregation입니다. wave `comple
 독립적으로 보존하지만, 각 구성원마다 ReviewDecision이나 checkpoint 게시를
 요구하지는 않습니다. 여러 worker가 참여한 Run은 Lode가 개별 증거를 모아 통합
 basis를 평가하고 하나의 전체 Run ResultPacket을 게시합니다. 그 전체 결과에 대해
-Fresh Lode 검토·명시적 ReviewDecision·HF-010 checkpoint 통합을 거칩니다.
+Fresh Lode 검토·명시적 ReviewDecision·명시적 checkpoint 통합을 거칩니다.
 wave 완료는 이 단계를 실행하거나 남은 구성원을 종료하지 않습니다. 위의 단일
 worker `worker-apply` 경로와는 구별하며,
 [`worker-context-integration.md`](worker-context-integration.md)를 참조하세요.
@@ -291,10 +288,11 @@ worker `worker-apply` 경로와는 구별하며,
 `session-continue`는 공급자 또는 workspace host를 확인하기 전에 항상 artifact restore를
 호출합니다. 신뢰할 수 있는 host-injected adapter는 그 후 정확한 현재 Lode attachment를
 새로 검증할 수 있습니다. 이 adapter의 `ContinuationOutcome`은 P5이며 지속되지 않습니다.
-`attached` 또는 공개된 `fresh-logical-head` fallback 중 하나를 기록하고, 동일한 checkpoint와
+`attached` 또는 공개된 `fresh-logical-head` fallback 중 하나를 기록하고(이 이름의
+`head`는 예전에 HEAD로 불린 Lode를 뜻합니다), 동일한 checkpoint와
 restore projection을 유지하며, 공급자 summary 또는 transcript를 읽지 않습니다. 공급자
 session identifiers는 canonical하지도, 지속되지도 않습니다. 따라서 attach failure는
-HF-008 semantic recovery가 아니라 대화 편의성만 바꿉니다.
+복원되는 내용이 아니라 대화 편의성만 바꿉니다.
 
 `run-integrate-checkpoint`는 정확히 검토된 Run과 ReviewDecision을 요구합니다. Core는
 무엇이든 쓰기 전에 Run, ResultPacket, WholePlan, ExecutionContract, ContextCapsule,
@@ -302,7 +300,7 @@ Fresh Lode review identity, 현재 Session state 및 `accept` disposition을 다
 `revise`, `expand`, `rollback`, `escalate`는 정상적인 next-plan 또는 user-direction 경로에
 남으며 result integration으로 잘못 표시될 수 없습니다.
 
-ReviewDecision 하나는 recovery checkpoint 하나에 결속됩니다.
+ReviewDecision 하나는 최대 하나의 recovery checkpoint에 결속됩니다.
 lock 안의 발행은 exact reviewed lineage와 Lode가 명시적으로 작성한 방향을
 checkpoint에 저장합니다. 동일 재시도는 재사용하고 다른 방향은 충돌합니다.
 ledger와 Session pointer 사이에서 중단되면 누락된 pointer 갱신만 완료합니다.
@@ -336,12 +334,12 @@ ResultPacket은 참조 증거로 남으며 나중에 없어져도 checkpoint의 
 lode-agent checkpoint <project> --summary <text> [--next <text>]
 lode-agent checkpoint-basis <project>
 lode-agent checkpoint-diagnose <project>
-lode-agent checkpoint-sync <project> --input <head-direction.json>
+lode-agent checkpoint-sync <project> --input <direction.json>
 lode-agent session-restore <project> [--checkpoint <checkpoint-id>]
-lode-agent session-continue <project> --runtime <codex|opencode> [--checkpoint <checkpoint-id>]
-lode-agent managed worker-dispatch <project> --authorization <authorization-id> --role <non-head-role>
+lode-agent session-continue <project> --runtime <claude|codex|opencode> [--checkpoint <checkpoint-id>]
+lode-agent managed worker-dispatch <project> --authorization <authorization-id> --role <developer|coder|reviewer>
 lode-agent worker-wait <project> --authorization <authorization-id> [--wait-timeout-ms <milliseconds>]
-lode-agent managed worker-execute <project> --authorization <authorization-id> --role <non-head-role>
+lode-agent managed worker-execute <project> --authorization <authorization-id> --role <developer|coder|reviewer>
 lode-agent managed worker-apply <project> --authorization <authorization-id>
 lode-agent managed worker-wave-create <project> --input <wave.json>
 lode-agent managed worker-wave-seal <project> --wave <bounded-worker-wave-id>
@@ -362,16 +360,16 @@ write입니다. 어느 것도 review, Canon, publication 또는 external-action 
 부여하지 않습니다.
 
 fresh-process test는 서로 다른 Codex 및 OpenCode provider-session 환경 값으로 restore를
-실행하고, 어느 값도 result에 들어 있지 않은 동일한 projection identity를 요구합니다.
-반례는 Session pointer drift, 누락된 ResultPacket 증거, non-accept review, divergent replay
-및 CLI/MCP parity를 다룹니다.
+실행하고, 어느 값도 result에 들어 있지 않은 동일한 projection identity를 요구합니다. 그 밖에
+Session pointer drift(checkpoint는 그대로 복원되고 충돌을 알림), 누락된 ResultPacket 증거,
+non-accept review, divergent replay 및 CLI/MCP parity를 다룹니다.
 
 `npm run verify:hostless-session-recovery`는 resident-consumer proof를 추가합니다. 하나의
 fresh process가 통합하고, 독립적인 Codex/OpenCode labeled process가 동일한 projection을
 복원하여 하나의 read-only next move를 실행하며, 주입된 inbox text는 해당 move를 작성할
 수 없습니다. 검증기는 checkpoint 발행 전후 중단, 독립 writer,
 상이한 integration과 non-accept review도
-다룹니다. Git repository, GraphDB, WorkspaceHost, Herdr process 또는 provider session
+다룹니다. Git repository, GraphDB, WorkspaceHost 또는 provider session
 resume은 필요하지 않습니다.
 
 ## 제한된 발화 참조와 native 연결 부재

@@ -1,16 +1,16 @@
 # Session restore and reviewed-result integration
 
-This contract implements the provider-neutral outcomes of the original Lode
-Session restore and worker-result integration flow without resuming a hidden
-provider conversation or embedding Herdr-specific process, pane, CLI, socket, or
-TUI behavior.
+This contract covers two things: restoring a Session from its saved records, and
+integrating a reviewed worker result. Neither resumes a hidden provider
+conversation, and neither depends on a particular terminal, process or client.
 
 ## Moving a Project folder
 
 After moving or copying the complete Project directory, ask Lode to resume at
-its new path, or run `node scripts/lode.mjs resume "<new-project-directory>"`
-from the plugin directory. The same typed initialize/resume tool supports this;
-an explicit logical `session_id` selects that existing Session.
+its new path, or run `lode-agent resume "<new-project-directory>"`
+([how to run the command line](README.md#running-the-command-line)). The same typed
+initialize/resume tool supports this; an explicit logical `session_id` selects that
+existing Session.
 
 Resume preserves the Project ID, default and named Session IDs, checkpoints,
 Work records and World originals. It retains exact previous Project metadata
@@ -30,20 +30,16 @@ only one copy exists globally. User-owned integration files remain preserved.
 For exact selected-record export/import and verified legacy copies, see
 [Project portability](project-portability.md).
 
-## Original Feature mapping
+## What this contract covers
 
-The original source numbering is preserved rather than repurposed:
+| Step | How Lode does it |
+|---|---|
+| Continue after a compaction | a contract of its own: [compaction recovery](compaction-recovery.md) |
+| Restore a Session | from saved records only: a new conversation gets the same direction, but the provider's own session (`ses_*` in OpenCode) is not reopened |
+| Hand a task to a worker | a separate step before the integration described here |
+| Integrate a worker's result | an accepted review of its ResultPacket, then an explicit checkpoint written by Lode |
 
-| Original Feature | Original outcome | This plugin's relationship |
-|---|---|---|
-| HF-007 | continue through context compaction | implemented by the separate provider-neutral compaction recovery contract |
-| HF-008 | restore a prior Lode OpenCode Session | artifact-only restore reproduces the semantic consumer input; provider `ses_*` resume is intentionally not claimed |
-| HF-009 | dispatch an independently ownable worker task | belongs to the separate bounded runtime/coordination vertical; this integration transaction is not dispatch |
-| HF-010 | integrate a completed worker branch | represented provider-neutrally by accepted ResultPacket review plus explicit Lode-owned checkpoint integration |
-
-This mapping distinguishes behavioral equivalence from ritual parity. It does not
-rename provider-loss continuity as HF-010 or claim that a checkpoint transaction
-alone closes the original dispatch/wait lifecycle.
+A checkpoint alone does not finish handing out work and waiting for it.
 
 ## Authority boundary
 
@@ -180,15 +176,16 @@ The projection keeps these cases distinct:
 - a pointer whose checkpoint ledger file is missing;
 - checkpoint or required-lineage structural/digest failure;
 - a missing required Session, Run, lineage, or Capsule artifact;
-- a verified checkpoint whose Session or required lineage has drifted;
+- a checkpoint whose required references contradict the current Session or lineage;
+- a verified checkpoint while the current execution facts are incomplete or in conflict;
 - verified P2 recovery with missing optional P3 ResultPacket evidence; and
 - state changing during the read sequence.
 
 Optional ResultPacket loss does not invalidate self-contained P2 direction, but
 review-dependent work still needs that evidence. Required artifact loss or
 integrity failure is never downgraded to optional loss, staleness, or absence.
-Artifact recovery and sync availability are separate axes: a stable pointer drift
-may make the old checkpoint unrestorable while a fresh, Lode-authored direction
+Artifact recovery and sync availability are separate axes: a checkpoint of
+protocol `0.1.0` or `0.2.0` cannot be restored, while a fresh, Lode-authored direction
 is mechanically publishable. Neither fact proves semantic freshness. Equality of
 IDs, hashes, or basis bytes cannot establish that the natural-language direction
 still represents the latest user intent; only the current provider Lode assesses
@@ -291,14 +288,14 @@ BoundedWorkerDispatch (P3)
   -> SessionRunCheckpoint (P2)
 ```
 
-`worker-dispatch` binds one registered non-Lode role to the exact current Run
-`ExecutionAuthorization`. The same role may retry idempotently; a competing role
-conflicts, and the authorization can be consumed only once. `worker-wait` returns
-a non-persisted operational outcome. It cannot mutate the WholePlan, supply
-recovery direction, or create a ReviewDecision. `worker-apply` accepts only a
-completed actual-provider result with verified native supervision and creates
-only the ResultPacket plus Fresh Lode review context. Explicit review and the
-integration transaction below remain separate.
+`worker-dispatch` binds one registered non-Lode role to the exact
+`ExecutionAuthorization` of the current Run or of a Session without a Run. The same
+role may retry idempotently; a competing role conflicts, and the authorization can be
+consumed only once. `worker-wait` returns a non-persisted operational outcome. It
+cannot mutate the WholePlan, supply recovery direction, or create a ReviewDecision.
+`worker-apply` accepts only a completed actual-provider result with verified native
+supervision and creates only the ResultPacket plus Fresh Lode review context. Explicit
+review and the integration transaction below remain separate.
 
 Multiple existing dispatches may be viewed through the provider-neutral wave
 contract in [`bounded-worker-wave.md`](bounded-worker-wave.md). Wave seal is
@@ -307,7 +304,7 @@ members succeeded operationally. Each member keeps its own authorization, lease
 and returned evidence; this is not a requirement for per-member ReviewDecision
 or checkpoint publication. For a multi-worker Run, Lode gathers the individual
 evidence, assesses the combined basis and publishes one whole Run ResultPacket.
-Fresh Lode review, an explicit ReviewDecision and explicit HF-010 checkpoint
+Fresh Lode review, an explicit ReviewDecision and explicit checkpoint
 integration then apply to that whole result. Wave completion performs none of
 these steps, and it does not terminate outstanding members. The single-worker
 `worker-apply` path above is separate from this combined finish; see
@@ -318,11 +315,11 @@ these steps, and it does not terminate outstanding members. The single-worker
 `session-continue` always calls artifact restore before consulting a provider or
 workspace host. A trusted host-injected adapter may then fresh-verify the exact
 current Lode attachment. Its `ContinuationOutcome` is P5 and non-persisted. It
-records either `attached` or a disclosed `fresh-logical-head` fallback, keeps the
+records either `attached` or a disclosed `fresh-logical-head` fallback (`head` in
+this name means Lode, which was called HEAD earlier), keeps the
 same checkpoint and restore projection, and never reads provider summary or
 transcript. Provider session identifiers are neither canonical nor persisted.
-Attach failure therefore changes conversation convenience, not HF-008 semantic
-recovery.
+Attach failure therefore changes conversation convenience, not what is restored.
 
 `run-integrate-checkpoint` requires the exact reviewed Run and ReviewDecision.
 Core re-verifies the Run, ResultPacket, WholePlan, ExecutionContract,
@@ -367,12 +364,12 @@ and ordinary Host failures do not force managed execution.
 lode-agent checkpoint <project> --summary <text> [--next <text>]
 lode-agent checkpoint-basis <project>
 lode-agent checkpoint-diagnose <project>
-lode-agent checkpoint-sync <project> --input <head-direction.json>
+lode-agent checkpoint-sync <project> --input <direction.json>
 lode-agent session-restore <project> [--checkpoint <checkpoint-id>]
-lode-agent session-continue <project> --runtime <codex|opencode> [--checkpoint <checkpoint-id>]
-lode-agent managed worker-dispatch <project> --authorization <authorization-id> --role <non-head-role>
+lode-agent session-continue <project> --runtime <claude|codex|opencode> [--checkpoint <checkpoint-id>]
+lode-agent managed worker-dispatch <project> --authorization <authorization-id> --role <developer|coder|reviewer>
 lode-agent worker-wait <project> --authorization <authorization-id> [--wait-timeout-ms <milliseconds>]
-lode-agent managed worker-execute <project> --authorization <authorization-id> --role <non-head-role>
+lode-agent managed worker-execute <project> --authorization <authorization-id> --role <developer|coder|reviewer>
 lode-agent managed worker-apply <project> --authorization <authorization-id>
 lode-agent managed worker-wave-create <project> --input <wave.json>
 lode-agent managed worker-wave-seal <project> --wave <bounded-worker-wave-id>
@@ -394,7 +391,8 @@ external-action authority.
 
 Fresh-process tests run restore with distinct Codex and OpenCode provider-session
 environment values and require the same projection identity with neither value
-present in the result. Counterexamples cover Session pointer drift, missing
+present in the result. Further cases cover Session pointer drift (the checkpoint is
+still restored and the conflict is reported), missing
 ResultPacket evidence, non-accept review, divergent replay, and CLI/MCP parity.
 
 `npm run verify:hostless-session-recovery` adds the resident-consumer proof. One
@@ -402,8 +400,7 @@ fresh process integrates, independent Codex/OpenCode-labeled processes restore
 the same projection and execute one read-only next move, and injected inbox text
 cannot author that move. The verifier also covers interruption before/after checkpoint
 publication, independent writers, divergent integration and non-accept review.
-It requires no Git repository, GraphDB, WorkspaceHost, Herdr process, or provider
-session resume.
+It requires no Git repository, GraphDB, WorkspaceHost, or provider session resume.
 
 ## Bounded prompt references and absent native correlation
 

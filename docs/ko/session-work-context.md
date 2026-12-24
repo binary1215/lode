@@ -58,15 +58,15 @@ Lode는 작은 메모리를 텍스트 파일 두 개에 둡니다. 다음 대화
 항목은 날짜, 내용, 근거를 담은 한 줄입니다. Lode는 `lode_memory_update`로 항목을 더하고
 지우며 `lode_memory_list`로 읽습니다. 명령줄에서는 `lode-agent memory add`,
 `memory remove`, `memory list`입니다. 가득 찬 층은 새 항목을 거절합니다. 자리를 만들려고
-항목을 버리거나 줄이지 않습니다. 하위 에이전트는 메모리를 읽을 수 있지만 바꿀 수
-없습니다.
+항목을 버리거나 줄이지 않습니다. Lode가 하위 에이전트의 것으로 알아본 도구 호출은
+메모리를 읽을 수 있지만 바꿀 수 없습니다.
 
-파일은 손으로 고쳐도 됩니다. Lode는 자신이 쓰지 않은 줄을 모두 그대로 둡니다. Lode가
-파일을 쓰는 바로 그 순간에 직접 저장하면 그 저장 내용이 사라질 수 있습니다. Lode가
-항목을 추가하거나 지우는 동안 파일을 고쳤다면 내용을 다시 확인하세요. 고친 뒤
-크기를 넘으면 들어가는 항목까지만 전달하고 몇 개가 빠졌는지 알리며, 다시 크기 안으로
-들어올 때까지 새 항목을 거절합니다. 링크이거나, UTF-8 텍스트가 아니거나, 64 KiB보다 큰
-파일은 쓰지 않으며, 고치는 대신 이유를 알립니다.
+파일은 손으로 고쳐도 됩니다. Lode는 자신이 쓰지 않은 줄을 모두 그대로 둡니다. Lode가 파일을
+쓰는 바로 그 순간에 직접 저장하면 그 저장 내용이 사라질 수 있습니다. Lode가 항목을
+추가하거나 지우는 동안 파일을 고쳤다면 내용을 다시 확인하세요. 고친 뒤 크기를 넘으면
+위에서부터 처음으로 들어가지 않는 항목 앞까지만 전달하고 몇 개가 빠졌는지 알리며, 다시 크기
+안으로 들어올 때까지 새 항목을 거절합니다. 링크이거나, UTF-8 텍스트가 아니거나, 64 KiB보다
+큰 파일은 쓰지 않으며, 고치는 대신 이유를 알립니다.
 
 **비밀은 적지 마세요.** 이 파일은 Project 폴더에 있는 평범한 텍스트입니다. 폴더와
 내보내기에 함께 따라가고, 따로 제외하지 않으면 Git이 다른 파일처럼 추적합니다. 폴더를
@@ -87,38 +87,6 @@ Project로 가져올 때는 메모리 파일을 합치거나 바꾸지 않습니
 
 ## 가벼운 보존 경로
 
-### Session·선언된 작업 root·작성된 주제
-
-의미 있는 완료·인계·조건 변경에서 Lode는 기존 두 writer로 실제 소비 경로의 결과,
-판단 이유·대안, 남은 일과 불확실성을 보존할 수 있습니다. 선택적 `workTopics: string[]`는
-작성된 탐색 라벨이며 Product 온보딩이나 사용자 분류표가 필요하지
-않습니다. 라벨만으로는 의미 있는 작업 근거가 되지 않습니다. 필드가 없으면 정규화
-원본에서도 생략되어 기존 ID·digest·정확 재시도 바이트가 같습니다. 주제 텍스트에는
-기존 전체 record 크기만 적용하며 별도 라벨 개수 gate는 추가하지 않습니다.
-
-주제에만 있는 단어로도 그래프의 실제 본문을 찾을 수 있고, 경로·anchor·이웃 조회도
-같은 원본을 사용합니다. 라벨은 Product Feature·IMPLEMENTS/VERIFIED_BY·승인·완료나
-복구 지침을 만들지 않습니다. 이미 검토된 Product 관계는 정확한 revision 계약을
-유지합니다. 부분 그래프의 주제는 `workContentExcerpts`의 원본 field/index/range로
-표시하며 빠진 항목을 조용히 재번호화하지 않습니다.
-
-기본 CLI/MCP 텍스트는 반환된 실제 본문을 정확한 Project/Session과 선언된 root의
-ID 및 digest별로 묶습니다. 연결 없는 기록은 독립적으로 남고, 중첩 anchor를
-전이적으로 합치지 않습니다. 같은 라벨의 여러 Session/root도 소유자가 다르며,
-다중 라벨이 저장 원본이나 본문을 복제하지 않습니다. reader/entry의 선택적
-`selectedBodyGroups`는 반환 record index를 가리키고 실제 내용은 `records`에 한 번만
-있습니다. scope·생략 안내·직렬화 wrapper를 포함한 추가 정보는 record 예산의 남는
-공간만 사용합니다. fitting 본문이 우선이며 group 정보 부재는 작업 부재가 아닙니다.
-`omittedGroups`는 view group의 생략 수이지 원문 생략 수가 아닙니다. `max_characters`는
-record/발췌 전달의 상한이지 전체 reader/MCP 전송 상한이 아닙니다.
-
-startup은 실제로 출력에 담은 record의 index로 group을 만들고 Host별 최종 전체 JSON
-상한을 검사합니다. 현재 지침·목적·checkpoint·fitting 본문이 선택적 정보보다 우선합니다.
-추가 조회·쓰기·선택 변경·전체 이력 조사·필수 도구 순서나 저장/시작/종료/ID 의식은
-없습니다. 과거 ended와 실제 결과·남은 검증·unknown은 공존하며 서로 지우지 않습니다.
-이 정리는 native 자동종료·ancestry·실시간 활동판정을 구현하지 않습니다. 로컬 fixture와
-지침 검사는 실제 Host 전달이나 모델 준수의 증거가 아닙니다.
-
 - checkpoint 동기화가 이미 유용한 경우 Lode는 기존 `lode_checkpoint_sync`
   요청에 선택적인 `work_evidence`를 함께 넣습니다. P2와 P3 결과는 별개입니다.
   stale·deferred checkpoint 때문에 근거가 방향으로 승격되지 않으며, 선택적
@@ -132,17 +100,17 @@ startup은 실제로 출력에 담은 record의 index로 group을 만들고 Host
 - `lode_session` (`work_read`)로 알고 있는 정확한 원본이나 명시적 ID anchor의 조회
   페이지를 펼칩니다. 필요에 따른 확대이지 의무적인 도구 호출 순서는 아닙니다.
 
-자동화에서 CLI `session-work-record <project> --input <file.json>`는
-`lode_session` (`work_record`) `evidence`와 같은 키를 받습니다. `summary`,
-`judgments`, `observedWork`, `pending`, `unknowns`, `suggestedFollowUp`,
-`references`, `todos` 중 하나 이상이 필요하고 `workTopics`, `workLink`,
-`executionObservation`, `occurrenceKey`는 선택입니다. 알 수 없는 키는
+자동화에서 CLI `session-work-record <project> --input <file.json>`는 `lode_session`
+(`work_record`) `evidence`와 같은 키를 받습니다. `summary`, `judgments`, `observedWork`,
+`pending`, `unknowns`, `suggestedFollowUp`, `references`, `todos`, `executionObservation` 중
+하나 이상이 필요하고 `workTopics`, `workLink`, `occurrenceKey`는 선택입니다. 알 수 없는 키는
 `INVALID_SESSION_WORK_EVIDENCE`로 거절되며 오류가 그 키를 이름합니다. Todo에는 `todoId`
-(`todo-<lowercase words>`), `task`, `status`, `origin`이 필요하고 미해결 항목은
-`nextAction`도 필요합니다. `origin`은 승인이 아닌 기록된 출처 표시로 `user-directed`,
-`lode-proposed`, 또는 그 이전 철자 `head-proposed`를 받습니다. 제안 출처는 어느 철자로
-입력해도 프로젝트의 철자로 저장됩니다(`.lode` 프로젝트는 `lode-proposed`, `.head`
-프로젝트는 `head-proposed`).
+(`todo-<lowercase words>`), `task`, `status`, `origin`이 필요합니다. `status`는 `pending`,
+`partial`, `waiting`, `completed`, `cancelled` 중 하나입니다. 앞의 셋에는 `nextAction`도,
+`waiting`과 `cancelled`에는 `reason`도 필요합니다. `origin`은 승인이 아닌 기록된 출처 표시로
+`user-directed`, `lode-proposed`, 또는 그 이전 철자 `head-proposed`를 받습니다. 제안 출처는
+어느 철자로 입력해도 프로젝트의 철자로 저장됩니다(`.lode` 프로젝트는 `lode-proposed`,
+`.head` 프로젝트는 `head-proposed`).
 
 ```json
 {
@@ -185,13 +153,6 @@ CLI `checkpoint-sync <project> --input <file.json>`는
 identity와 digest를 확인하며 그래프 탐색 이후 변경 가능성을 유지합니다. 이를 위해
 새 저장·승인·도구 순서나 사용자 작성 ID를 요구하지 않습니다.
 
-기본 text에서 정확히 알려진 정상 projection flag와 역사적 범위 설명은 한 번만
-보여줍니다. `selectedBodyGroups` 전체가 실제 반환 record로 표시한 그룹과 정확히
-같고 생략이 없을 때만 중복 envelope 표시를 뺍니다. 부분 그룹·예상 외 값·새 필드·
-소유자·원문·참조 검사·coverage·정확 확대는 각 범위에 남깁니다. 이는 text 표시
-정리이며 structured/JSON 결과와 startup serializer는 바꾸지 않습니다.
-미열거 inventory(`originals: null`)를 이력 없음으로 취급하지 않습니다.
-
 기본 CLI/MCP text는 반환된 맥락을 바꾸지 않고 읽기 쉽게 배치합니다. 진입에서는
 현재 공통 방향, 선택된 Session의 유효한 목적과 검증된 checkpoint 맥락을 과거 작업보다
 먼저 보여줍니다. 작업 본문 앞에는 실제 상태·소유자와 과거/부분 범위를 짧게 알리고,
@@ -206,6 +167,45 @@ Hook, 선택과 proof 검사는 그대로입니다. 완전한 반환 본문은 �
 요구하지 않습니다. 빠진 내용이나 현재 소스에 의존하는 판단에는 공개된 정확한
 확대 또는 해당 소스 확인이 필요할 수 있습니다. 과거 내용은 현재 효과 권한이
 아니며, 실제로 비어 있는 정상 진입은 조용히 유지합니다.
+
+기본 text에서 정확히 알려진 정상 projection flag와 역사적 범위 설명은 한 번만
+보여줍니다. `selectedBodyGroups` 전체가 실제 반환 record로 표시한 그룹과 정확히
+같고 생략이 없을 때만 중복 envelope 표시를 뺍니다. 부분 그룹·예상 외 값·새 필드·
+소유자·원문·참조 검사·coverage·정확 확대는 각 범위에 남깁니다. 이는 text 표시
+정리이며 structured/JSON 결과와 startup serializer는 바꾸지 않습니다.
+미열거 inventory(`originals: null`)를 이력 없음으로 취급하지 않습니다.
+
+### Session·선언된 작업 root·작성된 주제
+
+의미 있는 완료·인계·조건 변경에서 Lode는 기존 두 writer로 실제 소비 경로의 결과,
+판단 이유·대안, 남은 일과 불확실성을 보존할 수 있습니다. 선택적 `workTopics: string[]`는
+작성된 탐색 라벨이며 Product 온보딩이나 사용자 분류표가 필요하지
+않습니다. 라벨만으로는 의미 있는 작업 근거가 되지 않습니다. 필드가 없으면 정규화
+원본에서도 생략되어 기존 ID·digest·정확 재시도 바이트가 같습니다. 주제 텍스트에는
+기존 전체 record 크기만 적용하며 별도 라벨 개수 gate는 추가하지 않습니다.
+
+주제에만 있는 단어로도 그래프의 실제 본문을 찾을 수 있고, 경로·anchor·이웃 조회도
+같은 원본을 사용합니다. 라벨은 Product Feature·IMPLEMENTS/VERIFIED_BY·승인·완료나
+복구 지침을 만들지 않습니다. 이미 검토된 Product 관계는 정확한 revision 계약을
+유지합니다. 부분 그래프의 주제는 `workContentExcerpts`의 원본 field/index/range로
+표시하며 빠진 항목을 조용히 재번호화하지 않습니다.
+
+기본 CLI/MCP 텍스트는 반환된 실제 본문을 정확한 Project/Session과 선언된 root의
+ID 및 digest별로 묶습니다. 연결 없는 기록은 독립적으로 남고, 중첩 anchor를
+전이적으로 합치지 않습니다. 같은 라벨의 여러 Session/root도 소유자가 다르며,
+다중 라벨이 저장 원본이나 본문을 복제하지 않습니다. reader/entry의 선택적
+`selectedBodyGroups`는 반환 record index를 가리키고 실제 내용은 `records`에 한 번만
+있습니다. scope·생략 안내·직렬화 wrapper를 포함한 추가 정보는 record 예산의 남는
+공간만 사용합니다. fitting 본문이 우선이며 group 정보 부재는 작업 부재가 아닙니다.
+`omittedGroups`는 view group의 생략 수이지 원문 생략 수가 아닙니다. `max_characters`는
+record/발췌 전달의 상한이지 전체 reader/MCP 전송 상한이 아닙니다.
+
+startup은 실제로 출력에 담은 record의 index로 group을 만들고 Host별 최종 전체 JSON
+상한을 검사합니다. 현재 지침·목적·checkpoint·fitting 본문이 선택적 정보보다 우선합니다.
+추가 조회·쓰기·선택 변경·전체 이력 조사·필수 도구 순서나 저장/시작/종료/ID 의식은
+없습니다. 과거 ended와 실제 결과·남은 검증·unknown은 공존하며 서로 지우지 않습니다.
+이 정리는 native 자동종료·ancestry·실시간 활동판정을 구현하지 않습니다. 로컬 fixture와
+지침 검사는 실제 Host 전달이나 모델 준수의 증거가 아닙니다.
 
 자체완결적인 [lode-conversation Skill](../../skills/lode-conversation/SKILL.md)은
 Lode 작업·선택·진행·결과를 사용자 언어로 설명하도록 돕습니다. 일반적인 implicit
@@ -239,7 +239,7 @@ checkpoint CAS는 계속 엄격하게 검사하며, 과거 결정·다음 작업
 않습니다. 모든 흔적이 삭제됐다면 추가 증거 없이 미사용과 구별할 수 없습니다.
 원본 무결성·경로 오류는 가용성 예외로 숨기지 않습니다. 순차 관찰은 원자적이지 않습니다.
 
-embedding CLI의 `metric-status`는 caller 선택이 유실돼도 MCP peer와 같은
+내장 CLI의 `metric-status`는 caller 선택이 유실돼도 MCP peer와 같은
 Project-only 분류를 사용합니다. 기존 readiness 검사는 유지하며 라우팅이 default를
 고르거나 Host binding을 고치지는 않습니다.
 
@@ -271,8 +271,8 @@ root는 명시한 최초 보존 anchor이지 실제 작업 시작의 증거가 �
 이것은 저장된 메모에 관한 관측이지 실행 attempt identity가 아닙니다. 동일 exact
 target의 여러 상태는 역사로 공존하며 시각·predecessor로 현재 승자나 실행 충돌을
 정하지 않습니다. E1의 `ended`가 이후 E3·sibling·메모에 언급한 모든 실행·남은 일·필수
-리뷰를 닫지 않습니다. 실패·취소는 성공이 아닙니다. target 없는 관측은 다른 메모를
-정돈하지 않습니다. 현재 live 상태·미저장 재개·native Session 종료는 미관측입니다.
+리뷰를 닫지 않습니다. 실패·취소는 성공이 아닙니다. target 없는 관측은 다른 메모의
+상태를 말해 주지 않습니다. 현재 live 상태·미저장 재개·native Session 종료는 미관측입니다.
 삭제·숨김·자동 정산·실행 재시도는 하지 않습니다.
 
 기본 조회의 `selectionRole`은 최근·명시 인용·선언 root 본문을 구분합니다.
@@ -480,8 +480,8 @@ Codex session metadata header를 읽을 수 있습니다. 시작 방향이 크�
 
 - **메모리가 없으면 출력도 없습니다.** 메모리 항목이 없으면 시작 출력은 메모리 기능이 생기기
   전과 똑같습니다.
-- **선택된 Session이 없을 때.** Claude Code와 Codex에서 새로 연 대화에는 아직 선택된
-  Session이 없습니다. Project에 Session이 하나뿐이면 그 Session의 항목도 전달하고,
+- **선택된 Session이 없을 때.** 새로 연 대화에는 아직 선택된 Session이 없고, OpenCode
+  대화에는 보통 끝까지 생기지 않습니다. Project에 Session이 하나뿐이면 그 Session의 항목도 전달하고,
   제목에 어느 Session인지 적습니다. 이것으로 Session이 선택되지는 않으며, 전달한 뒤에도
   대화에는 선택된 Session이 없습니다. Session이 둘 이상이거나 이전 선택을 잃은 경우에는
   Project 항목만 전달합니다. Lode는 어느 Session인지 추측하지 않습니다.
@@ -533,13 +533,16 @@ Project에 사용자에게 물을 질문이 기록되어 있으면 시작 맥락
 - Session이 올린 질문 중 할 일이 적힌 질문이 하나라도 닫히면, 시작할 때 그 할 일의 상태도
   찾습니다. 그 할 일이 끝난 뒤에도 마찬가지입니다. 기록 인덱스가 그 할 일이 있는 Session의
   작업 기록을 모두 담고 있으면 인덱스로 답하며, 같은 PC에서 기록이 500개일 때도 0.1초가
-  걸리지 않았습니다. 그렇지 않으면 기록을 200개까지 직접 읽고, 이때 0.3~0.5초 걸렸습니다.
-  200개가 넘으면 읽지 않고 그 사실을 알려 줍니다.
+  걸리지 않았습니다. 그렇지 않거나, 기록은 몇 개뿐인데 인덱스가 크면 기록을 200개까지 직접
+  읽고, 이때 0.3~0.5초 걸렸습니다. 200개가 넘으면 읽지 않고 그 사실을 알려 줍니다.
 
 이 규칙은 합성 Host 이벤트로 시험합니다. 실제 Host가 이 텍스트를 모델에 넘기는지는
 별도로 확인해야 합니다.
 
 ### 시작 맥락
+
+아직 저장된 것이 없으면 시작 맥락 대신 그 사실을 알리는 문장 하나만 전달합니다. 이 절의
+나머지는 저장된 것이 있는 Project의 시작 맥락을 설명합니다.
 
 시작 맥락은 checkpoint가 없어도 선택된 Session의 현재 `sessionPurpose`를
 전달하며, 과거 checkpoint의 목적·결정과 구분합니다. 이미 명시된 현재 공통 방향의
@@ -572,6 +575,7 @@ coverage·생략·확대 안내까지 포함한 최종 JSON에는 공통 7,000�
 inspected/included 기준이며 짧은 안내가 fresh archive scan을 주장하거나 확대를
 의무화하지 않습니다. 기존 restore가 `currentExecution`을 제공할 때만 작은 별도 축으로
 정확한 status와 canonical active·pending-review·required-plan 사실을 보존합니다.
+status가 `verified`이고 알릴 그런 사실이 없으면 이 축을 뺍니다.
 incomplete/conflict는 그대로이며 raw pointer가 검증된 실행을 뜻하지 않습니다.
 checkpoint가 없다고 새 실행 scan을 만들지 않습니다. 이 축과 과거 기록은 기존
 Host별 전체 출력 상한 안에서 현재 공통/P2 방향·목적보다 우선하지 않습니다.
@@ -604,7 +608,7 @@ descriptor는 전체를 보존하고 추측하지 않습니다. 해시는 압축
 | 신뢰된 embedding Host | public 선택·등록 → 재시작 조회 → 요청별 resolver → 같은 Session | 실제 요청별 caller를 구분해 얻는 것은 Host의 책임 |
 | Codex native MCP transport | 실제 요청의 `params._meta.threadId` → 기존 초기화·재개 선택 → P5 연결 → 요청별 resolver; 순수 SessionStart 조회는 읽기 전용이고 별도 Hook 관측은 P5 | 설치 엔진 `0.162.0-alpha.17.2` transport 확인; GUI 모델·fork/child·실제 재시작/압축은 별도 검증 필요 |
 | stock Claude Code | 같은 서버의 PreToolUse 연결 → 기존 초기화·재개 선택 → P5 연결 → 후속 direct/router 요청 해석; 순수 SessionStart·재개 투영은 읽기 전용이고 별도 Hook 관측은 P5 | 설치 CLI `2.1.289`와 합성 로컬 프로토콜로 부모·자식 분리 및 새 프로세스 재개 확인; 실제 모델·계정·압축은 별도 검증 |
-| OpenCode | Core와 신뢰된 Host 연결 지점 | native Hook 통합은 주장하지 않음 |
+| OpenCode | Core와 신뢰된 Host 연결 지점. 선택적으로 쓰는 패키지 플러그인이 각 모델 요청에 읽기 전용 시작 맥락, 메모리, 대기 중인 질문, 저장해 둔 prompt 참조를 덧붙이고, 생명주기 이벤트를 P5로 기록하며, 자식 세션의 보호된 상태 쓰기를 거절 | MCP 호출에 caller가 없어 선택을 보존하지 않음: 호출마다 Session을 지정하지 않으면(`session_id`) 기본 Session이 답함. 플러그인은 저절로 설치되지 않으며, 시험은 설치된 OpenCode가 아니라 로컬 SDK stub으로 함 |
 
 Codex tool Hook는 child에도 부모 session ID를 제공하므로 그 필드만으로 caller 선택을
 안전하게 등록할 수 없습니다. Codex 인자 수정에는 allow 결정도 필요해 routing에
@@ -630,18 +634,22 @@ Claude의 소유 local/plugin PreToolUse matcher는 실제 카탈로그로 Sessi
 claim, native metadata 부재만으로 기본 보호를 켜지 않습니다. 이 경로는 지원
 미확인이지 보호 성공이나 일괄 거절이 아닙니다.
 
-명시적으로 강제할 때 Codex는 기존 `_meta.agent_id` 또는 `_meta.subagent`, native
-ID가 `params._meta.threadId`와 같은 `SubagentStart` 관측을 계속 사용합니다.
-설정 없음/off는 이 추가 조회 비용을 만들지 않습니다. OpenCode는 실제로 대기하는
+Codex 하위 대화는 요청 자체에서 알아냅니다. `_meta.agent_id`, `_meta.subagent`, 또는
+`params._meta.threadId`와 다른 session ID가 그 근거입니다. 명시적으로 강제하면 native
+ID가 그 thread와 같은 `SubagentStart` 관측도 찾습니다. 설정 없음/off는 이 추가 조회
+비용을 만들지 않습니다. OpenCode는 실제로 대기하는
 before-hook에서 소유 서버·정확한 call ID·Project/directory·Session `parentID`로
 같은 정책을 적용합니다. 호출 간 자식 티켓을 게시하지 않습니다. 일반 소스 도구와
-읽기는 정책을 위한 Session 조회가 필요 없습니다. call ID 부재·지원하지 않는 범위·
-조회 오류·timeout은 보호 성공을 주장하거나 독립 작업을 막지 않습니다. 두 경로 모두
+읽기는 정책을 위한 Session 조회가 필요 없습니다. 지원하지 않는 범위·조회 오류·timeout은
+보호 성공을 주장하거나 독립 작업을 막지 않습니다. call ID 부재도 보호를 명시적으로
+강제하지 않았다면 마찬가지입니다. 두 경로 모두
 악의적인 클라이언트 격리나 실제 설치 Host 전달의 증거는 아닙니다.
 
 ### 어떤 작업이 선택을 유지하나?
 
-기존 `lode_project_initialize_or_resume`의 성공한 선택만 보존합니다. 첫 초기화는
+기존 `lode_project_initialize_or_resume`의 성공한 선택만 보존합니다. 그 밖의 연결은
+Claude Code의 `/clear`가 만드는 것 하나뿐입니다. 새 대화가 이전 대화의 Session을
+이어받습니다. 첫 초기화는
 검증된 default를 유지하며 명시 재개로 기존 Session을 공유·분리할 수 있습니다.
 동일 선택 반복에는 쓰기가 없습니다. 별도 select/bind 도구, 사용자 ID 입력,
 save 절차나 승인 결정을 추가하지 않습니다. Session 생성만 하거나 일회성으로
@@ -655,33 +663,33 @@ unknown이나 재시작 후 live ticket 부재에서는 pending 불확실성이 
 실패는 원래 Core 결과를 바꾸거나 효과를 재실행하지 않습니다. caller와 연결은 P5이지
 P2 방향이 아닙니다.
 
-같은 MCP process의 여러 caller도 각각 outer transport metadata로 라우팅합니다.
-last-caller selector나 도구 인자의 `_meta`는 쓰지 않으며 embedding Host resolver가
-우선합니다. 처음 연결하는 caller는 기존 default 의미를 유지하되 읽기에서 저장하지
-않습니다. known lost/pending/corrupt 및 기존 namespace의 binding 유실은 default로
-바꾸지 않습니다. namespace까지 완전히 삭제되면 그 과거 이력을 증명할 수 없습니다.
-native metadata가 없는 legacy 경로는 자동 지속성을 주장하지 않습니다. native 전달을
-관측한 뒤 그 값이 유실되면 관련 dependent 호출만 미확인이며 valid explicit 요청과
-독립 Project 작업은 계속 가능합니다.
+같은 MCP process의 여러 caller도 각각 outer transport metadata로 라우팅합니다. last-caller
+selector나 도구 인자의 `_meta`는 쓰지 않으며 embedding Host resolver가 우선합니다. 연결된 적
+없는 Codex caller는 기존 default 의미를 유지하되 읽기에서 저장하지 않습니다. 연결된 적 없는
+Claude Code caller는 Project에 Session이 하나뿐일 때만 그 Session을 받고, 둘 이상이면
+선택하거나 지정해야 합니다. known lost/pending/corrupt 및 기존 namespace의 binding 유실은
+default로 바꾸지 않습니다. namespace까지 완전히 삭제되면 그 과거 이력을 증명할 수 없습니다.
+native metadata가 없는 legacy 경로는 자동 지속성을 주장하지 않습니다. native 전달을 관측한
+뒤 그 값이 유실되면 관련 dependent 호출만 미확인이며 valid explicit 요청과 독립 Project
+작업은 계속 가능합니다.
 
 ### 추가 승인 게이트 없는 Claude 요청 연결
 
-동봉된 PreToolUse Hook는 이 플러그인의 Session 의존 도구와 범용 router만 대상으로
-local 또는 plugin-scoped의 정확히 같은 MCP 서버를 호출합니다. 실제 `session_id`,
-자식의 별도 `agent_id`, `tool_use_id`, outer 도구명과 원래 outer 인자를 전달합니다.
-실제 일반 MCP 요청의 outer `claudecode/toolUseId`로 메모리 registry를 조회하고
-인자의 정확한 digest를 검증한 뒤 router를 펼쳐 해당 caller만 해석합니다.
-관측된 stock transport에서 모델 직접 호출·helper router 호출·중첩된 가짜 metadata·
-치환되지 않은 template은 연결을 만들 수 없습니다. 이는 확인된 stock transport
-연결 지점이지 임의 client를 인증하는 보안 수단은 아닙니다.
-helper는 카탈로그 도구가 아닙니다. `tools/list`, discovery, router는 helper를
-보여 주거나 라우팅하지 않으며, 모델의 직접 호출은
-`NATIVE_HOOK_INGRESS_REQUIRED`(router를 거치면
-`NATIVE_HOOK_DIRECT_INGRESS_REQUIRED`)로 거절됩니다.
+동봉된 PreToolUse Hook는 이 플러그인의 Session 의존 도구, 쓸 수 있는 도구,
+`lode_conversation_list`, 범용 router만 대상으로 local 또는 plugin-scoped의 정확히 같은 MCP
+서버를 호출합니다. 실제 `session_id`, 자식의 별도 `agent_id`, `tool_use_id`, outer 도구명과
+원래 outer 인자를 전달합니다. 실제 일반 MCP 요청의 outer `claudecode/toolUseId`로 메모리
+registry를 조회하고 인자의 정확한 digest를 검증한 뒤 router를 펼쳐 해당 caller만 해석합니다.
+관측된 stock transport에서 모델 직접 호출·helper router 호출·중첩된 가짜 metadata· 치환되지
+않은 template은 연결을 만들 수 없습니다. 이는 확인된 stock transport 연결 지점이지 임의
+client를 인증하는 보안 수단은 아닙니다. helper는 카탈로그 도구가 아닙니다. `tools/list`,
+discovery, router는 helper를 보여 주거나 라우팅하지 않으며, 모델의 직접 호출은
+`NATIVE_HOOK_INGRESS_REQUIRED`(router를 거치면 `NATIVE_HOOK_DIRECT_INGRESS_REQUIRED`)로
+거절됩니다.
 
 helper는 `{}`만 반환하며 `permissionDecision`, `updatedInput`, 논리 Session,
 승인 또는 P2 방향을 전달하지 않습니다. 도구 권한은 기존 Host가 관리합니다.
-독립 direct 도구의 추가 RPC는 0회입니다. 범용 router는 독립 inner 작업에도 내부
+그 밖의 direct 읽기 도구의 추가 RPC는 0회입니다. 범용 router는 독립 inner 읽기에도 내부
 Hook RPC 1회를 추가하지만 곧바로 no-op입니다(registry·Session/P5 읽기·graph scan·
 원본 쓰기 없음). 사용자 질문·binding 양식·Run·Capsule·저장 receipt·daemon은 없습니다.
 
@@ -691,7 +699,8 @@ caller를 대체하지 못합니다. claim은 `finally`에서 해제하고 trans
 비웁니다. 거절된 호출은 sweep·종료까지 메모리에 남을 수 있지만 호출별 영구 artifact는
 아닙니다. bounded spent cache는 영구 replay 방지나 실행 lease가 아닙니다.
 처음 온 Claude 요청도 일치하는 Hook가 없으면 의존 자동 route만 미확인으로 두고
-default를 추정하지 않습니다. 정확한 명시 route와 독립 작업은 계속 가능합니다.
+default를 추정하지 않습니다. Session이 하나뿐인 Project에서는 추정할 것이 없으므로 그
+Session이 답하고 아무것도 연결하지 않습니다. 정확한 명시 route와 독립 작업은 계속 가능합니다.
 새 Project 초기화는 native 연결 성공을 주장하지 않고도 가능합니다. Hook 미활성화·
 만료·선택적 저장 실패는 진단 공백이지 완료된 효과를 다시 실행할 이유가 아닙니다.
 재개에는 같은 native chat·Project·operational binding 저장소가 필요하며 다른 PC로의

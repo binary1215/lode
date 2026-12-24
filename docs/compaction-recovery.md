@@ -24,8 +24,8 @@ reuses sufficient verified current context already supplied for the exact
 Project and selected logical Session, including current common direction and
 cancellations. If needed content is missing, it obtains it once through the
 normal read-only `lode_conversation_enter` path. Relevant basis changes require
-the affected current originals, not another setup/status/list/graph chain. Entry
-has three bounded outcomes:
+the affected current originals, not another setup/status/list/graph chain. For a
+ready Project with a selected Session, entry has three bounded outcomes:
 
 - a current checkpoint verifies and its exact P2 direction is restored;
 - no checkpoint exists and ordinary work continues without a recovery gate; or
@@ -33,12 +33,14 @@ has three bounded outcomes:
   work and never invents direction.
 
 The same call includes the bounded project-status, Attention, loaded/configured
-package-version, and presentation projections, so normal entry does not require
-a second status call. Detailed World inspection is explicitly unchecked on
-ordinary entry, not current, stale or absent; full status/doctor diagnosis remains
-available when needed, without a mandatory follow-up. Recovery verification failure is `headActionRequired`, not
-a user decision. `userDecisionRequired` remains false unless an independent
-protected decision is actually pending, and `ordinaryWorkBlocked` remains false.
+package-version, and presentation projections, so normal entry does not require a
+second status call. Detailed World inspection is explicitly unchecked on ordinary
+entry, not current, stale or absent; full status/doctor diagnosis remains available
+when needed, without a mandatory follow-up. Recovery verification failure is
+`headActionRequired` (something for Lode to do; the field keeps the name from when
+Lode was called HEAD), not a user decision. `userDecisionRequired` remains false
+unless an independent protected decision is actually pending, and
+`ordinaryWorkBlocked` remains false.
 
 The user does not provide checkpoint identities, lifecycle events, trusted turn
 counters, or continuation tokens. Explicit `session-restore` and `compact-*`
@@ -67,8 +69,8 @@ The user is not asked to save, approve, or supply protocol fields. See
 
 ```text
 idle -> prepared -> verified -> continued
-                  \-> superseded
-                  \-> aborted
+prepared or verified -> superseded
+prepared or verified -> aborted
 ```
 
 Each step reports its transition in `status`: `compact-prepare` returns
@@ -84,7 +86,6 @@ Each step reports its transition in `status`: `compact-prepare` returns
 - an immutable `sessionPointer` over the current Session mode, Run/review pointers,
   last result/review references, and required next-plan action
 - a verified active-Run pointer, when a Run is active
-- an optional verified accepted-Run integration reference
 - open review references
 
 An active-Run pointer binds the exact Run, WholePlanSnapshot, ExecutionContract, and ContextCapsule digest. The checkpoint—not the Capsule—owns recovery direction.
@@ -103,26 +104,27 @@ The same operation creates one `CompactionEpoch`. The epoch contains the checkpo
 
 `compact-continue` revalidates the current checkpoint, Session, Run and epoch before atomic at-most-once token consumption. A newer checkpoint or user turn invalidates old continuation. It returns exact checkpoint-bound direction; a second consumption fails. Verification writes one epoch update, without a separate derived recovery receipt or intermediate provider-compacted write.
 
-Prepare validates its inputs and any existing open epoch before changing the
-current checkpoint. Mutating Session/Run recovery operations share a transient
-project-local P5 lock; reads never acquire it. Contention asks the caller to retry
-the affected operation, not the user to approve it. An interrupted prepare closes
-only its uncertain token epoch on the next mutation, preserving the complete P2
-checkpoint that was actually published. This is process-interruption recovery,
-not a guarantee of power-loss durability. A dead local owner can be reclaimed;
-an unknown or foreign-host owner is not guessed dead. A reused PID can require
-Host-side ownership inspection and operational lock cleanup; Core does not steal
-a possibly live lock based on age. This does not block read-only or ordinary work.
-Release removes its own lease, not the shared `.lode/.operations` parent. That
+Prepare validates its inputs and any existing open epoch before changing the current
+checkpoint. Mutating Session/Run recovery operations share a transient project-local
+P5 lock; reads never acquire it. Contention asks the caller to retry the affected
+operation, not the user to approve it. An interrupted prepare closes only its
+uncertain token epoch on the next checkpoint creation or compaction step, preserving
+the complete P2 checkpoint that was actually published. This is process-interruption
+recovery, not a guarantee of power-loss durability. A dead local owner can be
+reclaimed; an unknown or foreign-host owner is not guessed dead. A reused PID can
+require Host-side ownership inspection and operational lock cleanup; Core does not
+steal a possibly live lock based on age. This does not block read-only or ordinary
+work. Release removes its own lease, not the shared `.lode/.operations` parent. That
 single empty directory is a stable P5 container, not a new artifact per operation.
 
-If the continuation consumption is durable but committing the terminal epoch
-fails, status reports an uncertain outcome without repairing anything. The next
-mutation closes that exact P5 epoch as aborted; it never replays the token or
-claims provider execution. Lifecycle retry restores current verified P2 direction,
-acknowledges the retained event, and requests a fresh logical Lode without another
-user approval. A lost acknowledgement can be retried without new artifacts. A new
-prepare is then possible. Neither settlement nor status authors a checkpoint.
+If the continuation consumption is durable but committing the terminal epoch fails,
+status reports an uncertain outcome without repairing anything. The next checkpoint
+creation or compaction step closes that exact P5 epoch as aborted; it never replays
+the token or claims provider execution. Lifecycle retry restores current verified P2
+direction, acknowledges the retained event, and has Lode start again from the records
+without another user approval. A lost acknowledgement can be retried without new
+artifacts. A new prepare is then possible. Neither settlement nor status authors a
+checkpoint.
 
 ## Provider-neutral Host lifecycle boundary
 
@@ -151,8 +153,8 @@ operational fields to the user:
    is not verified, continued, or automatically replayed. Provider failure aborts
    only the epoch.
 5. If transport continuation is unavailable after successful P2 restore, the
-   epoch is closed and Lode continues as a disclosed fresh logical Lode from the
-   verified artifacts.
+   epoch is closed and Lode continues from the verified artifacts without the old
+   conversation, and says so.
 
 Codex and Claude already deliver recorded Lode context through their packaged
 `SessionStart` hooks, including `compact`. Codex runs that hook before the
@@ -166,7 +168,8 @@ post-compaction event. The supported source contract is OpenCode v1.19.0 at
 `733b2c627e5aec39cb33cc22373bdce33053ef2c`. Code-mode/V2 is outside this support
 claim. The plugin preserves user and summary prompts and other plugins' system
 text. It rechecks the exact native Session, Project and directory, then reads
-the existing selected Session and current shared constraints. Missing or lost
+the current shared constraints and the selected Session, if there is one. An OpenCode
+conversation normally has none, because its MCP calls carry no caller. Missing or lost
 selection never substitutes the default or parent Session and does not block
 ordinary work.
 
@@ -176,7 +179,8 @@ bound. These are serialization bounds, not a claim of sufficient context.
 Omitted content keeps its existing disclosure and references for expansion.
 
 Claude Code and Codex store a bounded local reference to recent user `prompt`
-text from `UserPromptSubmit`. The text stays outside project Canon. `PreCompact`
+text from `UserPromptSubmit`: at most the last three prompts, up to 2,000 characters
+of each and 16 KiB in all. The text stays outside project Canon. `PreCompact`
 freezes that reference and returns no hook decision. `SessionStart` sources
 `compact` and `clear` append it only when the existing character ceiling still
 has room. The reference is labeled non-authoritative. The checkpoint remains
@@ -206,7 +210,7 @@ the two in one event is not documented and was not established.
 Each excerpt shows when it was captured, so an old one is not mistaken for the
 latest request. An excerpt stored by an earlier version says `time unknown`.
 
-OpenCode stores user text from `message.part.updated`. It has no separate
+OpenCode stores user text from `message.part.updated`, with the same limits. It has no separate
 pre-compaction event that carries the prompt, so those message events are the
 capture point. `experimental.session.compacting` freezes the reference.
 `session.compacted` and a `command.executed` event whose name is `clear` mark
