@@ -2855,7 +2855,7 @@ export class LocalJsonGraphProjectionAdapter {
           throw Object.assign(new Error("Snapshot pointer target is missing."), { code: "SNAPSHOT_POINTER_TARGET_MISSING" });
         }
         const original = parseDocument(targetFile, "Snapshot pointer target");
-        if (original.graphSnapshotId !== target)
+        if (original?.graphSnapshotId !== target)
           throw Object.assign(new Error("Snapshot pointer target identity changed."), { code: "SNAPSHOT_POINTER_TARGET_MISMATCH" });
       }
       const location = this.pointerLocation();
