@@ -4,7 +4,7 @@
 // clock, and no absolute path enters the result.
 import fs from "node:fs";
 import path from "node:path";
-import { analyzeSourceFile, classifySourcePath, methodDefinitionSites, signatureSites } from "./source-analysis.mjs";
+import { analyzeSourceFile, classifySourcePath, methodDefinitionSites, PYTHON_IMPORT_LIST, signatureSites } from "./source-analysis.mjs";
 import { REPOSITORY_SCAN_EXCLUDED_DIRECTORIES } from "./repository-scan.mjs";
 import { BUILT_IN_UI_MARKERS, BUILT_IN_UI_PATTERNS } from "./product-graph-ui-patterns.mjs";
 import { codeMask, codeMaskKind } from "./source-code-mask.mjs";
@@ -2812,8 +2812,8 @@ const NAME_STATEMENTS = Object.freeze({
     new RegExp("\\b(?:const|let|var)\\s*\\{[^}]*\\}\\s*=\\s*(?:await\\s+)?(?:require|import)\\s*\\(", "g"),
   ],
   // The whole statement: a list in brackets over lines, and lines continued
-  // with a backslash, to the end of its last line.
-  python: [/^[ \t]*(?:from\s+[\w.]+\s+)?import\b(?:[ \t]*\([^)]*\))?(?:[^\n\\]|\\(?:\r?\n)?)*/gm],
+  // with a backslash, to a ";" or the end of its last line.
+  python: [new RegExp(String.raw`(?:^|;)[ \t]*(?:from\s+[\w.]+\s+)?import\b(?:[ \t]*${PYTHON_IMPORT_LIST})?(?:[^\n\\;]|\\(?:\r?\n)?)*`, "gm")],
 });
 
 // The innermost declaration of every line of a file, made once: larger

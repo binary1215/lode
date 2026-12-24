@@ -1162,7 +1162,10 @@ function sourceDependencies(text, language, base, context) {
     for (const match of text.matchAll(/\b(?:from\s+|import\s*\(|require\s*\()\s*["']([^"']+)["']/g))
       add(match[1], "module", context.lineAt(text, match.index || 0));
   } else if (language === "python") {
-    const modules = [...text.matchAll(/^\s*from\s+([A-Za-z_][\w.]*)/gm)].map((match) => ({ specifier: match[1], index: match.index }));
+    const from = /^\s*from\s+([A-Za-z_][\w.]*)/gm;
+    const modules = [...text.matchAll(from)].map((match) => ({ specifier: match[1], index: match.index }));
+    for (const statement of pythonImportsBehind(text))
+      for (const match of statement.text.matchAll(from)) modules.push({ specifier: match[1], index: statement.index });
     for (const { specifier, index } of [...modules, ...pythonImportedModules(text)].sort((left, right) => left.index - right.index))
       add(specifier, "module", context.lineAt(text, index));
   }
@@ -1177,14 +1180,16 @@ function sourceDependencies(text, language, base, context) {
   return dependencies.sort((left, right) => compareText(left.kind, right.kind) || compareText(left.specifier, right.specifier));
 }
 
-// The rest of a Python statement from start: to the end of its line, a line
-// continued with a backslash joined to the next, comments dropped.
+// The rest of a Python import statement from start: to the end of its line, a
+// line continued with a backslash joined to the next, comments dropped. A line
+// that starts with "from" or "import" continues none, so many such lines are
+// each read once.
 function pythonStatementRest(text, start) {
   let end = start;
   for (;;) {
     const lineEnd = text.indexOf("\n", end) < 0 ? text.length : text.indexOf("\n", end);
     const line = text.slice(end, lineEnd).replace(/#.*/, "");
-    if (!/\\\s*$/.test(line) || lineEnd === text.length) {
+    if (!/\\\s*$/.test(line) || lineEnd === text.length || startsPythonImport(text, lineEnd + 1)) {
       end = lineEnd;
       break;
     }
@@ -1196,24 +1201,44 @@ function pythonStatementRest(text, start) {
     .replace(/#[^\n]*/g, " ");
 }
 
-// The index of the ")" that closes an import list opened before start, outside
-// comments ("a,  # first (old)"); the text's end when there is none.
+// Whether the line at index starts with "from" or "import".
+function startsPythonImport(text, index) {
+  const start = /[ \t]*(?:from|import)\b/y;
+  start.lastIndex = index;
+  return start.test(text);
+}
+
+// An import list in brackets, over lines: a ")" in a comment ("a,  # first
+// (old)") does not close it, and it holds no line that starts a statement.
+export const PYTHON_IMPORT_LIST = String.raw`\((?:[^)#\n]|#[^\n]*|\n(?![ \t]*(?:from|import)\b))*\)`;
+
+// The index behind the import list that opens at start; start when none closes.
 function pythonListEnd(text, start) {
-  for (let index = start; index < text.length; index += 1) {
-    if (text[index] === ")") return index;
-    if (text[index] === "#") {
-      index = text.indexOf("\n", index);
-      if (index < 0) break;
-    }
+  const list = new RegExp(PYTHON_IMPORT_LIST, "y");
+  list.lastIndex = start;
+  return list.test(text) ? list.lastIndex : start;
+}
+
+// The import statements behind a ";" on the line of another one ("import a;
+// import b", "from m import a; from n import b"): { text, index }, index that of
+// the line's first statement. A ";" in a string parts nothing, and behind a
+// string that does not close on the line nothing is read.
+function pythonImportsBehind(text) {
+  const behind = [];
+  for (const match of text.matchAll(/^[ \t]*(?:from\s+[.A-Za-z_][\w.]*\s+)?import\b[ \t]*/gm)) {
+    const start = match.index + match[0].length;
+    const rest = pythonStatementRest(text, pythonListEnd(text, start));
+    const code = rest.replace(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'/g, " ").split(/["']/)[0];
+    for (const part of code.split(";").slice(1)) if (/^\s*(?:from|import)\s/.test(part)) behind.push({ text: part.trim(), index: match.index });
   }
-  return text.length;
+  return behind;
 }
 
 // The modules of every "import a, b.c as d" statement, in order:
 // { specifier, alias, index }. After the first, a part counts only when it is
 // a name and nothing else, so a sentence that starts with "import" adds none.
-function pythonImportedModules(text) {
-  const modules = [];
+function pythonImportedModules(text, behind = pythonImportsBehind(text)) {
+  const modules = behind.flatMap((statement) => pythonImportedModules(statement.text, []).map((module) => ({ ...module, index: statement.index })));
   for (const match of text.matchAll(/^\s*import\s+([A-Za-z_][\w.]*)(?:\s+as\s+([A-Za-z_][\w]*))?/gm)) {
     const index = match.index;
     modules.push({ specifier: match[1], alias: match[2], index });
@@ -1270,14 +1295,17 @@ function extractImportBindings(text, language) {
   } else if (language === "python") {
     // "from m import a, b as c", also a parenthesised list over lines and a
     // line continued with a backslash. Comments are dropped.
-    for (const match of text.matchAll(/^\s*from\s+([.A-Za-z_][\w.]*)\s+import[ \t]+/gm)) {
-      const start = match.index + match[0].length;
-      const clause = text[start] === "(" ? text.slice(start + 1, pythonListEnd(text, start + 1)).replace(/#[^\n]*/g, " ") : pythonStatementRest(text, start);
-      for (const item of clause.split(",")) {
-        const parts = item.trim().split(/\s+as\s+/);
-        if (parts[0]) add(parts[1] || parts[0], parts[0], match[1]);
+    for (const statement of [text, ...pythonImportsBehind(text).map((item) => item.text)])
+      for (const match of statement.matchAll(/^\s*from\s+([.A-Za-z_][\w.]*)\s+import[ \t]+/gm)) {
+        const start = match.index + match[0].length;
+        const end = pythonListEnd(statement, start);
+        const clause =
+          end > start ? statement.slice(start + 1, end - 1).replace(/#[^\n]*/g, " ") : pythonStatementRest(statement, start).split(";")[0].replace(/^\(/, "");
+        for (const item of clause.split(",")) {
+          const parts = item.trim().split(/\s+as\s+/);
+          if (parts[0]) add(parts[1] || parts[0], parts[0], match[1]);
+        }
       }
-    }
     for (const { specifier, alias } of pythonImportedModules(text)) add(alias || specifier.split(".")[0], "*", specifier, true);
   }
   return bindings.sort(

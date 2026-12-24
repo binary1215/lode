@@ -502,6 +502,9 @@ test("a name in an import list over lines is not a use of it", (t) => {
   // The line after the statement is still read.
   assert.equal(uses("from m import (", "    a,", "    b,", ")", "table = [a]").length, 1);
   assert.equal(uses("from m import a", "table = [a]").length, 1);
+  // And what stands behind a ";" on its line, unless that is an import too.
+  assert.equal(uses("from m import a; table = [a]").length, 1);
+  assert.deepEqual(uses("from m import a; from m import b"), []);
 });
 
 // ---------- what a Python file imports ----------
@@ -518,6 +521,16 @@ test("every module of one import statement is read", (t) => {
   assert.deepEqual(calls("import os, \\\n    m"), ["m.py#a"]);
   assert.deepEqual(calls("import os, m; x = 1"), ["m.py#a"]);
   assert.deepEqual(imported("import os, shutil as s, a.b\nimport json\n"), ["a.b", "json", "os", "shutil"]);
+  // More statements on the line.
+  assert.deepEqual(calls("from m import a; x = 1", "a()"), ["m.py#a"]);
+  assert.deepEqual(calls("from m import a, b as c; x = 1", "c()"), ["m.py#b"]);
+  assert.deepEqual(calls("import os; import m"), ["m.py#a"]);
+  assert.deepEqual(calls("import os; from m import a", "a()"), ["m.py#a"]);
+  assert.deepEqual(calls("from os import (path); from m import a  # both", "a()"), ["m.py#a"]);
+  assert.deepEqual(imported("import a; import b.c as d; from e import f\nx = 1\n"), ["a", "b.c", "e"]);
+  assert.deepEqual(imported('import a; x = "; import b"; import c\n'), ["a", "c"]);
+  assert.deepEqual(imported("import a; x = 'it\\'s; import b'; import c\n"), ["a", "c"]);
+  assert.deepEqual(imported("import a; x = '''; import b\n; import c'''\n"), ["a"]);
   // A sentence that starts with the word gives nothing past its first word.
   assert.deepEqual(imported('"""\nimport tables, charts and maps\n"""\n'), ["tables"]);
 });
@@ -527,6 +540,8 @@ test("a bracket in a comment does not end an import list", (t) => {
   assert.deepEqual(calls("from m import (", "    a,  # first (old)", "    b,", ")"), ["m.py#b"]);
   assert.deepEqual(calls("from m import (", "    a,  # first", "    b,", ")"), ["m.py#b"]);
   assert.deepEqual(calls("from m import (  # the names :)", "    a, b)"), ["m.py#b"]);
+  // A list that does not close, as in a text about one, ends no later one.
+  assert.deepEqual(calls('"""', "from os import (path", '"""', "from m import (", "    a,  # first (old)", "    b,", ")"), ["m.py#b"]);
 });
 
 // ---------- functions held by a class field or a key ----------
@@ -692,6 +707,19 @@ function assertLinear(name, line, count, run) {
   const [small, large] = [spent(count), spent(count * 4)];
   assert.ok(large < 8 * small + 100, `${name}: ${count} lines ${small.toFixed(0)} ms, ${count * 4} lines ${large.toFixed(0)} ms`);
 }
+
+test("reading Python imports takes time by the size of the file", () => {
+  for (const [name, line] of [
+    ["lists that do not close", () => "from m import (a"],
+    ["lists that do not close, with comments", () => "from m import (a, # ("],
+    ["lines that go on", () => "import a, \\"],
+    ["several on a line", () => "from m import a; import b; from n import (c)"],
+  ])
+    assertLinear(name, line, 2000, (text) => {
+      extractSourceDependencies(text, "python");
+      extractSemanticSourceFacts(text, "python");
+    });
+});
 
 test("reading types beside strings, templates and comments takes time by the size of the file", () => {
   for (const [name, line] of [
