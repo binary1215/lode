@@ -2,7 +2,7 @@
 
 # 검토 게이트가 적용된 Feature 매핑
 
-이 권위 경계를 변경하기 전에 [`architecture.md`](architecture.md)와
+이 계약을 바꾸려면 먼저 [`architecture.md`](architecture.md)와
 [`authority-plane-contract.md`](authority-plane-contract.md)를 읽으세요.
 
 ## 검토 전 증거 정리
@@ -23,7 +23,7 @@ Feature 매핑 프로토콜 `0.2.0`은 Core 코드 분석이 관련성이나 승
 정규 방향은 다음과 같습니다.
 
 ```text
-File or Symbol -[:IMPLEMENTS]-> Feature or Capability
+Non-test File or Symbol -[:IMPLEMENTS]-> Feature or Capability
 Feature or Capability -[:VERIFIED_BY]-> Test
 ```
 
@@ -71,8 +71,9 @@ freshness 신호가 candidate set과 그대로 일치할 때에만 복구합니�
 자체가 유효한 제안을 stale로 만들지 않습니다. 실제 source·Canon·endpoint drift에는
 여전히 새로운 증거가 필요하며, 과거 승인이나 제출된 제안을 고쳐 맞추지 않습니다.
 
-의미 제안 없이 명시적으로 설정을 시작하면 같은 작업 안에서 없는 World를 구축하거나
-검증된 stale World를 새로 고칠 수 있습니다. 기존 evidence/Unknown 묶음만 만들며,
+명령줄에서 `--input` 없이 `feature-mapping-start`를 실행하면 명시적 설정이 되어, 같은 작업
+안에서 없는 World를 구축하거나 검증된 stale World를 새로 고칠 수 있습니다. MCP `propose`
+action에는 항상 제안이 필요합니다. 이 설정은 기존 evidence/Unknown 묶음만 만들며,
 매핑을 추론하거나 사용자 결정을 생성하지 않습니다. 읽기 전용 status는 이 설정을
 실행하지 않습니다.
 
@@ -116,7 +117,7 @@ lode-agent feature-mapping-review-read <project> --review <feature-mapping-revie
 }
 ```
 
-`accept-all`은 `acceptedCandidateIds`를 무시하고, `reject`는 아무것도 수락하지 않습니다. CLI 검토와 타입이 지정된 MCP `lode_feature_mapping` (`review`)는 동일한 Core 변경을 호출하며, MCP는 추가로 `confirm_user_review: true`를 요구합니다. MCP는 `lode_feature_mapping` (`propose`)와 읽기 전용 `lode_feature_mapping` (`status`)도 노출합니다. `include_unreviewed_candidates`를 명시적으로 활성화하지 않는 한 일반 temporal traversal은 검토되지 않은 candidate 표면을 제외합니다.
+`accept-all`은 `acceptedCandidateIds`를 무시하고, `reject`는 아무것도 수락하지 않습니다. CLI 검토와 타입이 지정된 MCP `lode_feature_mapping` (`review`)는 동일한 Core 변경을 호출하며, MCP는 추가로 `confirm_user_review: true`를 요구합니다. MCP는 `lode_feature_mapping` (`propose`)와 읽기 전용 `lode_feature_mapping` (`status`)도 노출합니다. `include_unreviewed_candidates`를 명시적으로 활성화하지 않는 한 temporal traversal은 검토되지 않은 candidate 표면을 제외합니다.
 
 ## 저장 및 프로젝션
 
@@ -130,10 +131,10 @@ lode-agent feature-mapping-review-read <project> --review <feature-mapping-revie
 
 Candidate set과 ReviewDecision은 불변이며 digest로 검증되는 artifact입니다. `current.json`은 digest로 검증되는 workflow pointer일 뿐입니다. temporal graph와 World Model은 계속 재구축 가능한 프로젝션이며, Git과 GraphDB는 선택 사항이고 매핑 권위에 관여하지 않습니다.
 
-이전에 검토된 엔드포인트가 사라지면 과거 receipt는 stale freshness 상태로 남고, 현재 정규 edge는 생략됩니다. 새 현재 매핑을 확립하려면 이후의 의미 제안과 명시적 검토가 필요합니다.
+이전에 검토된 엔드포인트가 사라지거나 다시 나타나면, 또는 그 증거가 바뀌거나 쓸 수 없게 되면 과거 receipt는 남고 현재 정규 edge는 생략됩니다. 새 현재 매핑을 확립하려면 이후의 의미 제안과 명시적 검토가 필요합니다.
 
 ## 의미 제안 경계
 
 Core는 이름, 경로, token overlap 또는 저장소 특화 어휘에서 제품 의미를 추론하지 않습니다. provider Lode가 의미를 읽고 범위가 제한된 관계만 제안하며, Core는 현재 증거 검증, 결정론적 정규화, 불변 저장, drift 검사, 검토 게이트를 소유합니다. 잘못되거나 stale인 제안은 fail closed됩니다. 어휘 fallback은 없습니다.
 
-provider-neutral live proposal orchestration, change-impact candidate, 대량 사용자 편집/revision batch, 자동 mapping refresh, 일반적인 relationship-promotion 정책은 향후 과제로 남아 있습니다.
+Lode는 제안을 스스로 시작하거나, 묶음을 한꺼번에 편집·수정하거나, mapping을 자동으로 새로 고치거나, 다른 종류의 관계를 이 방식으로 승격하지 않습니다. 변경이 Feature에 미치는 영향에는 자체 candidate와 review가 있습니다. [ChangeSet](change-sets.md)을 참조하세요.

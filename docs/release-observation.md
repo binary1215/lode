@@ -1,8 +1,6 @@
 # Release observation
 
-Status: implemented provider-neutral observation vertical under protocol `0.1.0`.
-
-Lode records product Git ref state and host-supplied deployment results without treating either source as permission to deploy, a product decision, or recovery direction.
+Under protocol `0.1.0`, Lode records host-supplied deployment results, together with the state of the product's Git refs at that moment, without treating either source as permission to deploy, a product decision, or recovery direction.
 
 ## Flow and authority
 
@@ -20,7 +18,9 @@ approved + succeeded + exact reachable commit + matching current product ref
 
 `ReleaseObservation` records that a release was observed. It does not authorize the deployment, approve the result, judge product success, mutate Product Canon, create a `ReviewDecision`, or write P2 recovery state. `approved` and `approvalEvidenceDigest` preserve what the host observer reported; they do not manufacture user authority inside Core.
 
-Git-only movement creates `BranchStateObservation` records. A failed, cancelled, unapproved, unreachable, or ref-unmatched deployment never creates `ReleaseObservation`. An unmatched but reachable commit remains a verified `DeploymentResultObservation` with status `awaiting_matching_product_ref`.
+A `BranchStateObservation` is recorded only while a deployment result is being recorded, one for each current branch, remote or tag ref that points at the deployed commit. Moving a Git ref by itself records nothing.
+
+A failed, cancelled, unapproved, unreachable, or ref-unmatched deployment never creates `ReleaseObservation`. The call answers `release_observed` when it recorded a release, `awaiting_matching_product_ref` when an approved, succeeded deployment of a reachable commit was recorded but no current product ref points at that commit, and `not_release_eligible` for a failed, cancelled or unapproved deployment. The `DeploymentResultObservation` itself keeps the reported status (`succeeded`, `failed` or `cancelled`).
 
 ## Adapter boundary
 
@@ -45,7 +45,7 @@ The exact input shape is:
 
 `sourceEventKeyDigest` makes replay deterministic without persisting a provider event ID. An identical replay converges on the same content identity. Different content under the same key fails with `DIVERGENT_DEPLOYMENT_RESULT_REPLAY`.
 
-`changeSetId` and `vcsEvidenceId` are optional but must be supplied together. When present, Core verifies that the exact `VcsEvidence` belongs to the exact `ChangeSet` and contains the deployed commit before projecting `DEPLOYS`.
+All ten fields must be present. `changeSetId` and `vcsEvidenceId` are either both `null` or both set. `approvalEvidenceDigest` is a digest when `approved` is `true` and `null` when it is `false`. When a ChangeSet is named, Core verifies that the exact `VcsEvidence` belongs to the exact `ChangeSet` and contains the deployed commit before projecting `DEPLOYS`.
 
 ## Graph projection
 

@@ -6,7 +6,7 @@
 Core 플러그인, MCP 서버, marketplace payload, native overlay 또는 일반 resume 경로에
 포함되지 않습니다.
 
-## 첫 지원 범위
+## 옮길 수 있는 것
 
 고정된 helper는 완료된 onboarding candidate protocol `0.1.0`, `0.2.0`, `0.3.0`을
 인식합니다. 현재 읽을 수 있는 Project와 Session, `ready`인 상태 protocol `0.2.0`,

@@ -2,9 +2,7 @@
 
 # Release observation
 
-상태: 프로토콜 `0.1.0`에 따른 provider-neutral 관측 vertical이 구현되어 있습니다.
-
-Lode는 제품 Git ref 상태와 호스트가 제공한 배포 결과를 기록하지만, 어느 쪽도 배포 권한, 제품 결정 또는 복구 방향으로 취급하지 않습니다.
+Lode는 프로토콜 `0.1.0`에 따라 호스트가 제공한 배포 결과를 그 시점의 제품 Git ref 상태와 함께 기록하지만, 어느 쪽도 배포 권한, 제품 결정 또는 복구 방향으로 취급하지 않습니다.
 
 ## 흐름과 권한
 
@@ -22,7 +20,9 @@ approved + succeeded + exact reachable commit + matching current product ref
 
 `ReleaseObservation`은 릴리스가 관측됐다는 사실을 기록합니다. 배포를 허가하거나, 결과를 승인하거나, 제품 성공을 판정하거나, Product Canon을 변경하거나, `ReviewDecision`을 만들거나, P2 복구 상태를 쓰지 않습니다. `approved`와 `approvalEvidenceDigest`는 호스트 관측기가 보고한 내용을 보존할 뿐이며 Core 내부에서 사용자 권한을 만들어 내지 않습니다.
 
-Git ref 이동만 발생하면 `BranchStateObservation`만 생성됩니다. 실패, 취소, 미승인, 도달 불가 또는 현재 ref와 불일치하는 배포는 `ReleaseObservation`을 만들지 않습니다. 도달 가능하지만 ref와 일치하지 않는 commit은 상태가 `awaiting_matching_product_ref`인 검증된 `DeploymentResultObservation`으로 남습니다.
+`BranchStateObservation`은 배포 결과를 기록할 때만, 배포된 commit을 가리키는 현재 branch·remote·tag ref마다 하나씩 기록됩니다. Git ref 이동만으로는 아무것도 기록되지 않습니다.
+
+실패, 취소, 미승인, 도달 불가 또는 현재 ref와 불일치하는 배포는 `ReleaseObservation`을 만들지 않습니다. 호출은 릴리스를 기록했으면 `release_observed`로, 승인되고 성공한 배포의 도달 가능한 commit을 기록했지만 그 commit을 가리키는 현재 제품 ref가 없으면 `awaiting_matching_product_ref`로, 실패·취소·미승인 배포이면 `not_release_eligible`로 답합니다. `DeploymentResultObservation` 자체에는 보고된 상태(`succeeded`, `failed`, `cancelled`)가 남습니다.
 
 ## Adapter 경계
 
@@ -47,7 +47,7 @@ Git ref 이동만 발생하면 `BranchStateObservation`만 생성됩니다. 실�
 
 `sourceEventKeyDigest`는 provider event ID를 저장하지 않으면서 replay를 결정적으로 만듭니다. 동일한 replay는 같은 content identity로 수렴합니다. 같은 key에 서로 다른 content가 들어오면 `DIVERGENT_DEPLOYMENT_RESULT_REPLAY`로 실패합니다.
 
-`changeSetId`와 `vcsEvidenceId`는 선택 사항이지만 함께 제공해야 합니다. 제공되면 Core는 P4에 `DEPLOYS`를 투영하기 전에 정확한 `VcsEvidence`가 정확한 `ChangeSet`에 속하고 배포된 commit을 포함하는지 검증합니다.
+열 개 필드가 모두 있어야 합니다. `changeSetId`와 `vcsEvidenceId`는 둘 다 `null`이거나 둘 다 값이 있어야 합니다. `approvalEvidenceDigest`는 `approved`가 `true`이면 digest, `false`이면 `null`입니다. ChangeSet을 지정하면 Core는 P4에 `DEPLOYS`를 투영하기 전에 정확한 `VcsEvidence`가 정확한 `ChangeSet`에 속하고 배포된 commit을 포함하는지 검증합니다.
 
 ## Graph projection
 

@@ -9,19 +9,17 @@ CLI는 --canon-kind와 --canon-key를 함께 쓰고, MCP는 entity_kind와 entit
 남습니다. 무관한 Finding의 소스 근거는 다시 읽지 않으며 저장 아티팩트 무결성은
 계속 검증합니다. 페이지 탐색은 유지되고 필터 변경 시 읽기 전용 커서가 재동기화됩니다.
 
-Context workflow는 실제 포함된 Lode 선택 Canon 키에 대해서만 not-queried
-포인터를 표시합니다. 큐 읽기·저장·억제·의미 선택은 수행하지 않으며 Capsule의
-coverage나 승인도 바꾸지 않습니다. Lode는 이의가 현재 판단에 영향을 줄 때만
-조회하고 충분한 현재 근거를 재사용하며 필요하면 반환된 정확 Finding을 읽습니다.
-전에 확인한 이의도 다른 작업에서는 중요할 수 있습니다. 선택적 Graph나 Observation이
-없어도 일반 소스 작업은 가능합니다. 이는 명시적 대화 연결이지 자동 Host 알림이나
-전역 Attention 스캔이 아닙니다.
+Context 준비는 이의를 찾아보거나 가리키지 않습니다. 이의가 현재 판단에 영향을 줄 수
+있으면 Lode가 Canon anchor로 큐를 직접 조회하고, 충분한 현재 근거를 재사용하며,
+필요하면 반환된 정확 Finding을 읽습니다. 전에 확인한 이의도 다른 작업에서는 중요할 수
+있습니다. 선택적 Graph나 Observation이 없어도 일반 소스 작업은 가능합니다. 자동 Host
+알림이나 전역 Attention 스캔은 없습니다.
 
 [English source](../conformance-reconciliation.md)
 
-이 계약을 변경하기 전에 [아키텍처](architecture.md), [권위 평면](authority-plane-contract.md), [ChangeSet](change-sets.md), [Observation 어댑터](observation-adapters.md)를 읽습니다.
+이 계약을 바꾸려면 먼저 [아키텍처](architecture.md), [권위 평면](authority-plane-contract.md), [ChangeSet](change-sets.md), [Observation 어댑터](observation-adapters.md)를 읽으세요.
 
-상태: 공급자 중립 P3 후보 증거, P4 큐와 감사 뷰, 선택적 P5 Host trigger 구성이 구현되었습니다.
+Finding은 공급자 중립 P3 증거이고, 큐와 그 감사 보기는 P4이며, Host trigger는 선택적 P5 부분입니다.
 
 ## 사용자 확인 없는 Lode 증거 정리
 
@@ -77,17 +75,17 @@ Core가 disclosure를 계산합니다. 공급자와 사용자는 connector가 �
 
 지원하는 exact-Finding disposition은 `acknowledge`, `defer`, `dismiss`, `request-code-fix`, `request-canon-revision`, `accept-resolution`입니다. 이들은 create-only linked chain을 형성합니다. 정확히 같은 최신 disposition의 반복은 수렴하고, branch 또는 tampering은 fail-closed합니다.
 
-Source 또는 Canon drift는 열린 row를 `needs-recheck`로 바꾸며 resolution을 증명하지 않습니다. 공급자 Lode는 `appears-resolved`, `still-present`, `uncertain` 중 하나인 정확하고 fresh한 `ConformanceResolutionCandidate`를 제출할 수 있습니다. 현재 `appears-resolved` 후보 하나에 대한 명시적 사용자 확인 `accept-resolution`만 그 정확한 Finding을 닫습니다. 이 closure는 queue 상태이지 Product Canon이나 일반 suppression rule이 아닙니다.
+Source 또는 Canon drift는 열린 row를 `needs-recheck`로 바꿉니다. World baseline과 함께 기록된 Finding은 현재 World Model이 바뀌어도 그렇게 됩니다. 어느 쪽도 resolution을 증명하지 않습니다. 공급자 Lode는 `appears-resolved`, `still-present`, `uncertain` 중 하나인 정확하고 fresh한 `ConformanceResolutionCandidate`를 제출할 수 있습니다. 명시적 사용자 disposition만 그 정확한 Finding을 닫습니다. 현재 `appears-resolved` 후보 하나에 대한 `accept-resolution`은 해결된 것으로, `dismiss`는 기각된 것으로 닫습니다. 이 closure는 queue 상태이지 Product Canon이나 일반 suppression rule이 아닙니다.
 
-새 `accept-resolution`을 기록하기 직전에 Core는 그 resolution candidate 자신의 exact evidence anchor를 현재 source, ChangeSet, Observation 또는 Graph 상태와 다시 대조합니다. 원래 Finding anchor를 재사용하지 않으며 Graph를 요구하지도 않습니다. anchor가 drift하면 새 closure 시도만 `CONFORMANCE_RESOLUTION_STALE`을 반환하고 일반 작업과 기존 queue는 계속 사용할 수 있습니다. 이미 기록된 disposition의 exact replay는 이후 evidence를 재해석하지 않고 immutable receipt를 반환하므로 at-most-once 사용자 결정을 보존합니다.
+새 `accept-resolution`을 기록하기 직전에 Core는 그 resolution candidate 자신의 exact evidence anchor를 현재 source, ChangeSet, Observation 또는 Graph 상태와 다시 대조합니다. 원래 Finding anchor를 재사용하지 않으며 Graph를 요구하지도 않습니다. 그 anchor나 resolution에 기록된 baseline(Product Model과, 있으면 World)이 더는 현재가 아니면 새 closure 시도만 `CONFORMANCE_RESOLUTION_STALE`을 반환하고 일반 작업과 기존 queue는 계속 사용할 수 있습니다. 이미 기록된 disposition의 exact replay는 이후 evidence를 재해석하지 않고 immutable receipt를 반환하므로 at-most-once 사용자 결정을 보존합니다.
 
 전체 파일 source anchor에서는 `startLine`, `endLine`, `excerptDigest`, `revisionId`, `symbolId`를 생략할 수 있습니다. 공유 Core boundary는 검증 전에 생략된 optional field를 `null`로 정규화하므로 CLI와 typed MCP가 동일 identity를 만들며 사용자가 placeholder field를 작성할 필요가 없습니다.
 
-P4 감사 graph는 `CHECKS_AGAINST`, `EVIDENCED_BY`, `DISPOSITIONED_BY`, `REASSESSED_BY`만 사용합니다. `VIOLATES`, `CONFORMS_TO`, `SATISFIES`, `RESOLVED`를 자동으로 내보내지 않으며 candidate node는 기본 product traversal에서 숨겨집니다.
+P4 감사 graph는 `CHECKS_AGAINST`, `EVIDENCED_BY`, `DISPOSITIONED_BY`, `REASSESSED_BY`만 사용합니다. `VIOLATES`, `CONFORMS_TO`, `SATISFIES`, `RESOLVED`를 자동으로 내보내지 않으며 candidate는 temporal graph에 들어가지 않습니다. 프로젝트 graph(`lode_project_graph`)는 `include_candidates`가 false가 아니면 candidate라고 표시해 보여 줍니다.
 
 ## 선택적 Host trigger
 
-`ConformanceTriggerRegistry`는 검증된 `change-set`, `observation`, `release-observation`, `refresh-receipt` identity 위의 process-local 공급자 중립 구성입니다. project code를 로드하지 않고 source alias, project path, credential, provider identity, process identity, cursor를 Project에 지속하지 않습니다.
+`ConformanceTriggerRegistry`는 검증된 `change-set`, `observation`, `release-observation`, `refresh-receipt` identity 위의 process-local 공급자 중립 구성입니다. project code를 로드하지 않고 source alias, project path, credential, provider identity, process identity, cursor를 Project에 지속하지 않습니다. Lode는 registry를 배포하지만 이를 제공하는 Host는 배포하지 않습니다. registry가 없으면 `lode_conformance` (`trigger_status`, `trigger_prepare`)는 `optional-host-adapter-unavailable`을 반환합니다. 이 절의 나머지는 registry를 연결한 Host에 적용됩니다.
 
 기본 mode는 `opportunistic`입니다. Host는 background provider execution 없이 자연스러운 대화 경계에서 queued evidence를 준비합니다. `monitor`와 자동 provider assessment에는 명시적 사용자 opt-in이 필요합니다. Host trigger delivery 자체는 Finding을 만들지 않습니다. 공급자 Lode가 여전히 의미 평가를 수행하고 Core가 여전히 proposal을 검증합니다.
 
@@ -99,11 +97,11 @@ P4 감사 graph는 `CHECKS_AGAINST`, `EVIDENCED_BY`, `DISPOSITIONED_BY`, `REASSE
 
 ```text
 lode-agent conformance-prepare <project>
-lode-agent conformance-propose <project> --input <provider-head-proposal.json>
+lode-agent conformance-propose <project> --input <proposal.json>
 lode-agent conformance-queue <project>
 lode-agent conformance-read <project> --finding <conformance-finding-id>
 lode-agent conformance-disposition <project> --input <user-confirmed-disposition.json>
-lode-agent conformance-resolution-propose <project> --input <provider-head-resolution.json>
+lode-agent conformance-resolution-propose <project> --input <resolution.json>
 ```
 
 페이지에는 최대 64개 entity 또는 Finding이 포함됩니다. 이는 output bound이며 eligibility, registration, persistence gate가 아닙니다. opaque cursor로 65번째 이후 항목도 노출합니다.

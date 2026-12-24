@@ -1,7 +1,5 @@
 # Document change review and application
 
-Status: active alpha contract
-
 Protocol version: `0.1.0`
 
 Application receipts are P3 evidence under the
@@ -13,7 +11,7 @@ child inclusion and rejects causal self-reference.
 
 ## Purpose
 
-Generated Markdown is a deterministic human-facing projection of a verified `GraphSnapshot`. An edited page is therefore evidence of a proposed product change, not a new source of authority. This contract supplies the missing explicit transition:
+Generated Markdown is a deterministic human-facing projection of a verified `GraphSnapshot`. An edited page is therefore evidence of a proposed product change, not a new source of authority. This contract defines the explicit transition:
 
 ```text
 edited generated Markdown
@@ -70,6 +68,8 @@ The CLI accepts a strict JSON object:
 }
 ```
 
+The example is a version 1 model. A Project whose Canon has Policies uses `"schemaVersion": 2` and repeats its `policies` array: what the target model leaves out is no longer in the Canon.
+
 Supported dispositions are `accept-all`, `accept-selection`, and `reject`.
 
 - `accept-all` rejects an explicit `acceptedCandidateIds` list and accepts the complete candidate set;
@@ -98,7 +98,7 @@ An accepted application writes only the reviewed Product Model, derives revision
 
 The receipt deliberately names the pre-audit application outcome. It cannot name the same GraphSnapshot that contains it because that would create a content-hash cycle. The later audit graph is derived evidence only; the immutable ReviewDecision and application receipt remain the authoritative transition records.
 
-Failure does not roll back an already applied approved Canon or blanket-restore documents. The same durable decision resumes missing projections, including rejection after partial publication; no second approval is required. Status separates Canon application from projection readiness. A narrow P3 Evidence basis binds the review hash to the before-World identity, without copying approval or document bodies. Older interrupted work without that basis can reconstruct from the verified reviewed graph rather than demand reapproval. The existing candidate and immutable target projection supply preimage/target bytes. Later Canon, document pointers, and third-party edits are preserved; an old receipt is historical success, not a claim that current projections are ready. Canon replacement acquires its fixed temporary path exclusively and removes only that call's owned temporary after a partial write failure; a pre-existing `EEXIST` temporary is preserved.
+Failure does not roll back an already applied approved Canon or blanket-restore documents. The same durable decision resumes missing projections, including rejection after partial publication; no second approval is required. Status separates Canon application from projection readiness. A narrow P3 Evidence basis binds the review hash to the before-World identity, without copying approval or document bodies. Older interrupted work without that basis can reconstruct from the verified reviewed graph rather than demand reapproval. The existing candidate and immutable target projection supply preimage/target bytes. Later Canon, document pointers, and third-party edits are preserved; an old receipt is historical success, not a claim that current projections are ready. Canon replacement writes a temporary file with a unique name beside the Canon file and renames it over the Canon. After a failure it removes only the temporary file that this call created and that is unchanged; temporary files of other calls stay.
 
 ## Artifacts
 
@@ -135,17 +135,17 @@ lode-agent world-docs-application-read <project> --application <document-change-
 ## Read-only MCP
 
 ```text
+lode_document_change (candidates)
 lode_document_change (review_status)
 lode_document_change (review)
 lode_document_change (application)
 ```
 
-MCP cannot record a review, apply one, write Canon, rebuild a graph, or publish documents.
+These four actions only read. No MCP action records or applies a document-change review. Other MCP tools can change Canon after a separate user decision (`lode_onboarding`, `lode_product`) or publish documents (`lode_projection` with `markdown_projection_build`, `lode_work_document`, `lode_project_document`).
 
-## Explicitly deferred
+## What Lode does not do
 
-- semantic extraction of structured Product Model changes from prose;
-- automatic approval or application;
-- bidirectional document synchronization and conflict resolution;
-- Obsidian and Notion publication adapters;
-- remote GraphDB materialization.
+- take structured Product Model changes out of prose;
+- approve or apply a change by itself;
+- synchronize documents in both directions or resolve conflicts;
+- publish this Markdown view of the graph to Obsidian or Notion. Work and Project documents have their own publication; see [work documents](work-document-projection.md).

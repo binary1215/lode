@@ -13,7 +13,7 @@ hypothesis version instead of silently assigning old semantics. Mixed-version
 writers/readers are not supported for operations that consume these new artifacts;
 ordinary independent work is unaffected. Measurement trace follows both relations.
 
-Status: implemented minimal vertical under Product Operating Loop protocol `0.4.0`, with digest-readable `0.1.0`, `0.2.0`, and `0.3.0` compatibility.
+The Product Operating Loop uses protocol `0.4.0`; records of `0.1.0`, `0.2.0`, and `0.3.0` stay readable by digest.
 
 The Product Operating Loop connects product learning to reviewed execution without turning observations, model inference, GraphDB, or a continuity summary into Lode or user authority.
 
@@ -21,7 +21,7 @@ The Product Operating Loop connects product learning to reviewed execution witho
 
 The implementation keeps two semantic directions without creating two competing authorities. The development spine is the top-down normative path from `Product Canon` and its explicit `ReviewDecision` records into reviewed product-to-code relations. The operating flow is the time-ordered evidence path through initiative review, execution, `ChangeSet`, and `OutcomeObservation`. Their intersection is an exact verified identity or relation in the P4 graph, never a copied authority record. Code or runtime observations can create P3 evidence and candidates, but cannot rewrite the development spine.
 
-Provider-neutral `BranchStateObservation`, `DeploymentResultObservation`, and `ReleaseObservation` ingestion now extend the operating flow as bounded P3 evidence. Their existence or timing cannot create product approval, Product Canon, success judgment, or recovery direction. `AnalyticsEvent` ingestion remains a disclosed capability gap rather than an inferred or simulated loop closure. See [Release observation](release-observation.md).
+Provider-neutral `BranchStateObservation`, `DeploymentResultObservation`, and `ReleaseObservation` ingestion extends the operating flow as bounded P3 evidence. Their existence or timing cannot create product approval, Product Canon, success judgment, or recovery direction. Lode does not collect analytics events and does not infer or simulate them. See [Release observation](release-observation.md).
 
 ## Authority split
 
@@ -33,11 +33,11 @@ The loop uses five epistemic classes:
 | hypothesis | `ProductHypothesis` | no decision authority |
 | inferred meaning | `ProductInitiativeCandidate`, `ProductFeatureCandidate` | candidate only |
 | approved decision | `ReviewedProductInitiative` | explicit reviewed initiative; not Product Canon |
-| derived projection | Product Graph and `LodeContinuitySnapshot` | rebuildable reference view only |
+| derived projection | the World's view of these records and `LodeContinuitySnapshot` | rebuildable reference view only |
 
 `ProductSignal → ProductHypothesis → ProductInitiativeCandidate` is a reasoning trail, not an authority chain or a required persistence chain. Everyday observations, hypotheses, and inferred meanings remain plain conversation content with their evidence; they need no formatting API, content identity, or graph rebuild. Persist Signal/Hypothesis artifacts only at cross-Run, rebuttal/audit, product-state, or handoff/context-loss boundaries. A Product Initiative becomes reviewed only through an explicit `ReviewDecision` with `decisionScope: product-initiative`. Product Canon remains `.lode/context/product-model.json` and is not mutated by this flow.
 
-A durable `ProductHypothesis` may now cite exact `ObservationRecord` or `DerivedObservationRecord` identities through `observationIds`, with or without a separately persisted `ProductSignal`. This removes manual restatement of already verified evidence without letting an adapter author meaning: Lode still writes the hypothesis, and the reference grants no review, promotion, success, or recovery authority.
+A durable `ProductHypothesis` may cite exact `ObservationRecord` or `DerivedObservationRecord` identities through `observationIds`, with or without a separately persisted `ProductSignal`. This removes manual restatement of already verified evidence without letting an adapter author meaning: Lode still writes the hypothesis, and the reference grants no review, promotion, success, or recovery authority.
 
 Observation storage remains optional and isolated. Product Operating projection and signal-only flows do not load or validate it unless a durable hypothesis actually cites an exact Observation ID. Once cited, current Observation integrity and receipt lineage fail closed as before.
 
@@ -73,16 +73,16 @@ These are mutation-integrity checks, not additional user gates. The existing exp
 
 An `OutcomeObservation` must reference a ChangeSet whose `ResultPacket` has an accepted execution `ReviewDecision`. It can also reference a reviewed Initiative. It cannot mark a Feature successful, change Feature status, or promote Product Canon.
 
-## Product Graph boundary
+## How the World shows these records
 
-The World Model projects the artifacts as `ProductSignal`, `ProductHypothesis`, `ProductInitiativeCandidate`, `ProductInitiativeReviewDecision`, `ReviewedProductInitiative`, `ProductFeatureCandidate`, and `OutcomeObservation` nodes. `SUPPORTED_BY`, `PROPOSES_FROM`, `PROPOSES_TO`, review/promotion relations, and `OBSERVES` keep the path queryable.
+The World Model projects the artifacts as `ProductSignal`, `ProductHypothesis`, `ProductInitiativeCandidate`, `ProductInitiativeReviewDecision`, `ReviewedProductInitiative`, `ProductFeatureCandidate`, and `OutcomeObservation` nodes. `REFERENCES` (`SUPPORTED_BY` for hypotheses of earlier protocol versions), `PROPOSES_FROM`, `PROPOSES_TO`, review/promotion relations, and `OBSERVES` keep the path queryable. Results call this part of the World `productGraph`; it is not the [product graph](product-graph-usage.md) built from documents you write.
 
-This graph is `derived-evidence-only`. Local JSON is sufficient. GraphDB is an optional materialization and cannot own orchestration, tool routing, context selection, ReviewDecision, or product meaning.
+This view is `derived-evidence-only`. Local JSON is sufficient. GraphDB is an optional materialization and cannot own orchestration, tool routing, context selection, ReviewDecision, or product meaning.
 
 ### Saved records and deferred projections
 
 Once a primary record or review has been verified and saved, failure to update
-the derived World/Product Graph does not hide its exact ID or turn that committed
+the derived World does not hide its exact ID or turn that committed
 record into a failed save. The existing response retains its primary status and
 identity. Only this exceptional result has `productGraph.status: "deferred"`, a
 bounded `reasonCode`, and `ordinaryWorkBlocked: false`; a healthy graph retains
@@ -132,7 +132,7 @@ lode-agent lode-continuity <project> [--fresh]
 
 The former command name `head-continuity` keeps working as an alias of `lode-continuity`.
 
-The record/review/observe commands attempt to rebuild the local World Model and Product Graph after primary storage in the same operation. A deferred projection is reported separately from the saved record. They do not activate a remote GraphDB.
+The record/propose/review/observe commands attempt to rebuild the local World Model, with its view of these records, after primary storage in the same operation. A deferred projection is reported separately from the saved record. They do not activate a remote GraphDB.
 
 ## MCP
 

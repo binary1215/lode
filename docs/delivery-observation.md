@@ -1,6 +1,6 @@
 # Delivery state observation
 
-Status: implemented provider-neutral P3 event contract and non-persisted P4 current/history projection under protocol `0.1.0`.
+Events are provider-neutral P3 evidence under protocol `0.1.0`. Current state and history are a P4 view that is computed on read and not stored.
 
 ## Purpose and boundary
 
@@ -36,7 +36,9 @@ This complements rather than replaces [Release observation](release-observation.
 }
 ```
 
-`outcome` is `applied`, `failed`, `cancelled`, or `rolled-back`. A rollback names the exact earlier applied observation in `rollbackTargetObservationId`. The optional `revisionReference` is all-or-nothing. When present, Core verifies the retained World snapshot, exact `FileRevision`, path, and digest before writing anything. Without it, the revision remains explicitly `declared`; a string supplied by the Host is never relabeled as a verified repository revision.
+`outcome` is `applied`, `failed`, `cancelled`, or `rolled-back`. A rollback names the exact earlier applied or rolled-back observation in `rollbackTargetObservationId`; the field is required for `rolled-back` and refused for any other outcome. The optional `revisionReference` is all-or-nothing. When present, Core verifies the retained World snapshot, exact `FileRevision`, path, and digest before writing anything. Without it, the revision remains explicitly `declared`; a string supplied by the Host is never relabeled as a verified repository revision.
+
+`predecessorObservationId`, `rollbackTargetObservationId`, `observedAt`, `revisionReference`, `adapterKey` and `adapterVersion` may be left out. The adapter defaults to `lode.delivery-host-input`, version `0.1.0` (`head.delivery-host-input` in a Project stored under `.head`), and both are part of the replay key. Without `observedAt`, a replay keeps the stored time and a new event takes the current one.
 
 `delivery.state` is a Core-owned specialization because its verified binding creates an `AT_REVISION` graph claim. Generic `lode_observation` (`ingest`) and generic registered adapters reject this reserved type; Hosts use `lode_delivery` (`observe`), whose dedicated writer repeats the same-project retained-World check at the persistence boundary. This is a proof-integrity boundary, not a user approval gate: custom Observation types remain open, and declared delivery revisions remain accepted through the dedicated call.
 

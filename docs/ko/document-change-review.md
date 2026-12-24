@@ -2,8 +2,6 @@
 
 # 문서 변경 검토와 적용
 
-상태: 활성 알파 계약
-
 프로토콜 버전: `0.1.0`
 
 적용 영수증은
@@ -15,7 +13,7 @@
 
 ## 목적
 
-생성된 Markdown은 검증된 `GraphSnapshot`을 사람이 읽을 수 있도록 결정적으로 프로젝션한 것입니다. 따라서 편집된 페이지는 제안된 제품 변경의 증거이지, 새로운 권한 출처가 아닙니다. 이 계약은 누락되어 있던 명시적 전이를 제공합니다.
+생성된 Markdown은 검증된 `GraphSnapshot`을 사람이 읽을 수 있도록 결정적으로 프로젝션한 것입니다. 따라서 편집된 페이지는 제안된 제품 변경의 증거이지, 새로운 권한 출처가 아닙니다. 이 계약은 명시적 전이를 정합니다.
 
 ```text
 edited generated Markdown
@@ -72,6 +70,8 @@ CLI는 엄격한 JSON 객체를 받습니다.
 }
 ```
 
+예시는 버전 1 모델입니다. Canon에 Policy가 있는 Project는 `"schemaVersion": 2`를 쓰고 `policies` 배열을 다시 적어야 합니다. 대상 모델에서 빠진 것은 Canon에도 남지 않습니다.
+
 지원하는 disposition은 `accept-all`, `accept-selection`, `reject`입니다.
 
 - `accept-all`은 명시적인 `acceptedCandidateIds` 목록을 허용하지 않으며 전체 후보 집합을 수락합니다;
@@ -100,7 +100,7 @@ CLI는 엄격한 JSON 객체를 받습니다.
 
 영수증은 의도적으로 감사 전 적용 결과를 지칭합니다. 영수증을 포함하는 동일한 GraphSnapshot을 지칭할 수는 없습니다. 그렇게 하면 콘텐츠 해시 순환이 생기기 때문입니다. 이후 감사 그래프는 파생된 증거일 뿐이며, 불변 ReviewDecision과 적용 영수증이 권한 있는 전이 기록으로 남습니다.
 
-실패해도 이미 반영된 승인 Canon을 롤백하거나 문서를 일괄 복원하지 않습니다. 부분 게시 뒤의 거부 결정을 포함해 같은 저장된 결정으로 남은 프로젝션을 재개하며 재승인을 요구하지 않습니다. 상태는 Canon 반영과 프로젝션 준비를 구분합니다. 좁은 P3 Evidence basis에는 검토 해시와 적용 전 World 식별자만 연결하고 승인이나 문서 본문을 복제하지 않습니다. 이 basis가 없는 과거 중단 작업도 검증된 검토 당시 그래프에서 재구성할 수 있습니다. 변경 전·목표 바이트는 기존 후보와 불변 목표 프로젝션을 재사용합니다. 후속 Canon·문서 포인터·다른 편집은 보존합니다. 과거 영수증은 과거 성공 증거이지 현재 프로젝션 준비 완료 주장이 아닙니다. Canon 교체는 고정 temporary path를 배타적으로 획득하며 부분 쓰기 실패 시 그 호출 소유 temporary만 제거합니다. 기존 `EEXIST` temporary는 보존합니다.
+실패해도 이미 반영된 승인 Canon을 롤백하거나 문서를 일괄 복원하지 않습니다. 부분 게시 뒤의 거부 결정을 포함해 같은 저장된 결정으로 남은 프로젝션을 재개하며 재승인을 요구하지 않습니다. 상태는 Canon 반영과 프로젝션 준비를 구분합니다. 좁은 P3 Evidence basis에는 검토 해시와 적용 전 World 식별자만 연결하고 승인이나 문서 본문을 복제하지 않습니다. 이 basis가 없는 과거 중단 작업도 검증된 검토 당시 그래프에서 재구성할 수 있습니다. 변경 전·목표 바이트는 기존 후보와 불변 목표 프로젝션을 재사용합니다. 후속 Canon·문서 포인터·다른 편집은 보존합니다. 과거 영수증은 과거 성공 증거이지 현재 프로젝션 준비 완료 주장이 아닙니다. Canon을 교체할 때는 Canon 파일 옆에 고유한 이름의 임시 파일을 쓴 뒤 이름을 바꿔 Canon을 대체합니다. 실패하면 그 호출이 만들었고 바뀌지 않은 임시 파일만 지우며, 다른 호출의 임시 파일은 남깁니다.
 
 ## 아티팩트
 
@@ -137,17 +137,17 @@ lode-agent world-docs-application-read <project> --application <document-change-
 ## 읽기 전용 MCP
 
 ```text
+lode_document_change (candidates)
 lode_document_change (review_status)
 lode_document_change (review)
 lode_document_change (application)
 ```
 
-MCP는 검토를 기록하거나 적용할 수 없으며, Canon을 쓰거나, 그래프를 다시 빌드하거나, 문서를 게시할 수 없습니다.
+이 네 action은 읽기만 합니다. 문서 변경 검토를 기록하거나 적용하는 MCP action은 없습니다. 다른 MCP 도구는 별도의 사용자 결정 뒤에 Canon을 바꾸거나(`lode_onboarding`, `lode_product`) 문서를 게시할 수 있습니다(`lode_projection`의 `markdown_projection_build`, `lode_work_document`, `lode_project_document`).
 
-## 명시적으로 보류된 항목
+## Lode가 하지 않는 일
 
-- 산문에서 구조화된 Product Model 변경을 의미론적으로 추출하는 기능;
-- 자동 승인 또는 적용;
-- 양방향 문서 동기화 및 충돌 해결;
-- Obsidian 및 Notion 게시 어댑터;
-- 원격 GraphDB 구체화.
+- 산문에서 구조화된 Product Model 변경을 뽑아내기
+- 스스로 승인하거나 적용하기
+- 문서를 양방향으로 동기화하거나 충돌을 해결하기
+- 이 그래프 Markdown 뷰를 Obsidian이나 Notion에 게시하기. 작업 문서와 Project 문서에는 자체 게시 방법이 있습니다. [작업 문서](work-document-projection.md)를 참조하세요.

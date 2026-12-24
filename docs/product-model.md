@@ -1,10 +1,9 @@
 # Product Model canon
 
-Read [`architecture.md`](architecture.md) and
-[`authority-plane-contract.md`](authority-plane-contract.md) before changing
-this contract. The Product Model records user-owned product intent; it does not
-infer authority from repository layout, generated graphs, Git history,
-validation fixtures, or model output.
+If you change this contract, read [`architecture.md`](architecture.md) and
+[`authority-plane-contract.md`](authority-plane-contract.md) first. The Product Model
+records user-owned product intent; it does not infer authority from repository layout,
+generated graphs, Git history, validation fixtures, or model output.
 
 ## Authority and lifecycle
 
@@ -109,7 +108,7 @@ After `world-index`, product concepts can be traversed with the same bounded tem
 lode-agent world-temporal <project> --query "Message delivery" --kind Feature,FeatureRevision,Capability --relations REALIZES,HAS_REVISION,CURRENT_REVISION --depth 2 --limit 100 --edge-limit 200
 ```
 
-The Context Compiler may include a task-relevant bounded Product Context only from a current verified World Model. It records GraphSnapshot, query, and result digests, allows only `canon-projected` product relations, and excludes unreviewed candidates.
+The Context Compiler may include a task-relevant bounded Product Context only while the product part of the verified World Model is current. It records GraphSnapshot, query, and result digests, starts only from current `canon-projected` product entities, follows a bounded set of product, reviewed mapping, impact and review relations (classes `canon-projected`, `reviewed`, `derived`, `heuristic`), and excludes unreviewed candidates.
 
 ## Onboarding promotion
 
@@ -123,6 +122,11 @@ The temporal graph also projects the immutable candidate, Evidence, Unknown, Rev
 
 Edited generated Markdown remains a proposal and is never parsed into Product Canon. A scoped document-change ReviewDecision can accept a captured candidate set only when the user supplies a complete Product Model that passes this same schema and identity validation. Application verifies candidate bytes, the reviewed Canon identity, and the current World Model; writes the exact reviewed model; rebuilds a child SourceSnapshot and GraphSnapshot; verifies the resulting Product Model projection; and then reconciles Markdown. Rejection reconciles the view to the current graph without changing Canon. See [`document-change-review.md`](document-change-review.md).
 
-## Explicitly deferred
+## What does not change the Product Model
 
-This slice does not treat inferred code or documentation meaning as canon without review. Feature-to-code, Feature-to-test, and ChangeSet-to-product impact mappings use separate immutable candidates and explicit ReviewDecision contracts, but they do not mutate Product Canon. Provider-neutral ChangeSets record reviewed change lineage rather than redefining product intent. Deterministic Markdown is a derived GraphSnapshot view, edited pages become candidates rather than Product Canon, and their reviews/applications are projected into later audit GraphSnapshots. Dedicated imported-backlog adapters, broader conformance relations, and Obsidian/Notion projections remain deferred.
+- Meaning inferred from code or documentation, without a review.
+- A mapping from a Feature to code or tests, or from a ChangeSet to a Feature or Capability. These have their own candidates and ReviewDecisions; see [feature mapping](feature-mapping.md) and [ChangeSets](change-sets.md).
+- An edit of a generated Markdown page. It becomes a candidate, and its review and application appear in later audit GraphSnapshots.
+- Publishing. Project documents show the Product Model in Obsidian or Notion, and an edit there stays there; see [work documents](work-document-projection.md).
+
+Lode does not import a backlog into the Product Model by itself.

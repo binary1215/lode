@@ -1,8 +1,7 @@
 # Provider-neutral ChangeSet and reviewed impact
 
-Read [`architecture.md`](architecture.md) and
-[`authority-plane-contract.md`](authority-plane-contract.md) before changing
-this contract.
+If you change this contract, read [`architecture.md`](architecture.md) and
+[`authority-plane-contract.md`](authority-plane-contract.md) first.
 
 ## Purpose and authority
 
@@ -19,7 +18,7 @@ It records exact added, modified, and removed `File`, `Symbol`, and `Test` revis
 
 The pre-change and post-change snapshots are fixed before the ChangeSet exists. The ChangeSet is then projected by a subsequent World Model rebuild. This avoids a self-referential graph identity: adding a ChangeSet changes the GraphSnapshot and World Model projection, but not the already-fixed observed SourceSnapshot identity.
 
-ChangeSets contain sorted zero-or-more `parentChangeSetIds`. Multiple parents are valid from protocol `0.1.0`; automatic merge, ancestry discovery, conflict detection, and conflict resolution remain deferred.
+ChangeSets contain sorted zero-or-more `parentChangeSetIds`. Multiple parents are valid from protocol `0.1.0`; Lode does not merge ChangeSets, discover their ancestry, or detect or resolve conflicts between them.
 
 ## Impact candidates and review
 
@@ -31,7 +30,7 @@ An explicit change-impact ReviewDecision may:
 - `accept-selection` with named candidate IDs;
 - `reject`.
 
-Acceptance creates a separate immutable `ReviewedImpact` receipt and a reviewed `ChangeSet -[:IMPACTS]-> Feature|Capability` edge. Rejection creates no canonical impact edge. Candidate nodes remain excluded from normal traversal and every Context Capsule; explicit read-only traversal may opt in.
+Acceptance creates a separate immutable `ReviewedImpact` receipt and a reviewed `ChangeSet -[:IMPACTS]-> Feature|Capability` edge. The edge is shown only while the ChangeSet's after snapshot is the current one and its target is still active; afterwards the receipt remains as historical or stale evidence. Rejection creates no canonical impact edge. Candidate nodes remain excluded from temporal traversal and every Context Capsule; explicit read-only traversal may opt in. The project graph (`lode_project_graph`) shows them by default, marked as candidates.
 
 Acceptance still requires the exact candidate evidence to be current. An explicit `reject` may close the exact stale candidate set because rejection makes no freshness claim; Core first refreshes only the derived World view, then records the rejection. The immutable P1 `ReviewDecision` is written before its rebuildable P4 World/Graph projection and mutable state pointer. If a later write fails, an unchanged retry reuses that exact durable decision and repairs only the missing projection or pointer without asking for another user decision. A conflicting retry fails closed. A legacy orphan P4 projection can be recovered only when the current explicit request, full projection digest, review digest, source identity, and all non-derived drift checks match; Graph never supplies the missing authority.
 
@@ -109,6 +108,13 @@ The read-only MCP tools `lode_vcs` (`change_set_status`) and `lode_vcs` (`eviden
 
 Every artifact and pointer is content-derived and digest-verified. Source drift, unaccepted execution review, mismatched ResultPacket/ReviewDecision, missing pinned snapshots, stale candidate identity, tampering, active/pending Run conflict, and empty revision difference fail closed.
 
-## Deferred boundaries
+## What Lode does not do
 
-Automatic ChangeSet creation from CI or filesystem events, inferred commit-to-ChangeSet matching, general execution-lineage graph projection, merge automation, imported ticket/backlog adapters, projection of document review receipts into later graphs, Obsidian/Notion projection, and GraphDB acceleration remain deferred. Non-blocking provider-Lode Conformance candidates are active as a separate P3/P4/P5 subsystem and never reuse this blocking impact-review state pointer; see [Conformance reconciliation](conformance-reconciliation.md). Explicit DocumentChangeCandidate review/application is active but does not create a ChangeSet or alter ChangeSet authority.
+- create a ChangeSet by itself from CI or filesystem events;
+- guess which commit belongs to which ChangeSet, or merge by itself;
+- import tickets or a backlog;
+- publish ChangeSets as pages of their own in Obsidian or Notion. Work and Project documents have their own publication; see [work documents](work-document-projection.md).
+
+## Related reviews
+
+Conformance Findings never reuse this review's state pointer and block nothing; see [Conformance reconciliation](conformance-reconciliation.md). Reviewing and applying a changed document does not create a ChangeSet or alter ChangeSet authority; see [document change review](document-change-review.md).

@@ -2,15 +2,14 @@
 
 Ordinary work starts with Core. This guide configures the optional Product model; its initialization examples select `--profile product`.
 
-Read [`architecture.md`](architecture.md) and
-[`authority-plane-contract.md`](authority-plane-contract.md) before changing
-this contract. Onboarding bootstraps product authority; it does not grant
-authority to repository structure, model inference, Git, GraphDB, a validation
-fixture, or a provider conversation.
+If you change this contract, read [`architecture.md`](architecture.md) and
+[`authority-plane-contract.md`](authority-plane-contract.md) first. Onboarding
+bootstraps product authority; it does not grant authority to repository structure,
+model inference, Git, GraphDB, a validation fixture, or a provider conversation.
 
 ## State and authority
 
-Initialization now creates:
+Initialization creates:
 
 - an immutable project-scoped `LodeSession` record under `.lode/sessions/records/`;
 - a digest-verified `.lode/onboarding/current.json` state pointer;
@@ -20,11 +19,11 @@ Initialization now creates:
 The Lode Session identity is independent from Claude Code, Codex, OpenCode, and all other provider conversation IDs. Older initialized projects report `migration_required` through read-only inspection. The next mutating onboarding command creates the missing Session record, local storage selection, and state pointer while preserving the existing Session ID and Product Model identity.
 
 State-pointer protocol `0.2.0` names the most recent decision as
-`latestReviewDecisionId`. Current Core no longer interprets state protocol
-`0.1.0`; projects that still use it require the separately pinned legacy
-migrator or a separately reviewed recovery path. A successor candidate separately names the `revise` decision
-that produced it as `producerReviewDecisionId`; the producer and latest review
-are intentionally different after that successor is accepted or rejected.
+`latestReviewDecisionId`. Current Core does not read state protocol `0.1.0`, and the
+standalone migrator does not accept it either: a project that still uses it needs a
+separately reviewed recovery path. A successor candidate separately names the `revise`
+decision that produced it as `producerReviewDecisionId`; the producer and latest
+review are intentionally different after that successor is accepted or rejected.
 
 The state machine is:
 
@@ -40,9 +39,9 @@ initialized
        -> ready
 ```
 
-Fresh Lode semantic proposals and user-owned briefs create `OnboardingCandidateSet` evidence with `instructionAuthority: false` and `promotionAuthority: false`. Core does not infer product meaning from symbol names, repository paths, README headings, or lexical rules. It verifies every proposed source path, digest, line, optional symbol, Product Model reference, and resource bound against the current World Model. Only an explicit `ReviewDecision` with `decisionScope: "product-canon-bootstrap"` may write Product Canon. A candidate is never mutated or relabeled: revision creates a successor candidate with a new identity, and acceptance creates separate canon plus an immutable decision receipt.
+Fresh Lode semantic proposals and user-owned briefs create `OnboardingCandidateSet` evidence with `instructionAuthority: false` and `promotionAuthority: false`. Core does not infer product meaning from symbol names, repository paths, README headings, or lexical rules. It verifies every proposed source path, digest, line, optional symbol, Product Model reference, and resource bound against the current World Model. Within onboarding, only an explicit `ReviewDecision` with `decisionScope: "product-canon-bootstrap"` may write Product Canon. A candidate is never mutated or relabeled: revision creates a successor candidate with a new identity, and acceptance creates separate canon plus an immutable decision receipt.
 
-Candidate protocol `0.4.0` derives candidate-set identity from project, Session, mode, exact SourceSnapshot, Product Model input, bounded semantic proposals, verified Evidence, Unknowns, ancestry, producer ReviewDecision, and producer policy. It deliberately excludes the derived World Model ID so authority review is not coupled to a materialized-view pointer. Candidate sets from the retired lexical-inference protocols are rejected and must be replaced by fresh Lode semantic proposals against the current SourceSnapshot.
+Candidate protocol `0.4.0` derives candidate-set identity from project, Session, mode, storage selection, exact SourceSnapshot, Product Model input, brief evidence, bounded semantic proposals, verified Evidence, Unknowns, ancestry, producer ReviewDecision, and producer policy. It deliberately excludes the derived World Model ID so authority review is not coupled to a materialized-view pointer. Candidate sets from the retired lexical-inference protocols are rejected and must be replaced by fresh Lode semantic proposals against the current SourceSnapshot.
 
 ## Historical onboarding boundary
 
@@ -103,9 +102,12 @@ lode-agent resume C:\path\to\project --runtime claude,codex,opencode --profile p
 ```
 
 The first command creates exactly one project-scoped Lode Session and starts
-onboarding. Repetition verifies the existing project/runtime binding. A pending
-candidate review or ready Product Canon is returned without rewriting the
-onboarding pointer or creating duplicate authority artifacts. After a plugin
+onboarding. Repetition verifies the existing project/runtime binding. A ready
+Product Canon, or a pending candidate review when the input holds no semantic
+proposal, is returned without rewriting the onboarding pointer or creating
+duplicate authority artifacts. A semantic proposal given while a review is
+pending creates a successor candidate set, even when its text is the same, and
+the pointer moves to that set. After a plugin
 upgrade, only drift-free managed OpenCode configuration is converged to the new
 verified release path; user-modified or unowned configuration fails closed.
 
@@ -203,7 +205,7 @@ Local materialization is complete and is the default. ArcadeDB can be selected w
   "storage": {
     "mode": "graphdb",
     "endpoint": "https://graph.example.test",
-    "database": "head",
+    "database": "lode",
     "secretReferenceNames": {
       "username": "LODE_GRAPHDB_USERNAME",
       "password": "LODE_GRAPHDB_PASSWORD"
@@ -352,15 +354,17 @@ listed in the World recorded with the onboarding state; they are not steps.
 Every change after the base is used exactly once and the sequence starts at the
 base, so the Canon on disk must be the result of the latest change, or the base
 itself when the changes return to it. The onboarding pointer is not rewritten;
-`productCanonLineage` lists the steps from the base and
-`productModelRevisions.current` is the revision of the latest one. A reviewed
+`productCanonLineage` lists the steps from the base (`hops`), and
+`productCanonLineage.current.revision` is the revision of the latest one. A reviewed
 revert (A→B→C→B, A→B→A→B) is recognised. Records do not store the order of
 changes, so when several orders fit, `hops` shows one of them (`hopOrder`).
 
 Reported as `ONBOARDING_PRODUCT_CANON_DRIFT`:
 - a Canon edited by hand, including one restored by hand to an earlier reviewed
   result or to the base while the reviewed changes end elsewhere;
-- a change reviewed but not applied;
+- a Canon that holds the result of a document change that was reviewed but has no
+  application receipt (a reviewed, unapplied change that left the Canon alone
+  stays ready);
 - an accepted Product Policy review whose Canon write did not complete (retry
   that review);
 - changes that do not start from the onboarding base.
@@ -400,7 +404,7 @@ receipts, and the resulting receipt links back to the promoted candidate identit
 Opaque historical candidate references expose only bounded IDs and digests and
 connect to a fresh current candidate solely through `HISTORICALLY_FOLLOWS`.
 
-This graph is an audit and traversal projection, not the decision source. All projected node and edge instruction/promotion flags are false, even when the source ReviewDecision records the user's promotion authority. Normal traversal hides CandidateSet, candidate, Evidence, Unknown, and proposed-concept nodes. A user can explicitly inspect them with `world-temporal --include-candidates true` or MCP `include_unreviewed_candidates: true`; the Context Compiler never enables that option. Reviewed decision and ProductModelRevision receipts remain available in normal reviewed traversal.
+This graph is an audit and traversal projection, not the decision source. All projected node and edge instruction/promotion flags are false, even when the source ReviewDecision records the user's promotion authority. Temporal traversal (`world-temporal`, `lode_temporal_graph`) hides CandidateSet, candidate, Evidence, Unknown, and proposed-concept nodes unless `--include-candidates true` or MCP `include_unreviewed_candidates: true` asks for them; the Context Compiler never enables that option. The project graph (`graph-query`, `lode_project_graph`) shows candidates by default, marked with their review state; MCP `include_candidates: false` hides them. Reviewed decision and ProductModelRevision receipts remain available in normal reviewed traversal.
 
 Run the dependency-free verifier with:
 
@@ -408,14 +412,14 @@ Run the dependency-free verifier with:
 npm run verify:onboarding
 ```
 
-It covers existing code, a new-project brief, empty evidence, revision followed by acceptance, selection, or rejection, phase-aware producer/latest review lineage, deterministic restart, candidate/review/promotion graph projection, default candidate exclusion, explicit candidate traversal, graph and artifact tampering, pre-existing canon, stale source, secret rejection, legacy migration, read-only status MCP, and operation without Git, GraphDB, or a Go binary. `npm run verify:conversational-onboarding` separately proves the typed conversation-native `revise -> guide -> accept -> guide` vertical.
+It covers existing code, a new-project brief, empty evidence, revision followed by acceptance, selection, or rejection, phase-aware producer/latest review lineage, deterministic restart, candidate/review/promotion graph projection, default candidate exclusion, explicit candidate traversal, graph and artifact tampering, pre-existing canon, stale source, secret rejection, legacy migration, read-only status MCP, and operation without Git, GraphDB, or a Go binary. `npm run verify:conversational-onboarding` separately proves the typed conversation-native `revise -> guide -> accept -> guide` sequence.
 
-## Explicitly deferred
+## What Lode does not do
 
-- an executed live prepared-query evaluation, compare-and-swap publication, and non-ArcadeDB transports;
-- dedicated imported-backlog connectors beyond an explicit structured brief;
-- general relationship promotion beyond the separate Feature/code/test mapping review scope;
-- automatic semantic promotion, document synchronization, and merge/conflict resolution.
+- use a graph database other than ArcadeDB;
+- import a backlog by itself: a new project's intent comes in as a structured brief;
+- promote relationships in general: only Feature, code and test mappings have a review of their own ([feature mapping](feature-mapping.md));
+- promote product meaning, carry an edit of a generated document into Canon, or resolve a conflict without a review.
 
 ## Optional integrity and candidate recovery
 
@@ -486,7 +490,8 @@ lode-agent resume C:\path\to\project --runtime claude,codex,opencode --profile p
 
 `accept-all` is supported for a fully inspected batch, but it is not the default
 recommendation. Review can instead accept a dependency-complete selection,
-revise or reject the batch, request more evidence, or retain explicit Unknowns.
+or revise or reject the batch. If more evidence is needed, leave the batch
+unreviewed and submit a fresh semantic proposal.
 See [Onboarding](onboarding.md) for the complete contract.
 
 ### Source scope

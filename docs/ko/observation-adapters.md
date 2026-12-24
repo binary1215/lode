@@ -29,14 +29,15 @@ CRLF·비BMP 문자를 포함한 UTF16 좌표로 변환합니다. 파일·원본
 worker 기본 제한은 15초이며 Host가 최대 120초까지 지정할 수 있습니다.
 stdout/stderr 제한과 취소는 유한한 종료를 위한 운영 한도이지 충분성 판단이 아닙니다.
 
-`retain`을 선택한 성공은 공통 P3 `source.structural-context` 관측과 별도로 해시된
-원본 소스·응답 bundle을 저장합니다. 기본값인 일시적 증거도 Context에서 같은 검증을
-받지만 영속 복구를 주장하지 않습니다. 재시작 후 재사용은 현재 소스, 질의,
-Python/AST/tokenizer, worker·normalizer 식별자를 대조합니다. 실패는 확보한 원본
-응답을 보관하고 동일 소스·profile·질의·결과의 반복 기록은 합칩니다.
-`lode_source` (`observation_read`)로 결과에 자동 반환된 성공/실패 key를 조회합니다.
-보관은 작업 내 증거 선택이지 추가 사용자 승인 단계가 아닙니다. 캐시·관측·결과·미리보기는
-Product Canon, ReviewDecision, P2 checkpoint나 방향을 변경하지 않습니다.
+`retain`을 선택한 성공은 공통 P3 관측과 별도로 해시된 원본 bundle을 저장합니다. `source`와
+`outgoing-calls` 관측은 `source.structural-context`를, `declarations`와
+`selected-source`는 `source.python-declaration-context`를 쓰며, bundle에는 원본 소스와
+응답이 들어 있습니다. 기본값인 일시적 증거도 Context에서 같은 검증을 받지만 영속 복구를 주장하지
+않습니다. 재시작 후 재사용은 현재 소스, 질의, Python/AST/tokenizer, worker·normalizer 식별자를
+대조합니다. 실패는 확보한 원본 응답을 보관하고 동일 소스·profile·질의·결과의 반복 기록은 합칩니다.
+`lode_source` (`observation_read`)로 결과에 자동 반환된 성공/실패 key를 조회합니다. 보관은 작업
+내 증거 선택이지 추가 사용자 승인 단계가 아닙니다. 캐시·관측·결과·미리보기는 Product Canon,
+ReviewDecision, P2 checkpoint나 방향을 변경하지 않습니다.
 
 과거 조회는 현재 파일이 바뀌었어도 보관 자료의 무결성을 검증해 원본을 제공합니다.
 `sourceState`가 stale/unavailable 및 현재 Context 적격성을 별도로 표시합니다.
@@ -45,17 +46,19 @@ Product Canon, ReviewDecision, P2 checkpoint나 방향을 변경하지 않습니
 증거를 무효화하지 않지만 `retentionPending`이 영속 handoff 주장을 막습니다.
 `SourceContextResult`는 P4 wrapper입니다. 내부 `ContextCapsule`은 P2 타입의
 **미보관·미바인딩 미리보기**이며 복구 상태 갱신이 아닙니다.
-`SourceCollectionFailure`는 P3, 프로세스·캐시는 P5입니다. 기존 0.6 권한 경계는
-계속 유효하며 새 타입 분류만 추가합니다.
+`SourceCollectionFailure`는 P3, 프로세스·캐시는 P5입니다. [권위 평면
+계약](authority-plane-contract.md)의 `0.7.0` 버전이 기존 분류를 바꾸지 않고 두 종류
+`SourceContextResult`와 `SourceCollectionFailure`를 더했습니다. 계약은 이제 `0.9.0`이며
+`0.1.0`부터 `0.8.0`까지의 기록도 계속 읽을 수 있습니다.
 
 `pendingNeeds`는 그 증거에 의존하는 판단에만 적용됩니다. 독립 need는 계속 수집·컴파일하며,
 소스 텍스트가 CALLS 요구를 대신 충족하지 않습니다. `observed`는 선택된 관측의 포함을
 뜻하며 작업 완료·전체 호출 그래프 완전성·Lode의 의미적 수락을 뜻하지 않습니다.
 CLI 중단 및 MCP 취소·연결 종료는 소유 worker가 종료된 후 정리됩니다.
 
-이 계약을 변경하기 전에 [아키텍처](architecture.md)와 [권한 평면](authority-plane-contract.md)을 읽으세요. 릴리스 전용 증거는 [Release observation](release-observation.md)에, 대상별 전달 이력은 [전달 상태 관측](delivery-observation.md)에, 작업별 정확한 포함 방식은 [Context Compiler](context-compiler.md)에 설명되어 있습니다.
+이 계약을 바꾸려면 먼저 [아키텍처](architecture.md)와 [권한 평면](authority-plane-contract.md)을 읽으세요. 릴리스 전용 증거는 [Release observation](release-observation.md)에, 대상별 전달 이력은 [전달 상태 관측](delivery-observation.md)에, 작업별 정확한 포함 방식은 [Context Compiler](context-compiler.md)에 설명되어 있습니다.
 
-상태: 공급자 중립 P3 증거 문법과 P4 프로젝션이 구현되었습니다.
+관측은 공급자 중립 P3 증거이며, 그래프가 보여 주는 관측은 P4입니다.
 
 ## 경계
 
@@ -114,12 +117,12 @@ Coverage는 complete, sampled, partial, unknown으로 명시됩니다. bounded e
 }
 ```
 
-고급 one-shot Host configuration은 binding, descriptor와 absolute event path를 제공합니다. `sourceKey`는 optional이며 생략하면 정확한 binding과 descriptor에서 derive됩니다.
+고급 one-shot Host configuration은 binding, descriptor와 absolute event path를 제공합니다. `sourceKey`는 optional이며 생략하면 정확한 binding과 descriptor에서 derive됩니다. `maxBytes`도 optional이며 512 KiB 읽기 한도를 낮출 수만 있습니다.
 
 ```json
 {
   "binding": {
-    "adapterKey": "head.json-event-file-observation",
+    "adapterKey": "lode.json-event-file-observation",
     "adapterVersion": "0.1.0",
     "sourceScopeDigest": "<sha256>",
     "credentialReferenceNames": []
@@ -136,6 +139,8 @@ Coverage는 complete, sampled, partial, unknown으로 명시됩니다. bounded e
   "eventFile": "<absolute-host-path>"
 }
 ```
+
+아직 `.head` 아래에 저장된 Project는 대신 `head.json-event-file-observation`을 씁니다.
 
 `observation-file-ingest`는 trusted Host/CI integration에서만 실행합니다. 의도적으로 MCP file-path surface를 제공하지 않습니다. 일반 대화형 사용에서는 model이나 user에게 path와 provenance JSON을 작성하게 하지 말고 configured Host integration을 호출해야 합니다. reference adapter는 one-shot이며 daemon, scheduler, remote connector 또는 자동 product interpretation을 제공하지 않습니다.
 
@@ -159,7 +164,7 @@ preparation projection은 semantic sufficiency를 판단하거나 lexical overla
 
 Metric workflow는 공통 계약을 얇게 사용하는 provider-neutral 경로이며 두 번째 analytics store가 아닙니다. `lode_metric` (`define`)은 unit과 desired direction을 포함한 versioned metric shape를 등록합니다. 정확한 replay는 idempotent하며, 동일 metric key와 version 아래에서 shape가 충돌하면 이후 lookup을 모호하게 만들지 않고 새 version을 사용하도록 요청하며 실패합니다.
 
-`lode_metric` (`observe`)는 정확한 subject, value, time scope, source scope, 알려진 경우 sample size, coverage 및 collection-adapter identity를 기록합니다. Host가 observation time을 다시 제공하지 않고 같은 event를 retry하면 Core는 durable event time을 재사용하며, 같은 source event 아래에서 content가 달라지면 계속 fail closed됩니다. `lode_metric` (`compare`)는 정확히 같은 descriptor, subject, unit 및 direction에 대해서만 numeric difference를 허용합니다. Adapter key, adapter version, adapter descriptor digest, source scope, snapshot/aggregate form, period duration, sample size 또는 coverage state가 달라도 approval gate를 추가하지 않습니다. Numeric comparison은 계속 사용할 수 있지만 결과는 조건을 same, different, unknown으로 표시하고 normalization이 적용되지 않았음을 밝히며, like-for-like result로 보이지 않도록 derived coverage를 낮춥니다.
+`lode_metric` (`observe`)는 정확한 subject, value, time scope, source scope, 알려진 경우 sample size, coverage 및 collection-adapter identity를 기록합니다. Host가 observation time을 다시 제공하지 않고 같은 event를 retry하면 Core는 durable event time을 재사용하며, 같은 source event 아래에서 content가 달라지면 계속 fail closed됩니다. `lode_metric` (`compare`)는 descriptor, subject, unit 및 direction이 정확히 같은 서로 다른 두 관측 사이에서만, 그리고 baseline이 current보다 나중에 관측되지 않았을 때만 numeric difference를 허용합니다. Adapter key, adapter version, adapter descriptor digest, source scope, snapshot/aggregate form, period duration, sample size 또는 coverage state가 달라도 approval gate를 추가하지 않습니다. Numeric comparison은 계속 사용할 수 있지만 결과는 조건을 same, different, unknown으로 표시하고 normalization이 적용되지 않았음을 밝히며, like-for-like result로 보이지 않도록 derived coverage를 낮춥니다.
 
 `lode_metric` (`assess`)는 P3 ProductHypothesis만 기록하고 causality가 성립하지 않았음을 항상 명시합니다. 후속 제안은 별도 metric 형식화 호출 없이 정확한 평가 hypothesis ID를 인용해 `lode_product` (`initiative_propose`)로 만듭니다. Product Initiative candidate일 뿐이며 승인에는 기존의 명시적 user review가 필요합니다. `lode_metric` (`status`)와 `lode_metric` (`trace`)는 bounded read-only P4 view입니다. 어떤 operation도 Product Canon, ReviewDecision, Conformance disposition 또는 P2 recovery direction을 쓰지 않습니다.
 

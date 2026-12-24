@@ -2,7 +2,7 @@
 
 [영어 원문](../product-model.md)
 
-이 계약을 변경하기 전에 [`architecture.md`](architecture.md)와
+이 계약을 바꾸려면 먼저 [`architecture.md`](architecture.md)와
 [`authority-plane-contract.md`](authority-plane-contract.md)를 읽으세요.
 Product Model은 사용자가 소유하는 제품 의도를 기록합니다. 저장소 layout, 생성된 graph,
 Git history, validation fixture 또는 model output에서 권한을 추론하지 않습니다.
@@ -158,9 +158,11 @@ identity를 바꾸지 않습니다. semantic change가 발생하면 explicit re-
 lode-agent world-temporal <project> --query "Message delivery" --kind Feature,FeatureRevision,Capability --relations REALIZES,HAS_REVISION,CURRENT_REVISION --depth 2 --limit 100 --edge-limit 200
 ```
 
-Context Compiler는 current verified World Model에서만 task-relevant bounded Product Context를
-포함할 수 있습니다. GraphSnapshot, query 및 result digest를 기록하고,
-`canon-projected` product relation만 허용하며, review되지 않은 candidate는 제외합니다.
+Context Compiler는 검증된 World Model의 제품 부분이 최신일 때만 task-relevant bounded
+Product Context를 포함할 수 있습니다. GraphSnapshot, query 및 result digest를 기록하고,
+현재 `canon-projected` product entity에서만 출발하며, 정해진 범위의 제품·검토된
+mapping·영향·review 관계(class `canon-projected`, `reviewed`, `derived`, `heuristic`)를
+따라갑니다. review되지 않은 candidate는 제외합니다.
 
 ## 온보딩 승격
 
@@ -195,13 +197,11 @@ GraphSnapshot을 다시 빌드하고, 결과 Product Model projection을 검증�
 reconcile합니다. Rejection은 Canon을 변경하지 않고 view를 current graph와 reconcile합니다.
 [`document-change-review.md`](document-change-review.md)를 참조하세요.
 
-## 명시적으로 연기됨
+## Product Model을 바꾸지 않는 것
 
-이 범위에서는 추론된 코드 또는 문서 의미를 review 없이 Canon으로 취급하지 않습니다.
-Feature-to-code, Feature-to-test 및 ChangeSet-to-product impact mapping은 별도의 변경 불가능한
-candidate와 명시적인 ReviewDecision contract를 사용하지만 Product Canon을 변경하지 않습니다.
-Provider-neutral ChangeSet은 제품 의도를 재정의하는 대신 review된 change lineage를 기록합니다.
-Deterministic Markdown은 파생된 GraphSnapshot view이며, 편집된 page는 Product Canon이 아니라
-candidate가 되고, 그 review/application은 이후의 audit GraphSnapshot에 project됩니다.
-Dedicated imported-backlog adapter, broader conformance relation 및 Obsidian/Notion projection은
-계속 연기됩니다.
+- review 없이 코드나 문서에서 추론한 의미
+- Feature에서 코드나 테스트로, 또는 ChangeSet에서 Feature나 Capability로 이어지는 mapping. 각각 자체 candidate와 ReviewDecision이 있습니다. [기능 매핑](feature-mapping.md)과 [ChangeSet](change-sets.md)을 참조하세요.
+- 생성된 Markdown page의 편집. candidate가 되며, 그 review와 적용은 이후의 audit GraphSnapshot에 나타납니다.
+- 게시. Project 문서는 Product Model을 Obsidian이나 Notion에 보여 주지만, 그곳에서 고친 내용은 그곳에만 남습니다. [작업 문서](work-document-projection.md)를 참조하세요.
+
+Lode는 backlog를 스스로 Product Model로 가져오지 않습니다.

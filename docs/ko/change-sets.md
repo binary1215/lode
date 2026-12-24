@@ -2,7 +2,7 @@
 
 # 제공자 중립적 ChangeSet 및 검토된 영향
 
-이 계약을 변경하기 전에 [`architecture.md`](architecture.md)와
+이 계약을 바꾸려면 먼저 [`architecture.md`](architecture.md)와
 [`authority-plane-contract.md`](authority-plane-contract.md)를 읽으세요.
 
 ## 목적과 권한
@@ -20,7 +20,7 @@ ChangeSet은 추가, 수정 및 제거된 `File`, `Symbol`, `Test` revision을 �
 
 pre-change snapshot과 post-change snapshot은 ChangeSet이 존재하기 전에 고정됩니다. 그런 다음 후속 World Model rebuild가 ChangeSet을 projection합니다. 이는 자기 참조적인 graph identity를 방지합니다. ChangeSet을 추가하면 GraphSnapshot 및 World Model projection은 변경되지만 이미 고정된 observed SourceSnapshot identity는 변경되지 않습니다.
 
-ChangeSet은 정렬된 0개 이상의 `parentChangeSetIds`를 포함합니다. protocol `0.1.0`부터 여러 parent가 유효합니다. automatic merge, ancestry discovery, conflict detection 및 conflict resolution은 계속 유예됩니다.
+ChangeSet은 정렬된 0개 이상의 `parentChangeSetIds`를 포함합니다. protocol `0.1.0`부터 여러 parent가 유효합니다. Lode는 ChangeSet을 병합하거나, 조상을 찾아내거나, 서로의 충돌을 감지하고 해결하지 않습니다.
 
 ## 영향 candidate 및 review
 
@@ -32,7 +32,7 @@ plugin은 정확한 before/after revision을 비교하고, 기존에 검토된 `
 - 지정된 candidate ID와 함께 `accept-selection`;
 - `reject`.
 
-acceptance는 별도의 불변 `ReviewedImpact` receipt와 검토된 `ChangeSet -[:IMPACTS]-> Feature|Capability` edge를 생성합니다. rejection은 canonical impact edge를 생성하지 않습니다. candidate node는 일반 traversal과 모든 Context Capsule에서 계속 제외됩니다. 명시적 read-only traversal은 이를 포함하도록 선택할 수 있습니다.
+acceptance는 별도의 불변 `ReviewedImpact` receipt와 검토된 `ChangeSet -[:IMPACTS]-> Feature|Capability` edge를 생성합니다. 이 edge는 ChangeSet의 after snapshot이 현재 snapshot이고 대상이 아직 활성일 때만 보입니다. 그 뒤에는 receipt가 과거 또는 stale 증거로 남습니다. rejection은 canonical impact edge를 생성하지 않습니다. candidate node는 temporal traversal과 모든 Context Capsule에서 계속 제외됩니다. 명시적 read-only traversal은 이를 포함하도록 선택할 수 있습니다. 프로젝트 graph(`lode_project_graph`)는 candidate라고 표시해 기본으로 보여 줍니다.
 
 acceptance에는 정확한 candidate evidence가 현재 상태여야 한다는 조건이 계속 적용됩니다. 명시적 `reject`는 freshness를 주장하지 않으므로 오래된 정확한 candidate set을 닫을 수 있습니다. Core는 파생 World view만 먼저 갱신한 뒤 rejection을 기록합니다. 불변 P1 `ReviewDecision`은 재구축 가능한 P4 World/Graph projection과 변경 가능한 state pointer보다 먼저 기록됩니다. 뒤의 쓰기가 실패하면 변경되지 않은 재시도는 그 정확한 영속 결정을 재사용하고, 사용자에게 결정을 다시 요구하지 않은 채 누락된 projection 또는 pointer만 복구합니다. 충돌하는 재시도는 fail closed됩니다. 레거시 orphan P4 projection은 현재의 명시적 요청, 전체 projection digest, review digest, source identity 및 모든 비파생 drift 검사가 일치할 때만 복구할 수 있습니다. Graph는 누락된 권한을 제공하지 않습니다.
 
@@ -110,6 +110,13 @@ VCS evidence attachment input:
 
 모든 artifact와 pointer는 콘텐츠에서 파생되고 다이제스트로 검증됩니다. source drift, 수락되지 않은 execution review, 일치하지 않는 ResultPacket/ReviewDecision, 누락된 pinned snapshot, stale candidate identity, tampering, active/pending Run conflict 및 빈 revision difference는 fail-closed 방식으로 실패합니다.
 
-## 유예된 경계
+## Lode가 하지 않는 일
 
-CI 또는 filesystem event로부터 ChangeSet 자동 생성, 추론된 commit-to-ChangeSet matching, 일반 execution-lineage graph projection, merge automation, imported ticket/backlog adapter, document review receipt를 이후 graph에 projection하는 작업, Obsidian/Notion projection 및 GraphDB acceleration은 계속 유예됩니다. 비차단 공급자 Lode Conformance candidate는 별도의 P3/P4/P5 subsystem으로 활성화되며 이 blocking impact-review state pointer를 재사용하지 않습니다. [Conformance 재정](conformance-reconciliation.md)을 참고하세요. 명시적 DocumentChangeCandidate review/application은 활성화되어 있지만 ChangeSet을 생성하거나 ChangeSet authority를 변경하지 않습니다.
+- CI나 filesystem event에서 ChangeSet을 스스로 만들기
+- 어떤 commit이 어떤 ChangeSet에 속하는지 추측하거나 스스로 병합하기
+- ticket이나 backlog 가져오기
+- ChangeSet을 Obsidian이나 Notion에 별도 페이지로 게시하기. 작업 문서와 Project 문서에는 자체 게시 방법이 있습니다. [작업 문서](work-document-projection.md)를 참고하세요.
+
+## 관련된 다른 review
+
+Conformance Finding은 이 review의 state pointer를 재사용하지 않으며 아무것도 막지 않습니다. [Conformance 재정](conformance-reconciliation.md)을 참고하세요. 바뀐 문서를 review하고 적용해도 ChangeSet을 생성하거나 ChangeSet authority를 변경하지 않습니다. [문서 변경 review](document-change-review.md)를 참고하세요.

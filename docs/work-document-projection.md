@@ -48,25 +48,31 @@ agent counterpart of every document sits in the same folder's `근거/` as
 Names: the product is the Project title chosen for Project documentation,
 otherwise the Project folder name; groups and features use Product model names.
 Characters a file name cannot hold are removed, names stop at 40 characters, and a
-short suffix such as `(d403)` is added only when the name is already taken in
-that folder, by another Lode document or by a file a person made there. Page
+short suffix such as `(d403)` is added when the name is already taken in
+that folder, by another Lode document or by a file a person made there, and when a
+group or feature directly under the product is named like one of Lode's fixed
+folders. The product page also gets one when the configured Notion parent holds
+too much (over 300 blocks) for Lode to see every title. Page
 titles already used under the configured Notion parent are never reused either;
 inside Lode's own pages only Lode's own names are checked. Vault paths
-stay within 180 characters: deeper groups are placed higher and links keep the
-hierarchy.
+stay within 180 characters: deeper groups and features are placed higher, if need
+be directly under the product, and links keep the hierarchy. Notion pages use the
+same places.
 
 Placement:
 - A feature in several groups (or a group with several parents) gets one folder,
   under the parent listed first in the Product model file; the others link to it.
 - A result for several features is a file in the first feature's folder and is
   listed in the others.
-- A result with no feature, or with a key that is not a Product feature, goes to
-  `소속 미확인/`. Prepare and publish report the keys that were not accepted.
+- A result with no feature, or with no key that is a Product feature, goes to
+  `소속 미확인/`; otherwise the first accepted key decides the folder. Prepare and
+  publish report the keys that were not accepted.
 - A feature without a group gets a folder directly under the product. Without a
-  Product model only the product folder and `소속 미확인/` exist.
+  Product model a result publication creates only the product folder and
+  `소속 미확인/`; a Project publication with selected work adds `작업 기록/`.
 
 Lode chooses the features while preparing: `feature_keys` on
-`lode_work_document_prepare` (or `featureKeys` in `document_selection`), picked
+`lode_work_document` (`prepare`) (or `featureKeys` in `document_selection`), picked
 from the Product model's features; a feature the user named wins. This is a
 reading link only: the Product model is never changed.
 
@@ -74,8 +80,9 @@ A folder's place is fixed when it is first created and recorded per destination
 (a feature-to-folder table). When the Product model renames or moves a feature,
 its folder and files stay; titles and link text follow the new name, and new
 results keep landing in the existing folder. A result publication brings the
-feature's own document and its current parents along; a parent it left and the
-decision documents that list it are refreshed by the next Project publication.
+feature's own document, its current parents and the parent whose folder holds it
+along; another parent it left and the decision documents that list it are
+refreshed by the next Project publication.
 
 ### What a person reads
 
@@ -121,7 +128,7 @@ features. Explanations keep their source bindings: after a Model change they are
 marked as about an earlier original until Lode updates them.
 
 Task readings selected for Project documentation are linked to their published
-results. Lode publishes results with `lode_work_document_publish`; automatic
+results. Lode publishes results with `lode_work_document` (`publish`); automatic
 publication does both. Enable `projectDocuments` through the existing connection
 conversation; upgrading does not widen a task-only connection. No user JSON, Todo
 or onboarding step is added. A rich prior selection is kept or deliberately
@@ -187,9 +194,10 @@ One tree is shared across Sessions and aliases for the same actual Notion parent
 or physical vault. Different Projects with the same title get separate folders.
 Large products continue in bounded calls: `continuation-required` is Lode's to
 follow, never a user task. While a publication spans several calls, the product
-document says that it is being updated. Only that publication removes the line:
-at its last call, or when it is refused because its source, the selection or a
-connection's list changed. When a connection changes during a call, or the
+document says that it is being updated. The line goes at the last call of
+that publication, when it is refused because its source, the selection or a
+connection's list changed, or when a later Project publication to the same place
+takes over; a task-result publication leaves it. When a connection changes during a call, or the
 destination is no longer connected, Lode writes nothing there, and the next
 publication allowed to write replaces the line. The line is
 part of a Lode list region, so it is removed from an edited product document too. Documents are
@@ -243,23 +251,22 @@ would be taken for one a person edited.
 ### Notion
 
 Notion gets the same tree as pages under the configured parent: product, group,
-feature and result pages, with each page's 근거 pages under a `근거` page below
-it. Page titles are the vault file names without `.md`, and human pages carry no
-identity line. When the outcome of a page creation is unknown, Lode binds a page
-only if exactly one page under the exact parent matches both title and body and
-is not recorded for another document; otherwise it stops and reports. It never
-creates a duplicate. A page update whose outcome is unknown is not sent again
-either: that document is reported as `update-unconfirmed` while the rest of the
-publication goes on, and the next publication that wants a different text for it
-sends a new change made from the page as it is, which carries the earlier text
-too. If a lost-create search spans several calls, matches stay
-candidate observations without establishing current uniqueness. The first
-publication of a new tree can exceed one call's request budget: the result is
-`continuation-required`, and publishing the same projection again continues with
-completed steps kept. Recovery of an unknown page creation must list and read the
-parent within one call's request budget; when that is not possible (a large
-parent, or a budget or deadline already spent in that call) it is reported with
-`recoveryLimit` instead of a repeat that would restart the listing.
+feature and result pages. Each folder page (product, group, feature, `소속 미확인` and
+the like) has one `근거` page below it, which holds the 근거 pages of that page and of
+the results and other documents placed under it. Page titles are the vault file names
+without `.md`, and human pages carry no identity line. When the outcome of a page
+creation is unknown, Lode binds a page only if exactly one page under the exact parent
+matches both title and body and is not recorded for another document; otherwise it
+stops and reports. It never creates a duplicate. A page update whose outcome is
+unknown is not sent again either: that document is reported as `update-unconfirmed`
+while the rest of the publication goes on, and the next publication that wants a
+different text for it sends a new change made from the page as it is, which carries
+the earlier text too. The first publication of a new tree can exceed one call's
+request budget: the result is `continuation-required`, and publishing the same
+projection again continues with completed steps kept. Recovery of an unknown page
+creation must list and read the parent within one call's request budget; when that is
+not possible (a large parent, or a budget or deadline already spent in that call) it
+is reported with `recoveryLimit` instead of a repeat that would restart the listing.
 
 ### Earlier publications
 
@@ -280,7 +287,9 @@ project-document-prepare, project-document-publish, project-document-status.
 Delivery records are P5 under document-projection/project/<Project>/; they never
 combine Session P2 direction.
 
-Both documents keep important cancellations, missing tests and contradictions.
+Both documents keep the task's cancelled or conflicting state and its recorded
+unknowns, such as missing tests; the Project's common conditions and cancelled
+actions are in the 근거 document.
 An author's agreement summary is not an original user utterance. A matching hash
 is not semantic freshness; old test success is not a test of today's revision.
 Exact before/after bytes permit a bounded comparison in the 근거 document; missing
@@ -298,11 +307,14 @@ then prepares related documents. Later partial, waiting, cancelled and corrected
 revisions are published as the task's next results. Native termination, idle, checkpoint save, empty
 pending and a bare `completed` label never establish completion. Mixed tasks and
 incomplete/conflicting revisions leave publication unconfirmed, preserving the
-saved work. No-change retries create no duplicate documents.
+saved work. No-change retries create no duplicate documents. This holds for a
+connection to single tasks; a connection with `projectDocuments` follows
+its own rule, described above under “Which work an automatic connection publishes”.
 
-The synchronous `recordSessionWorkEvidence` API stays synchronous. Checkpoint sync
-and unrelated saves gain no external posting effect. Work without a unique Todo
-result can use explicit preparation; Todo adoption is not a new paperwork gate.
+The synchronous `recordSessionWorkEvidence` API stays synchronous. Checkpoint sync and
+unrelated saves gain no external posting effect. On a connection to single tasks, work
+without a unique Todo result can use explicit preparation; Todo adoption is not a new
+paperwork gate.
 
 An exact result retry reuses its verified evidence/diff/quotation/related/graph
 selection. It never silently substitutes a smaller recent-only view. For a new
@@ -316,14 +328,14 @@ turn, using the supplied exact prior scope, without asking the user for a form o
 re-saving work. Old before/after pairs remain historical unless explicitly
 selected for the new record; they are not automatically relabelled as a new change.
 
-A substantive written analysis can publish from its valid P3 result body without
-an external-file attachment. A task/status label without result content remains
-unconfirmed. This is a content-availability check, not semantic sufficiency,
-execution success or approval. Missing source files remain disclosed in both
-views with their exact failure codes; available retained bytes are distinguished
-from current files. Failed comparisons or quotations stay unknown. Original P3
-identity/digest failure rejects the basis, and a source permission denial is not
-retried through another reader. Text-only CLI/MCP results preserve publication
+A substantive written analysis can publish from its valid P3 result body without an
+external-file attachment. A `completed` label without result content remains
+unconfirmed. This is a content-availability check, not semantic sufficiency, execution
+success or approval. Missing source files remain disclosed in both documents, with the
+exact failure codes in the 근거 document only; available retained bytes are
+distinguished from current files. Failed comparisons or quotations stay unknown.
+Original P3 identity/digest failure rejects the basis, and a source permission denial
+is not retried through another reader. Text-only CLI/MCP results preserve publication
 status and Lode's bounded preparation/publishing follow-up as well as structured
 responses. Document effects are distinguished from original task effects.
 
@@ -382,9 +394,11 @@ Typed MCP: `lode_work_document` (`configure`/`prepare`/`publish`/`status`), disc
 `lode_work_`. CLI: matching `work-document-*` commands with request-local Session
 routing. Status reads local receipts; it is not a live network freshness probe.
 
-Common basis/views are P4. Configuration, attempts, async progress, receipts and
-replaceable current pointers are P5 in existing
-`document-projection/work/<Session>/` storage. Logical key, basis, rendered view,
+Common basis/views are P4. Configuration, prepared pairs, selections, task-result
+receipts and replaceable current pointers are P5 in existing
+`document-projection/work/<Session>/` storage. Write attempts, their outcomes and
+async progress are P5 under document-projection/project/<Project>/, beside the
+tree record. Logical key, basis, rendered view,
 resolved payload and readback digests are distinct. The tree record (layout version,
 feature-to-folder table, file names, last written list text) is P5 under
 document-projection/project/<Project>/. The existing synchronous

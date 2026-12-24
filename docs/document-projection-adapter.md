@@ -4,8 +4,6 @@ For task-oriented human/agent views and asynchronous Notion/Obsidian publication
 see [work document projection](work-document-projection.md). That separate path
 preserves this synchronous GraphSnapshot contract.
 
-Status: active alpha contract
-
 Protocol versions:
 
 - `DocumentProjectionAdapter`: `0.1.0`
@@ -25,7 +23,7 @@ User-owned Product Canon + observed code + verified lineage
   -> published Markdown view
 ```
 
-The projection and every published Markdown file are `derived-human-view-only`. They are rebuildable, are not unique authority, and have neither instruction nor promotion authority. A document does not become Product Canon because a person edits it, a provider hosts it, or an agent reads it. Physical paths, adapter names, and future Obsidian vault or Notion page identifiers remain outside `DocumentProjection` semantic identity.
+The projection and every published Markdown file are `derived-human-view-only`. They are rebuildable, are not unique authority, and have neither instruction nor promotion authority. A document does not become Product Canon because a person edits it, a provider hosts it, or an agent reads it. Physical paths and adapter names remain outside `DocumentProjection` semantic identity.
 
 ## Active adapter contract
 
@@ -41,6 +39,12 @@ Every adapter must implement:
 Its descriptor must declare:
 
 ```text
+contract: replaceable-rebuildable-derived-human-document-projection
+adapterKind: <non-empty name>
+adapterVersion: 0.1.0
+formats: ["markdown"]
+remote: true|false
+durable: true|false
 authority: derived-human-view-only
 rebuildable: true
 uniqueAuthority: false
@@ -49,6 +53,8 @@ promotionAuthority: false
 publishedViewIsCanon: false
 inboundEdits: document-change-candidates-only
 ```
+
+The adapter object itself also carries `adapterVersion`.
 
 The core rejects missing methods, incompatible versions, authority claims, altered immutable projections, changed rendered bytes, digest-invalid pointers, unsafe relative paths, symlinks in the published tree, and bounded-size violations.
 
@@ -94,7 +100,7 @@ lode-agent world-docs-status <project>
 - `source-stale`: the projection matches the stored graph but the working project changed since indexing;
 - `modified`: the published view differs from its immutable base projection. `staleReason: "earlier-index-heading"` also appears here when that base projection was rendered under an earlier index heading.
 
-Every project heads the index "LODE Agent derived knowledge graph". Missing output can be regenerated. Digest mismatch, semantic divergence, unsafe paths, or adapter authority escalation fail closed. A newer verified graph may replace a clean published view, but the core never overwrites a modified view.
+Every project heads the index "LODE Agent derived knowledge graph". A deleted published page counts as an edit: the status is `modified`, and the build refuses until the page is put back or the change is captured and reviewed. Without a pointer and without published files, the view is built from the graph. Digest mismatch, semantic divergence, unsafe paths, or adapter authority escalation fail closed. A newer verified graph may replace a clean published view, but the core never overwrites a modified view.
 
 The effective post-refresh policy defaults to `manual`. An explicit user-selected `automatic` policy may invoke the same deterministic materialization only after incremental refresh has verified and advanced the World Model. The policy inspects the base view before refresh, captures current edits as immutable candidates, and records a separate content-derived outcome afterward. Invalid policy or projection state cannot stop or rewrite observed-state refresh. See [`post-refresh-projection.md`](post-refresh-projection.md).
 
@@ -107,20 +113,19 @@ lode-agent world-docs-capture <project>
 lode-agent world-docs-candidates <project> --candidate-set <document-change-candidate-set-id>
 ```
 
-Capture creates an immutable, content-derived `DocumentChangeCandidateSet` under `.lode/document-changes/candidate-sets/`. Each added, modified, or removed path records the exact base/proposed content and digests, source projection, GraphSnapshot, and false instruction/promotion flags. Capture itself does not change Product Canon, the graph, source code, or an execution artifact. A separate scoped ReviewDecision can reject the set or accept it only alongside a complete explicit Product Model; see [`document-change-review.md`](document-change-review.md). Typed MCP may explicitly build the deterministic Markdown projection through `lode_projection` (`markdown_projection_build`), and read-only MCP tools inspect projection, candidate, review, and application status. MCP still cannot capture inbound edits, review document-change candidates, or apply a document decision.
+Capture creates an immutable, content-derived `DocumentChangeCandidateSet` under `.lode/document-changes/candidate-sets/`. Each added, modified, or removed path records the exact base/proposed content and digests, source projection, GraphSnapshot, and false instruction/promotion flags. Capture itself does not change Product Canon, the graph, source code, or an execution artifact. A separate scoped ReviewDecision can reject the set or accept it only alongside a complete explicit Product Model; see [`document-change-review.md`](document-change-review.md). Typed MCP may explicitly build the deterministic Markdown projection through `lode_projection` (`markdown_projection_build`), and read-only MCP tools inspect projection, candidate, review, and application status. MCP has no action that captures inbound edits, reviews document-change candidates, or applies a document decision. When the user has selected the `automatic` post-refresh policy, an MCP operation that refreshes the World Model captures current edits as candidates, like any other refresh.
 
-## Conformance and deferred work
+## Adapters that exist
 
 `LocalMarkdownProjectionAdapter` is the durable reference implementation. `InMemoryMarkdownProjectionAdapter` is the non-durable conformance implementation. `verifyDocumentProjectionAdapterConformance` proves identical content-derived projection identity and published content digests across both adapters.
 
-The following remain deferred:
+What Lode does not do:
 
-- projection of document artifacts and their later review receipts into a subsequent GraphSnapshot;
-- `ObsidianVaultProjectionAdapter` and `NotionProjectionAdapter`;
-- bidirectional synchronization or conflict resolution;
-- treating generated pages as Context Compiler input.
+- publish this Markdown view of the graph to Obsidian or Notion; work and Project documents have their own publication to both, see [work documents](work-document-projection.md);
+- synchronize in both directions or resolve conflicts;
+- use generated pages as Context Compiler input.
 
-Future adapters must preserve this renderer's semantic identities or declare a separately versioned format/renderer contract. Provider page IDs, vault roots, timestamps, and transport diagnostics cannot enter core projection identity.
+Any further adapter must preserve this renderer's semantic identities or declare a separately versioned format/renderer contract. Provider page IDs, vault roots, timestamps, and transport diagnostics cannot enter core projection identity.
 
 ## Path bases and existing Projects
 

@@ -2,7 +2,7 @@
 
 # 전달 상태 관측
 
-상태: 프로토콜 `0.1.0`에 따른 공급자 중립 P3 이벤트 계약과 비지속 P4 현재/이력 프로젝션이 구현되어 있습니다.
+이벤트는 프로토콜 `0.1.0`에 따른 공급자 중립 P3 증거입니다. 현재 상태와 이력은 읽을 때 계산하고 저장하지 않는 P4 보기입니다.
 
 ## 목적과 경계
 
@@ -38,7 +38,9 @@ Host가 보고한 각 이벤트는 `delivery.state` 타입의 불변 공통 `Obs
 }
 ```
 
-`outcome`은 `applied`, `failed`, `cancelled`, `rolled-back` 중 하나입니다. rollback은 `rollbackTargetObservationId`로 이전의 정확한 applied observation을 지정합니다. 선택적 `revisionReference`는 전부 제공하거나 전부 생략합니다. 제공하면 Core는 어떤 것도 기록하기 전에 보존된 World snapshot, 정확한 `FileRevision`, path 및 digest를 검증합니다. 생략하면 revision은 명시적으로 `declared`에 머뭅니다. Host가 제공한 문자열을 검증된 저장소 revision으로 바꾸지 않습니다.
+`outcome`은 `applied`, `failed`, `cancelled`, `rolled-back` 중 하나입니다. rollback은 `rollbackTargetObservationId`로 이전의 정확한 applied 또는 rolled-back observation을 지정합니다. 이 필드는 `rolled-back`에 꼭 필요하고 다른 outcome에서는 거부됩니다. 선택적 `revisionReference`는 전부 제공하거나 전부 생략합니다. 제공하면 Core는 어떤 것도 기록하기 전에 보존된 World snapshot, 정확한 `FileRevision`, path 및 digest를 검증합니다. 생략하면 revision은 명시적으로 `declared`에 머뭅니다. Host가 제공한 문자열을 검증된 저장소 revision으로 바꾸지 않습니다.
+
+`predecessorObservationId`, `rollbackTargetObservationId`, `observedAt`, `revisionReference`, `adapterKey`, `adapterVersion`은 생략할 수 있습니다. adapter 기본값은 `lode.delivery-host-input`, 버전 `0.1.0`이며(`.head` 아래에 저장된 Project에서는 `head.delivery-host-input`), 둘 다 replay key에 들어갑니다. `observedAt`이 없으면 replay는 저장된 시각을 유지하고 새 이벤트는 현재 시각을 씁니다.
 
 `delivery.state`는 검증된 binding이 `AT_REVISION` graph claim을 만들기 때문에 Core가 소유하는 specialization입니다. 일반 `lode_observation` (`ingest`)와 일반 registered adapter는 이 예약 타입을 거부합니다. Host는 전용 `lode_delivery` (`observe`)를 사용하며, 전용 writer가 persistence 경계에서 동일 Project의 보존된 World를 다시 대조합니다. 이는 사용자 승인 gate가 아니라 proof-integrity 경계입니다. custom Observation type은 계속 열려 있고 declared delivery revision도 전용 호출로 받아들입니다.
 

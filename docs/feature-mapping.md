@@ -1,8 +1,7 @@
 # Review-gated Feature mapping
 
-Read [`architecture.md`](architecture.md) and
-[`authority-plane-contract.md`](authority-plane-contract.md) before changing
-this authority boundary.
+If you change this contract, read [`architecture.md`](architecture.md) and
+[`authority-plane-contract.md`](authority-plane-contract.md) first.
 
 ## Pending evidence maintenance
 
@@ -23,7 +22,7 @@ Feature mapping protocol `0.2.0` connects authoritative `Feature` and `Capabilit
 The canonical directions are:
 
 ```text
-File or Symbol -[:IMPLEMENTS]-> Feature or Capability
+Non-test File or Symbol -[:IMPLEMENTS]-> Feature or Capability
 Feature or Capability -[:VERIFIED_BY]-> Test
 ```
 
@@ -76,8 +75,9 @@ and revision lineage. This prevents publication itself from making a current
 proposal stale; actual source, Canon, or endpoint drift still requires fresh
 evidence. Historical approval and the submitted proposal are not rewritten.
 
-An explicit setup without a semantic proposal may build an absent World or
-refresh a verified stale one within that same operation. It creates only the
+On the command line, `feature-mapping-start` without `--input` is an explicit
+setup: it may build an absent World or refresh a verified stale one within that
+same operation. The MCP `propose` action always needs a proposal. The setup creates only the
 existing evidence/Unknown batch, not inferred mappings or a user decision.
 Read-only status never performs this setup.
 
@@ -121,7 +121,7 @@ Example acceptance input:
 }
 ```
 
-`accept-all` ignores `acceptedCandidateIds`; `reject` accepts none. CLI review and typed MCP `lode_feature_mapping` (`review`) call the same Core mutation; MCP additionally requires `confirm_user_review: true`. MCP also exposes `lode_feature_mapping` (`propose`) and read-only `lode_feature_mapping` (`status`). Normal temporal traversal excludes the unreviewed candidate surface unless `include_unreviewed_candidates` is explicitly enabled.
+`accept-all` ignores `acceptedCandidateIds`; `reject` accepts none. CLI review and typed MCP `lode_feature_mapping` (`review`) call the same Core mutation; MCP additionally requires `confirm_user_review: true`. MCP also exposes `lode_feature_mapping` (`propose`) and read-only `lode_feature_mapping` (`status`). Temporal traversal excludes the unreviewed candidate surface unless `include_unreviewed_candidates` is explicitly enabled.
 
 ## Storage and projection
 
@@ -135,10 +135,10 @@ The local conformance path stores:
 
 Candidate sets and ReviewDecisions are immutable, digest-verified artifacts. `current.json` is only a digest-verified workflow pointer. The temporal graph and World Model remain rebuildable projections; Git and GraphDB are optional and do not participate in mapping authority.
 
-If a previously reviewed endpoint disappears, the historical receipt remains with stale freshness and the current canonical edge is omitted. A later semantic proposal and explicit review are required to establish a new current mapping.
+If a previously reviewed endpoint disappears or comes back, or its evidence changes or becomes unavailable, the historical receipt remains and the current canonical edge is omitted. A later semantic proposal and explicit review are required to establish a new current mapping.
 
 ## Semantic proposal boundary
 
 Core does not infer product meaning from names, paths, token overlap, or a repository-specific vocabulary. The provider Lode owns semantic reading and proposes only bounded relationships; Core owns current-evidence verification, deterministic normalization, immutable storage, drift checks, and review gating. An invalid or stale proposal fails closed. There is no lexical fallback.
 
-Provider-neutral live proposal orchestration, change-impact candidates, bulk user edits/revision batches, automatic mapping refresh, and general relationship-promotion policy remain deferred.
+Lode does not start a proposal by itself, edit or revise a batch in bulk, refresh mappings automatically, or promote other kinds of relationship this way. The impact of a change on Features has its own candidates and review; see [ChangeSets](change-sets.md).

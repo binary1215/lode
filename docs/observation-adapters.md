@@ -31,15 +31,16 @@ ordinary source excerpts disclose omitted bytes and fit the common Observation
 explicit cancellation keep failures finite; these are operational bounds, not
 semantic sufficiency gates.
 
-Successful observations use `source.structural-context` in the common P3 store
-and separately hashed original source/response bundles when `retain` is selected.
-Default ephemeral inputs receive the same verification before Context use but
-make no durable-recovery claim. Cross-process reuse checks current source,
-query, Python/AST/tokenizer, worker and normalizer identities. Failed collection
-records preserve raw responses when available and coalesce identical outcomes.
-Read exact success/failure keys with `lode_source` (`observation_read`); keys are
-returned to Lode automatically. Retention is a task-local evidence choice, not
-an extra user approval. Neither cache, observations, results nor Context previews
+Successful `source` and `outgoing-calls` observations use `source.structural-context`,
+and `declarations` and `selected-source` use `source.python-declaration-context`, in
+the common P3 store and separately hashed original source/response bundles when
+`retain` is selected. Default ephemeral inputs receive the same verification before
+Context use but make no durable-recovery claim. Cross-process reuse checks current
+source, query, Python/AST/tokenizer, worker and normalizer identities. Failed
+collection records preserve raw responses when available and coalesce identical
+outcomes. Read exact success/failure keys with `lode_source` (`observation_read`);
+keys are returned to Lode automatically. Retention is a task-local evidence choice,
+not an extra user approval. Neither cache, observations, results nor Context previews
 alter Product Canon, ReviewDecision or P2 checkpoint/direction.
 
 Historical reads validate stored integrity even when working-tree sources have
@@ -50,8 +51,11 @@ independent needs. Optional retention failure does not invalidate verified
 ephemeral evidence, but `retentionPending` prevents a durable-handoff claim.
 `SourceContextResult` is a P4 wrapper; the included `ContextCapsule` remains a
 P2-typed **unpersisted, unbound preview**, not a recovery update.
-`SourceCollectionFailure` is P3, and process/cache state is P5. Existing version
-0.6 authority boundaries remain valid; new classification is additive.
+`SourceCollectionFailure` is P3, and process/cache state is P5. Version `0.7.0`
+of the [authority-plane contract](authority-plane-contract.md) added the two kinds
+`SourceContextResult` and `SourceCollectionFailure` without changing an existing
+classification; the contract is now `0.9.0`, and records under `0.1.0` to `0.8.0`
+stay readable.
 
 `pendingNeeds` applies only to dependent judgments. Independent needs still
 collect and compile; source-text fallback never satisfies a CALLS requirement.
@@ -59,9 +63,9 @@ collect and compile; source-text fallback never satisfies a CALLS requirement.
 whole-call-graph completeness or Lode semantic acceptance. CLI interrupts and
 MCP cancellation/connection close settle after the owned worker terminates.
 
-Read [Architecture](architecture.md) and [Authority planes](authority-plane-contract.md) before changing this contract. Release-specific evidence remains documented in [Release observation](release-observation.md), per-target delivery history in [Delivery state observation](delivery-observation.md), and exact task inclusion in [Context Compiler](context-compiler.md).
+If you change this contract, read [Architecture](architecture.md) and [Authority planes](authority-plane-contract.md) first. Release-specific evidence remains documented in [Release observation](release-observation.md), per-target delivery history in [Delivery state observation](delivery-observation.md), and exact task inclusion in [Context Compiler](context-compiler.md).
 
-Status: implemented provider-neutral P3 evidence grammar and P4 projection.
+Observations are provider-neutral P3 evidence; what the graph shows of them is P4.
 
 ## Boundary
 
@@ -120,12 +124,12 @@ Product-specific adapters own authentication, API queries, pagination, rate limi
 }
 ```
 
-The advanced one-shot Host configuration supplies the binding, descriptor, and absolute event path. `sourceKey` is optional and is derived from the exact binding and descriptor when omitted:
+The advanced one-shot Host configuration supplies the binding, descriptor, and absolute event path. `sourceKey` is optional and is derived from the exact binding and descriptor when omitted. `maxBytes` is optional too and can only lower the 512 KiB read bound:
 
 ```json
 {
   "binding": {
-    "adapterKey": "head.json-event-file-observation",
+    "adapterKey": "lode.json-event-file-observation",
     "adapterVersion": "0.1.0",
     "sourceScopeDigest": "<sha256>",
     "credentialReferenceNames": []
@@ -142,6 +146,8 @@ The advanced one-shot Host configuration supplies the binding, descriptor, and a
   "eventFile": "<absolute-host-path>"
 }
 ```
+
+A Project still stored under `.head` uses `head.json-event-file-observation` instead.
 
 Run `observation-file-ingest` only from a trusted Host/CI integration. It intentionally has no MCP file-path surface: normal conversational use should call a configured Host integration rather than ask the model or user to compose paths and provenance JSON. The reference adapter is one-shot and does not provide a daemon, scheduler, remote connector, or automatic product interpretation.
 
@@ -165,7 +171,7 @@ The preparation projection does not judge semantic sufficiency, infer relevance 
 
 The metric workflow is a thin provider-neutral use of the common contract, not a second analytics store. `lode_metric` (`define`) registers a versioned metric shape containing its unit and desired direction. An exact replay is idempotent; a conflicting shape under the same metric key and version fails with a request to use a new version instead of making later lookup ambiguous.
 
-`lode_metric` (`observe`) records an exact subject, value, time scope, source scope, sample size when known, coverage, and collection-adapter identity. If a Host retries the same event without resupplying an observation time, Core reuses the durable event time; changed content under the same source event still fails closed. `lode_metric` (`compare`) permits a numeric difference only for the exact same descriptor, subject, unit, and direction. Different adapter key, adapter version, adapter descriptor digest, source scope, snapshot/aggregate form, period duration, sample size, or coverage state does not add an approval gate: the numeric comparison remains available, but the result marks the condition as same, different, or unknown, states that no normalization was applied, and downgrades derived coverage rather than presenting a like-for-like result. Even when every recorded collection condition matches, Core reports only `recordedCollectionConditionsEquivalent: true`; semantic equivalence remains `not-assessed` and is never mechanically inferred.
+`lode_metric` (`observe`) records an exact subject, value, time scope, source scope, sample size when known, coverage, and collection-adapter identity. If a Host retries the same event without resupplying an observation time, Core reuses the durable event time; changed content under the same source event still fails closed. `lode_metric` (`compare`) permits a numeric difference only between two different observations with the exact same descriptor, subject, unit, and direction, and only when the baseline was not observed after the current one. Different adapter key, adapter version, adapter descriptor digest, source scope, snapshot/aggregate form, period duration, sample size, or coverage state does not add an approval gate: the numeric comparison remains available, but the result marks the condition as same, different, or unknown, states that no normalization was applied, and downgrades derived coverage rather than presenting a like-for-like result. Even when every recorded collection condition matches, Core reports only `recordedCollectionConditionsEquivalent: true`; semantic equivalence remains `not-assessed` and is never mechanically inferred.
 
 `lode_metric` (`assess`) records only a P3 ProductHypothesis and always states that causality is not established. A follow-up uses `lode_product` (`initiative_propose`) with the exact assessment hypothesis ID; there is no separate metric formatter. It creates only a Product Initiative candidate, which still needs the existing explicit user review before approval. `lode_metric` (`status`) and `lode_metric` (`trace`) are bounded read-only P4 views. None of these operations writes Product Canon, a ReviewDecision, Conformance disposition, or P2 recovery direction.
 

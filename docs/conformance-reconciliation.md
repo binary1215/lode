@@ -10,18 +10,16 @@ Findings remain visible with currentness disclosures. Unrelated Finding source
 anchors are not re-read; retained artifact integrity is still verified.
 Pagination stays available, and filter changes resynchronize the read-only cursor.
 
-Context workflow exposes not-queried pointers only for included Lode-selected
-Canon keys. It performs no queue read, persistence, suppression, or semantic
-selection and changes neither Capsule coverage nor approval. Lode follows a
-pointer only when objections could affect the current judgment, reuses sufficient
-current evidence, and reads the exact returned Finding when needed. Previously
-acknowledged evidence may be important to a different task. Missing optional
-Graph or Observation still permits ordinary source work. This is an explicit
-conversational connection, not an automatic Host notifier or global Attention scan.
+Context preparation does not look up objections or point to them. Lode queries the
+queue itself, with a Canon anchor, when objections could affect the current
+judgment, reuses sufficient current evidence, and reads the exact returned Finding
+when needed. Previously acknowledged evidence may be important to a different
+task. Missing optional Graph or Observation still permits ordinary source work.
+There is no automatic Host notifier or global Attention scan.
 
-Read [Architecture](architecture.md), [Authority planes](authority-plane-contract.md), [ChangeSets](change-sets.md), and [Observation adapters](observation-adapters.md) before changing this contract.
+If you change this contract, read [Architecture](architecture.md), [Authority planes](authority-plane-contract.md), [ChangeSets](change-sets.md), and [Observation adapters](observation-adapters.md) first.
 
-Status: implemented provider-neutral P3 candidate evidence, P4 queue and audit view, and optional P5 Host trigger composition.
+Findings are provider-neutral P3 evidence, the queue and its audit view are P4, and Host triggers are an optional P5 part.
 
 ## Lode maintenance without another user gate
 
@@ -80,17 +78,17 @@ Direct source hashing is bounded to 64 MiB so one diagnostic request cannot mono
 
 Supported exact-Finding dispositions are `acknowledge`, `defer`, `dismiss`, `request-code-fix`, `request-canon-revision`, and `accept-resolution`. They form a create-only linked chain. Repeating the exact latest disposition converges; branching or tampering fails closed.
 
-Source or Canon drift changes an open row to `needs-recheck`; it never proves resolution. Provider Lode may submit an exact fresh `ConformanceResolutionCandidate` with `appears-resolved`, `still-present`, or `uncertain`. Only an explicit user-confirmed `accept-resolution` for one current `appears-resolved` candidate closes that exact Finding. This closure is queue state, not Product Canon or a general suppression rule.
+Source or Canon drift changes an open row to `needs-recheck`, and so does any change of the current World Model for a Finding recorded with a World baseline; neither proves resolution. Provider Lode may submit an exact fresh `ConformanceResolutionCandidate` with `appears-resolved`, `still-present`, or `uncertain`. Only an explicit user disposition closes that exact Finding: `accept-resolution` for one current `appears-resolved` candidate closes it as resolved, and `dismiss` closes it as dismissed. This closure is queue state, not Product Canon or a general suppression rule.
 
-Immediately before recording a new `accept-resolution`, Core revalidates that resolution candidate's own exact evidence anchors against the current source, ChangeSet, Observation, or Graph state. It does not reuse the original Finding anchors and does not require Graph. If those anchors drift, only the new closure attempt returns `CONFORMANCE_RESOLUTION_STALE`; ordinary work and the existing queue remain available. An exact replay of an already recorded disposition returns the immutable receipt without reinterpreting later evidence, which preserves at-most-once user decisions.
+Immediately before recording a new `accept-resolution`, Core revalidates that resolution candidate's own exact evidence anchors against the current source, ChangeSet, Observation, or Graph state. It does not reuse the original Finding anchors and does not require Graph. If those anchors or the resolution's recorded baseline (Product Model and, when present, World) are no longer current, only the new closure attempt returns `CONFORMANCE_RESOLUTION_STALE`; ordinary work and the existing queue remain available. An exact replay of an already recorded disposition returns the immutable receipt without reinterpreting later evidence, which preserves at-most-once user decisions.
 
 Whole-file source anchors may omit `startLine`, `endLine`, `excerptDigest`, `revisionId`, and `symbolId`. The shared Core boundary normalizes those omitted optional fields to `null` before verification, so CLI and typed MCP produce the same identity and users are not required to write placeholder fields.
 
-The P4 audit graph uses only `CHECKS_AGAINST`, `EVIDENCED_BY`, `DISPOSITIONED_BY`, and `REASSESSED_BY`. It never automatically emits `VIOLATES`, `CONFORMS_TO`, `SATISFIES`, or `RESOLVED`, and candidate nodes stay hidden from default product traversal.
+The P4 audit graph uses only `CHECKS_AGAINST`, `EVIDENCED_BY`, `DISPOSITIONED_BY`, and `REASSESSED_BY`. It never automatically emits `VIOLATES`, `CONFORMS_TO`, `SATISFIES`, or `RESOLVED`, and candidates are not part of the temporal graph. The project graph (`lode_project_graph`) shows them, marked as candidates, unless `include_candidates` is false.
 
 ## Optional Host triggers
 
-`ConformanceTriggerRegistry` is a process-local provider-neutral composition over verified `change-set`, `observation`, `release-observation`, and `refresh-receipt` identities. It loads no project code and persists no source alias, project path, credential, provider identity, process identity, or cursor into the Project.
+`ConformanceTriggerRegistry` is a process-local provider-neutral composition over verified `change-set`, `observation`, `release-observation`, and `refresh-receipt` identities. It loads no project code and persists no source alias, project path, credential, provider identity, process identity, or cursor into the Project. Lode ships the registry but no Host that supplies one. Without it, `lode_conformance` (`trigger_status`, `trigger_prepare`) returns `optional-host-adapter-unavailable`; the rest of this section applies to a Host that has connected one.
 
 The default mode is `opportunistic`: a Host prepares queued evidence at a natural conversational boundary without background provider execution. `monitor` and automatic provider assessment require explicit user opt-in. Host trigger delivery creates no Finding by itself; provider Lode still performs semantic assessment and Core still verifies the proposal.
 
@@ -102,11 +100,11 @@ Normal conversation uses typed MCP. CLI remains available for trusted automation
 
 ```text
 lode-agent conformance-prepare <project>
-lode-agent conformance-propose <project> --input <provider-head-proposal.json>
+lode-agent conformance-propose <project> --input <proposal.json>
 lode-agent conformance-queue <project>
 lode-agent conformance-read <project> --finding <conformance-finding-id>
 lode-agent conformance-disposition <project> --input <user-confirmed-disposition.json>
-lode-agent conformance-resolution-propose <project> --input <provider-head-resolution.json>
+lode-agent conformance-resolution-propose <project> --input <resolution.json>
 ```
 
 Pages contain at most 64 entities or Findings. This is an output bound, not an eligibility, registration, or persistence gate; opaque cursors expose the 65th and later items.

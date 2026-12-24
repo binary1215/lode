@@ -4,14 +4,14 @@
 
 [영어 원문](../onboarding.md)
 
-이 계약을 변경하기 전에 [`architecture.md`](architecture.md)와
+이 계약을 바꾸려면 먼저 [`architecture.md`](architecture.md)와
 [`authority-plane-contract.md`](authority-plane-contract.md)를 읽으세요.
 온보딩은 제품 권한을 부트스트랩할 뿐이며, 저장소 구조, 모델 추론, Git,
 GraphDB, 검증 fixture 또는 provider 대화에 권한을 부여하지 않습니다.
 
 ## 상태와 권한
 
-이제 초기화는 다음을 생성합니다.
+초기화는 다음을 생성합니다.
 
 - `.lode/sessions/records/` 아래의 변경 불가능한 프로젝트 범위 `LodeSession` 레코드
 - digest가 검증된 `.lode/onboarding/current.json` 상태 포인터
@@ -24,9 +24,9 @@ Lode Session identity는 Claude Code, Codex, OpenCode 및 다른 모든 provider
 보존하면서 누락된 Session 레코드, 로컬 저장소 선택 및 상태 포인터를 생성합니다.
 
 상태 포인터 protocol `0.2.0`은 가장 최근 결정을
-`latestReviewDecisionId`로 명명합니다. 현재 Core는 상태 protocol `0.1.0`을 더 이상
-해석하지 않습니다. 그 상태를 사용하는 프로젝트는 별도로 고정된 legacy migrator
-또는 별도로 검토된 복구 경로가 필요합니다. 후속 candidate는 자신을 생성한 `revise` 결정을 별도로
+`latestReviewDecisionId`로 명명합니다. 현재 Core는 상태 protocol `0.1.0`을 읽지
+않으며, 독립 실행 migrator도 그 상태를 받지 않습니다. 그 상태를 쓰는 프로젝트에는
+별도로 검토된 복구 경로가 필요합니다. 후속 candidate는 자신을 생성한 `revise` 결정을 별도로
 `producerReviewDecisionId`로 명명합니다. 그 후속 candidate가 수락되거나 거부된
 뒤에는 producer와 latest review가 의도적으로 서로 다릅니다.
 
@@ -49,17 +49,17 @@ Fresh Lode semantic proposal과 user-owned brief는 `instructionAuthority: false
 생성합니다. Core는 symbol name, repository path, README heading 또는 lexical rule에서
 product meaning을 추론하지 않습니다. 제안된 source path, digest, line, optional symbol,
 Product Model reference와 resource bound를 현재 World Model에 대조해 검증합니다.
-`decisionScope: "product-canon-bootstrap"`인 명시적
+온보딩 안에서는 `decisionScope: "product-canon-bootstrap"`인 명시적
 `ReviewDecision`만 Product Canon을 작성할 수 있습니다. candidate는 절대 변경되거나
 라벨이 바뀌지 않습니다. revision은 새로운 identity를 가진 후속 candidate를 생성하며,
 수락은 별도의 Canon과 변경 불가능한 decision receipt를 생성합니다.
 
-Candidate protocol `0.4.0`은 project, Session, mode, 정확한 SourceSnapshot,
-Product Model input, bounded semantic proposal, 검증된 Evidence, Unknowns, ancestry,
-producer ReviewDecision 및 producer policy로부터 candidate-set identity를 도출합니다.
-파생 World Model ID는 materialized-view pointer에 authority review를 결합하지 않도록
-제외합니다. 폐기된 lexical-inference protocol의 candidate set은 거부하며,
-현재 SourceSnapshot에 결속된 fresh Lode semantic proposal로 다시 만들어야 합니다.
+Candidate protocol `0.4.0`은 project, Session, mode, 저장소 선택, 정확한 SourceSnapshot,
+Product Model input, brief evidence, bounded semantic proposal, 검증된 Evidence,
+Unknowns, ancestry, producer ReviewDecision 및 producer policy로부터 candidate-set
+identity를 도출합니다. 파생 World Model ID는 materialized-view pointer에 authority
+review를 결합하지 않도록 제외합니다. 폐기된 lexical-inference protocol의 candidate set은
+거부하며, 현재 SourceSnapshot에 결속된 fresh Lode semantic proposal로 다시 만들어야 합니다.
 
 ## 과거 온보딩 경계
 
@@ -114,9 +114,11 @@ lode-agent resume C:\path\to\project --runtime claude,codex,opencode --profile p
 ```
 
 첫 번째 명령은 프로젝트 범위 Lode Session을 정확히 하나 생성하고 온보딩을
-시작합니다. 반복 실행은 기존 project/runtime binding을 검증합니다. 대기 중인
-candidate review 또는 준비된 Product Canon은 온보딩 포인터를 다시 쓰거나 중복된
-authority artifact를 만들지 않고 반환됩니다. plugin upgrade 후에는 drift가 없는
+시작합니다. 반복 실행은 기존 project/runtime binding을 검증합니다. 준비된
+Product Canon은, 그리고 입력에 semantic proposal이 없으면 대기 중인 candidate review도
+온보딩 포인터를 다시 쓰거나 중복된 authority artifact를 만들지 않고 반환됩니다. review가
+대기 중일 때 semantic proposal을 주면 내용이 같아도 후속 candidate set이 생기고
+포인터가 그쪽으로 옮겨 갑니다. plugin upgrade 후에는 drift가 없는
 관리형 OpenCode configuration만 검증된 새 release path로 converge합니다. 사용자가
 수정했거나 소유권이 없는 configuration은 fail-closed 방식으로 실패합니다.
 
@@ -225,7 +227,7 @@ Product Canon에 이미 승인된 entity가 있는 프로젝트는 candidate boo
   "storage": {
     "mode": "graphdb",
     "endpoint": "https://graph.example.test",
-    "database": "head",
+    "database": "lode",
     "secretReferenceNames": {
       "username": "LODE_GRAPHDB_USERNAME",
       "password": "LODE_GRAPHDB_PASSWORD"
@@ -393,15 +395,16 @@ ready 계열 상태를 유지합니다. base 이전에 기록된 변경(base로 
 변경이며 단계로 세지 않습니다. base 이후 변경은 모두 정확히 한 번씩 쓰이고 순서는
 base에서 시작하므로, 디스크의 Canon은 가장 마지막 변경의 결과이거나 변경이 base로
 돌아온 경우 base 자체여야 합니다. 온보딩 pointer는 다시 쓰지 않습니다.
-`productCanonLineage`는 base부터의 단계를, `productModelRevisions.current`는 마지막
-단계의 revision을 보여 줍니다. review된 되돌리기(A→B→C→B, A→B→A→B)도 인정합니다.
+`productCanonLineage`는 base부터의 단계(`hops`)를, `productCanonLineage.current.revision`은
+마지막 단계의 revision을 보여 줍니다. review된 되돌리기(A→B→C→B, A→B→A→B)도 인정합니다.
 기록에는 변경 순서가 저장되지 않으므로 여러 순서가 가능하면 `hops`는 그중 하나를
 보여 줍니다(`hopOrder`).
 
 다음은 `ONBOARDING_PRODUCT_CANON_DRIFT`입니다.
 - 손으로 고친 Canon. 이전 review 결과로 손으로 되돌린 경우와, review 변경은 다른
   곳에서 끝났는데 손으로 base로 되돌린 경우를 포함합니다.
-- review했지만 적용하지 않은 변경
+- review했지만 적용 receipt가 없는 문서 변경의 결과가 들어 있는 Canon(review만 하고
+  적용하지 않아 Canon이 그대로라면 준비 상태를 유지합니다)
 - Canon 쓰기를 마치지 못한 수락된 Product Policy review(그 review를 재시도)
 - 온보딩 base에서 시작하지 않는 변경
 
@@ -449,12 +452,14 @@ candidate에는 `HISTORICALLY_FOLLOWS`로만 연결됩니다.
 
 이 graph는 audit 및 traversal projection이지 decision source가 아닙니다. source
 ReviewDecision이 사용자의 promotion authority를 기록하더라도 project된 모든 node와 edge의
-instruction/promotion flag는 false입니다. 정상 traversal은 CandidateSet, candidate,
-Evidence, Unknown 및 proposed-concept node를 숨깁니다. 사용자는
-`world-temporal --include-candidates true` 또는 MCP
-`include_unreviewed_candidates: true`로 이를 명시적으로 검사할 수 있습니다. Context
-Compiler는 이 option을 절대 활성화하지 않습니다. review된 decision 및
-ProductModelRevision receipt는 정상 reviewed traversal에서 계속 사용할 수 있습니다.
+instruction/promotion flag는 false입니다. Temporal traversal(`world-temporal`,
+`lode_temporal_graph`)은 CandidateSet, candidate, Evidence, Unknown 및
+proposed-concept node를 숨기며, `--include-candidates true` 또는 MCP
+`include_unreviewed_candidates: true`로 요청할 때만 보여 줍니다. Context Compiler는 이
+option을 절대 활성화하지 않습니다. 프로젝트 graph(`graph-query`, `lode_project_graph`)는
+candidate를 검토 상태와 함께 기본으로 보여 주며, MCP `include_candidates: false`로 숨길 수
+있습니다. review된 decision 및 ProductModelRevision receipt는 정상 reviewed traversal에서
+계속 사용할 수 있습니다.
 
 다음 명령으로 dependency-free verifier를 실행하세요.
 
@@ -468,14 +473,14 @@ candidate/review/promotion graph projection, 기본 candidate exclusion, 명시�
 traversal, graph 및 artifact tampering, pre-existing canon, stale source, secret rejection,
 legacy migration, 읽기 전용 status MCP, 그리고 Git, GraphDB 또는 Go binary 없이 작동하는
 경우를 다룹니다. `npm run verify:conversational-onboarding`은 typed conversation-native
-`revise -> guide -> accept -> guide` vertical을 별도로 입증합니다.
+`revise -> guide -> accept -> guide` 순서를 별도로 입증합니다.
 
-## 명시적으로 연기됨
+## Lode가 하지 않는 일
 
-- 실행된 live prepared-query evaluation, compare-and-swap publication 및 non-ArcadeDB transport
-- 명시적 structured brief 범위를 넘어서는 dedicated imported-backlog connector
-- 별도의 Feature/code/test mapping review scope를 넘어서는 general relationship promotion
-- automatic semantic promotion, document synchronization 및 merge/conflict resolution
+- ArcadeDB가 아닌 graph database 사용
+- backlog를 스스로 가져오기: 새 프로젝트의 의도는 structured brief로 받습니다
+- 관계를 일반적으로 승격하기: Feature, 코드, 테스트 mapping에만 자체 review가 있습니다([기능 매핑](feature-mapping.md))
+- review 없이 제품 의미를 승격하거나, 생성된 문서의 편집을 Canon에 옮기거나, 충돌을 해결하기
 
 ## 선택적 무결성 오류와 후보 복구
 
@@ -544,8 +549,8 @@ lode-agent resume C:\path\to\project --runtime claude,codex,opencode --profile p
 
 `accept-all`은 전체 후보를 직접 확인한 경우 사용할 수 있지만 기본 권장
 방식은 아닙니다. 검토에서는 의존성이 완전한 일부 후보를 승인하거나, 후보
-집합을 수정·거부하거나, 추가 증거를 요청하거나, 미해결 개념을 명시적인
-Unknown으로 남길 수 있습니다. 전체 계약은
+집합을 수정하거나 거부할 수 있습니다. 증거가 더 필요하면 후보 집합을 검토하지 않은
+채 두고 새 semantic proposal을 제출하세요. 전체 계약은
 [온보딩 문서](onboarding.md)를 참고하세요.
 
 ### 소스 범위

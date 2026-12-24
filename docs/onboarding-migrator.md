@@ -4,7 +4,7 @@ This document describes a source-repository maintenance tool. The migrator is
 not part of the installed Lode Agent Core plugin, its MCP server, marketplace
 payloads, native overlays, or normal resume path.
 
-## Supported first slice
+## What it migrates
 
 The pinned helper recognizes completed onboarding candidate protocols `0.1.0`,
 `0.2.0`, and `0.3.0`. It accepts only a current-readable project and Session,
