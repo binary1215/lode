@@ -46,7 +46,9 @@ tool calls remain available to hosts that expose them.
 5. Call `lode_onboarding` (`guide`) again and follow its `nextAction`.
    Its values (from the guide status) and what each asks for:
    - `initialize_or_resume`: not initialized, review/promotion recovery pending,
-     or migration required; call `lode_project_initialize_or_resume` (step 4).
+     migration required, or `not_transferred` (an imported Project came with a
+     Product Model but without its onboarding state; nothing is damaged); call
+     `lode_project_initialize_or_resume` (step 4).
    - `provide_product_evidence`: Core is initialized, or the Product state is
      `awaiting_evidence`/`rejected`; supply a user brief or a fresh
      `semantic_proposal` (see below). Repeating plain initialization loops.
