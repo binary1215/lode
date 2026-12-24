@@ -2869,16 +2869,15 @@ function valueUses(code) {
     // The innermost declaration's scope chain, for a nested name. A class
     // member is not visible by its bare name.
     // Neither is a member of an object literal, whose name has no declaration
-    // of its own: only what the same member declares inside itself is.
+    // of its own. Of both, only what the same member declares inside itself is.
     const kinds = kindsByName(analysis);
     const nested = (line, name) => {
       const scope = symbolAt(line)?.qualifiedName?.split(".") || [];
       for (let length = scope.length; length >= 1; length -= 1) {
         const owner = scope.slice(0, length).join(".");
         const kind = kinds.get(owner);
-        if (kind === "class") continue;
         const target = code.unique(relative, `${owner}.${name}`);
-        if (target && (kind || declaredInSameMember(analysis, owner, target, line))) return target;
+        if (target && ((kind && kind !== "class") || declaredInSameMember(analysis, owner, target, line))) return target;
       }
       return null;
     };

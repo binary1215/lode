@@ -479,6 +479,19 @@ test("a bare name in an object literal's method is not the literal's own member"
   );
 });
 
+test("a name a class's method declares inside itself is what it means there, as a value too", (t) => {
+  const inMethod = (...body) =>
+    build(t, {
+      "c.js": lines("export class C {", "  run() {", "    return 1;", "  }", "  stop(list) {", ...body.map((line) => `    ${line}`), "  }", "}"),
+    }).edges.filter((edge) => edge.includes("c.js#C.stop -> "));
+  assert.deepEqual(inMethod("const inner = () => 1;", "return list.map(inner);"), ["callback c.js#C.stop -> c.js#C.inner"]);
+  assert.deepEqual(inMethod("const inner = () => 1;", "return inner();"), ["call c.js#C.stop -> c.js#C.inner"]);
+  assert.deepEqual(inMethod("function inner() { return 1; }", "return list.map(inner);"), ["callback c.js#C.stop -> c.js#C.inner"]);
+  // Another member of the class is not what its bare name means.
+  assert.deepEqual(inMethod("return list.map(run);"), []);
+  assert.deepEqual(inMethod("return list.map(this.run);"), ["callback c.js#C.stop -> c.js#C.run"]);
+});
+
 test("a name in an import list over lines is not a use of it", (t) => {
   const module = { "m.py": lines("def a():", "    return 1", "def b():", "    return 2") };
   const uses = (...text) => build(t, { "u.py": lines(...text), ...module }).edges.filter((edge) => /u\.py\S* -> m\.py#/.test(edge));
