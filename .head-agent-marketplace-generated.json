@@ -1,0 +1,11 @@
+{
+  "protocolVersion": "0.1.0",
+  "kind": "HeadAgentCodexMarketplaceSnapshot",
+  "marketplaceName": "head-agent-plugin",
+  "pluginName": "head-agent-core",
+  "pluginVersion": "0.3.0-beta.149",
+  "distributionReleaseId": "release-04612ae5449867e719642107",
+  "sourceRepository": "binary1215/lode",
+  "sourceCommit": "a2b932403f208f79672a1fc966b9f0d9c3a40efc",
+  "snapshotId": "codex-marketplace-aeb86ea60c27686d164d8e10"
+}
