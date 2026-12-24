@@ -42,6 +42,23 @@ async function until(what, condition, step = () => {}) {
   assert.fail(`Not reached in time: ${what}`);
 }
 
+// Holds the writer lock, once the watcher under test is not itself holding it.
+async function whileWriterIsBusy(lease, action) {
+  let held = false;
+  await until("the writer lock", async () => {
+    try {
+      await withRefreshWriterLease(lease, () => {
+        held = true;
+        return action();
+      });
+      return true;
+    } catch (error) {
+      if (held || error.code !== "REFRESH_WRITER_BUSY") throw error;
+      return false;
+    }
+  });
+}
+
 async function inTime(what, promise) {
   let timer;
   const late = new Promise((_, reject) => (timer = setTimeout(() => reject(new Error(`Not reached in time: ${what}`)), 60_000)));
@@ -119,7 +136,7 @@ test("the watcher goes on after a busy writer and after a refresh that failed", 
   edit();
   await until("the change after the failure", current);
 
-  await withRefreshWriterLease({ projectRoot: root, projectId, storage }, async () => {
+  await whileWriterIsBusy({ projectRoot: root, projectId, storage }, async () => {
     const seen = watcher.kinds().filter((kind) => kind === "writer-busy").length;
     edit();
     await until("a busy writer that is asked again", () => watcher.queue()?.consecutiveBusyRetries >= 2);
@@ -262,11 +279,11 @@ test("after a refresh that failed, a change without a name is looked at only whe
 
   // A busy writer turned a change without a name away: it is still due, and a failure ends that.
   edit(4444);
-  await withRefreshWriterLease({ projectRoot: root, projectId, storage }, () => assert.rejects(flush(null), { code: "REFRESH_WRITER_BUSY" }));
+  await whileWriterIsBusy({ projectRoot: root, projectId, storage }, () => assert.rejects(flush(null), { code: "REFRESH_WRITER_BUSY" }));
   assert.equal((await watcher.queue.flush()).status, "refreshed");
   fs.rmSync(path.join(root, ".lode", "world-model"), { recursive: true });
   edit(55555);
-  await withRefreshWriterLease({ projectRoot: root, projectId, storage }, () => assert.rejects(flush(null), { code: "REFRESH_WRITER_BUSY" }));
+  await whileWriterIsBusy({ projectRoot: root, projectId, storage }, () => assert.rejects(flush(null), { code: "REFRESH_WRITER_BUSY" }));
   await assert.rejects(watcher.queue.flush(), noWorld);
   assert.equal(await flush(null), null, "the writer is no longer busy, and nothing has changed");
   report(null);
@@ -369,7 +386,7 @@ test("the command says in one line each what goes wrong, and its answer and exit
   const edit = () => fs.writeFileSync(path.join(root, "src", "watched.mjs"), `export const watched = ${(edits += 1)};\n`);
 
   await until("a failed refresh", () => stderr.includes("World refresh failed"), edit);
-  await withRefreshWriterLease({ projectRoot: root, projectId, storage }, async () => {
+  await whileWriterIsBusy({ projectRoot: root, projectId, storage }, async () => {
     await until("a busy writer", () => stderr.includes("World refresh waits"), edit);
     child.stdin.write("stop\n");
     assert.equal(await inTime("the end", closed), 1, stderr);
