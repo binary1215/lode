@@ -50,14 +50,16 @@ const CREDENTIAL_MARK = "[credential]";
 // out every exact occurrence of a credential value that Lode holds for the call:
 // the two referenced values and the encoded pair it sends. Occurrences that touch
 // or overlap become one mark, so nothing tells a length or leaves a part behind.
-// Lode's own schema words stay: they are the same whatever the credentials are,
-// and a mark inside one would tell what was taken out.
+// Lode's own schema words, exactly as Lode spells them, stay: they are the same
+// whatever the credentials are, and a mark inside one would tell what was taken
+// out. For the same reason keys that Lode writes itself never come here. What the
+// gate returns is shown as it is: changing it, its case too, could make a value.
 function serverTextGate(references, ownWords) {
   const [username, password] = [references?.username, references?.password].map((name) => (name && process.env[name]) || "");
-  const held = [username, password, Buffer.from(`${username}:${password}`, "utf8").toString("base64")].filter(Boolean);
-  const own = new Set(ownWords.map((word) => word.toLowerCase()));
+  const held = [username, password, username || password ? Buffer.from(`${username}:${password}`, "utf8").toString("base64") : ""].filter(Boolean);
+  const own = new Set(ownWords);
   const text = (value) => {
-    if (own.has(value.toLowerCase())) return value;
+    if (own.has(value)) return value;
     const spans = [];
     for (const secret of held) for (let at = value.indexOf(secret); at !== -1; at = value.indexOf(secret, at + 1)) spans.push([at, at + secret.length]);
     if (!spans.length) return value;
@@ -92,8 +94,7 @@ function normalizedProperties(value) {
 
 function compatibilityFor(records, storage, secretReferenceNames) {
   const reservedSchema = arcadeDbGraphReservedSchemaFor(storage);
-  // Judge what the server sent; show only what came through the gate, taken
-  // before any change of case so that an exact value is still found.
+  // Judge what the server sent; show only what came through the gate.
   const shown = serverTextGate(secretReferenceNames, [
     ...reservedSchema.flatMap((item) => [item.name, item.type, ...Object.keys(item.properties), ...Object.values(item.properties)]),
     ...["AVAILABLE", "ONLINE", "VALID"],
@@ -132,18 +133,16 @@ function compatibilityFor(records, storage, secretReferenceNames) {
     const observedType = String(observed.type || "").toLowerCase();
     // Bind only metadata used for HEAD's reserved write contract. Array order
     // is immaterial for definitions, but the order of a composite key is not.
-    const fieldEvidence = (value, fields) => Object.fromEntries(fields.map((key) => [key, value?.[key] ?? null]));
+    const fieldEvidence = (value, fields) => Object.fromEntries(fields.map((key) => [key, shown(value?.[key] ?? null)]));
     const sortEvidence = (items) => items.sort((a, b) => canonicalJson(a).localeCompare(canonicalJson(b)));
-    const shownType = shown(String(observed.type || "")).toLowerCase();
+    const shownType = shown(String(observed.type || ""));
     const schemaEvidence = {
       type: shownType,
-      indexes: Array.isArray(observed.indexes)
-        ? sortEvidence(observed.indexes.map((index) => shown(fieldEvidence(index, ["properties", "unique", "status"]))))
-        : null,
+      indexes: Array.isArray(observed.indexes) ? sortEvidence(observed.indexes.map((index) => fieldEvidence(index, ["properties", "unique", "status"]))) : null,
       properties: Array.isArray(observed.properties)
         ? sortEvidence(
             observed.properties.map((property) =>
-              shown(fieldEvidence(property, ["name", "type", "mandatory", "notNull", "readonly", "readOnly", "min", "max", "regexp"])),
+              fieldEvidence(property, ["name", "type", "mandatory", "notNull", "readonly", "readOnly", "min", "max", "regexp"]),
             ),
           )
         : null,
@@ -185,7 +184,7 @@ function compatibilityFor(records, storage, secretReferenceNames) {
           reservedType: expected.name,
           field: `property:${propertyName}`,
           expected: propertyType,
-          observed: shown(properties.get(propertyName)).toUpperCase(),
+          observed: shown(properties.get(propertyName)),
         });
       }
     }

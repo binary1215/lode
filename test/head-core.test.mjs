@@ -3578,7 +3578,7 @@ test("the GraphDB status answers show the selected target and never a credential
     repeated.conflicts.sort((left, right) => (left.field < right.field ? -1 : 1)),
     [
       conflict(second.name, "constraint:[credential] twice [credential]", "head-write-compatible", "required-extra-field-or-readonly-head-field"),
-      conflict(second.name, `property:${second.properties[0].name}`, "STRING", "[CREDENTIAL]"),
+      conflict(second.name, `property:${second.properties[0].name}`, "STRING", "[credential]"),
       conflict(first.name, "type", "document", "[credential]"),
     ],
   );
@@ -3594,17 +3594,33 @@ test("the GraphDB status answers show the selected target and never a credential
     },
     plain = audited("user-a", "password-a");
   assert.equal(plain.status, "compatible-complete-reserved-schema");
-  for (const [username, password] of [
-    ["project", "STRING"],
-    ["root", "document"],
-  ])
-    assert.deepEqual(audited(username, password), plain);
+  // The keys of the answer are Lode's own, too: an honest server gets one answer.
+  const evidence = plain.indexChecks[0].schemaEvidence,
+    keys = [evidence, evidence.properties[0], evidence.indexes[0]].flatMap(Object.keys);
+  assert.ok(["min", "readOnly", "status", "indexes"].every((key) => keys.includes(key)));
+  for (const [username, password] of [["project", "STRING"], ["root", "document"], ["", ""], ...keys.map((key) => [key, `${key}-password`])])
+    assert.deepEqual(audited(username, password), plain, username);
+  // No change of case makes a value out of what the server sent, and only the
+  // exact spelling of one of Lode's own words is left as it is.
+  const cased = structuredClone(data.types);
+  cased[0].type = "SECRET-PW-1";
+  cased[1].properties[0].type = "upper-pw-9";
+  cased[1].properties.push({ name: "PROJECTID", type: "STRING", mandatory: true });
+  for (const password of ["secret-pw-1", "UPPER-PW-9", "SECRET-PW-1", "upper-pw-9", "PROJECTID"]) {
+    const audit = audited("user-a", password, cased);
+    assert.equal(audit.status, "incompatible-reserved-schema");
+    assert.ok(!JSON.stringify(audit).includes(password), password);
+  }
+  // Without a held value nothing is taken out, not even the encoded ":".
+  const unheld = structuredClone(data.types);
+  unheld[0].properties.push({ name: "xOg==y", type: "INTEGER", min: 7 });
   const numbered = structuredClone(data.types);
   numbered[0].properties.push({ name: "zabcdez", type: "INTEGER", max: 123456, min: 7 });
   const shownProperty = (audit) =>
     audit.indexChecks.find((item) => item.reservedType === numbered[0].name).schemaEvidence.properties.find((item) => item.min === 7);
   assert.equal(shownProperty(audited("abc", "cde", numbered)).name, "z[credential]z");
   assert.equal(shownProperty(audited("user-a", "123456", numbered)).max, "[credential]");
+  assert.equal(shownProperty(audited("", "", unheld)).name, "xOg==y");
   Object.assign(process.env, { [names.username]: values.username, [names.password]: values.password });
 
   assert.deepEqual(await remote("refused", 401), [
