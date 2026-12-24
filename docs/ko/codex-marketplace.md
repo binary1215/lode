@@ -68,8 +68,9 @@ Lode hook을 신뢰하세요. 프로젝트도 신뢰해야 프로젝트 로컬 `
 플러그인을 설치해도 이 단계는 끝나지 않습니다. hook이 신뢰되지 않으면 SessionStart와
 프롬프트 전달이 조용히 빠집니다.
 Codex용으로 설정한 Project에서 `lode-agent doctor <project>`는 이 hook 파일의 신뢰
-기록이 있는지와 다음에 할 일을 알려 줍니다. `lode-agent status <project>`의 평소 짧은
-답에는 나오지 않으며, `--json`을 붙이면 `codexHookTrust`에서 볼 수 있습니다. Lode
+기록이 있는지와 다음에 할 일을 알려 줍니다. `lode-agent status <project>`는
+그 기록이 없거나 확인할 수 없을 때, 또는 Codex 설정에서 hook이 꺼져 있을 때만 한 줄로
+알려 줍니다. `--json`에는 언제나 `codexHookTrust`가 있습니다. Lode
 Project가 없는 폴더에서는 두 명령 모두 신뢰 여부를 알려 주지 않습니다.
 마켓플레이스 설치에는 런처가 없으므로
 [명령줄 실행 방법](README.md#running-the-command-line)대로 실행하세요.

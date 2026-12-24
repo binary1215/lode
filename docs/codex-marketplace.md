@@ -70,7 +70,9 @@ and trust the Lode hooks. Also trust the project, or Codex skips project-local
 stay untrusted, SessionStart and prompt delivery stay silent.
 For a Project set up for Codex, `lode-agent doctor <project>` says whether a trust
 record names this hook file and what to do next. `lode-agent status <project>`
-leaves it out of its usual short answer; add `--json` and read `codexHookTrust`.
+adds a line about it only when that record is missing or cannot be confirmed, or
+when hooks are disabled in the Codex configuration; `--json` always holds
+`codexHookTrust`.
 In a folder without a Lode Project neither command reports trust. A marketplace
 install has no launcher; run the command as shown in
 [Running the command line](README.md#running-the-command-line).
