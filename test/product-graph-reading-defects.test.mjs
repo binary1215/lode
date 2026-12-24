@@ -487,7 +487,14 @@ test("a name a class's method declares inside itself is what it means there, as 
   assert.deepEqual(inMethod("const inner = () => 1;", "return list.map(inner);"), ["callback c.js#C.stop -> c.js#C.inner"]);
   assert.deepEqual(inMethod("const inner = () => 1;", "return inner();"), ["call c.js#C.stop -> c.js#C.inner"]);
   assert.deepEqual(inMethod("function inner() { return 1; }", "return list.map(inner);"), ["callback c.js#C.stop -> c.js#C.inner"]);
-  // Another member of the class is not what its bare name means.
+  // Another member of the class is not what its bare name means, also when both
+  // stand on one line: there the module's own is.
+  const oneLine = (text) => build(t, { "c.js": `export function run() { return 2; }\n${text}` }).edges.filter((edge) => edge.startsWith("callback "));
+  assert.deepEqual(oneLine("export class C {\n  run() { return 1; } stop(list) {\n    return list.map(run);\n  }\n}\n"), ["callback c.js#C.stop -> c.js#run"]);
+  assert.deepEqual(oneLine("export class C { run() { return 1; } stop(list) { return list.map(run); } }\n"), ["callback c.js#C -> c.js#run"]);
+  assert.deepEqual(oneLine("export class C {\n  run() { return 1; }\n  stop(list) {\n    return list.map(run);\n  }\n}\n"), [
+    "callback c.js#C.stop -> c.js#run",
+  ]);
   assert.deepEqual(inMethod("return list.map(run);"), []);
   assert.deepEqual(inMethod("return list.map(this.run);"), ["callback c.js#C.stop -> c.js#C.run"]);
 });

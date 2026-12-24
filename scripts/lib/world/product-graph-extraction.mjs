@@ -1510,7 +1510,7 @@ function kindsByName(analysis) {
 // name is seen only from inside that same member, so it counts when one
 // member's lines hold both the use and the declaration. A member of its own is
 // never a bare name inside another member.
-function declaredInSameMember(analysis, prefix, target, line) {
+function declaredInSameMember(analysis, prefix, target, line, below = false) {
   const lastLine = (symbol) => symbol.endLine ?? symbol.line;
   return analysis.symbols.some(
     (member) =>
@@ -1520,7 +1520,8 @@ function declaredInSameMember(analysis, prefix, target, line) {
       member.line <= line &&
       line <= lastLine(member) &&
       member.line <= target.line &&
-      lastLine(target) <= lastLine(member),
+      lastLine(target) <= lastLine(member) &&
+      (!below || member.line < target.line),
   );
 }
 
@@ -2870,7 +2871,8 @@ function valueUses(code) {
     // The innermost declaration's scope chain, for a nested name. A class
     // member is not visible by its bare name.
     // Neither is a member of an object literal, whose name has no declaration
-    // of its own. Of both, only what the same member declares inside itself is.
+    // of its own. Of both, only what the same member declares inside itself is;
+    // of a class, on a line below the member's first, for members can share one.
     const kinds = kindsByName(analysis);
     const nested = (line, name) => {
       const scope = symbolAt(line)?.qualifiedName?.split(".") || [];
@@ -2878,7 +2880,7 @@ function valueUses(code) {
         const owner = scope.slice(0, length).join(".");
         const kind = kinds.get(owner);
         const target = code.unique(relative, `${owner}.${name}`);
-        if (target && ((kind && kind !== "class") || declaredInSameMember(analysis, owner, target, line))) return target;
+        if (target && ((kind && kind !== "class") || declaredInSameMember(analysis, owner, target, line, kind === "class"))) return target;
       }
       return null;
     };
