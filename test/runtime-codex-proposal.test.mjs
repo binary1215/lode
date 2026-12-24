@@ -288,7 +288,7 @@ async function fixture(
 test("Host execution control rejects wire objects, cross authorization and expired deadlines before lease/spawn", async (t) => {
   const f = await fixture(t);
   const fixtureCapability = createCodexFreshProposalFixtureCapability();
-  for (const control of [{}, createCodexProposalExecutionControl({ authorizationHash: "0".repeat(64), deadlineAt: Date.now() + 60000 })]) {
+  for (const control of [{}, createCodexProposalExecutionControl({ authorizationHash: "0".repeat(64), deadlineAt: Date.now() + RUN_BUDGET_MS })]) {
     await assert.rejects(f.invoke({ protocolFixtureCapability: fixtureCapability, executionControl: control }), {
       code: "CODEX_PROPOSAL_CONTROL_INVALID",
     });

@@ -56,6 +56,9 @@ async function untilWorkers(t, missing, reached, ended = () => false) {
 // Lode gives the system three seconds to say whether an owner is gone. On a loaded
 // machine it may not know by then, and says so: that read reports no exit, no
 // result and no replay. Once the owner is gone, a test asks until a read knows.
+// "settling" is accepted on the way too: a job with its result on disk says that
+// also while its owner is still reported as present. How often a read had to be
+// repeated is not asserted.
 async function afterExit(t, read) {
   let state;
   await untilWorkers(t, "No status read observed the owner's exit", async () => {
@@ -543,19 +546,10 @@ test("public native-prefix preparation and start bind a controlled two-turn prop
     ),
   );
   assert.ok(started.status);
-  const input = { root: f.root, authorizationId: first.authorizationId };
-  let state = f.jobs.readBoundedWorkerJob(input, { onProcess });
-  const end = Date.now() + 45000;
-  while (!state.ownerExitObserved && Date.now() < end) {
-    await pause();
-    state = f.jobs.readBoundedWorkerJob(input, { onProcess });
-  }
-  assert.equal(state.ownerExitObserved, true);
-  state = f.jobs.reconcileBoundedWorkerJob(input, { onProcess });
-  assertJobCompleted(f, first, state);
+  const state = assertJobCompleted(f, first, await closedJob(t, f, first));
   assert.equal(state.result.actualProviderInvoked, false);
   assert.equal(state.workspacePatch.origin, "provider-patch-proposal");
-  assertJobCompleted(f, first, await f.cli.runCommand(["worker-start", f.root, "--task-key", first.taskKey]));
+  assertJobCompleted(f, first, await afterExit(t, () => f.cli.runCommand(["worker-start", f.root, "--task-key", first.taskKey])));
   assert.equal(fs.readFileSync(path.join(f.root, "selected.txt"), "utf8"), "selected original\n");
 });
 
@@ -743,15 +737,7 @@ test("reviewer source-change regression: same member safely reprepares and concu
   assert.equal(fs.existsSync(path.join(f.operational, "worker-jobs")), false);
   // Public lookup must select the new basis, not the first Host record.
   await frontDoor(path.join(f.installed, "scripts/head.mjs"), ["worker-start", f.root, "--task-key", f.input.taskKey], f.root);
-  const input = { root: f.root, authorizationId: next.authorizationId },
-    end = Date.now() + 30000;
-  let state = f.jobs.readBoundedWorkerJob(input, { onProcess });
-  while (!state.ownerExitObserved && Date.now() < end) {
-    await pause();
-    state = f.jobs.readBoundedWorkerJob(input, { onProcess });
-  }
-  assert.equal(state.ownerExitObserved, true);
-  assertJobCompleted(f, next, f.jobs.reconcileBoundedWorkerJob(input, { onProcess }));
+  assertJobCompleted(f, next, await closedJob(t, f, next));
   assert.equal(fs.readFileSync(path.join(f.root, "selected.txt"), "utf8"), "legitimate updated source\n");
 });
 
@@ -801,15 +787,7 @@ test("reviewer reselection regression: newly present target can join explicit re
   assert.deepEqual(fs.readFileSync(path.join(f.root, f.layout.directory, "sessions/current.json")), before);
   // Exercise default public lookup of the reselected Host record, not a custom Host.
   await frontDoor(path.join(f.installed, "scripts/head.mjs"), ["worker-start", f.root, "--task-key", f.input.taskKey], f.root);
-  const input = { root: f.root, authorizationId: next.authorizationId },
-    end = Date.now() + 30000;
-  let state = f.jobs.readBoundedWorkerJob(input, { onProcess });
-  while (!state.ownerExitObserved && Date.now() < end) {
-    await pause();
-    state = f.jobs.readBoundedWorkerJob(input, { onProcess });
-  }
-  assert.equal(state.ownerExitObserved, true);
-  assertJobCompleted(f, next, f.jobs.reconcileBoundedWorkerJob(input, { onProcess }));
+  assertJobCompleted(f, next, await closedJob(t, f, next));
   assert.equal(fs.readFileSync(path.join(f.root, "target.txt"), "utf8"), "user-created current preimage\n");
   assert.deepEqual(fs.readFileSync(path.join(f.root, f.layout.directory, "sessions/current.json")), before);
 });
@@ -1088,16 +1066,7 @@ test("default shipped CLI and stdio MCP start prepared workers without injected 
   assert.ok(cli.status);
   assert.ok(value(mcp).status);
   for (const member of f.prepared) {
-    const input = { root: f.root, authorizationId: member.authorizationId };
-    let state = f.jobs.readBoundedWorkerJob(input, { onProcess });
-    const end = Date.now() + 45000;
-    while (!state.ownerExitObserved && Date.now() < end) {
-      await pause();
-      state = f.jobs.readBoundedWorkerJob(input, { onProcess });
-    }
-    assert.equal(state.ownerExitObserved, true);
-    state = f.jobs.reconcileBoundedWorkerJob(input, { onProcess });
-    assertJobCompleted(f, member, state);
+    const state = assertJobCompleted(f, member, await closedJob(t, f, member));
     assert.equal(state.result.actualProviderInvoked, false);
     assert.equal(state.workspacePatch.origin, "provider-patch-proposal");
     // An already launched job does not need the prepare-only cache to be read.
@@ -1108,7 +1077,7 @@ test("default shipped CLI and stdio MCP start prepared workers without injected 
       const file = path.join(prepDirectory, entry.name);
       if (JSON.parse(fs.readFileSync(file)).request.taskKey === member.taskKey) fs.unlinkSync(file);
     }
-    const repeated = await f.cli.runCommand(["worker-start", f.root, "--task-key", member.taskKey]);
+    const repeated = await afterExit(t, () => f.cli.runCommand(["worker-start", f.root, "--task-key", member.taskKey]));
     assertJobCompleted(f, member, repeated);
   }
   assert.equal(fs.readFileSync(path.join(f.root, "selected.txt"), "utf8"), "selected original\n");
@@ -1290,7 +1259,8 @@ test("public fresh proposal turns really overlap with distinct identities and re
     assert.equal(peak, 2);
     assert.equal(active, 0);
     const frozen = spools.map((file) => fs.readFileSync(file));
-    for (const member of f.prepared) assertJobCompleted(f, member, await f.publicMcp("head_bounded_worker_start", { task_key: member.taskKey }));
+    for (const member of f.prepared)
+      assertJobCompleted(f, member, await afterExit(t, () => f.publicMcp("head_bounded_worker_start", { task_key: member.taskKey })));
     assert.deepEqual(
       spools.map((file) => fs.readFileSync(file)),
       frozen,
@@ -1759,7 +1729,11 @@ test("public frontend loss after native terminal commit preserves exact result a
 
 test("a rejected held frontend closes immediately without leaving a process or new job", { skip }, async (t) => {
   const f = await fixture(t);
-  await assert.rejects(keepFrontendOpen(f, call("head_nonexistent_fixture_operation", { project_root: f.root })));
+  // Only the refusal itself: a frontend that could not be closed rejects here too.
+  await assert.rejects(keepFrontendOpen(f, call("head_nonexistent_fixture_operation", { project_root: f.root })), (error) => {
+    assert.deepEqual(error.actual, { code: -32000, message: "Unknown tool: head_nonexistent_fixture_operation" }, error.message);
+    return true;
+  });
   assert.equal(fs.existsSync(path.join(f.operational, "worker-jobs")), false);
 });
 
@@ -1850,7 +1824,7 @@ async function crashIntegration(f, request, boundary) {
     }),
   );
   try {
-    const deadline = Date.now() + 30000;
+    const deadline = Date.now() + LONG_JOB.timeout_ms;
     let ready;
     while (!ready && !closed && !failure && Date.now() < deadline) {
       try {
