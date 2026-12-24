@@ -4,8 +4,10 @@ Surveyed: 2026-11-12, on 0.3.0-beta.115 (`main` b466613). All counts and
 the list of documented codes were taken again for 0.3.0-beta.148, which adds
 six codes: four for ChangeSet and VCS evidence records, one for a document change
 that would remove stored Policies unseen, and one for a storage cleanup whose
-question about the drive was answered too late. The script does not count this
-report itself.
+question about the drive was answered too late. They were taken once more for the
+change after it, which adds a code for a watched Project folder that is gone and
+removes the code for the deleted ArcadeDB retry option. The script does not count
+this report itself.
 
 This audit counts, for every reason code in `REASON_CODES`
 (`scripts/lib/core/errors.mjs`), what uses the code itself rather than its
@@ -43,17 +45,17 @@ candidate to check, not a proven unused one.
 | Measure | Codes |
 | --- | --- |
 | Listed in `REASON_CODES` | 2,616 |
-| Consumed in shipped code or Go | 390 |
-| — compared directly | 173 |
+| Consumed in shipped code or Go | 391 |
+| — compared directly | 174 |
 | — covered by a prefix branch | 20 |
 | — only keyed in a map | 25 |
 | — only listed in an array or `Set` | 182 |
 | — named in Go sources | 5 |
 | Documented in English docs or skills | 70 (10 in skills) |
-| Asserted by tests or verifiers | 911 |
-| **Quiet** | **2,198** (84%) |
-| — quiet but asserted by a test | 632 |
-| — quiet and never asserted | 1,566 |
+| Asserted by tests or verifiers | 914 |
+| **Quiet** | **2,197** (84%) |
+| — quiet but asserted by a test | 634 |
+| — quiet and never asserted | 1,563 |
 | With a legacy `HEAD_*` spelling still carried | 121 |
 
 **Prefix branches.** Four prefixes branch on a group of codes:
@@ -75,21 +77,21 @@ The area is the code's first word. Areas with at least 20 codes:
 
 | Area | Codes | Consumed | Documented | Quiet | Quiet, tested |
 | --- | --- | --- | --- | --- | --- |
-| `INVALID_*` | 574 | 59 | 5 | 513 | 99 |
+| `INVALID_*` | 574 | 59 | 5 | 513 | 100 |
 | `CODEX_*` | 180 | 13 | 0 | 167 | 71 |
 | `PROJECT_*` | 127 | 41 | 5 | 83 | 25 |
 | `PRODUCT_*` | 123 | 20 | 12 | 98 | 25 |
 | `RUNTIME_*` | 92 | 11 | 1 | 81 | 29 |
-| `ARCADEDB_*` | 83 | 12 | 0 | 71 | 15 |
+| `ARCADEDB_*` | 82 | 12 | 0 | 70 | 16 |
 | `DOCUMENT_*` | 79 | 7 | 3 | 71 | 11 |
 | `ONBOARDING_*` | 75 | 8 | 3 | 67 | 11 |
 | `WORKER_*` | 61 | 18 | 0 | 43 | 24 |
 | `SESSION_*` | 48 | 18 | 2 | 30 | 15 |
 | `SNAPSHOT_*` | 46 | 13 | 3 | 31 | 16 |
 | `SOURCE_*` | 45 | 23 | 0 | 22 | 7 |
+| `REFRESH_*` | 42 | 2 | 2 | 39 | 3 |
 | `UNSUPPORTED_*` | 42 | 6 | 0 | 36 | 8 |
 | `CLAUDE_*` | 41 | 1 | 0 | 40 | 10 |
-| `REFRESH_*` | 41 | 1 | 2 | 39 | 3 |
 | `CHANGE_*` | 37 | 3 | 1 | 34 | 5 |
 | `GRAPH_*` | 34 | 2 | 2 | 30 | 12 |
 | `WORK_*` | 34 | 7 | 3 | 26 | 6 |
@@ -119,7 +121,7 @@ Quiet codes by last word:
 | (`INVALID_*` prefix) | 513 |
 | `MISMATCH` | 389 |
 | `CONFLICT` | 103 |
-| `INVALID` | 91 |
+| `INVALID` | 90 |
 | `REQUIRED` | 85 |
 | `ERROR` | 85 |
 | `MISSING` | 65 |
@@ -174,14 +176,14 @@ These are proposals for the merge decision, not changes. Every candidate keeps
 the human-readable message. Under design 4.6, the old code is still returned in
 a separate response field for two minor versions.
 
-1. **Keep as is.** Keep all 390 consumed codes and the 70 documented ones. Inside
+1. **Keep as is.** Keep all 391 consumed codes and the 70 documented ones. Inside
    the four prefix-branch groups, keep at least the prefix.
-2. **First candidates.** These are the 1,566 quiet codes that no test asserts.
+2. **First candidates.** These are the 1,563 quiet codes that no test asserts.
    Group each area's codes by their last word into one area code, for example
    `PRODUCT_*_MISMATCH` → `PRODUCT_MISMATCH` and `CODEX_*_INVALID` →
    `CODEX_INVALID`. No test needs to change; only the registry list and the emit
    sites do.
-3. **Second candidates.** These are the 632 quiet codes that tests assert. They
+3. **Second candidates.** These are the 634 quiet codes that tests assert. They
    are the same kind of grouping, but each test assertion has to move to the area
    code or the old-code field.
 4. **`INVALID_*` (574).** This is the largest family and mostly input or record
