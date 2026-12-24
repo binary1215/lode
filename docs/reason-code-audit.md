@@ -51,7 +51,7 @@ candidate to check, not a proven unused one.
 | — only keyed in a map | 25 |
 | — only listed in an array or `Set` | 182 |
 | — named in Go sources | 5 |
-| Documented in English docs or skills | 70 (10 in skills) |
+| Documented in English docs or skills | 71 (10 in skills) |
 | Asserted by tests or verifiers | 914 |
 | **Quiet** | **2,197** (84%) |
 | — quiet but asserted by a test | 634 |
@@ -89,7 +89,7 @@ The area is the code's first word. Areas with at least 20 codes:
 | `SESSION_*` | 48 | 18 | 2 | 30 | 15 |
 | `SNAPSHOT_*` | 46 | 13 | 3 | 31 | 16 |
 | `SOURCE_*` | 45 | 23 | 0 | 22 | 7 |
-| `REFRESH_*` | 42 | 2 | 2 | 39 | 3 |
+| `REFRESH_*` | 42 | 2 | 3 | 39 | 3 |
 | `UNSUPPORTED_*` | 42 | 6 | 0 | 36 | 8 |
 | `CLAUDE_*` | 41 | 1 | 0 | 40 | 10 |
 | `CHANGE_*` | 37 | 3 | 1 | 34 | 5 |
@@ -132,7 +132,7 @@ Quiet codes by last word:
 
 ## Documented codes
 
-These 70 codes are named in English docs or skills (10 in skills), so an agent
+These 71 codes are named in English docs or skills (10 in skills), so an agent
 may branch on them:
 - `CHAIN_BUILD_CHANGED`, `CHAIN_TOOL_NOT_CHAINABLE`,
   `CHAIN_TOOL_REFUSED`, `CHANGE_SET_BASE_SNAPSHOT_MISMATCH`
@@ -160,15 +160,16 @@ may branch on them:
   `PROJECT_DOCUMENT_TARGET_NOT_PREPARED`, `PROJECT_GRAPH_RECORD_LIMIT`
 - `PROJECT_NOT_READY`, `PROJECT_RELOCATION_AVAILABLE`,
   `PROJECT_RELOCATION_PENDING`, `RECOVERY_BASIS_NOT_HELD`
-- `REFRESH_POINTER_CONFLICT`, `REFRESH_WRITER_BUSY`,
-  `RUNTIME_ADAPTER_CONTROL_NOT_ENABLED`, `RUN_RESULT_LEGACY_INTEGRATION_PENDING`
-- `SESSION_PATH_ESCAPE`, `SESSION_SELECTION_LOST`,
-  `SINGLE_SESSION_ENTRY_AVAILABLE`, `SNAPSHOT_GIT_EXECUTABLE_UNAVAILABLE`
-- `SNAPSHOT_POINTER_TARGET_MISSING`, `SNAPSHOT_STORAGE_DRIFT`,
-  `STORAGE_VERSION_MISMATCH`, `WORK_DOCUMENT_CONFIGURATION_CHANGED`
-- `WORK_DOCUMENT_NAME_OCCUPIED`, `WORK_DOCUMENT_RECORD_TAMPER`,
-  `WORLD_MODEL_CANON_BASIS_CONFLICT`, `WORLD_MODEL_NOT_BUILT`
-- `WORLD_MODEL_SNAPSHOT_MISSING`, `WORLD_MODEL_SNAPSHOT_RELEASED`
+- `REFRESH_POINTER_CONFLICT`, `REFRESH_WATCHED_FOLDER_GONE`,
+  `REFRESH_WRITER_BUSY`, `RUNTIME_ADAPTER_CONTROL_NOT_ENABLED`
+- `RUN_RESULT_LEGACY_INTEGRATION_PENDING`, `SESSION_PATH_ESCAPE`,
+  `SESSION_SELECTION_LOST`, `SINGLE_SESSION_ENTRY_AVAILABLE`
+- `SNAPSHOT_GIT_EXECUTABLE_UNAVAILABLE`, `SNAPSHOT_POINTER_TARGET_MISSING`,
+  `SNAPSHOT_STORAGE_DRIFT`, `STORAGE_VERSION_MISMATCH`
+- `WORK_DOCUMENT_CONFIGURATION_CHANGED`, `WORK_DOCUMENT_NAME_OCCUPIED`,
+  `WORK_DOCUMENT_RECORD_TAMPER`, `WORLD_MODEL_CANON_BASIS_CONFLICT`
+- `WORLD_MODEL_NOT_BUILT`, `WORLD_MODEL_SNAPSHOT_MISSING`,
+  `WORLD_MODEL_SNAPSHOT_RELEASED`
 
 ## Merge candidates
 
@@ -176,7 +177,7 @@ These are proposals for the merge decision, not changes. Every candidate keeps
 the human-readable message. Under design 4.6, the old code is still returned in
 a separate response field for two minor versions.
 
-1. **Keep as is.** Keep all 391 consumed codes and the 70 documented ones. Inside
+1. **Keep as is.** Keep all 391 consumed codes and the 71 documented ones. Inside
    the four prefix-branch groups, keep at least the prefix.
 2. **First candidates.** These are the 1,563 quiet codes that no test asserts.
    Group each area's codes by their last word into one area code, for example
