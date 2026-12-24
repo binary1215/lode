@@ -3226,6 +3226,38 @@ test("activates an ArcadeDB projection only after adapter-neutral conformance an
   await assert.rejects(() => conflictAdapter.writePointer(externallyAdvancedPointer), { code: "ARCADEDB_INCREMENTAL_SYNC_POINTER_CONFLICT" });
   assert.equal(conflictTransport.readPointer(onboarding.storageSelection.projectId), JSON.stringify(externallyAdvancedPointer));
 
+  // The HTTP transport answers this swap with a promise: the adapter waits for
+  // it, and a conflict or failure that arrives late is not taken for success.
+  for (const [outcome, code] of [
+    ["applied", null],
+    ["conflict", "ARCADEDB_INCREMENTAL_SYNC_POINTER_CONFLICT"],
+    ["failed", "ARCADEDB_WRITE_OUTCOME_UNKNOWN"],
+  ]) {
+    const lateTransport = new MockArcadeDbTransport({ storage });
+    const swap = lateTransport.writePointerCompareAndSwap.bind(lateTransport);
+    lateTransport.writePointerCompareAndSwap = async (...args) => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      if (outcome === "failed") throw Object.assign(new Error("late failure"), { code });
+      return swap(...args);
+    };
+    const lateAdapter = new ArcadeDbGraphProjectionAdapter({
+      storage,
+      storageSelection: onboarding.storageSelection,
+      transport: lateTransport,
+      topologyRequired: true,
+      incrementalSyncRequired: true,
+    });
+    await lateAdapter.writeSnapshot(preActivationGraph.graphSnapshotId, preActivationGraph);
+    if (outcome === "conflict") lateTransport.pointers.set(onboarding.storageSelection.projectId, JSON.stringify(externallyAdvancedPointer));
+    if (code) {
+      await assert.rejects(() => lateAdapter.writePointer(externallyAdvancedPointer), { code }, outcome);
+      assert.equal(lateAdapter.takeCompletedIncrementalSync(), null, outcome);
+    } else {
+      assert.deepEqual((await lateAdapter.writePointer(externallyAdvancedPointer)).document, externallyAdvancedPointer);
+      assert.deepEqual(lateAdapter.takeCompletedIncrementalSync().pointerAfter, externallyAdvancedPointer);
+    }
+  }
+
   const conflictingPartialTransport = new MockArcadeDbTransport({ storage });
   const conflictingNode = JSON.parse(JSON.stringify(preActivationGraph.nodes[0]));
   conflictingNode.freshness = "stale";

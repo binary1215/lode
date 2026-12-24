@@ -57,6 +57,7 @@ export function coreContract() {
       "arcadedb-database-compatibility-audit",
       "arcadedb-exact-target-database-initialization",
       "arcadedb-conformance-gated-graph-projection",
+      "arcadedb-compare-and-swap-publication",
       "arcadedb-snapshot-scoped-vertex-edge-topology",
       "arcadedb-server-side-bounded-traversal",
       "provider-neutral-prepared-traversal-verification",
@@ -118,7 +119,6 @@ export function coreContract() {
     ],
     deferredCapabilities: [
       "arcadedb-live-prepared-query-performance-evidence",
-      "arcadedb-compare-and-swap-publication",
       "non-arcadedb-graph-projection-transport",
       "obsidian-vault-projection-adapter",
       "notion-projection-adapter",
