@@ -136,7 +136,7 @@ Wave 완료는 운영 근거이지 전체 작업의 수용 판정이 아닙니�
 
 ## 3. 하나의 Lode 흐름으로 변경 통합·적용
 
-Lode는 `lode_worker_integration` 또는 동일한 `worker-integrate --input <head-integration-request.json>`을 사용합니다. 대화와 검증된 결과에서 Lode가 구조화 입력을 작성하며 사용자에게 파일 작성을 요구하지 않습니다. `lode_worker_integration_status` / `worker-integration-status`는 출처·효과·현재 의존성·겹치는 미완료 효과·전체 결과 상태를 비영속 화면 하나로 제공하며 원시 patch 바이트를 중복 출력하지 않습니다.
+Lode는 `lode_worker_integration` 또는 동일한 `worker-integrate --input <integration-request.json>`을 사용합니다. 대화와 검증된 결과에서 Lode가 구조화 입력을 작성하며 사용자에게 파일 작성을 요구하지 않습니다. `lode_worker_integration_status` / `worker-integration-status`는 출처·효과·현재 의존성·겹치는 미완료 효과·전체 결과 상태를 비영속 화면 하나로 제공하며 원시 patch 바이트를 중복 출력하지 않습니다.
 
 | Action | 역할 |
 | --- | --- |

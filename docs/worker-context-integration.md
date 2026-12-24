@@ -146,7 +146,7 @@ Wave completion remains operational evidence, not whole-task acceptance. For a p
 
 ## 3. Combine and apply changes through one Lode flow
 
-Lode uses `lode_worker_integration` or the equivalent `worker-integrate --input <head-integration-request.json>`. Lode prepares the structured input from the conversation and verified results; users are not asked to author that file. `lode_worker_integration_status` / `worker-integration-status` gives one non-persisted view of provenance, effects, current dependencies, overlapping unfinished effects and whole-result state, without duplicating raw patch bytes.
+Lode uses `lode_worker_integration` or the equivalent `worker-integrate --input <integration-request.json>`. Lode prepares the structured input from the conversation and verified results; users are not asked to author that file. `lode_worker_integration_status` / `worker-integration-status` gives one non-persisted view of provenance, effects, current dependencies, overlapping unfinished effects and whole-result state, without duplicating raw patch bytes.
 
 | Action | What it does |
 | --- | --- |
