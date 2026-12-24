@@ -10,7 +10,7 @@ import { formatCliResult, formatMcpToolContent } from "../scripts/lib/session/cl
 import { boundedRefreshAnswer } from "../scripts/lib/runtime/world-refresh-run.mjs";
 import { runCommand } from "../scripts/lode.mjs";
 import { dispatch } from "../scripts/mcp-server.mjs";
-import { runnableCommand } from "../scripts/lib/core/cli-launcher.mjs";
+import { printedCommand } from "./helpers/printed-command.mjs";
 
 const pluginRoot = path.resolve(import.meta.dirname, "..");
 const remove = (target) => fs.rmSync(target, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
@@ -107,7 +107,7 @@ test("the text answers count the paths a receipt leaves out and name a Run that 
   const shown = formatCliResult("world-refresh-status", { ...answer, status: "current" });
   for (const line of ["added\n  | 2000", "changed\n  | 2", "removed\n  | 1"]) assert(shown.includes(`Recorded refresh source ${line}\n`), shown);
   assert.match(shown, /Unfinished work\n  \| At this refresh the active Run kept the World/);
-  assert(shown.includes(`Read them: ${runnableCommand('world-refresh-read "<project>"')} --receipt "${receiptId}" --json\n`), shown);
+  assert(shown.includes(`Read them: ${printedCommand('world-refresh-read "<project>"')} --receipt "${receiptId}" --json\n`), shown);
   // That answer leaves the paths out in --json as well, so it is not called the full result.
   assert.match(shown, /The other details: node "[^"]+\/scripts\/lode\.mjs" world-refresh-status "<project>" --json\n/);
   assert.doesNotMatch(shown, /Full original result/);
