@@ -27,9 +27,12 @@ plugins/lode-agent-core/<allowlisted distribution files>
 ```
 
 The builder first stages and verifies the same immutable user-distribution
-allowlist used by the Codex marketplace. Only listed files and folders are taken,
-and inside them Git metadata, `test` folders, development-only goal documents,
-local build output, temporary trees and caches are left out. Go test sources stay
+allowlist used by the Codex marketplace. Only listed files and folders are taken.
+Inside them, folders named `.git`, `dist`, `node_modules`, `test`, `tmp`,
+`__pycache__`, `.agent-work` or `.lode` are left out, and so are files the packager
+names one by one: today the two scripts for the publication check,
+`scripts/verify-publication-version.mjs` and
+`scripts/lib/distribution/publication-version.mjs`. Go test sources stay
 beside the code they test. No rule searches for credentials; the list and the
 clean checkout in CI keep them out. CI then overlays the exact five verified build-matrix
 targets. Each target must share the plugin version and source commit and pass
@@ -81,7 +84,9 @@ Start a new Claude Code session after installation. Normal use begins through
 the bundled `lode-agent-core` Skill and typed `lode` MCP operations. The plugin
 also registers hooks: in a folder that holds a Lode Project, a new conversation
 starts with what was saved for it, or with one sentence when nothing was saved yet.
-In any other folder it starts with nothing from Lode.
+When Lode cannot open that Project, for example because it is recorded for another
+folder, the conversation starts with a reason code and guidance instead. In a
+folder without a Lode Project it starts with nothing from Lode.
 Installation alone does not create `.lode/` or `.head/`, modify a project, contact GraphDB,
 choose a provider/model, approve Product Canon, or create a ReviewDecision.
 

@@ -6,8 +6,8 @@ counterexample. Reproduced failures need behavioral regressions, including
 competing processes and interrupted writes at authority and consumption boundaries.
 
 The Context tests that use a graph anchor supply a known one. They check that the
-requested relation comes back with its graph identity and without a reported gap,
-and one of them that an anchor of another Project is refused. They do not measure
+requested relation comes back without a reported gap and that an anchor of another
+Project is refused; one of them also compares the graph identity. They do not measure
 whether an agent finds that anchor by itself, reads the source body, or correctly
 implements the task. Newcomer and conversational verifiers drive public CLI/MCP
 operations with fixtures; they do not establish natural-language task success.
@@ -82,11 +82,11 @@ npm run verify:claude-marketplace
 ```
 
 The Go sources are one module, `native/lode-agent-worker`; run `go test ./...` and
-`go vet ./...` there. Repository scanning exists only in JavaScript. For ArcadeDB
-query batches Lode uses the native bridge when the installed copy passes its
-integrity check, and the JavaScript bridge when no native one is installed for the
-system; a copy that fails the check is an error. CI compares the answers of the two
-bridges on Linux x64 only.
+`go vet ./...` there. Repository scanning exists only in JavaScript. ArcadeDB query
+batches can go through a native bridge or a JavaScript one;
+`LODE_AGENT_ARCADEDB_NATIVE_MODE` selects which, as described under
+[Active adapters and surfaces](graph-projection-adapter.md#active-adapters-and-surfaces).
+CI compares the answers of the two bridges on Linux x64 only.
 
 ## Coverage computation comparison
 

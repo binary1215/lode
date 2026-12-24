@@ -7,9 +7,9 @@ Core 테스트는 정확한 식별자, 현재 상태 검증, 허용된 전이, �
 재현된 결함마다 행동 회귀 검사가 필요하며, 권위 게시와 일회성 소비 경계에서는
 프로세스 경쟁과 중단된 쓰기도 검사합니다.
 
-graph anchor를 쓰는 Context 테스트는 알려진 anchor를 입력합니다. 요청한 관계가
-graph 식별자와 함께 빠진 근거 없이 돌아오는지 검사하고, 그중 하나는 다른 Project의
-anchor가 거절되는지도 검사합니다. agent가 스스로 그 anchor를 찾는지, 본문을 읽는지,
+graph anchor를 쓰는 Context 테스트는 알려진 anchor를 입력합니다. 요청한 관계가 빠진
+근거 없이 돌아오는지와 다른 Project의 anchor가 거절되는지 검사하며, 그중 하나는 graph
+식별자도 비교합니다. agent가 스스로 그 anchor를 찾는지, 본문을 읽는지,
 작업을 정확히 구현하는지는 측정하지 않습니다. 신규 사용자 및 대화형 검증기는 fixture로 공개 CLI/MCP를 호출하므로
 자연어 대화에서의 실제 작업 성공을 입증하지 않습니다.
 
@@ -82,9 +82,10 @@ npm run verify:claude-marketplace
 
 Go 소스는 `native/lode-agent-worker` 모듈 하나이며, 그 폴더에서 `go test ./...`와
 `go vet ./...`를 실행합니다. 저장소 스캔은 JavaScript 구현만 있습니다. ArcadeDB 조회
-묶음에는 설치된 네이티브 bridge가 무결성 검사를 통과하면 그것을 쓰고, 해당 시스템용
-네이티브 bridge가 설치되어 있지 않으면 JavaScript bridge를 씁니다. 검사에 실패한
-파일은 오류로 처리합니다. 두 bridge의 답은 CI가 Linux x64에서만 비교합니다.
+묶음은 네이티브 bridge나 JavaScript bridge로 보낼 수 있습니다. 어느 쪽을 쓸지는
+`LODE_AGENT_ARCADEDB_NATIVE_MODE`로 고르며,
+[활성 adapter와 표면](graph-projection-adapter.md#활성-adapter와-표면)에 설명되어 있습니다.
+두 bridge의 답은 CI가 Linux x64에서만 비교합니다.
 
 ## Coverage 계산 비교
 

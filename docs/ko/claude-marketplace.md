@@ -28,9 +28,11 @@ plugins/lode-agent-core/<allowlisted distribution files>
 ```
 
 빌더는 Codex 마켓플레이스에서 사용하는 것과 동일한 불변 사용자 배포 허용 목록을
-먼저 준비하고 검증합니다. 목록에 있는 파일과 폴더만 담고, 그 안에서도 Git
-메타데이터, `test` 폴더, 개발 전용 목표 문서, 로컬 빌드 출력, 임시 트리와 캐시는
-제외합니다. Go 테스트 소스는 테스트하는 코드 옆에 그대로 들어갑니다. 자격 증명을
+먼저 준비하고 검증합니다. 목록에 있는 파일과 폴더만 담습니다. 그 안에서도
+이름이 `.git`, `dist`, `node_modules`, `test`, `tmp`, `__pycache__`, `.agent-work`,
+`.lode`인 폴더는 제외합니다. 패키지 도구가 이름을 하나씩 정해 둔 파일도 제외하며, 지금은
+게시 검사용 스크립트 두 개(`scripts/verify-publication-version.mjs`,
+`scripts/lib/distribution/publication-version.mjs`)가 여기에 해당합니다. Go 테스트 소스는 테스트하는 코드 옆에 그대로 들어갑니다. 자격 증명을
 찾아내는 규칙은 없으며, 허용 목록과 CI의 깨끗한 체크아웃이 이를 막습니다. 이어서 CI는 정확히 다섯 개의
 검증된 빌드 매트릭스 대상을 덧씌웁니다. 각 대상은 동일한 플러그인 버전과 소스
 커밋을 공유하고 supervisor 및 읽기 전용 ArcadeDB bridge 무결성 계약을
@@ -80,8 +82,9 @@ HEAD 호환 패키지도 서버명은 `lode`입니다. `mcp__head_core__...` 또
 설치 후 새 Claude Code 세션을 시작하세요. 일반 사용은 번들
 `lode-agent-core` Skill과 typed `lode` MCP 작업을 통해 시작합니다. 플러그인은 hook도
 등록합니다. Lode Project가 있는 폴더에서는 새 대화가 저장된 내용을 받고 시작하며,
-아직 저장된 것이 없으면 안내 한 문장을 받습니다. 다른 폴더에서는 Lode가 아무것도
-전하지 않습니다.
+아직 저장된 것이 없으면 안내 한 문장을 받습니다. Project가 다른 폴더의 것으로 기록되어
+있는 경우처럼 Lode가 그 Project를 열 수 없으면, 대신 이유 코드와 안내를 받습니다.
+Lode Project가 없는 폴더에서는 Lode가 아무것도 전하지 않습니다.
 설치만으로 `.lode/`나 `.head/`를 생성하거나, 프로젝트를 수정하거나, GraphDB에 연결하거나,
 공급자/모델을 선택하거나, Product Canon을 승인하거나, ReviewDecision을 생성하지
 않습니다.

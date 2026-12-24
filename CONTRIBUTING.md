@@ -18,7 +18,7 @@ skip reasons and per-test temporary roots. Shared helpers must create fresh
 mutable state per call. Do not replace process ownership tests with mocks.
 
 The suite runs in one process. A test that leaves a `LODE_AGENT_*` or
-`HEAD_AGENT_*` variable changed fails, so put it back in `t.after`. Declare a
+`HEAD_AGENT_*` (the older prefix) variable changed fails, so put it back in `t.after`. Declare a
 test for one operating system with `{ skip: condition && "other-os: reason" }`
 and add its name to `test/fixtures/skip-ledger.json` for every system that skips
 it; `node --test test/npm-test-entrypoint.test.mjs` checks that on any system.

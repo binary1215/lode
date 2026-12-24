@@ -16,7 +16,7 @@ supervisor가 필요합니다. `LODE_AGENT_PROCESS_SUPERVISOR_FIXTURE_ROOT`가 �
 공용 helper도 호출마다 새로운 가변 상태를 만들어야 합니다.
 프로세스 소유 검증을 mock으로 대체하지 마세요.
 
-스위트는 한 프로세스에서 실행됩니다. `LODE_AGENT_*`나 `HEAD_AGENT_*` 변수를
+스위트는 한 프로세스에서 실행됩니다. `LODE_AGENT_*`나 `HEAD_AGENT_*`(이전 이름) 변수를
 바꿔 놓고 끝나는 테스트는 실패하므로 `t.after`에서 되돌리세요. 한 운영체제 전용
 테스트는 `{ skip: condition && "other-os: reason" }`로 선언하고, 그 테스트를
 건너뛰는 운영체제마다 `test/fixtures/skip-ledger.json`에 이름을 넣으세요.
