@@ -7,8 +7,14 @@ import { spawnSync } from "node:child_process";
 import test from "node:test";
 import { initializeProject, inspectProject } from "../scripts/lib/head-core.mjs";
 import { buildWorldModel, captureWorldMarkdownChanges, inspectWorldModel, materializeWorldMarkdownProjection } from "../scripts/lib/world/world-model.mjs";
-import { applyDocumentChangeReview, inspectDocumentChangeReviewStatus, reviewDocumentChanges } from "../scripts/lib/world/document-change-review.mjs";
-import { readProductModelCanon } from "../scripts/lib/world/product-model.mjs";
+import {
+  applyDocumentChangeReview,
+  documentChangeReviewCanonicalJson,
+  inspectDocumentChangeReviewStatus,
+  reviewDocumentChanges,
+} from "../scripts/lib/world/document-change-review.mjs";
+import { normalizeProductModelDocument, productModelDocument, readProductModelCanon } from "../scripts/lib/world/product-model.mjs";
+import { artifactAuthorityBoundary } from "../scripts/lib/core/authority-plane-contract.mjs";
 
 // Capturing edits of the same published Markdown more than once is ordinary use. A page that did not
 // change between two captures gets the same candidate id in both sets. Every later step works on the
@@ -258,6 +264,110 @@ test("a lower model version is refused only when it would drop stored Policies",
       name,
     );
   }
+});
+
+const digest = (value) => crypto.createHash("sha256").update(value).digest("hex");
+const contents = (folder) =>
+  fs
+    .readdirSync(folder, { recursive: true, withFileTypes: true })
+    .filter((entry) => entry.isFile())
+    .map((entry) => path.join(entry.parentPath, entry.name))
+    .sort()
+    .map((file) => [file, digest(fs.readFileSync(file))]);
+
+// A Lode before the check recorded this review with `apply: false`: the user accepted a version 1
+// model over a stored one with a Policy. Today's writer refuses it, so its two records are re-signed.
+async function waitingVersionLoss(t) {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "lode-document-waiting-")));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  t.after(() => fs.rmSync(`${root}-review.json`, { force: true }));
+  initializeProject({ root, pluginRoot, runtimes: ["codex"] });
+  const { storage } = inspectProject(root),
+    layout = path.join(root, storage.directory),
+    changes = path.join(layout, "document-changes"),
+    canon = path.join(layout, "context", "product-model.json"),
+    page = path.join(layout, "generated", "knowledge", "index.md"),
+    lower = { ...model("Deliver a message."), features: [{ key: "send", name: "Send", capabilityKeys: ["delivery"] }] },
+    policies = [{ key: "rule-01", name: "Rule", statement: "Receipts are kept.", appliesTo: [{ kind: "Feature", key: "send" }], governedBy: [] }],
+    next = { ...lower, schemaVersion: 2, policies };
+  fs.writeFileSync(canon, `${JSON.stringify({ ...next, capabilities: model("Deliver.").capabilities }, null, 2)}\n`);
+  const world = await buildWorldModel({ root });
+  await materializeWorldMarkdownProjection({ root });
+  fs.appendFileSync(page, "\nDeliver a message.\n");
+  const { candidateSetId } = (await captureWorldMarkdownChanges({ root, persist: true })).candidateSet,
+    request = { root, candidateSetId, disposition: "accept-all", rationale: "Adopt.", apply: false };
+  const before = contents(layout);
+  await assert.rejects(reviewDocumentChanges({ ...request, resultingProductModel: lower }), { code: "DOCUMENT_CHANGE_PRODUCT_MODEL_VERSION_LOSS" });
+  assert.deepEqual(contents(layout), before, "such a review is no longer recorded");
+
+  const made = await reviewDocumentChanges({ ...request, resultingProductModel: next }),
+    lowerModel = normalizeProductModelDocument(lower, storage),
+    { productModelId, productModelHash } = lowerModel,
+    { reviewDecisionId: madeId, reviewDecisionHash: madeHash, ...review } = made.reviewDecision,
+    { revisionHash, ...revision } = made.productModelRevision;
+  Object.assign(review, { resultingProductModelId: productModelId, resultingProductModelHash: productModelHash });
+  review.lineage = review.lineage.map((item) => (item.targetId === made.productModelRevision.productModelId ? { ...item, targetId: productModelId } : item));
+  Object.assign(revision, { productModelId, productModelHash, document: productModelDocument(lowerModel) });
+  const reviewDecisionHash = digest(documentChangeReviewCanonicalJson(review)),
+    reviewDecisionId = `document-change-review-decision-${reviewDecisionHash.slice(0, 24)}`,
+    write = (file, value) => fs.writeFileSync(path.join(changes, file), `${JSON.stringify(value, null, 2)}\n`);
+  fs.rmSync(path.join(changes, "review-decisions", `${madeId}.json`));
+  fs.rmSync(path.join(changes, "product-model-revisions", `${made.productModelRevision.productModelId}.json`));
+  write(`review-decisions/${reviewDecisionId}.json`, { ...review, reviewDecisionId, reviewDecisionHash });
+  write(`product-model-revisions/${productModelId}.json`, { ...revision, revisionHash: digest(documentChangeReviewCanonicalJson(revision)) });
+  assert.equal((await inspectDocumentChangeReviewStatus({ root, candidateSetId })).status, "reviewed-awaiting-application");
+  return { root, layout, changes, canon, page, lower, next, request, reviewDecisionId, reviewDecisionHash, write, projectId: review.projectId, world };
+}
+
+test("a waiting review of an earlier Lode that would drop Policies is refused, and an edited page opens a new review", async (t) => {
+  const { root, layout, page, lower, next, request, reviewDecisionId } = await waitingVersionLoss(t),
+    before = contents(layout),
+    input = `${root}-review.json`,
+    review = (candidateSetId, resultingProductModel) => {
+      fs.writeFileSync(input, JSON.stringify({ candidateSetId, disposition: "accept-all", rationale: "Adopt.", apply: true, resultingProductModel }));
+      return cli("world-docs-review", root, "--input", input, "--json");
+    };
+  for (const refused of [cli("world-docs-apply", root, "--review", reviewDecisionId, "--json"), review(request.candidateSetId, lower)]) {
+    assert.notEqual(refused.status, 0);
+    assert.match(refused.text, /DOCUMENT_CHANGE_PRODUCT_MODEL_VERSION_LOSS/);
+    assert.match(
+      refused.text,
+      /remove 1 stored Policy: rule-01\..*Change one of the edited pages again, run world-docs-capture and review the new candidate set/,
+    );
+  }
+  assert.deepEqual(contents(layout), before, "a refusal writes, changes and removes no file");
+
+  assert.equal(cli("world-docs-capture", root, "--json").json.candidateSet.candidateSetId, request.candidateSetId, "unchanged pages give the reviewed set");
+  fs.appendFileSync(page, "\nOne more line.\n");
+  const { candidateSetId } = cli("world-docs-capture", root, "--json").json.candidateSet;
+  assert.notEqual(candidateSetId, request.candidateSetId);
+  assert.equal(review(candidateSetId, next).json.status, "applied");
+  const { model: result } = readProductModelCanon({ projectRoot: root, storage: inspectProject(root).storage });
+  assert.deepEqual([result.capabilities[0].description, result.policies.map((policy) => policy.key)], ["Deliver a message.", ["rule-01"]]);
+  await assertWorldBuilds(root);
+});
+
+test("an application that wrote the lower model before it was interrupted still finishes", async (t) => {
+  const { root, changes, canon, lower, reviewDecisionId, reviewDecisionHash, write, projectId, world } = await waitingVersionLoss(t),
+    basis = {
+      schemaVersion: 1,
+      kind: "Evidence",
+      purpose: "document-application-basis",
+      projectId,
+      reviewDecisionHash,
+      beforeWorldModelId: world.snapshot.worldModelId,
+      basisOrigin: "observed-before-application",
+      authorityBoundary: artifactAuthorityBoundary("Evidence"),
+      instructionAuthority: false,
+      promotionAuthority: false,
+    };
+  fs.mkdirSync(path.join(changes, "application-bases"), { recursive: true });
+  write(`application-bases/${reviewDecisionId}.json`, { ...basis, basisHash: digest(documentChangeReviewCanonicalJson(basis)) });
+  fs.writeFileSync(canon, `${JSON.stringify(lower, null, 2)}\n`);
+  const applied = cli("world-docs-apply", root, "--review", reviewDecisionId, "--json");
+  assert.equal(applied.json?.status, "applied", applied.text);
+  assert.equal(cli("world-docs-apply", root, "--review", reviewDecisionId, "--json").json.status, "already-applied");
+  await assertWorldBuilds(root);
 });
 
 test("the commands refuse the build and capture an emptied page and an added empty one", async (t) => {

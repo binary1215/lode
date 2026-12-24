@@ -79,6 +79,8 @@ Supported dispositions are `accept-all`, `accept-selection`, and `reject`.
 - a Product Model of a lower `schemaVersion` than the stored one is refused when the stored one has Policies, because version 1 cannot hold them (`DOCUMENT_CHANGE_PRODUCT_MODEL_VERSION_LOSS`). The refusal says how many Policies would be lost, names the first ten and writes nothing. To remove a Policy on purpose, hand in a model of the stored version without it. When there is no Policy to lose, the lower version is accepted;
 - `apply` defaults to `true`; `false` records a review that must later be applied explicitly.
 
+A waiting review recorded by an earlier Lode can still hold such a lower version. Applying it is refused in the same way and changes nothing; that review stays unapplied. Because the same pages always give the same candidate set, change one of the edited pages again, capture, and review the new candidate set with a model of the stored version. An application that had already written the model before it was interrupted still finishes.
+
 The full target model is deliberate. It prevents arbitrary Markdown text, headings, links, or generated layout from becoming an implicit Product Canon patch.
 
 ## Validation and failure boundaries
