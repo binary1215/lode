@@ -3323,17 +3323,16 @@ function dollarMarks(text) {
 // not one end of a string, wherever it can be. starts holds the index of every CREATE TABLE,
 // statements (ascending) those that begin a line or stand behind a ";".
 function sqlReader(text, starts, statements, dollars, { escapes = false, hash = false, places = false }) {
-  // The next mark from index on, looked for once per stretch of text.
+  // The next mark from index on, or the end of the text. Reading goes back for the
+  // next table, so each mark's places are listed once.
   const finder = (mark) => {
-    let from = 0;
-    let found = -1;
+    let places = null;
     return (index) => {
-      if (index < from || index > found) {
-        const at = text.indexOf(mark, index);
-        from = index;
-        found = at < 0 ? text.length : at;
+      if (!places) {
+        places = [];
+        for (let at = text.indexOf(mark); at >= 0; at = text.indexOf(mark, at + 1)) places.push(at);
       }
-      return found;
+      return places[firstFrom(places, index, (place) => place)] ?? text.length;
     };
   };
   const lineEnd = finder("\n");
@@ -3444,19 +3443,24 @@ function sqlReader(text, starts, statements, dollars, { escapes = false, hash = 
   };
   const isStart = (index) => (text[index] === "C" || text[index] === "c") && starts.has(index);
   // The first code character from index on, behind a table's columns: blanks and
-  // comments are passed over, each comment once.
+  // comments are passed over, each comment and what follows it once.
   const codeBehind = new Map();
   const code = (index) => {
     const passed = [];
     let found = text.length;
     for (; index < text.length; index += 1) {
-      if (/\s/.test(text[index])) continue;
-      const end = codeBehind.has(index) ? -1 : comment(index);
-      if (end < 0) {
-        found = codeBehind.get(index) ?? index;
+      if (codeBehind.has(index)) {
+        found = codeBehind.get(index);
         break;
       }
-      passed.push(index);
+      if (/\s/.test(text[index])) continue;
+      const end = comment(index);
+      if (end < 0) {
+        found = index;
+        break;
+      }
+      // Many comments can end at one place.
+      passed.push(index, end + 1);
       index = end;
     }
     for (const at of passed) codeBehind.set(at, found);

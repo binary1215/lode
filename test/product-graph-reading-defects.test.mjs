@@ -1131,6 +1131,18 @@ for (const [name, line, joined] of [
     assertGrowsWithSize(t, name, line, joined ? 500 : 1500, readsAs(t, "t.sql"), { join: joined ?? "\n" });
   });
 
+test("the time to read tables grows no faster than the text: commented-out tables on one line before blank lines", (t) => {
+  // From each of the comments the blank lines behind them all were passed over.
+  const table = "NOT NULL)`CREATE TABLE t (x INT);--";
+  assertGrowsNoFaster(
+    t,
+    "tables",
+    250,
+    (size, turn) => `CREATE TABLE t (x INT, ${table.repeat(size)}${"\n".repeat(size * table.length + turn)}`,
+    readsAs(t, "t.sql"),
+  );
+});
+
 test("the time to read tables grows no faster than the text: places of a template before a run of comments", (t) => {
   // Each of the places was looked back at over all of the comment lines.
   const places = (text) => Array.from({ length: 16 }, (_, index) => text(`$a${index}$`)).join("");
