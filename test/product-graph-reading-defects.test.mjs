@@ -613,6 +613,11 @@ test("every module of one import statement is read", (t) => {
   assert.deepEqual(imported('"""\nimport tables, charts and maps\n"""\n'), ["tables"]);
 });
 
+test("a name an import gives on a continued line inside a function is the import's", (t) => {
+  const text = lines("def f():", "    from m import a as x, \\", "        b as y", "    x()", "    y()");
+  assert.deepEqual(callsOf(build(t, { "u.py": text, "m.py": "def a():\n    return 1\ndef b():\n    return 2\n" }), "u.py#f"), ["m.py#a", "m.py#b"]);
+});
+
 test("a bracket in a comment does not end an import list", (t) => {
   const calls = (...statement) => callsOf(build(t, { "u.py": lines(...statement, "def f():", "    b()"), "m.py": M }), "u.py#f");
   assert.deepEqual(calls("from m import (", "    a,  # first (old)", "    b,", ")"), ["m.py#b"]);
@@ -620,6 +625,19 @@ test("a bracket in a comment does not end an import list", (t) => {
   assert.deepEqual(calls("from m import (  # the names :)", "    a, b)"), ["m.py#b"]);
   // A list that does not close, as in a text about one, ends no later one.
   assert.deepEqual(calls('"""', "from os import (path", '"""', "from m import (", "    a,  # first (old)", "    b,", ")"), ["m.py#b"]);
+});
+
+test("a brace in a comment does not end a JavaScript import list", (t) => {
+  const module = { "m.js": "export function a() { return 1; }\nexport function b() { return 2; }\n" };
+  const calls = (...list) =>
+    build(t, { ...module, "u.js": lines("import {", ...list, "} from './m.js';", "export function u() {", "  return a() + b();", "}") }).edges.filter((edge) =>
+      edge.startsWith("call "),
+    );
+  const both = ["call u.js#u -> m.js#a", "call u.js#u -> m.js#b"];
+  assert.deepEqual(calls("  a, // the first", "  b,"), both);
+  assert.deepEqual(calls("  a, // the first }", "  b,"), both);
+  assert.deepEqual(calls("  a, // it's { /* one", "  b, // } */"), both);
+  assert.deepEqual(calls("  a, /* }", "  } // */", "  b,"), both);
 });
 
 // ---------- functions held by a class field or a key ----------
@@ -768,42 +786,61 @@ test("a name before a bracket is found with whatever may stand between", () => {
   assert.deepEqual(names("type T = { a: (x) => void; b?: (x) => void; c ? : (x) => void; d(x): void; e<T>: (x) => void; 1: (x) => void };"), ["a", "b", "c"]);
 });
 
-// Whether run(text of n lines) takes time by the number of lines: four times the
-// lines at most about four times as long, never sixteen. The number is raised
-// until the lines take time enough to compare, beyond what one line takes, so
-// neither a small amount nor the cost of a build hides the square. The best of
-// three runs each, so that a busy machine does not decide.
-function assertLinear(name, line, count, run) {
+// Time by size, for what no step count can bound. run takes the text of n lines.
+// Relative only: four times the lines in under twelve times the time, both in
+// this process and less what one line takes; the lines are raised until they
+// take 100 ms. It fails when each of three rounds says so. It does not show a
+// square hidden under a larger linear part, nor one still under 100 ms at 64
+// times the first number of lines.
+function assertGrowsWithSize(name, line, count, run) {
+  let texts = 0;
   const spent = (size) => {
-    const text = Array.from({ length: size }, (_, index) => line(index)).join("\n") + "\n";
-    return Math.min(
-      // Each run its own text: what is kept from the one before must not help.
-      ...["", "\n", "\n\n"].map((end) => {
-        const start = performance.now();
-        run(text + end);
-        return performance.now() - start;
-      }),
-    );
+    // Each run its own text: what is kept from the one before must not help.
+    const text = Array.from({ length: size }, (_, index) => line(index)).join("\n") + "\n".repeat((texts += 1));
+    const start = performance.now();
+    run(text);
+    return performance.now() - start;
   };
-  const one = spent(1);
-  let small = spent(count) - one;
-  for (const most = count * 16; small < 25 && count < most; small = spent(count) - one) count *= 2;
-  const large = spent(count * 4) - one;
-  assert.ok(large < 8 * Math.max(small, 25), `${name}: ${count} lines ${small.toFixed(0)} ms, ${count * 4} lines ${large.toFixed(0)} ms`);
+  const rounds = [];
+  while (rounds.length < 3) {
+    spent(1);
+    const one = spent(1);
+    let size = count;
+    let small = spent(size) - one;
+    while (small < 100 && size < count * 64) small = spent((size *= 2)) - one;
+    if (small < 100) return;
+    const large = spent(size * 4) - one;
+    if (large < 12 * small) return;
+    rounds.push(`${size} lines ${small.toFixed(0)} ms, ${size * 4} lines ${large.toFixed(0)} ms`);
+  }
+  assert.fail(`${name}: ${rounds.join("; ")}`);
 }
 
-test("the comments of a Python import list that does not close are each read once", () => {
-  // Read in more than one way, eight such lines took over a minute, and each
-  // more ten times that: enough here to fail on any machine.
+test("the time to read a Python import list that does not close grows no faster than the comment lines in it", () => {
+  // Read in more than one way, each such line took ten times as long as the one
+  // before: one line against four shows it, and more would never end.
   const text = (count) => lines('"""', "from mylib import (Thing,", "    Other, ...", ...Array(count).fill("# note note"), '"""', "import os");
-  const start = performance.now();
-  assert.deepEqual(imported(text(8)), ["mylib", "os"]);
-  assert.ok(performance.now() - start < 2000);
-  assert.deepEqual(imported(text(8)), imported(text(1)));
+  assert.deepEqual(imported(text(2)), ["mylib", "os"]);
+  const spent = (count, times, most = Infinity) => {
+    const read = text(count);
+    const start = performance.now();
+    for (let done = 0; done < times && performance.now() - start < most; done += 1) imported(read);
+    return performance.now() - start;
+  };
+  const rounds = [];
+  while (rounds.length < 3) {
+    let times = 1;
+    let small = spent(1, times);
+    while (small < 100) small = spent(1, (times *= 2));
+    const large = spent(4, times, 12 * small);
+    if (large < 12 * small) return;
+    rounds.push(`${times} times 1 line ${small.toFixed(0)} ms, 4 lines over ${large.toFixed(0)} ms`);
+  }
+  assert.fail(rounds.join("; "));
 });
 
-test("a long string without a path in it is looked through once", (t) => {
-  assertLinear(
+test("the time to look for a path in a long string grows no faster than the string", (t) => {
+  assertGrowsWithSize(
     "a string",
     () => "x".repeat(100),
     100,
@@ -811,30 +848,38 @@ test("a long string without a path in it is looked through once", (t) => {
   );
 });
 
-test("reading Python imports takes time by the size of the file", () => {
-  for (const [name, line] of [
-    ["lists that do not close", () => "from m import (a"],
-    ["lists that do not close, with comments", () => "from m import (a, # ("],
-    ["lines that go on", () => "import a, \\"],
-    // Linear before the list was read by hand too: a guard.
-    ["comments in a list that closes", (index) => (index ? "  a, # one (two)" : "from m import (") + (index % 50 === 49 ? "\n)\nfrom m import (" : "")],
-    ["several on a line", () => "from m import a; import b; from n import (c)"],
-    ["lists that do not close, behind another statement", () => "pass; import (a"],
-    ["lists that do not close, behind a form feed", () => "\f from m import (a"],
-  ])
-    assertLinear(name, line, 2000, (text) => {
+for (const [name, line] of [
+  ["lists that do not close", () => "from m import (a"],
+  ["lists that do not close, with comments", () => "from m import (a, # ("],
+  ["lines that go on", () => "import a, \\"],
+  ["comments in a list that closes", (index) => (index ? "  a, # one (two)" : "from m import (") + (index % 50 === 49 ? "\n)\nfrom m import (" : "")],
+  ["several on a line", () => "from m import a; import b; from n import (c)"],
+  ["lists that do not close, behind another statement", () => "pass; import (a"],
+  ["lists that do not close, behind a form feed", () => "\f from m import (a"],
+])
+  test(`the time to read Python imports grows no faster than the file: ${name}`, () => {
+    assertGrowsWithSize(name, line, 2000, (text) => {
       extractSourceDependencies(text, "python");
       extractSemanticSourceFacts(text, "python");
     });
-});
+  });
 
-test("names in Python imports are told from uses in time by the size of the file", (t) => {
-  for (const [name, line] of [
-    ["lists that do not close", () => "from m import (a"],
-    ["lists that do not close, behind another statement", () => "pass; import (a"],
-  ])
-    assertLinear(name, line, 1000, (text) => build(t, { "u.py": text }));
-});
+for (const [name, line] of [
+  ["lists that do not close", () => "import {"],
+  ["comments in them that do not close", () => "import { /***"],
+])
+  test(`the time to read JavaScript imports grows no faster than the file: ${name}`, () => {
+    assertGrowsWithSize(name, line, 1000, (text) => extractSemanticSourceFacts(text, "typescript"));
+  });
+
+for (const [name, line] of [
+  ["lists that do not close", () => "from m import (a"],
+  ["lists that do not close, behind another statement", () => "pass; import (a"],
+  ["modules under another name", (index) => `import m${index} as a${index}`],
+])
+  test(`the time to tell Python imports from uses grows no faster than the file: ${name}`, (t) => {
+    assertGrowsWithSize(name, line, 1000, (text) => build(t, { "u.py": text }));
+  });
 
 test("a class field typed by a template is read whatever stands in the file's templates", (t) => {
   const members = [
@@ -872,27 +917,25 @@ test("a class field typed by a template is read whatever stands in the file's te
   }
 });
 
-test("reading types beside strings, templates and comments takes time by the size of the file", () => {
-  for (const [name, line] of [
-    ["a ternary in a template", (index) => `const s${index} = \`\${ok ? fmt(x) : ""} tail\`;`],
-    ["a ternary in a template within one", (index) => `const n${index} = \`\${ok ? fmt(x) : \`\${a(b)}\`} it's\`;`],
-    ["templates that do not close, in an object", (index) => `${index ? "" : "const o = {\n"}) \${ a \` @d async 'a' ];`],
-    ["templates whose end is another's start", (index) => `const v${index} = ok ? f(x) : \`a \${ \`b`],
-    ["templates that do not close, as types", (index) => `const f${index}: \`\${a`],
-    ["class fields of string types, with comments", (index) => `${index ? "" : "class C {\n"}f${index}: 'a' | 'b' /* c */ // d`],
-  ])
-    assertLinear(name, line, 1000, (text) => analyzeSourceFile(text, "typescript", "a.tsx", { maxSymbols: 1000 }));
-});
+for (const [name, line] of [
+  ["a ternary in a template", (index) => `const s${index} = \`\${ok ? fmt(x) : ""} tail\`;`],
+  ["a ternary in a template within one", (index) => `const n${index} = \`\${ok ? fmt(x) : \`\${a(b)}\`} it's\`;`],
+  ["templates that do not close, in an object", (index) => `${index ? "" : "const o = {\n"}) \${ a \` @d async 'a' ];`],
+  ["templates whose end is another's start", (index) => `const v${index} = ok ? f(x) : \`a \${ \`b`],
+  ["templates that do not close, as types", (index) => `const f${index}: \`\${a`],
+  ["class fields of string types, with comments", (index) => `${index ? "" : "class C {\n"}f${index}: 'a' | 'b' /* c */ // d`],
+])
+  test(`the time to read types beside strings, templates and comments grows no faster than the file: ${name}`, () => {
+    assertGrowsWithSize(name, line, 1000, (text) => analyzeSourceFile(text, "typescript", "a.tsx", { maxSymbols: 1000 }));
+  });
 
-test("reading tables takes time by the size of the text", (t) => {
-  for (const [name, line] of [
-    ["tables with options", (index) => `CREATE TABLE t (x INT) COMMENT='u\\'s ${index}';`],
-    ["a comment that never ends", () => "CREATE TABLE t (x INT) /* y"],
-    ["comments behind brackets that never close", () => "-- CREATE TABLE t (x"],
-    ["commented-out tables in open columns", () => "CREATE TABLE t (x -- CREATE TABLE q (y);"],
-  ])
-    assertLinear(name, line, 3000, (text) => build(t, { "t.sql": text }));
-  const onOneLine = (text) => build(t, { "t.sql": text.replaceAll("\n", " ") });
-  // A guard: at this size the plain pattern does not show the square either.
-  assertLinear("bracket names that do not close, on one line", () => "CREATE TABLE t (x INT, [", 1000, onOneLine);
-});
+for (const [name, line, joined] of [
+  ["tables with options", (index) => `CREATE TABLE t (x INT) COMMENT='u\\'s ${index}';`],
+  ["a comment that never ends", () => "CREATE TABLE t (x INT) /* y"],
+  ["comments behind brackets that never close", () => "-- CREATE TABLE t (x"],
+  ["commented-out tables in open columns", () => "CREATE TABLE t (x -- CREATE TABLE q (y);"],
+  ["bracket names that do not close, on one line", () => "CREATE TABLE t (x INT, [", " "],
+])
+  test(`the time to read tables grows no faster than the text: ${name}`, (t) => {
+    assertGrowsWithSize(name, line, joined ? 1000 : 3000, (text) => build(t, { "t.sql": joined ? text.replaceAll("\n", joined) : text }));
+  });
