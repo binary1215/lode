@@ -159,8 +159,12 @@ Automated tests use an in-memory transport and do not require or mutate a user G
 
 The optional ArcadeDB native read bridge is a separate exact child.
 `LODE_AGENT_ARCADEDB_NATIVE_MODE=auto|off|required` selects
-its runtime availability policy. Missing native capability may use the
-JavaScript reference exact child only in `auto`; selected binary or manifest
+its runtime availability policy for read batches; every other request uses the
+JavaScript reference exact child. `off` does not select the native bridge, so
+batches use that child too. `auto` uses it when the native capability is missing,
+and runs a batch again on it when the native child itself fails or its answer is
+invalid; a database that refuses or cannot be reached is not asked twice.
+`required` never moves a batch to the JavaScript child. Selected binary or manifest
 integrity drift fails closed in every mode. Both exact children receive only the
 configured username/password reference values and a bounded operational
 environment. The Go bridge rejects redirects, applies one deadline and one

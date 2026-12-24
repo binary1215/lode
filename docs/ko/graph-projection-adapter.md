@@ -158,7 +158,7 @@ activation 후에는 `world-index`와 `world-refresh`가 새 graph를 ArcadeDB�
 
 자동화된 test는 in-memory transport를 사용하며 user GraphDB를 요구하거나 변경하지 않습니다. Lode가 remote database에 쓰는 경우는 세 가지입니다. database initialization, graph activation, 그리고 activation 뒤에 새로 색인하거나 새로 고친 World Model의 graph를 게시할 때입니다. 어느 경우에도 credential value를 argument로 받지 않습니다.
 
-선택적인 ArcadeDB native read bridge는 별도의 exact child입니다. `LODE_AGENT_ARCADEDB_NATIVE_MODE=auto|off|required`는 runtime availability policy를 선택합니다. native capability가 없을 때 JavaScript reference exact child를 사용할 수 있는 것은 `auto`뿐이며, 선택된 binary 또는 manifest의 integrity drift는 모든 mode에서 fail closed합니다. 두 exact child 모두 구성된 username/password reference value와 범위가 제한된 operational environment만 받습니다. Go bridge는 redirect를 거부하고, 전체 batch에 하나의 deadline과 하나의 aggregate wire budget을 적용하며, ArcadeDB query endpoint에서 SELECT query만 노출합니다. Parent-side canonical graph 및 receipt validation은 변경되지 않습니다.
+선택적인 ArcadeDB native read bridge는 별도의 exact child입니다. `LODE_AGENT_ARCADEDB_NATIVE_MODE=auto|off|required`는 읽기 batch의 runtime availability policy를 선택하며, 그 밖의 요청은 모두 JavaScript reference exact child를 사용합니다. `off`는 native bridge를 선택하지 않으므로 batch도 이 child를 사용합니다. `auto`는 native capability가 없을 때 이 child를 사용하고, native child 자체가 실패하거나 그 응답이 잘못되었으면 batch를 이 child에서 다시 실행합니다. database가 거부하거나 연결되지 않은 경우에는 두 번 묻지 않습니다. `required`는 batch를 JavaScript child로 옮기지 않습니다. 선택된 binary 또는 manifest의 integrity drift는 모든 mode에서 fail closed합니다. 두 exact child 모두 구성된 username/password reference value와 범위가 제한된 operational environment만 받습니다. Go bridge는 redirect를 거부하고, 전체 batch에 하나의 deadline과 하나의 aggregate wire budget을 적용하며, ArcadeDB query endpoint에서 SELECT query만 노출합니다. Parent-side canonical graph 및 receipt validation은 변경되지 않습니다.
 
 ## Lode가 하지 않는 것
 
