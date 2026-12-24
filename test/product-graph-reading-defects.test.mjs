@@ -721,6 +721,16 @@ function assertLinear(name, line, count, run) {
   assert.ok(large < 8 * Math.max(small, 25), `${name}: ${count} lines ${small.toFixed(0)} ms, ${count * 4} lines ${large.toFixed(0)} ms`);
 }
 
+test("the comments of a Python import list that does not close are each read once", () => {
+  // Read in more than one way, eight such lines took over a minute, and each
+  // more ten times that: few enough here to fail and not to hang.
+  const text = (count) => lines('"""', "from mylib import (Thing,", "    Other, ...", ...Array(count).fill("# note note"), '"""', "import os");
+  const start = performance.now();
+  assert.deepEqual(imported(text(7)), ["mylib", "os"]);
+  assert.ok(performance.now() - start < 2000);
+  assert.deepEqual(imported(text(7)), imported(text(1)));
+});
+
 test("a long string without a path in it is looked through once", (t) => {
   assertLinear(
     "a string",
@@ -735,6 +745,7 @@ test("reading Python imports takes time by the size of the file", () => {
     ["lists that do not close", () => "from m import (a"],
     ["lists that do not close, with comments", () => "from m import (a, # ("],
     ["lines that go on", () => "import a, \\"],
+    ["comments in a list that closes", (index) => (index ? "  a, # one (two)" : "from m import (") + (index % 50 === 49 ? "\n)\nfrom m import (" : "")],
     ["several on a line", () => "from m import a; import b; from n import (c)"],
   ])
     assertLinear(name, line, 2000, (text) => {
@@ -748,6 +759,7 @@ test("reading types beside strings, templates and comments takes time by the siz
     ["a ternary in a template", (index) => `const s${index} = \`\${ok ? fmt(x) : ""} tail\`;`],
     ["a ternary in a template within one", (index) => `const n${index} = \`\${ok ? fmt(x) : \`\${a(b)}\`} it's\`;`],
     ["templates that do not close, in an object", (index) => `${index ? "" : "const o = {\n"}) \${ a \` @d async 'a' ];`],
+    ["templates whose end is another's start", (index) => `const v${index} = ok ? f(x) : \`a \${ \`b`],
     ["templates that do not close, as types", (index) => `const f${index}: \`\${a`],
     ["class fields of string types, with comments", (index) => `${index ? "" : "class C {\n"}f${index}: 'a' | 'b' /* c */ // d`],
   ])

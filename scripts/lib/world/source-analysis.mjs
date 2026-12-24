@@ -8,6 +8,7 @@ function compareText(left, right) {
 
 function analysisContext(text, language) {
   const indexes = new Map();
+  templates = noTemplates();
   return {
     text,
     language,
@@ -527,12 +528,24 @@ function blankedToken(text, index) {
 
 // Just after the template literal that starts at index of the text. The ends of
 // the templates in it are kept for the text last asked about: with one that does
-// not close, each of many would be read to the text's end again.
-let templates = { text: "", ends: new Map() };
+// not close, each of many would be read to the text's end again. In text with no
+// one way to read it, where a template's end is asked about as a start too, a
+// template counts as not closed once the text was read TEMPLATE_READS times.
+const TEMPLATE_READS = 8;
+const noTemplates = (text = "") => ({ text, ends: new Map(), left: TEMPLATE_READS * text.length });
+let templates = noTemplates();
 function templateEnd(text, index) {
-  if (templates.text !== text) templates = { text, ends: new Map() };
+  if (templates.text !== text) templates = noTemplates(text);
   const { ends } = templates;
-  if (ends.has(index)) return ends.get(index);
+  if (!ends.has(index)) {
+    const end = templates.left > 0 ? readTemplate(text, index, ends) : text.length;
+    ends.set(index, end);
+    templates.left -= end - index;
+  }
+  return ends.get(index);
+}
+
+function readTemplate(text, index, ends) {
   // What is open around index: "`" for a template, a number for a ${...} (the
   // count of braces open in it); and where those templates start.
   const open = ["`"];
@@ -1220,8 +1233,10 @@ function startsPythonImport(text, index) {
 }
 
 // An import list in brackets, over lines: a ")" in a comment ("a,  # first
-// (old)") does not close it, and it holds no line that starts a statement.
-export const PYTHON_IMPORT_LIST = String.raw`\((?:[^)#\n]|#[^\n]*|\n(?![ \t]*(?:from|import)\b))*\)`;
+// (old)") does not close it, and it holds no line that starts a statement. A
+// comment matches whole or not at all: read in parts too, the lines of a list
+// that does not close would be tried in every way.
+export const PYTHON_IMPORT_LIST = String.raw`\((?:[^)#\n]|#[^\n]*(?![^\n])|\n(?![ \t]*(?:from|import)\b))*\)`;
 
 // The index behind the import list that opens at start; start when none closes.
 function pythonListEnd(text, start) {
