@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -197,13 +198,17 @@ test("a lower model version is refused only when it would drop stored Policies",
       ...content,
       capabilities: model("Deliver.").capabilities,
       features: [{ key: "send", name: "Send", capabilityKeys: ["delivery"] }],
-      policies: [
-        { key: "keep-receipts", name: "Keep receipts", statement: "Receipts are kept.", appliesTo: [{ kind: "Feature", key: "send" }], governedBy: [] },
-      ],
+      policies: Array.from({ length: 12 }, (_, index) => ({
+        key: `rule-${String(index + 1).padStart(2, "0")}`,
+        name: "Rule",
+        statement: "Receipts are kept.",
+        appliesTo: [{ kind: "Feature", key: "send" }],
+        governedBy: [],
+      })),
     },
     next = { ...stored, capabilities: content.capabilities },
     { policies, ...withoutPolicies } = next;
-  for (const [name, before, resulting, refused] of [
+  for (const [name, product, resulting, refused] of [
     ["lower version with a stored Policy", stored, { ...withoutPolicies, schemaVersion }, true],
     ["lower version with nothing to lose", { ...stored, policies: [] }, { ...withoutPolicies, schemaVersion }, false],
     ["the stored version without the Policy", stored, { ...next, policies: [] }, false],
@@ -214,26 +219,33 @@ test("a lower model version is refused only when it would drop stored Policies",
     initializeProject({ root, pluginRoot, runtimes: ["codex"] });
     const layout = path.join(root, inspectProject(root).storage.directory),
       canon = path.join(layout, "context", "product-model.json");
-    fs.writeFileSync(canon, `${JSON.stringify(before, null, 2)}\n`);
+    fs.writeFileSync(canon, `${JSON.stringify(product, null, 2)}\n`);
     await buildWorldModel({ root });
     await materializeWorldMarkdownProjection({ root });
     fs.appendFileSync(path.join(layout, "generated", "knowledge", "index.md"), "\nDeliver a message.\n");
-    const { candidateSetId } = (await captureWorldMarkdownChanges({ root, persist: true })).candidateSet,
+    const { candidateSetId, candidates } = (await captureWorldMarkdownChanges({ root, persist: true })).candidateSet,
       input = `${root}-review.json`,
-      files = () => fs.readdirSync(layout, { recursive: true }).sort(),
-      review = (resultingProductModel) => {
-        fs.writeFileSync(input, JSON.stringify({ candidateSetId, disposition: "accept-all", rationale: "Adopt.", apply: true, resultingProductModel }));
+      files = () =>
+        fs
+          .readdirSync(layout, { recursive: true, withFileTypes: true })
+          .filter((entry) => entry.isFile())
+          .map((entry) => path.join(entry.parentPath, entry.name))
+          .sort()
+          .map((file) => [file, crypto.createHash("sha256").update(fs.readFileSync(file)).digest("hex")]),
+      review = (resultingProductModel, selection = { disposition: "accept-all" }) => {
+        fs.writeFileSync(input, JSON.stringify({ candidateSetId, ...selection, rationale: "Adopt.", apply: true, resultingProductModel }));
         return cli("world-docs-review", root, "--input", input, "--json");
       };
-    const bytes = fs.readFileSync(canon, "utf8"),
-      listed = files(),
+    const before = files(),
       answer = review(resulting);
     if (refused) {
-      assert.notEqual(answer.status, 0, name);
-      assert.match(answer.text, /DOCUMENT_CHANGE_PRODUCT_MODEL_VERSION_LOSS/);
-      assert.match(answer.text, /remove 1 stored Policy: keep-receipts\..*Hand in a Product Model of schemaVersion 2/);
-      assert.equal(fs.readFileSync(canon, "utf8"), bytes);
-      assert.deepEqual(files(), listed, "a refusal writes no file");
+      const selected = review(resulting, { disposition: "accept-selection", acceptedCandidateIds: [candidates[0].candidateId] });
+      assert.deepEqual(files(), before, "a refusal writes, changes and removes no file");
+      for (const { status, text } of [answer, selected]) {
+        assert.notEqual(status, 0, name);
+        assert.match(text, /DOCUMENT_CHANGE_PRODUCT_MODEL_VERSION_LOSS/);
+        assert.match(text, /remove 12 stored Policies: rule-01, .*, rule-10 and 2 more\..*Hand in a Product Model of schemaVersion 2/);
+      }
       assert.equal((await inspectDocumentChangeReviewStatus({ root, candidateSetId })).status, "awaiting-review");
     }
     const applied = refused ? review(next) : answer;
@@ -242,7 +254,7 @@ test("a lower model version is refused only when it would drop stored Policies",
     assert.equal(result.capabilities[0].description, "Deliver a message.");
     assert.deepEqual(
       [result.schemaVersion, result.policies?.map((policy) => policy.key)],
-      refused ? [2, ["keep-receipts"]] : [resulting.schemaVersion, resulting.policies],
+      refused ? [2, stored.policies.map((policy) => policy.key)] : [resulting.schemaVersion, resulting.policies],
       name,
     );
   }

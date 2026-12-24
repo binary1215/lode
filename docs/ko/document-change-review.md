@@ -78,7 +78,7 @@ CLI는 엄격한 JSON 객체를 받습니다.
 - `accept-selection`은 비어 있지 않은 고유 부분 집합을 요구하며 나머지를 거부합니다;
 - `reject`는 수락 후보와 결과 Product Model을 허용하지 않습니다;
 - 수락 disposition은 현재 Canon과 다른 완전한 Product Model을 요구합니다;
-- 저장된 모델에 Policy가 있으면, 그보다 낮은 `schemaVersion`의 Product Model은 거부합니다. 버전 1에는 Policy를 담을 수 없기 때문입니다(`DOCUMENT_CHANGE_PRODUCT_MODEL_VERSION_LOSS`). 거부할 때는 어떤 Policy가 사라지는지 알려 주고 아무것도 쓰지 않습니다. Policy를 일부러 지우려면 저장된 버전의 모델에서 그 Policy를 빼고 제출하세요. 잃을 Policy가 없으면 낮은 버전도 수락합니다;
+- 저장된 모델에 Policy가 있으면, 그보다 낮은 `schemaVersion`의 Product Model은 거부합니다. 버전 1에는 Policy를 담을 수 없기 때문입니다(`DOCUMENT_CHANGE_PRODUCT_MODEL_VERSION_LOSS`). 거부할 때는 사라질 Policy의 개수와 처음 열 개의 이름을 알려 주고 아무것도 쓰지 않습니다. Policy를 일부러 지우려면 저장된 버전의 모델에서 그 Policy를 빼고 제출하세요. 잃을 Policy가 없으면 낮은 버전도 수락합니다;
 - `apply`의 기본값은 `true`입니다. `false`는 나중에 명시적으로 적용해야 하는 검토를 기록합니다.
 
 전체 대상 모델을 요구하는 것은 의도적인 설계입니다. 이렇게 해야 임의의 Markdown 텍스트, 제목, 링크 또는 생성된 레이아웃이 암묵적인 Product Canon 패치가 되는 것을 막을 수 있습니다.
