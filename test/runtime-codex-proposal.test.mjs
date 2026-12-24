@@ -90,16 +90,20 @@ const stateRootBeforeTest = new WeakMap();
 // Every run here has to end by itself. One that does not ends as timed out, and
 // its test fails.
 const RUN_BUDGET_MS = 60_000;
-// For the tests that move the clock: the longest limit an authorization takes, and
-// longer than the test runner lets one test last. So such a run's time ends only
-// when its test moves the clock.
+// For the three runs whose time a test ends by moving the clock: the longest limit an
+// authorization takes, and longer than the test runner lets one test last.
 const MOVED_BUDGET_MS = 3_600_000;
-// Acts once the fixture says that it hangs, however long the start took.
+// Acts once the fixture says that it hangs. How long the start takes is the machine's
+// matter; the bound only keeps a run that does neither from holding the runner.
 async function whenHanging(f, running, act) {
   let settled = false;
   const done = running.finally(() => (settled = true));
   done.catch(() => {});
-  while (!settled && !fs.existsSync(path.join(f.codexHome, "fixture-hanging"))) await new Promise((resolve) => setTimeout(resolve, 20));
+  const end = performance.now() + 300_000;
+  while (!settled && !fs.existsSync(path.join(f.codexHome, "fixture-hanging"))) {
+    if (performance.now() >= end) assert.fail("The run neither hung nor ended within 300 seconds");
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
   if (!settled) await act(() => settled);
   return done;
 }
@@ -609,12 +613,13 @@ for (const [mode, status, modelCallAttempted = true] of [
   ["deadline of the Host", "timed-out"],
 ]) {
   test(`fresh ${mode} holds the consumed lease until owned-tree cleanup`, async (t) => {
-    const f = await fixture(t, { timeoutMs: MOVED_BUDGET_MS });
+    const timeoutMs = status === "timed-out" ? MOVED_BUDGET_MS : RUN_BUDGET_MS;
+    const f = await fixture(t, { timeoutMs });
     const clock = movableClock(t);
     const leaseCheckpoints = [];
     const controller = new AbortController();
-    const limit = { earliest: Date.now() + MOVED_BUDGET_MS };
-    const hostDeadline = Date.now() + (mode === "deadline of the Host" ? MOVED_BUDGET_MS / 2 : MOVED_BUDGET_MS * 2);
+    const limit = { earliest: Date.now() + timeoutMs };
+    const hostDeadline = Date.now() + (mode === "deadline of the Host" ? timeoutMs / 2 : timeoutMs * 2);
     let turnDeadline;
     const control = createCodexProposalExecutionControl({
       authorizationHash: f.authorization.authorizationHash,
@@ -638,7 +643,7 @@ for (const [mode, status, modelCallAttempted = true] of [
       },
       control,
     );
-    limit.latest = Date.now() + MOVED_BUDGET_MS;
+    limit.latest = Date.now() + timeoutMs;
     const result = await whenHanging(f, running, (isSettled) => {
       if (mode === "timeout") return passLimit(f, clock, limit, isSettled);
       return status === "cancelled" ? controller.abort() : clock.moveTo(hostDeadline);
@@ -682,7 +687,7 @@ for (const [phase, cause] of [
     const onProcessEvent = (event) => {
       f.processEvents.push(event);
       if (event.phase !== phase) return;
-      if (event.type === "planned") replaced.arm((spawn, command, args, options) => spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], options));
+      if (event.type === "planned") replaced.arm((spawn, command, args, options) => spawn(process.execPath, ["-e", "setTimeout(() => {}, 60_000)"], options));
       if (event.type === "spawn") controller.abort();
     };
     const scenario = phase === "preflight" ? "preflight-normal" : "normal";
@@ -828,11 +833,12 @@ for (const [scenario, threadStartAttempted] of [
 
 for (const scenario of ["preflight-normal", "preflight-enabled", "preflight-hang"]) {
   test(`fresh ${scenario} preserves exact preflight cleanup and observed stderr`, async (t) => {
-    const f = await fixture(t, { timeoutMs: MOVED_BUDGET_MS });
+    const timeoutMs = scenario === "preflight-hang" ? MOVED_BUDGET_MS : RUN_BUDGET_MS;
+    const f = await fixture(t, { timeoutMs });
     const clock = movableClock(t);
-    const limit = { earliest: Date.now() + MOVED_BUDGET_MS };
+    const limit = { earliest: Date.now() + timeoutMs };
     const running = f.execute(scenario);
-    limit.latest = Date.now() + MOVED_BUDGET_MS;
+    limit.latest = Date.now() + timeoutMs;
     const result = await whenHanging(f, running, (isSettled) => passLimit(f, clock, limit, isSettled));
     assert.equal(result.receipt.status, scenario === "preflight-normal" ? "completed" : scenario === "preflight-hang" ? "timed-out" : "failed");
     assert.equal(result.actualProviderInvoked, false);

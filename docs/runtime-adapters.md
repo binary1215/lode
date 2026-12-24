@@ -682,9 +682,10 @@ either fact.
 app-server may contact the account and model services by itself, before and without
 a thread request. This is read from a newer public source of Codex. Every run also
 asks it for `account/read` and `model/list` before it asks for a thread. Neither fact
-covers that, and Lode does not prevent or observe it. Not established are what the
-pinned build does, whether a credential is refreshed on the way, and how long a stored
-list of models is used instead of a new request.
+covers contact that the app-server makes by itself, and Lode does not prevent or
+observe such contact. Not established are what the pinned build does, whether a
+credential is refreshed on the way, and how long a stored list of models is used
+instead of a new request.
 
 Each fact is `true`, `false` or one of two words that do not mean no:
 
@@ -708,8 +709,10 @@ reported them. On other systems a stop never counts; only the supervisor's own r
 does. The job is `incomplete`, unless the job itself was cancelled, ran out of time or
 was stopped for another reason; then the status says that.
 
-A Codex proposal job holds no [admission](worker-admission.md) slot; only the bounded
-worker dispatch takes one.
+A Codex proposal job holds no [admission](worker-admission.md) slot. Only the bounded
+worker dispatch can take one, and only when a Host gives it an admission capability;
+no command that Lode ships does. A slot taken that way stays taken when the cleanup of
+its run was not verified.
 
 **Notifications.** In a proposal run Lode accepts 23 notification names: the start
 and progress of its own thread and turn, their text and reasoning, and passive
