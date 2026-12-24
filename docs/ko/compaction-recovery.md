@@ -92,8 +92,9 @@ immutable Session pointer가 있어 exact one-shot continuation을 검증할 수
 Prepare는 현재 checkpoint를 바꾸기 전에 입력과 기존 open epoch를 검증합니다. Session/Run
 복구를 변경하는 작업은 프로젝트 로컬의 임시 P5 lock을 공유하며, 조회는 lock을 취득하지
 않습니다. 경합 시 호출자에게 해당 작업의 재시도를 안내할 뿐 사용자에게 승인을 요구하지
-않습니다. 준비 중 프로세스가 중단되면 다음 checkpoint 생성이나 compaction 단계에서 전달
-여부가 불확실한 token epoch만 닫고, 실제 게시된 완전한 P2 checkpoint는 보존합니다. 이는
+않습니다. 준비 중 프로세스가 중단되면 다음 `checkpoint`, `run-integrate-checkpoint` 또는
+compaction 단계에서(`checkpoint-sync`는 제외) 전달 여부가 불확실한
+token epoch만 닫고, 실제 게시된 완전한 P2 checkpoint는 보존합니다. 이는
 프로세스 중단 복구이며 전원 손실까지의 내구성을 보장하지는 않습니다. 종료가 확인된 로컬
 소유자의 lock은 회수할 수 있지만, 소유권이 불명확하거나 다른 host의 소유자를 종료됐다고
 추측하지 않습니다. PID가 재사용되면 Host에서 소유 관계를 확인하고 운영 lock을 정리해야 할 수
@@ -103,7 +104,7 @@ Prepare는 현재 checkpoint를 바꾸기 전에 입력과 기존 open epoch를 
 새로 쌓이는 아티팩트가 아닙니다.
 
 continuation 소비 기록은 저장됐지만 epoch를 종료 상태로 저장하지 못했다면, 조회는 아무것도
-고치지 않고 결과가 불확실하다고 표시합니다. 다음 checkpoint 생성이나 compaction 단계는
+고치지 않고 결과가 불확실하다고 표시합니다. 같은 단계 중 다음에 실행되는 것이
 정확히 해당 P5 epoch만 aborted로 닫으며 token을 재실행하거나 provider 실행을 주장하지
 않습니다. Lifecycle 재시도는 현재의 검증된 P2 방향을 복원하고 보류된 event를 확인 처리하며,
 추가 사용자 승인 없이 Lode가 기록에서 다시 시작하게 합니다. 확인 응답이 유실돼도 새 artifact

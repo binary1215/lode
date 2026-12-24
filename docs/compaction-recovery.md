@@ -108,8 +108,9 @@ Prepare validates its inputs and any existing open epoch before changing the cur
 checkpoint. Mutating Session/Run recovery operations share a transient project-local
 P5 lock; reads never acquire it. Contention asks the caller to retry the affected
 operation, not the user to approve it. An interrupted prepare closes only its
-uncertain token epoch on the next checkpoint creation or compaction step, preserving
-the complete P2 checkpoint that was actually published. This is process-interruption
+uncertain token epoch on the next `checkpoint`, `run-integrate-checkpoint` or
+compaction step (not on `checkpoint-sync`), preserving the complete P2 checkpoint
+that was actually published. This is process-interruption
 recovery, not a guarantee of power-loss durability. A dead local owner can be
 reclaimed; an unknown or foreign-host owner is not guessed dead. A reused PID can
 require Host-side ownership inspection and operational lock cleanup; Core does not
@@ -118,8 +119,8 @@ work. Release removes its own lease, not the shared `.lode/.operations` parent. 
 single empty directory is a stable P5 container, not a new artifact per operation.
 
 If the continuation consumption is durable but committing the terminal epoch fails,
-status reports an uncertain outcome without repairing anything. The next checkpoint
-creation or compaction step closes that exact P5 epoch as aborted; it never replays
+status reports an uncertain outcome without repairing anything. The next one of
+the same steps closes that exact P5 epoch as aborted; it never replays
 the token or claims provider execution. Lifecycle retry restores current verified P2
 direction, acknowledges the retained event, and has Lode start again from the records
 without another user approval. A lost acknowledgement can be retried without new

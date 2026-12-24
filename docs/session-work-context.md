@@ -67,9 +67,12 @@ the memory but not change it.
 You can edit the files by hand. Lode keeps every line it did not write itself. If you
 save the file at the very moment Lode writes it, your save can be lost, so check the
 file if you edited it while Lode was adding or removing an item. If an edit takes a
-file over its limit, the items above the first one that does not fit are
-delivered with a note saying how many are left out, and new items are refused
-until the file fits again. A file that is a link, is not UTF-8 text or is larger than
+file over its number of items or its total size, the items above the first one that
+does not fit are delivered with a note saying how many are left out, and new items are
+refused until the file fits again. A single line over the limit for one item is skipped:
+the other items are delivered, new ones can be added, and the start of a conversation
+does not mention the line. `lode_memory_list` counts it among the lines that Lode keeps
+but does not use. A file that is a link, is not UTF-8 text or is larger than
 64 KiB is not used, and Lode says why instead of repairing it.
 
 **Do not put secrets in them.** The files are ordinary text in the Project
@@ -684,7 +687,7 @@ memory required to read already-valid unbounded P2 inputs.
 | Trusted embedding Host | Public select/register → restart lookup → request-local resolver → same Session | Host must actually acquire distinct per-request callers |
 | Codex native MCP transport | Actual request `params._meta.threadId` → existing init/resume selection → P5 link → request-local resolver; pure SessionStart lookup is read-only, separate Hook observation is P5 | Installed engine `0.162.0-alpha.17.2` transport observed; GUI model, fork/child and actual restart/compaction require separate verification |
 | Stock Claude Code | Same-instance PreToolUse correlation → existing init/resume selection → P5 link → subsequent direct/router resolution; pure SessionStart/resume projection is read-only, separate Hook observation is P5 | Installed CLI `2.1.289` with synthetic local protocol tested root/child separation and fresh-process resume; real model/account and actual compaction are separate |
-| OpenCode | Core and trusted Host seam. The optional packaged plugin appends read-only start context, memory, waiting questions and the kept prompt reference to each model request, records lifecycle events as P5 and refuses protected state writes of child sessions | MCP calls carry no caller for Session selection, so no selection is retained: name the Session in each call (`session_id`), or the default Session answers. The plugin is not installed by itself; tests use a local SDK stub, not an installed OpenCode |
+| OpenCode | Core and trusted Host seam. The optional packaged plugin appends read-only start context, memory (not in child sessions) and waiting questions to each model request, adds the kept prompt reference to one request after a compaction, records lifecycle events as P5 and refuses protected state writes of child sessions | MCP calls carry no caller for Session selection, so no selection is retained: name the Session in each call (`session_id`), or the default Session answers. The plugin is not installed by itself; tests use a local SDK stub, not an installed OpenCode |
 
 Codex tool Hooks expose the parent's session ID for child agents and cannot
 safely register caller selection from that field alone. Codex argument rewriting

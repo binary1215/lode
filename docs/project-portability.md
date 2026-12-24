@@ -116,8 +116,10 @@ neither exported nor put in place by an import; with `none` that holds for both
 files. Memory that is in the bundle but switched off goes to the archive.
 
 **Older versions leave memory out without saying so.** Lode before 0.3.0-beta.145
-imports everything else in the bundle. Import it with a newer version, or copy
-the memory files by hand.
+imports everything else in the bundle. If that has happened, copy the memory files by
+hand, or import the bundle again with a newer version. That adds the Session memory and
+puts the Project memory in the import archive. It works only before you go on working in
+the imported Session; the limit is described at the end of the next section.
 
 ### Questions for the user in a bundle
 
