@@ -652,6 +652,60 @@ test("reader requirements are pointer-bound and status uses zero-write bounded r
   assert.equal(closure.certified, true, JSON.stringify(closure.issues));
 });
 
+test("a graph pointer with fields this Lode does not know is a version mismatch only when it names a later reader", async (t) => {
+  const f = fixture(t);
+  await buildWorldModel({ root: f.root });
+  const { inspectProjectExperience } = await import("../scripts/lib/session/project-bootstrap.mjs");
+  const { refreshWorldModel } = await import("../scripts/lib/world/incremental-refresh.mjs");
+  const { applySnapshotGarbageCollection } = await import("../scripts/lib/world/snapshot-gc.mjs");
+  const { graphProjectionCanonicalJson } = await import("../scripts/lib/world/graph-projection-adapter.mjs");
+  const file = path.join(f.root, f.storage.directory, "graph-projection", "current.json");
+  const original = fs.readFileSync(file);
+  const { pointerId, pointerHash, ...payload } = JSON.parse(original);
+  const requirements = payload.readerRequirements;
+  const write = (changes) => {
+    const document = { ...payload, ...changes };
+    const digest = hash(graphProjectionCanonicalJson(document));
+    fs.writeFileSync(file, JSON.stringify({ ...document, pointerId: `graph-projection-pointer-${digest.slice(0, 24)}`, pointerHash: digest }));
+    return fs.readFileSync(file);
+  };
+  const layer = async () => (await inspectProjectExperience({ root: f.root })).readiness.storage.layers.find((item) => item.layer === "graph");
+
+  for (const changes of [
+    { laterField: 1, readerRequirements: { ...requirements, minimumReader: "9.9.9" } },
+    { readerRequirements: { ...requirements, minimumReader: "9.9.9", laterField: 1 } },
+    { protocol: { ...payload.protocol, laterField: 1 }, readerRequirements: { ...requirements, minimumReader: "9.9.9" } },
+    { laterField: 1, readerRequirements: { ...requirements, layout: "later-layout" } },
+  ]) {
+    const bytes = write(changes);
+    const { state, reasonCode, message } = await layer();
+    assert.deepEqual({ state, reasonCode }, { state: "unsupported", reasonCode: "STORAGE_VERSION_MISMATCH" }, JSON.stringify(changes));
+    assert.match(message, /not corrupted storage/);
+    await assert.rejects(refreshWorldModel({ root: f.root }), { code: "STORAGE_VERSION_MISMATCH", message });
+    const gc = await applySnapshotGarbageCollection({ root: f.root });
+    assert.equal(gc.code, "STORAGE_VERSION_MISMATCH");
+    assert.equal(gc.deletedCount, 0);
+    assert(fs.readFileSync(file).equals(bytes));
+  }
+
+  for (const [changes, named] of [
+    [{ note: "x" }, "note"],
+    [{ readerRequirements: { ...requirements, note: "x" } }, "readerRequirements\\.note"],
+    [{ readerRequirements: { ...requirements, composition: { ...requirements.composition, note: "x" } } }, "readerRequirements\\.composition\\.note"],
+    [{ readerRequirements: null }, "readerRequirements"],
+    [{ readerRequirements: [] }, "readerRequirements"],
+    [{ readerRequirements: "text" }, "readerRequirements"],
+  ]) {
+    write(changes);
+    const { state, reasonCode, message } = await layer();
+    assert.deepEqual({ state, reasonCode }, { state: "unavailable", reasonCode: "INVALID_GRAPH_PROJECTION_POINTER" }, named);
+    assert.match(message, new RegExp(`unsupported fields: ${named}\\. .*graph-projection/current\\.json.*world-index writes it again`));
+    await assert.rejects(refreshWorldModel({ root: f.root }), { code: "INVALID_GRAPH_PROJECTION_POINTER", message });
+  }
+  await buildWorldModel({ root: f.root });
+  assert.equal((await layer()).state, "declared-supported", "world-index writes the pointer again");
+});
+
 test("physical storage reports separate byte scopes without treating observation as deletion evidence", async (t) => {
   const { inspectSnapshotGarbageCollection } = await import("../scripts/lib/world/snapshot-gc.mjs");
   const { inspectPhysicalStorage } = await import("../scripts/lib/world/snapshot-storage-accounting.mjs");

@@ -81,6 +81,21 @@ function mismatchMessage({ layout, requiredVersion }) {
   return `Storage layout ${layout} needs ${need}. This installation is ${installedVersion}. ${relation} No files were changed. Recovery: upgrade Lode to a version that can read this layout, or run world-index with that Lode to rebuild the world index from project sources. Rebuilding does not rewrite snapshot bytes this installation cannot read.`;
 }
 
+// The mismatch text when a pointer declares a reader or a layout beyond this
+// installation, otherwise null. A later Lode that adds a pointer field raises
+// minimumReader; this is asked before an unknown field is called unknown.
+export function laterReaderRequired(requirements) {
+  if (!requirements || typeof requirements !== "object" || Array.isArray(requirements) || typeof requirements.layout !== "string") return null;
+  const requiredVersion = typeof requirements.minimumReader === "string" ? requirements.minimumReader : null;
+  let later = requirements.version === 1 && !compositionSupported(requirements);
+  try {
+    later ||= requiredVersion !== null && comparePublicationVersions(installedVersion, requiredVersion) < 0;
+  } catch {
+    /* An unusable version names no later reader. */
+  }
+  return later ? mismatchMessage({ layout: requirements.layout, requiredVersion }) : null;
+}
+
 function readPointer(root, file) {
   safeSnapshotPath(root, file);
   const before = fs.lstatSync(file, { throwIfNoEntry: false });
@@ -138,7 +153,12 @@ export function inspectStorageReaderCompatibility({ root, storage, verifyWorldPo
         layers.push({ layer, state: "absent" });
         continue;
       }
-      verify(pointer);
+      try {
+        verify(pointer);
+      } catch (error) {
+        // Its digest held; the declaration below names the reader it needs.
+        if (error.code !== "STORAGE_VERSION_MISMATCH") throw error;
+      }
       const requirements = pointer.readerRequirements;
       if (requirements === undefined) {
         layers.push({ layer, state: "not-inspected", snapshotId: pointer[field], reasonCode: "READER_REQUIREMENTS_NOT_RECORDED" });
@@ -186,7 +206,12 @@ export function inspectStorageReaderCompatibility({ root, storage, verifyWorldPo
             }),
       });
     } catch (error) {
-      layers.push({ layer, state: "unavailable", reasonCode: error.code || "INVALID_STORAGE_POINTER" });
+      layers.push({
+        layer,
+        state: "unavailable",
+        reasonCode: error.code || "INVALID_STORAGE_POINTER",
+        ...(error.unknownPointerFields ? { message: error.message } : {}),
+      });
     }
   }
   return {

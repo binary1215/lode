@@ -3437,9 +3437,19 @@ test("activates an ArcadeDB projection only after adapter-neutral conformance an
     );
     await assert.rejects(async () => await inspectArcadeDbGraphProjectionStatus({ root, transport }), {
       code: "INVALID_GRAPH_PROJECTION_POINTER",
-      message: `Graph projection pointer contains unsupported fields: ${named}.`,
+      message: new RegExp(
+        `^Graph projection pointer contains unsupported fields: ${named.replace(".", "\\.")}\\. .*pointer record in the selected ArcadeDB database`,
+      ),
     });
   }
+  await assert.rejects(
+    async () => await activateArcadeDbGraphProjection({ root, transport }),
+    ({ code, message }) => {
+      assert.equal(code, "ARCADEDB_ACTIVATION_STAGE_INCREMENTAL_SNAPSHOT_SYNC:INVALID_GRAPH_PROJECTION_POINTER");
+      assert.match(message, /^ArcadeDB activation stage failed: incremental-snapshot-sync\. .*unsupported fields: protocol\.note\./);
+      return true;
+    },
+  );
   transport.pointers.set(activated.projectId, signedPointer);
   const advancedSync = inspectArcadeDbIncrementalSyncReceipt({ projectRoot: root, storage, graph: advancedGraph });
   assert.equal(advancedSync.status, "verified-current");

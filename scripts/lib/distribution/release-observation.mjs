@@ -63,14 +63,18 @@ function identity(payload, prefix, idField, hashField) {
   return { ...payload, [idField]: `${prefix}-${hash.slice(0, 24)}`, [hashField]: hash };
 }
 
-function persistImmutable(projectRoot, relative, id, document) {
+function storedImmutable(projectRoot, relative, id, document) {
   const file = path.join(safeDirectory(projectRoot, relative), `${id}.json`);
-  if (fs.existsSync(file)) {
-    const existing = JSON.parse(fs.readFileSync(file, "utf8"));
-    if (releaseObservationCanonicalJson(existing) !== releaseObservationCanonicalJson(document))
-      fail(`Immutable identity collision: ${id}`, "RELEASE_OBSERVATION_IMMUTABLE_COLLISION");
-    return { status: "existing", file };
-  }
+  if (!fs.existsSync(file)) return { status: "absent", file };
+  const existing = JSON.parse(fs.readFileSync(file, "utf8"));
+  if (releaseObservationCanonicalJson(existing) !== releaseObservationCanonicalJson(document))
+    fail(`Immutable identity collision: ${id}`, "RELEASE_OBSERVATION_IMMUTABLE_COLLISION");
+  return { status: "existing", file };
+}
+
+function persistImmutable(projectRoot, relative, id, document) {
+  const { status, file } = storedImmutable(projectRoot, relative, id, document);
+  if (status === "existing") return { status, file };
   atomicWrite(file, releaseObservationFileText(document));
   return { status: "recorded", file };
 }
@@ -330,13 +334,15 @@ export async function observeReleaseState({ root = ".", input = null, adapter = 
       storage,
       additional: { branchStates, deploymentResults: [deployment], releases: release ? [release] : [] },
     });
-    for (const branch of branchStates) persistImmutable(inspected.project.projectRoot, directories.branchStates, branch.branchStateObservationId, branch);
-    persistImmutable(inspected.project.projectRoot, directories.deploymentResults, deployment.deploymentResultObservationId, deployment);
+    const records = [
+      ...branchStates.map((branch) => [directories.branchStates, branch.branchStateObservationId, branch]),
+      [directories.deploymentResults, deployment.deploymentResultObservationId, deployment],
+      ...(release ? [[directories.releases, release.releaseObservationId, release]] : []),
+    ];
+    for (const record of records) storedImmutable(inspected.project.projectRoot, ...record);
+    for (const record of records) persistImmutable(inspected.project.projectRoot, ...record);
     let releaseStatus = deployment.status === "succeeded" && deployment.approved ? "awaiting_matching_product_ref" : "not_release_eligible";
-    if (release) {
-      persistImmutable(inspected.project.projectRoot, directories.releases, release.releaseObservationId, release);
-      releaseStatus = "release_observed";
-    }
+    if (release) releaseStatus = "release_observed";
     const after = await buildWorldModel({ root: inspected.project.projectRoot, persist: true, writerLease, storage });
     return {
       status: releaseStatus,

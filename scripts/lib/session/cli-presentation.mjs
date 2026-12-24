@@ -2118,10 +2118,10 @@ function formatWorldSummary(command, value) {
       lines.push(`- ${compactText(inertTerminalText(path), 200)} holds ${compactText(inertTerminalText(recordId), 80)}`);
     lines.push("Take a copy out, or give a renamed file its record's id as its name again. No reader accepts a record under another name.");
   }
-  const withoutEvidence = (value?.sourceDiagnostics || value?.diagnostics)?.releaseObservationRecords?.withoutVcsEvidence;
+  const { count, withoutVcsEvidence: withoutEvidence } = (value?.sourceDiagnostics || value?.diagnostics)?.releaseObservationRecords || {};
   if (withoutEvidence?.length) {
     lines.push(
-      `Stored releases whose VCS evidence does not show their commit in their ChangeSet: ${withoutEvidence.length}${withoutEvidence.length > 6 ? " (the first 6; the rest in --json)" : ""}`,
+      `Stored releases whose VCS evidence does not show their commit in their ChangeSet: ${count}${count > 6 ? ` (the first 6; ${count > withoutEvidence.length ? `the first ${withoutEvidence.length}` : "all"} in --json)` : ""}`,
     );
     for (const { path, changeSetId, vcsEvidenceId } of withoutEvidence.slice(0, 6))
       lines.push(

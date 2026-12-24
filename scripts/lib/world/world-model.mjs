@@ -126,7 +126,7 @@ async function readRecoverableTemporalGraphProjection({ projectRoot, projectId, 
   const selected = createGraphProjectionAdapter({ storage, projectRoot, adapter });
   const pointerEntry = await selected.readPointer();
   if (!pointerEntry) return null;
-  const pointer = verifyGraphProjectionPointer(pointerEntry.document);
+  const pointer = verifyGraphProjectionPointer(pointerEntry.document, null, null, pointerEntry.location);
   if (pointer.projectId !== projectId) fail("Graph projection recovery belongs to a different Project.", "GRAPH_PROJECTION_PROJECT_MISMATCH");
   const snapshotEntry = await selected.readSnapshot(pointer.graphSnapshotId);
   if (!snapshotEntry) return null;
@@ -1763,7 +1763,9 @@ async function buildWorldModelLocked({
   const releaseObservationProjection =
     releaseObservationProjectionInput || loadReleaseObservationProjection({ storage, projectRoot: project.projectRoot, projectId: project.projectId });
   const withoutVcsEvidence = releasesWithoutVcsEvidence({ projection: releaseObservationProjection, vcsEvidence: changeSetProjection.vcsEvidence, storage });
-  const releaseObservationRecords = withoutVcsEvidence.length ? { releaseObservationRecords: { withoutVcsEvidence } } : {};
+  const releaseObservationRecords = withoutVcsEvidence.length
+    ? { releaseObservationRecords: { count: withoutVcsEvidence.length, withoutVcsEvidence: withoutVcsEvidence.slice(0, 100) } }
+    : {};
   const git = gitHeadState(project.projectRoot);
   const runtimeState = runtimeStateFor(inspected.state);
   const indexer = indexerState();

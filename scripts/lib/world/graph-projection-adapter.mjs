@@ -1,4 +1,4 @@
-import { snapshotReaderRequirements } from "./snapshot-storage-compatibility.mjs";
+import { STORAGE_READER_VERSION, laterReaderRequired, snapshotReaderRequirements } from "./snapshot-storage-compatibility.mjs";
 import { verifyLooseSnapshotAddress } from "./snapshot-backend-reclamation.mjs";
 import { withSnapshotReferences, withSnapshotReferencesAsync } from "./snapshot-reference-lifetime.mjs";
 import { SHARED_DOMAIN_LAYOUT, CHUNKED_CODE_LAYOUT, createSnapshotComposition, hydrateSnapshotEntry } from "./snapshot-domain-bundles.mjs";
@@ -315,8 +315,9 @@ export function replaceGraphPointerReaderRequirements(document, readerRequiremen
   return verifyGraphProjectionPointer(next, null, storage);
 }
 
-// Every field a Lode release has written into a pointer. A new field needs a new
-// adapter version, because an earlier reader refuses what it does not know.
+// Every field a Lode release has written into a pointer. An earlier reader refuses
+// what it does not know, so a release that adds one must raise minimumReader in
+// readerRequirements: then that reader answers a version mismatch.
 const POINTER_FIELDS = new Set([
   "schemaVersion",
   "kind",
@@ -334,8 +335,41 @@ const POINTER_FIELDS = new Set([
   "pointerId",
   "pointerHash",
 ]);
+const NESTED_POINTER_FIELDS = [
+  ["protocol", ["name", "version"]],
+  ["readerRequirements", ["version", "snapshotId", "minimumReader", "writer", "layout", "composition"]],
+  ["readerRequirements.composition", ["kind", "schemaVersion", "producer"]],
+  ["readerRequirements.composition.producer", ["name", "version"]],
+];
 
-export function verifyGraphProjectionPointer(document, expectedGraph = null, storage = null) {
+function unknownPointerFields(document) {
+  const unknown = Object.keys(document).filter((field) => !POINTER_FIELDS.has(field));
+  for (const [at, fields] of NESTED_POINTER_FIELDS) {
+    const value = at.split(".").reduce((parent, field) => parent?.[field], document);
+    if (value === undefined) continue;
+    if (!value || typeof value !== "object" || Array.isArray(value)) unknown.push(at);
+    else unknown.push(...Object.keys(value).flatMap((field) => (fields.includes(field) ? [] : [`${at}.${field}`])));
+  }
+  return unknown.sort();
+}
+
+function refuseUnknownPointerFields(document, location) {
+  const unknown = unknownPointerFields(document);
+  if (!unknown.length) return;
+  const mismatch = laterReaderRequired(document.readerRequirements);
+  if (mismatch) fail(mismatch, "STORAGE_VERSION_MISMATCH");
+  const next = String(location).startsWith("arcadedb:")
+    ? "It is this Project's pointer record in the selected ArcadeDB database, and it was left as it is. This Lode has no step that replaces it."
+    : "It is the local graph pointer (graph-projection/current.json in the Project's Lode folder), and it was left as it is. world-index writes it again from the project sources.";
+  throw Object.assign(
+    new Error(
+      `Graph projection pointer contains unsupported fields: ${listedFields(unknown)}. Lode ${STORAGE_READER_VERSION.installed} does not write them; another program or a later Lode did. ${next}`,
+    ),
+    { code: "INVALID_GRAPH_PROJECTION_POINTER", unknownPointerFields: true },
+  );
+}
+
+export function verifyGraphProjectionPointer(document, expectedGraph = null, storage = null, location = "") {
   if (
     !document ||
     document.kind !== "GraphProjectionPointer" ||
@@ -355,14 +389,6 @@ export function verifyGraphProjectionPointer(document, expectedGraph = null, sto
   ) {
     fail("Graph projection pointer is invalid.", "INVALID_GRAPH_PROJECTION_POINTER");
   }
-  const unsupported = [
-    ...Object.keys(document).filter((field) => !POINTER_FIELDS.has(field)),
-    ...Object.keys(document.protocol)
-      .filter((field) => field !== "name" && field !== "version")
-      .map((field) => `protocol.${field}`),
-  ];
-  if (unsupported.length)
-    fail(`Graph projection pointer contains unsupported fields: ${listedFields(unsupported.sort())}.`, "INVALID_GRAPH_PROJECTION_POINTER");
   const payload = { ...document };
   delete payload.pointerId;
   delete payload.pointerHash;
@@ -370,6 +396,7 @@ export function verifyGraphProjectionPointer(document, expectedGraph = null, sto
   if (document.pointerHash !== pointerHash || document.pointerId !== `graph-projection-pointer-${pointerHash.slice(0, 24)}`) {
     fail("Graph projection pointer digest verification failed.", "GRAPH_PROJECTION_POINTER_DIGEST_MISMATCH");
   }
+  refuseUnknownPointerFields(document, location);
   if (
     expectedGraph &&
     (document.projectId !== expectedGraph.projectId ||
@@ -2347,7 +2374,9 @@ export class ArcadeDbGraphProjectionAdapter {
       const transport = assertArcadeDbIncrementalSyncTransport(this.transport);
       const pointerJson = await transport.readPointer(this.projectId);
       const pointer =
-        pointerJson == null ? null : verifyGraphProjectionPointer(parseRemoteJson(pointerJson, "ArcadeDB graph projection pointer"), null, this.storage);
+        pointerJson == null
+          ? null
+          : verifyGraphProjectionPointer(parseRemoteJson(pointerJson, "ArcadeDB graph projection pointer"), null, this.storage, this.locationBase);
       let baseGraph = pointer ? this.baseGraph : null;
       if (pointer && (!baseGraph || baseGraph.graphSnapshotId !== pointer.graphSnapshotId || baseGraph.graphSnapshotHash !== pointer.graphSnapshotHash)) {
         const baseJson = await transport.readSnapshot(this.projectId, pointer.graphSnapshotId);
@@ -2525,7 +2554,7 @@ export class ArcadeDbGraphProjectionAdapter {
     }
     const pointerEntry = consumePreparedPointerRead(this, pointerReadToken) || (await this.readPointer());
     if (!pointerEntry) fail("ArcadeDB graph projection pointer is missing.", "GRAPH_PROJECTION_SNAPSHOT_MISSING");
-    verifyGraphProjectionPointer(pointerEntry.document, prepared, this.storage);
+    verifyGraphProjectionPointer(pointerEntry.document, prepared, this.storage, pointerEntry.location);
     const transport = assertArcadeDbPreparedTraversalTransport(this.transport);
     const maxRecords = Math.max(1, prepared.expansion.recordCount);
     const batch =
@@ -3752,7 +3781,7 @@ export async function completePreparedGraphProjection(prepared, localResult) {
   if (!prepared.remotePublication) return localResult;
   try {
     const remote = await prepared.remotePublication(clone(prepared.pointer));
-    verifyGraphProjectionPointer(remote.document, prepared.graph, prepared.storage);
+    verifyGraphProjectionPointer(remote.document, prepared.graph, prepared.storage, remote.location);
     if (graphProjectionCanonicalJson(remote.document) !== graphProjectionCanonicalJson(prepared.pointer))
       fail("Remote graph pointer differs from prepared pointer.", "GRAPH_PROJECTION_WRITE_MISMATCH");
     const currentLocal = await prepared.publicationAdapter.readPointer();
@@ -3790,7 +3819,7 @@ export async function inspectGraphProjection({ projectRoot, storage = null, grap
       fallbackAvailable: true,
       adapter: adapterReport(selected),
     };
-  const pointer = verifyGraphProjectionPointer(pointerEntry.document, null, storage);
+  const pointer = verifyGraphProjectionPointer(pointerEntry.document, null, storage, pointerEntry.location);
   if (
     pointer.graphSnapshotId !== graph.graphSnapshotId ||
     pointer.graphSnapshotHash !== graph.graphSnapshotHash ||
@@ -3834,7 +3863,7 @@ async function inspectPreparedGraphProjection({ projectRoot, graph, adapter, sto
       fallbackAvailable: true,
       adapter: adapterReport(selected),
     };
-  const pointer = verifyGraphProjectionPointer(pointerEntry.document, null, storage);
+  const pointer = verifyGraphProjectionPointer(pointerEntry.document, null, storage, pointerEntry.location);
   if (
     pointer.graphSnapshotId !== graph.graphSnapshotId ||
     pointer.graphSnapshotHash !== graph.graphSnapshotHash ||

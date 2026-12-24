@@ -67,7 +67,9 @@ project canon, 지시, 승격 또는 유일한 권위를 주장하는 adapter는
 
 새 로컬 스냅샷은 공백을 줄인 `.json.gz`를 사용하며 기존 `.json`은 원본 바이트를 유지합니다. 물리 인코딩과 현재 조회 전용 GC 표면은 [스냅샷 저장과 보존](snapshot-storage.md)을 참고하세요.
 
-snapshot은 불변이며 canonical JSON 기준으로 현재 World Model에 내장된 검증된 graph와 byte-semantic하게 동등합니다. pointer는 콘텐츠 주소 기반이며 project, GraphSnapshot, GraphSnapshot hash, SourceSnapshot identity와 비권위 프로젝션 flag를 기록합니다. Lode의 어느 release도 쓰지 않는 field가 든 로컬 또는 원격 pointer는 digest가 맞아도 검증을 통과하지 못하며, 거부 메시지가 그 field를 알려 줍니다.
+snapshot은 불변이며 canonical JSON 기준으로 현재 World Model에 내장된 검증된 graph와 byte-semantic하게 동등합니다. pointer는 콘텐츠 주소 기반이며 project, GraphSnapshot, GraphSnapshot hash, SourceSnapshot identity와 비권위 프로젝션 flag를 기록합니다. Lode의 어느 release도 쓰지 않는 field가 어느 단계에든 들어 있는 로컬 또는 원격 pointer는 digest가 맞아도 검증을 통과하지 못하며, 거부 메시지가 그 field와 pointer를 알려 줍니다. 그런 pointer가 더 새로운 Lode를 reader로 적어 두었다면 버전 불일치로 답합니다. [status의 reader 호환성](snapshot-storage.md#status의-reader-호환성)을 참고하세요.
+
+거부된 pointer는 그대로 남습니다. 로컬 pointer는 `world-index`가 프로젝트 소스에서 다시 씁니다. 데이터베이스에 있는 pointer를 바꾸는 기능은 Lode에 없습니다. 그 pointer가 없어질 때까지 데이터베이스 graph의 상태 조회와 질의, 그 데이터베이스에 쓰는 World 빌드와 새로 고침이 거부됩니다. 이 단계에서 거부된 빌드나 새로 고침은 로컬 World를 옮기지 않습니다. 다만 데이터베이스 pointer를 읽지 못한 다른 경우와 마찬가지로, 어느 pointer도 가리키지 않는 새 snapshot 파일이 남을 수 있습니다.
 
 World Model indexing은 불변 World Model snapshot을 쓰고 검증한 뒤, graph projection을 구체화하고 다시 읽은 다음 World Model pointer를 전진시킵니다. 따라서 프로젝션 실패가 검증되지 않은 graph를 World Model의 현재 상태로 만들 수 없습니다. 이후 pointer 실패 전에 남겨진 projection snapshot은 무해한 파생 데이터이며 재사용 전에 다시 검증됩니다.
 

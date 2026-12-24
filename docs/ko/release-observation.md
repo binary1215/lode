@@ -51,7 +51,7 @@ Git ref 이동만 발생하면 `BranchStateObservation`만 생성됩니다. 실�
 
 Lode는 무엇이든 쓰기 전에 event와 그 commit, ChangeSet 연결을 검사합니다. 존재하지 않는 ChangeSet을 가리키는 경우처럼 여기서 거부된 event는 기록도 새 World도 남기지 않으므로, 고쳐서 같은 event를 다시 보내면 됩니다. 새 World는 기록을 저장한 뒤에 만듭니다. 그 build가 실패하면 호출은 실패하지만 기록은 남습니다. 같은 event를 다시 보내면 Lode는 기록을 하나 더 만들지 않고 World를 만듭니다.
 
-기록 폴더 세 곳에는 저마다 파일을 1,024개까지, 하나에 1 MiB, 합쳐서 32 MiB까지 둘 수 있습니다. 기록이 들어갈 자리가 없는 event는 무엇이든 쓰기 전에 `RELEASE_OBSERVATION_LIMIT`로 거부되며, 거부 메시지가 그 폴더를 알려 줍니다. Lode에는 오래된 release 기록을 지우는 기능이 없습니다.
+기록 폴더 세 곳에는 저마다 파일을 1,024개까지, 하나에 1 MiB, 합쳐서 32 MiB까지 둘 수 있습니다. 기록이 들어갈 자리가 없는 event는 무엇이든 쓰기 전에 `RELEASE_OBSERVATION_LIMIT`로 거부되며, 거부 메시지가 그 폴더와 한도를 알려 줍니다. Lode에는 오래된 release 기록을 지우는 기능이 없습니다.
 
 예전 버전의 Lode는 연결을 확인하기 전에 deployment result를 저장했습니다. 그런 결과가 남아 있으면 고친 event도 여전히 `DIVERGENT_DEPLOYMENT_RESULT_REPLAY`로 실패하며, 이때 거부 메시지가 이전 결과가 든 파일의 이름을 알려 줍니다. 그 event가 틀렸던 것인지, 아니면 ChangeSet 파일이 이 Project 사본에 없을 뿐인지 Lode가 구분할 수 없으므로 직접 지우지 않습니다. 새 event가 이전 것을 바로잡는 것이라면 그 파일을 지우고 event를 다시 보내세요.
 

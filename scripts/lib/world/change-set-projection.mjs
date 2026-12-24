@@ -3,7 +3,7 @@ import path from "node:path";
 import { familyFormatForOriginal, formatForVerifiedOwner, relativeProjectArtifact } from "../storage/project-storage-format.mjs";
 import { sha256Hex as changeSetDigest } from "../core/digest.mjs";
 import { canonicalJson as changeSetCanonicalJson, canonicalValue as canonical } from "../core/canonical-json.mjs";
-import { failWith } from "../core/errors.mjs";
+import { failWith, plainLine } from "../core/errors.mjs";
 import { escapesRoot } from "../core/path-safety.mjs";
 
 // Auxiliary state, impact candidates and impact reviews retain their own contract.
@@ -454,12 +454,12 @@ function readArtifacts(projectRoot, relative, { label, limit, idField, misnamed 
     try {
       document = JSON.parse(fs.readFileSync(file, "utf8"));
     } catch (error) {
-      fail(`${label} artifact is invalid JSON: ${error.message}`, "INVALID_CHANGE_SET_ARTIFACT");
+      fail(`${label} artifact ${plainLine(`${folder}/${path.basename(file)}`)} is invalid JSON: ${plainLine(error.message)}`, "INVALID_CHANGE_SET_ARTIFACT");
     }
     const recordId = document?.[idField];
     if (typeof recordId !== "string" || !recordId)
       fail(
-        `${label} artifact ${folder}/${path.basename(file)} holds no ${idField}, so it is not a record. Restore it from a copy, or take it out of the folder.`,
+        `${label} artifact ${plainLine(`${folder}/${path.basename(file)}`)} holds no ${idField}, so it is not a record. Restore it from a copy, or take it out of the folder.`,
         "INVALID_CHANGE_SET_ARTIFACT",
       );
     documents.push(document);

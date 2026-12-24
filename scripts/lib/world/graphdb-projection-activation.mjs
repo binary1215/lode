@@ -63,7 +63,12 @@ async function activationStage(name, operation) {
   try {
     return await operation();
   } catch (error) {
-    fail(`ArcadeDB activation stage failed: ${name}.`, `ARCADEDB_ACTIVATION_STAGE_${name.toUpperCase().replaceAll("-", "_")}:${error.code || "UNKNOWN"}`);
+    // Only Lode's own pointer texts are repeated; other causes may quote the server.
+    const cause = error.unknownPointerFields || error.code === "STORAGE_VERSION_MISMATCH" ? ` ${error.message}` : "";
+    fail(
+      `ArcadeDB activation stage failed: ${name}.${cause}`,
+      `ARCADEDB_ACTIVATION_STAGE_${name.toUpperCase().replaceAll("-", "_")}:${error.code || "UNKNOWN"}`,
+    );
   }
 }
 

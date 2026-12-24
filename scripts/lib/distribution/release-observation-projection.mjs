@@ -166,15 +166,17 @@ function readArtifacts(projectRoot, relative, label, { idField, additional = [] 
   const names = new Set(files);
   const added = additional.filter((document) => !names.has(`${document[idField]}.json`));
   const sizes = added.map((document) => Buffer.byteLength(releaseObservationFileText(document), "utf8"));
-  if (
-    files.length + added.length > LIMITS.maxArtifacts ||
-    sizes.some((size) => size > LIMITS.maxArtifactBytes) ||
-    sizes.reduce((sum, size) => sum + size, totalBytes) > LIMITS.maxTotalBytes
-  )
-    fail(
-      `${label} records in ${relative} cannot take ${added.length} more: a folder holds at most ${LIMITS.maxArtifacts} files, ${LIMITS.maxArtifactBytes / 1024 ** 2} MiB each and ${LIMITS.maxTotalBytes / 1024 ** 2} MiB together, and now holds ${files.length}. Nothing was written.`,
-      "RELEASE_OBSERVATION_LIMIT",
-    );
+  const addedBytes = sizes.reduce((sum, size) => sum + size, 0),
+    largest = Math.max(0, ...sizes);
+  const passed =
+    files.length + added.length > LIMITS.maxArtifacts
+      ? `the folder holds ${files.length} files and may hold ${LIMITS.maxArtifacts}`
+      : largest > LIMITS.maxArtifactBytes
+        ? `one of them has ${largest} bytes and a file may have ${LIMITS.maxArtifactBytes}`
+        : totalBytes + addedBytes > LIMITS.maxTotalBytes
+          ? `they add ${addedBytes} bytes to ${totalBytes} and the folder may hold ${LIMITS.maxTotalBytes}`
+          : "";
+  if (passed) fail(`${label} records in ${relative} cannot take ${added.length} more: ${passed}. Nothing was written.`, "RELEASE_OBSERVATION_LIMIT");
   return [...stored, ...added];
 }
 

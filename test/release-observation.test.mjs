@@ -475,6 +475,7 @@ test("a ChangeSet copied under another id is not that record, and a World build 
   const copied = resigned(paired.release, "release-observation", "releaseObservationId", "releaseObservationHash", { vcsEvidenceId: alias.vcsEvidenceId });
   fs.writeFileSync(path.join(observations, "releases", `${copied.releaseObservationId}.json`), JSON.stringify(copied));
   const named = {
+    count: 1,
     withoutVcsEvidence: [
       {
         path: `${layout.directory}/release-observations/releases/${copied.releaseObservationId}.json`,
@@ -488,6 +489,8 @@ test("a ChangeSet copied under another id is not that record, and a World build 
   const built = await buildWorldModel({ root, persist: true });
   assert.notEqual(built.snapshot.worldModelId, before.worldModelId);
   assert.deepEqual(built.sourceDiagnostics.releaseObservationRecords, named);
+  assert.ok(!JSON.stringify(built.snapshot).includes("withoutVcsEvidence"), "naming it changes nothing in the World");
+  assert.ok(built.snapshot.temporalProvenanceGraph.edges.some((edge) => edge.type === "DEPLOYS" && edge.from.includes(copied.releaseObservationId)));
   for (const [command, value] of [
     ["world-index", built],
     ["world-refresh", refreshed],
@@ -495,6 +498,18 @@ test("a ChangeSet copied under another id is not that record, and a World build 
     const text = formatCliResult(command, value);
     assert.ok(text.includes(named.withoutVcsEvidence[0].path) && text.includes(alias.vcsEvidenceId), text);
   }
+
+  // The answer counts all of them and names at most 100.
+  for (let index = 0; index < 100; index += 1) {
+    const more = resigned(paired.release, "release-observation", "releaseObservationId", "releaseObservationHash", {
+      vcsEvidenceId: `vcs-evidence-${sha(`copy:${index}`).slice(0, 24)}`,
+    });
+    fs.writeFileSync(path.join(observations, "releases", `${more.releaseObservationId}.json`), JSON.stringify(more));
+  }
+  const many = await buildWorldModel({ root, persist: false });
+  assert.equal(many.sourceDiagnostics.releaseObservationRecords.count, 101);
+  assert.equal(many.sourceDiagnostics.releaseObservationRecords.withoutVcsEvidence.length, 100);
+  assert.match(formatCliResult("world-index", many), /in their ChangeSet: 101 \(the first 6; the first 100 in --json\)/);
 });
 
 test("a release event that does not fit beside the stored records is refused before its first write", async (t) => {
@@ -523,12 +538,92 @@ test("a release event that does not fit beside the stored records is refused bef
   const before = files();
   await assert.rejects(observeReleaseState({ root, input: deployment(commit, "one-more") }), ({ code, message }) => {
     assert.equal(code, "RELEASE_OBSERVATION_LIMIT");
-    assert.match(message, /deployment-results cannot take 1 more: .*at most 1024 files.*now holds 1024\. Nothing was written\.$/);
+    assert.match(message, /deployment-results cannot take 1 more: the folder holds 1024 files and may hold 1024\. Nothing was written\.$/);
     return true;
   });
   assert.deepEqual(files(), before);
   await buildWorldModel({ root, persist: true });
   assert.equal((await observeReleaseState({ root, input })).status, "release_observed", "an event already stored needs no room");
+});
+
+test("a release event is refused before its first write when any of its folders has no bytes left, or holds another record under its name", async (t) => {
+  const { root, layout } = fixture();
+  t.after(() => cleanupFixture(root));
+  const commit = git(root, ["rev-parse", "HEAD"]);
+  const observations = path.join(root, layout.directory, "release-observations");
+  const first = await observeReleaseState({ root, input: deployment(commit, "seed") });
+  const again = (record, prefix, idField, hashField, changes) => {
+    const { [idField]: id, [hashField]: hash, ...payload } = record;
+    return identified({ ...payload, ...changes }, prefix, idField, hashField);
+  };
+  const kinds = { "branch-states": "branchStateObservationId", "deployment-results": "deploymentResultObservationId", releases: "releaseObservationId" };
+  for (let index = 0; index < 32; index += 1) {
+    const branch = again(first.branchStates[0], "branch-state-observation", "branchStateObservationId", "branchStateObservationHash", {
+      ref: `refs/heads/filler-${index}`,
+    });
+    const result = again(first.deploymentResult, "deployment-result-observation", "deploymentResultObservationId", "deploymentResultObservationHash", {
+      sourceEventKeyDigest: sha(`filler:${index}`),
+    });
+    const release = again(first.release, "release-observation", "releaseObservationId", "releaseObservationHash", {
+      deploymentResultObservationId: result.deploymentResultObservationId,
+    });
+    for (const [folder, record] of [
+      ["branch-states", branch],
+      ["deployment-results", result],
+      ["releases", release],
+    ])
+      fs.writeFileSync(path.join(observations, folder, `${record[kinds[folder]]}.json`), JSON.stringify(record));
+  }
+  git(root, ["branch", "another"]);
+  const files = () =>
+    diskSnapshot(root)
+      .filter((entry) => entry.type === "file")
+      .map(({ path, bytes }) => [path, bytes]);
+  const mebibyte = 1024 ** 2;
+  for (const folder of Object.keys(kinds)) {
+    const stored = fs.readdirSync(path.join(observations, folder)).map((name) => {
+      const file = path.join(observations, folder, name);
+      return { file, text: fs.readFileSync(file, "utf8") };
+    });
+    // Spaces after the JSON fill the folder to exactly 32 MiB, no file above 1 MiB.
+    let left = 32 * mebibyte - stored.reduce((sum, { text }) => sum + Buffer.byteLength(text), 0);
+    for (const { file, text } of stored) {
+      const added = Math.min(left, mebibyte - Buffer.byteLength(text));
+      left -= added;
+      fs.writeFileSync(file, text + " ".repeat(added));
+    }
+    assert.equal(left, 0);
+    const before = files();
+    await assert.rejects(observeReleaseState({ root, input: deployment(commit, "one-more") }), ({ code, message }) => {
+      assert.equal(code, "RELEASE_OBSERVATION_LIMIT");
+      assert.match(
+        message,
+        new RegExp(`/${folder} cannot take \\d+ more: they add \\d+ bytes to 33554432 and the folder may hold 33554432\\. Nothing was written\\.$`),
+      );
+      return true;
+    });
+    assert.deepEqual(files(), before, folder);
+    for (const { file, text } of stored) fs.writeFileSync(file, text);
+  }
+
+  // A stored result renamed to the name the next event would get. A failed deployment has no
+  // release whose missing result would be refused first.
+  const next = again(first.deploymentResult, "deployment-result-observation", "deploymentResultObservationId", "deploymentResultObservationHash", {
+    status: "failed",
+    sourceEventKeyDigest: sha("event:next"),
+    deploymentEvidenceDigest: sha("deployment:next"),
+    approvalEvidenceDigest: sha("approval:next"),
+  });
+  const results = path.join(observations, "deployment-results");
+  fs.renameSync(
+    path.join(results, `${first.deploymentResult.deploymentResultObservationId}.json`),
+    path.join(results, `${next.deploymentResultObservationId}.json`),
+  );
+  const before = files();
+  await assert.rejects(observeReleaseState({ root, input: deployment(commit, "next", { status: "failed" }) }), {
+    code: "RELEASE_OBSERVATION_IMMUTABLE_COLLISION",
+  });
+  assert.deepEqual(files(), before);
 });
 
 test("after-World failure propagates its exact error after all three release records without a final describe", async (t) => {
