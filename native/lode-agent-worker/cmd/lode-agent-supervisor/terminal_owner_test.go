@@ -42,7 +42,7 @@ func TestMain(m *testing.M) {
 			}
 			// A test can release normally for cleanup. A finite fallback prevents
 			// a broken test parent leaving an indefinitely held native owner.
-			deadline := time.Now().Add(30 * time.Second)
+			deadline := time.Now().Add(10 * time.Minute)
 			for time.Now().Before(deadline) {
 				if _, err := os.Stat(filepath.Join(directory, "terminal-release.test")); err == nil {
 					os.Exit(code)
