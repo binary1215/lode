@@ -69,11 +69,11 @@ save the file at the very moment Lode writes it, your save can be lost, so check
 file if you edited it while Lode was adding or removing an item. If an edit takes a
 file over its number of items or its total size, the items above the first one that
 does not fit are delivered with a note saying how many are left out, and new items are
-refused until the file fits again. A single line over the limit for one item is skipped:
-the other items are delivered, new ones can be added, and the start of a conversation
-does not mention the line. `lode_memory_list` counts it among the lines that Lode keeps
-but does not use. A file that is a link, is not UTF-8 text or is larger than
-64 KiB is not used, and Lode says why instead of repairing it.
+refused until the file fits again. An item over the limit for a single item is skipped:
+the other items are delivered, new ones can be added, and the text a conversation
+receives says how many items of the file are not shown. `lode_memory_list`
+counts it among the lines that Lode keeps but does not use. A file that is a link, is not
+UTF-8 text or is larger than 64 KiB is not used, and Lode says why instead of repairing it.
 
 **Do not put secrets in them.** The files are ordinary text in the Project
 folder. They travel with the folder and with exports, and Git tracks them like any
