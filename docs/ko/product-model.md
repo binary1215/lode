@@ -97,6 +97,10 @@ FeatureGroup key에만 적용됩니다. 선택적 `governedBy` reference로 정�
 Constraint 또는 Decision key를 인용할 수 있고 빈 reference도 유효합니다. 적용 대상이나
 semantic reference는 group membership에서 추론되지 않습니다.
 
+Policy가 있는 저장된 모델을 문서 변경 검토로 바꿀 때, 완전한 schema-v2 model은 `policies`
+목록을 담아야 합니다. 목록이 없는 model은 거부하며, 빈 목록은 모든 Policy를 지웁니다.
+[문서 변경 검토와 적용](document-change-review.md)을 보세요.
+
 ## Policy 제안과 검토
 
 대화에서 Lode는 `lode_product` (`policy_propose`)를 사용해 정확한 현재 Product Model을 기준으로
