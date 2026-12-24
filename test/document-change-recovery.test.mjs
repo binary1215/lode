@@ -17,6 +17,8 @@ import { readProductModelCanon, normalizeProductModelDocument, productModelDocum
 import { artifactAuthorityBoundary } from "../scripts/lib/core/authority-plane-contract.mjs";
 import { formatForVerifiedOwner } from "../scripts/lib/storage/project-storage-format.mjs";
 import crypto from "node:crypto";
+import { JsReferenceComputeAdapter } from "../scripts/lib/runtime/compute-adapter.mjs";
+import { REPOSITORY_SCAN_OPERATION, scanRepositoryReference } from "../scripts/lib/world/repository-scan.mjs";
 import { recordSessionWorkEvidence, readSessionWorkContext } from "../scripts/lib/session/session-work-context.mjs";
 
 const pluginRoot = path.resolve(import.meta.dirname, "..");
@@ -183,6 +185,40 @@ test("durable reject resumes partial publication before and after receipt withou
       fs.rmSync(root, { recursive: true, force: true });
     }
   }
+});
+
+// Canon is already replaced when the two storing builds of an application run. A refusal
+// there would leave a review that no later attempt can finish.
+test("an approved document review is applied although the current World's snapshot goes missing in either storing build", async (t) => {
+  // Each storing build follows two previews; every one of them scans once.
+  for (const [build, scan] of [
+    ["of the reviewed Canon", 3],
+    ["of the audit child", 6],
+  ])
+    await t.test(build, async (t) => {
+      const { root, layout, review } = await fixture();
+      t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+      let scans = 0,
+        lost = null;
+      const computeAdapter = new JsReferenceComputeAdapter({
+        name: "repository-scan-javascript-reference",
+        operations: {
+          [REPOSITORY_SCAN_OPERATION]: (input, { limits }) => {
+            if (++scans === scan) {
+              const world = path.join(root, layout.directory, "world-model"),
+                { worldModelId } = JSON.parse(fs.readFileSync(path.join(world, "current.json"), "utf8"));
+              lost = path.join(world, "snapshots", `${worldModelId}.json.gz`);
+              fs.rmSync(lost);
+            }
+            return scanRepositoryReference(input, { limits });
+          },
+        },
+      });
+      const { status } = await applyDocumentChangeReview({ root, reviewDecisionId: review.reviewDecisionId, computeAdapter });
+      assert.deepEqual([status, scans, fs.existsSync(lost)], ["applied", 6, false]);
+      assert.equal(readProductModelCanon({ projectRoot: root, storage: layout }).model.productModelId, review.resultingProductModelId);
+      assert.equal((await inspectWorldModel({ root })).status, "current");
+    });
 });
 
 test("document receipt requires full predecessor and resulting hashes from its reviewed originals", async (t) => {

@@ -41,7 +41,7 @@ import { createWholePlanSnapshot, createExecutionContract } from "../scripts/lib
 import { startRun, finishRun, getPendingReviewContext, reviewRun, inspectRunStorageTransition } from "../scripts/lib/runtime/run-lineage.mjs";
 import { recordChangeSet, readChangeSet } from "../scripts/lib/world/change-set.mjs";
 import { buildSnapshotDeletionClosure, snapshotFileIdentity } from "../scripts/lib/world/snapshot-deletion-closure.mjs";
-import { classifySnapshotFileSystem, filesystemNameFromMountTable } from "../scripts/lib/world/snapshot-filesystem.mjs";
+import { classifySnapshotFileSystem, filesystemNameFromMountTable, qualifySnapshotFileSystem } from "../scripts/lib/world/snapshot-filesystem.mjs";
 import { decodeSnapshotBytes } from "../scripts/lib/world/snapshot-storage-codec.mjs";
 import { emptyProductModelDocument } from "../scripts/lib/world/product-model.mjs";
 import { skipReason, supervisorFixtureRoot } from "./helpers/native-fixtures.mjs";
@@ -633,6 +633,37 @@ test("filesystem qualification rejects mapped network/unknown types without prob
   assert.equal(classifySnapshotFileSystem({ platform: "darwin", fstypeName: "hfs" }), "qualified-local");
   assert.equal(classifySnapshotFileSystem({ platform: "darwin", fstypeName: "nfs" }), "unsupported-or-unknown");
   assert.equal(classifySnapshotFileSystem({ platform: "freebsd" }), "unsupported-or-unknown");
+});
+
+collectionTest("a drive that is not named in time is no unsupported file system, and nothing is deleted", async (t) => {
+  const f = await fixture(t),
+    extra = await orphan(f),
+    before = tree(f.root),
+    late = await applySnapshotGarbageCollection({ root: f.root, driveAnswerWaitMs: 1 });
+  if (process.platform === "win32") {
+    assert.equal(late.status, "gc_preserved");
+    assert.equal(late.code, "GC_FILESYSTEM_ANSWER_LATE");
+    assert.match(late.message, /nothing was deleted.*again when the computer is less busy/);
+    assert.equal(late.deletedCount, 0);
+    assert.deepEqual(tree(f.root), before);
+    // Stopped by the user while it waits: that is the reason then.
+    const controller = new AbortController(),
+      stopped = await applySnapshotGarbageCollection({
+        root: f.root,
+        signal: controller.signal,
+        onProcess: ({ event, purpose }) => purpose === "snapshot-filesystem-qualification" && event === "started" && controller.abort(),
+      });
+    assert.equal(stopped.code, "SNAPSHOT_GC_CANCELLED");
+    assert.equal(stopped.message, undefined);
+    assert.deepEqual(tree(f.root), before);
+    // With the usual wait the answer comes. Like every deletion in this file, this needs
+    // the temporary folder on a fixed drive.
+    assert.equal((await qualifySnapshotFileSystem({ root: f.root })).driveType, 3);
+  }
+  // Only Windows asks another program; elsewhere the short wait changes nothing.
+  const result = process.platform === "win32" ? await applySnapshotGarbageCollection({ root: f.root }) : late;
+  assert.equal(result.status, "gc_applied", JSON.stringify(result));
+  assert(extra.files.every((file) => !fs.existsSync(file)));
 });
 
 test("GC retains reference summaries rather than decoded bodies; small metadata budget preserves all files", async (t) => {

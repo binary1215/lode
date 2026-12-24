@@ -9,6 +9,134 @@
 GitHub Release는 별도로 지정한 릴리스에만 만들며 과거 중간 태그를 소급 생성하지
 않습니다. 마켓플레이스 게시가 로컬 설치나 Host/MCP 재로드를 입증하지는 않습니다.
 
+## 0.3.0-beta.148 — 게시 결과는 별도 확인
+
+- 수정: 클래스나 인터페이스가 있는 파일에 긴 문자열·템플릿·주석이 있으면 소스
+  스캔이 끝나지 않아 World 빌드, 새로 고침, 제품 그래프 빌드가 멈출 수
+  있었습니다. 이제 스캔 시간은 파일 길이에 비례합니다.
+- 수정: 제품 그래프 빌드가 긴 문자열에서 스크립트 경로를 찾을 때 길이의 제곱만큼
+  시간이 걸리지 않습니다.
+- 수정: 제품 그래프 검사가, 유일한 일치가 연결이 아니라고 버려진 UI 파일을 다시
+  "화면 코드인데 규칙이 없음"에 올립니다.
+- 변경: 제품 그래프가 출력하는 읽기 한계 두 문장이 지금 선언으로 읽지 못하는
+  필드·멤버 형태를 밝힙니다.
+- 변경: World 새로 고침이 저장된 World를 한 번만 검증하고, 그 뒤에는 파일의
+  다이제스트만 비교합니다. 전에는 최대 여덟 단계에서 매번 전체를 읽었습니다.
+  파일 1,020개인 프로젝트에서 파일 하나를 고친 뒤의 새로 고침은 프로세서 시간이
+  177초에서 100초로, 상태 읽기는 33초에서 17초로 줄었습니다(Windows PC 한 대,
+  아래 수정들을 넣기 전에 측정). 저장되는 내용은 달라지지 않습니다.
+- 수정: 새로 고침 도중에 현재 World가 바뀌거나 시작할 때의 World가 손상되거나
+  사라지면 더 이상 성공으로 답하지 않습니다. 이유를 밝히고 끝나며 포인터를
+  옮기지 않습니다. 맨 끝의 아주 짧은 순간은 남으며
+  `docs/ko/incremental-refresh.md`에 설명되어 있습니다.
+- 수정: 이전 World의 저장 파일이 계속 바뀌면 새로 고침이 세 번 비교한 뒤
+  `SNAPSHOT_STORAGE_DRIFT`로 끝납니다.
+- 수정: 명시적 World 빌드(`world-index`)가 새 포인터가 가리킬 저장 파일을
+  포인터를 옮기기 전에 확인합니다. 전에는 손상되거나 없는 파일을 Graph 포인터가
+  옮겨진 뒤에야 알았습니다. `null`만 든 파일은
+  `SNAPSHOT_POINTER_TARGET_MISMATCH`로 거절합니다.
+- 수정: Windows에서 `storage-gc`가 드라이브 종류에 대한 답을 3초가 아니라 최대
+  30초 기다립니다. 답이 없으면 아무것도 지우지 않고
+  `GC_FILESYSTEM_ANSWER_LATE`로 알립니다. 전에는 지원하지 않는 파일 시스템이라고
+  답했습니다.
+- 수정: 프로젝트 그래프가 ChangeSet 기록을 그 기록의 id로 저장된 파일에서만
+  인용합니다. 전에는 다른 이름의 복사본이나 상태 파일 `current.json`을 인용할 수
+  있었습니다. 다른 이름의 파일은 제외한 입력 목록에 나옵니다.
+- 추가: `world-index`와 다시 빌드하는 `world-refresh`가 파일 이름이 그 안에 든
+  기록의 id와 다른 ChangeSet 파일을 하나씩 알려 줍니다.
+- 수정: Policy가 있는 저장된 Product Model 위에 스키마 버전 1 모델을 수락하면
+  Policy가 지워지는데도 "applied"라고 답했습니다. 이제
+  `DOCUMENT_CHANGE_PRODUCT_MODEL_VERSION_LOSS`로 거절합니다. 사라질 Policy의
+  개수와 처음 열 개의 이름, 일부러 지우는 방법을 알려 주고 아무것도 쓰지
+  않습니다. 잃을 Policy가 없으면 버전 1 모델도 전처럼 수락합니다. 이전 버전이
+  기록해 두고 아직 적용하지 않은 검토도 똑같이 거절하며, 그 검토는 적용되지 않은
+  채로 남습니다. 그 뒤에 할 일은 `docs/ko/document-change-review.md`에 있습니다.
+- 수정: 생성된 페이지를 0바이트로 비우면, Lode가 캡처하라고 하면서도 캡처하지
+  못했습니다. 이제 다른 편집과 똑같이 검토할 변경으로 캡처합니다.
+- 수정: conformance Finding에 대한 결정을 기록하면 프로젝트 그래프에서 그 결정이
+  Finding의 자리를 차지했습니다. 이제 둘 다 보이고, 결정이 Finding에 연결됩니다.
+- 수정: Feature나 Capability가 아직 없는 Project에서는 `feature-mapping-start`가
+  다른 소스 스냅샷이나 다른 Product Model을 기준으로 만든 제안, 형식이 잘못된
+  제안도 받아들였습니다. 이제 다른 Project에서와 똑같이 거절합니다.
+- 수정: `.lode` Project에서 `observation-sources`는 예전 어댑터 이름(`head.…`)을
+  보여 주었고, 도구 `lode_observation_ingest`의 스키마는
+  `head.structured-host-observation`만 허용했습니다. 그런데 Project는 그 이름을
+  `INVALID_OBSERVATION_ADAPTER_AUTHORITY`로 거절했고, 어디에도 나오지 않는
+  `lode.structured-host-observation`만 받았습니다. 이제 목록은 그 Project가 받는
+  이름을 보여 주고, 스키마는 두 이름을 모두 허용합니다. 아직 `.head`를 쓰는
+  Project에서는 예전 이름이 그대로 맞습니다.
+- 수정: 도구로 보낸 관측에 빠진 부분이 있으면 프로그램 오류가 그대로 나왔습니다.
+  이제 `INVALID_OBSERVATION_INPUT`으로 거절하고, 빠진 필드를 명령줄 표기와 도구
+  표기로 함께 알려 주며 지원하지 않는 필드도 알려 줍니다.
+- 수정: `release-observe`가 이벤트를 다 확인하기 전에 기록을 저장해서, 고친
+  이벤트를 다시 보내도 계속 거절되었습니다. 이제 이벤트와 커밋, ChangeSet 연결을
+  먼저 확인하며, 여기서 거절된 이벤트는 기록도 새 World도 남기지 않습니다. 이전
+  버전이 그런 결과를 남겼다면 거절
+  메시지(`DIVERGENT_DEPLOYMENT_RESULT_REPLAY`)가 지울 파일을 알려 줍니다. Lode가
+  직접 지우지는 않습니다.
+- 변경: 배포가 실패했거나 승인되지 않은 경우에도 `release-observe`가 ChangeSet이
+  없거나 맞지 않으면 거절합니다. 전에는 연결에 대해 아무 말 없이 저장했습니다.
+  받아들인 이벤트는 이제 World를 두 개가 아니라, 기록을 저장한 뒤에 만든 하나만
+  저장합니다.
+- 수정: ChangeSet, 영향 후보 집합, VCS 증거 파일을 다른 올바른 id의 이름으로
+  복사해 두면 "verified"로 읽었습니다. 이제 거절하고 두 id를 모두 알려 줍니다.
+  `change-set-status`, ChangeSet을 인용하는 conformance 작업, `storage-gc`에서도
+  같은 확인을 합니다. 기록 폴더에 이런 복사본이 있는 동안 `storage-gc --apply`는
+  아무것도 지우지 않습니다. 이 마지막 내용은 코드를 읽고 확인한 것이며 따로
+  실행해 보지는 않았습니다.
+- 수정: 저장된 릴리스가 Project에 없는 ChangeSet을 가리키면 World 빌드는 여전히
+  실패하지만, 이제 그 릴리스 파일의 이름과 할 일을 알려 줍니다.
+- 수정: `change-set-record`가 저장된 World이기만 하면 어떤 것이든
+  `beforeWorldModelId`로 받아들였습니다. 이제 Run이 고정된 바로 그 World여야
+  합니다. 다른 World는 `CHANGE_SET_BASE_SNAPSHOT_MISMATCH`로 거절하고 아무것도
+  기록하지 않습니다. 이 필드를 생략하면 전과 같습니다.
+- 수정: 작업 기록을 저장한 뒤의 글이 이제 어디에 게시했는지 알려 줍니다. 게시한
+  곳마다 "Published" 한 줄에 페이지 주소나 vault 안의 파일 경로가 나옵니다.
+  전에는 `--json`에서만 볼 수 있었습니다. 예전 배치를 그대로 쓰는 곳에도 이 줄이
+  나오며, 이미 있는 페이지의 주소를 보여 줍니다. 시험용 게시 위치에서만 실행했고
+  실제 Notion이나 Obsidian에서는 실행하지 않았습니다.
+- 수정: 활성화나 동기화 도중에 다른 쪽이 ArcadeDB의 포인터를 옮기면 Lode가 검증
+  실패(`GRAPH_PROJECTION_WRITE_MISMATCH`)로 알렸습니다. 이제 데이터베이스의 답을
+  기다린 뒤 충돌(`ARCADEDB_INCREMENTAL_SYNC_POINTER_CONFLICT`)로 알립니다.
+  데이터베이스를 흉내 낸 시험 코드로 확인했으며 실제 ArcadeDB에서는 확인하지
+  않았습니다.
+- 변경: core contract와 문서 두 개가 이 포인터
+  교체(`arcadedb-compare-and-swap-publication`)를 아직 만들지 않은 기능으로 적고
+  있었습니다. 이제 contract의 기능 목록에 들어 있습니다.
+- 수정: 상태 protocol 0.1.0으로 기록된 온보딩을 거절할 때, 그 상태를 받지 않는
+  migrator를 안내했습니다. 이제 거절 메시지와 `status`,
+  `docs/ko/onboarding.md`가 migration이 없다고 알려 줍니다. 기록과 Product
+  Model은 그대로 남고, 그 Project에서는 Product와 World 작업을 쓸 수 없으며,
+  다른 작업은 계속할 수 있습니다. 이유 코드의 이름은 그대로입니다.
+- 문서: `docs/ko/onboarding.md`는 GraphDB 상태가 대상 값을 보여 주지 않는다고
+  했습니다. 이제 실제대로 적습니다. projection 상태는 선택한 endpoint,
+  데이터베이스 이름, secret reference의 이름을 보여 줍니다. 상태가 보여 주는
+  내용 자체는 전과 같습니다.
+- 수정: database 상태는 Lode가 그 호출에 쓰는 비밀번호를, 그대로든 사용자 이름과
+  묶어 보내는 인코딩된 형태로든, 서버가 다른 필드에 되돌려 보내도 보여 주지
+  않습니다. 네 글자보다 짧은 비밀번호는 알려 온 값 전체가 비밀번호와 같을 때만
+  바꿉니다. 사용자 이름은 그대로 보입니다.
+- 변경: database audit는 type을 서버가 쓴 철자 그대로 보여 줍니다. 전에는 Lode가
+  대소문자를 바꿨습니다. Lode와 다른 대소문자로 알려 오는 서버에서는 audit의
+  해시가 업데이트 전에 얻은 것과 달라집니다.
+- 수정: 현재 protocol의 onboarding 기록에 폐기된 field가 있으면 migrator가
+  필요한 옛 기록이 아니라 손상된 기록으로 알립니다.
+- 수정: Codex에 Lode 훅의 신뢰 기록이 없거나 확인할 수 없으면 `status`의 짧은
+  답도 이를 알려 줍니다. 전에는 `doctor`, `--json`, 긴 답에서만 볼 수
+  있었습니다.
+- 변경: Codex 사용자 설정에서 훅이 꺼져 있으면 `doctor`가 훅을 끄고 있는 설정과
+  그 설정이 든 파일을 알려 줍니다.
+- 알려진 채로 이번 릴리스에서 고치지 않은 것: `world-refresh-watch`는 여전히
+  새로 고침이 처음 실패하면 끝납니다. `policies` 목록이 아예 없는 스키마 버전 2
+  Product Model은 받아들여지며, 저장된 Policy를 아무 말 없이 모두 지웁니다. 비어
+  있더라도 목록을 넣어 주세요. 이전 버전이 복사된 VCS 증거 id로 저장한 릴리스는
+  알아채지 못합니다.
+- 확인하지 않음: 위의 수정은 손으로는 Windows에서만 실행했고, Linux와 macOS는
+  테스트 실행에 근거합니다. 실제 ArcadeDB 서버, Notion, Obsidian vault는 쓰지
+  않았으며 데이터베이스에 관한 줄은 서버를 흉내 낸 시험 코드에 근거합니다. 실제
+  Claude Code, Codex, OpenCode는 쓰지 않았습니다. 새로 고침 시간은 PC 한 대에서
+  잰 것입니다.
+
 ## 0.3.0-beta.147 — 게시 결과는 별도 확인
 
 - 추가: 이미 있는 Project에 Host를 더할 수 있습니다. `resume --add-runtime

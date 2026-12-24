@@ -444,8 +444,16 @@ export function inspectSnapshotGarbageCollection({ root = ".", apply = false, re
 // Explicit asynchronous effect, separate from the unchanged zero-write
 // inspection. A diagnostic string scan is never its deletion certificate.
 // maxReleaseEntries: entries per release record (tests use a small value to see
-// an apply write several records).
-export async function applySnapshotGarbageCollection({ root = ".", signal, onProcess, retention = null, maxReleaseEntries = undefined } = {}) {
+// an apply write several records). driveAnswerWaitMs: how long Windows may take to name
+// the kind of drive (a test uses a short one).
+export async function applySnapshotGarbageCollection({
+  root = ".",
+  signal,
+  onProcess,
+  retention = null,
+  maxReleaseEntries = undefined,
+  driveAnswerWaitMs = undefined,
+} = {}) {
   // Inventory and reclaim are not one deadline. A single clock made a large
   // store abort before any unreachable byte was deleted. Each plain Git
   // command keeps its own bound; the supervised pack step has no clock of its
@@ -518,9 +526,10 @@ export async function applySnapshotGarbageCollection({ root = ".", signal, onPro
   if (attempt.status !== "active") return { ...result, status: attempt.status === "yielded" ? "gc_yielded" : "gc_preserved", code: attempt.reasonCode };
   let closure;
   try {
-    result.filesystem = await qualifySnapshotFileSystem({ root: owner.projectRoot, signal, onProcess, deadline: Date.now() + 3_000 });
+    result.filesystem = await qualifySnapshotFileSystem({ root: owner.projectRoot, signal, onProcess, waitMs: driveAnswerWaitMs });
     if (result.filesystem.status !== "qualified-local") {
       result.code = signal?.aborted ? "SNAPSHOT_GC_CANCELLED" : result.filesystem.reasonCode;
+      if (!signal?.aborted && result.filesystem.message) result.message = result.filesystem.message;
       return result;
     }
     closure = await buildSnapshotDeletionClosure({
