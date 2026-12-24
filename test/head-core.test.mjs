@@ -3172,6 +3172,12 @@ test("a World build moves the database pointer to a graph that is stored there a
     inStep();
     assert.notEqual(JSON.parse(project.record()).readerRequirements.writer, "0.3.0-beta.140");
   });
+  await t.test("when the record has a field this Lode does not know and its declaration is met", async () => {
+    project.setRecord(resealedGraphPointer(project.record(), () => ({ laterField: true })));
+    assert.equal(await project.build(), "unchanged");
+    inStep();
+    assert.equal("laterField" in JSON.parse(project.record()), false, "this Lode's own pointer is written");
+  });
   await t.test("when a source file goes back to an earlier content", async () => {
     const first = JSON.parse(project.record()).graphSnapshotId;
     project.write(2);
@@ -3210,6 +3216,20 @@ test("a World build without a new graph leaves a database pointer that asks for 
     assert.equal(await project.build(), "ARCADEDB_INCREMENTAL_SYNC_REQUIRED", name);
     assert.equal(project.record(), foreign, `${name}: the record is untouched`);
     project.write(2);
+  }
+});
+
+test("a World build leaves a database pointer that is stored with other spacing", async (t) => {
+  const project = await activatedArcadeDbProject(t);
+  project.write(2);
+  assert.equal(await project.build(), "indexed");
+  const spaced = ` ${project.record()}`;
+  project.setRecord(spaced);
+  assert.equal(await project.build(), "unchanged", "the same pointer");
+  for (const value of [1, 3]) {
+    project.write(value);
+    assert.equal(await project.build(), "ARCADEDB_INCREMENTAL_SYNC_POINTER_CONFLICT", value === 1 ? "a stored graph" : "a new graph");
+    assert.equal(project.record(), spaced, "the record is untouched");
   }
 });
 
