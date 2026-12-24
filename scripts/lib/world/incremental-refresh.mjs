@@ -719,7 +719,7 @@ async function refreshWorldModelLocked({
     verifyWorldPointer: (pointer) => verifyWorldModelPointerOriginal(pointer, inspected.project.projectId),
     verifyGraphPointer: (pointer) => verifyGraphProjectionPointer(pointer, null, inspected.storage),
   });
-  const mismatch = compatibility.layers.find((layer) => layer.message || layer.reasonCode === "INVALID_READER_REQUIREMENTS");
+  const mismatch = compatibility.layers.find((layer) => ["STORAGE_VERSION_MISMATCH", "INVALID_READER_REQUIREMENTS"].includes(layer.reasonCode));
   if (mismatch) throw Object.assign(new Error(mismatch.message || mismatch.reasonCode), { code: mismatch.reasonCode });
   const wasLegacy = compatibility.layers.some((layer) => layer.legacyDeclaration);
   // Upgrades a legacy pointer and repairs a World→Graph pointer link that names
@@ -962,6 +962,7 @@ async function fastUnchangedRefresh(options, inspected) {
   const { verifyGraphProjectionPointer } = await import("./graph-projection-adapter.mjs");
   const { inspectStorageReaderCompatibility } = await import("./snapshot-storage-compatibility.mjs");
   verifyWorldModelPointerOriginal(worldPointer, inspected.project.projectId);
+  verifyGraphProjectionPointer(graphPointer, null, storage);
   const compatibility = inspectStorageReaderCompatibility({
     root: projectRoot,
     storage,
@@ -970,8 +971,6 @@ async function fastUnchangedRefresh(options, inspected) {
   });
   if (compatibility.layers.some((layer) => ["STORAGE_VERSION_MISMATCH", "INVALID_READER_REQUIREMENTS"].includes(layer.reasonCode) || layer.legacyDeclaration))
     return null;
-  // After the declarations: a damaged one is refused as such, not for an unknown field.
-  verifyGraphProjectionPointer(graphPointer, null, storage);
   if (
     worldPointer.worldModelId !== generation.worldModelId ||
     worldPointer.worldModelHash !== generation.worldModelHash ||

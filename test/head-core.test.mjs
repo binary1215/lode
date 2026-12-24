@@ -79,7 +79,6 @@ import {
   InMemoryGraphProjectionAdapter,
   LocalJsonGraphProjectionAdapter,
   buildGraphProjectionPointer,
-  graphProjectionCanonicalJson,
   buildPreparedTraversalRequest,
   createActivatedArcadeDbGraphProjectionAdapter,
   inspectArcadeDbGraphProjectionActivation,
@@ -89,7 +88,6 @@ import {
   queryGraphProjection,
   verifyGraphProjectionAdapterConformance,
 } from "../scripts/lib/world/graph-projection-adapter.mjs";
-import { STORAGE_READER_VERSION } from "../scripts/lib/world/snapshot-storage-compatibility.mjs";
 import { buildPreparedTraversalCostEvidence, verifyPreparedTraversalCostEvidence } from "../scripts/lib/world/prepared-traversal-benchmark.mjs";
 import {
   activateArcadeDbGraphProjection,
@@ -3424,43 +3422,6 @@ test("activates an ArcadeDB projection only after adapter-neutral conformance an
   assert.equal(advancedTopology.activation.graphSnapshotId, advancedGraph.graphSnapshotId);
   assert.equal(transport.topologies.has(`${activated.projectId}:${advancedGraph.graphSnapshotId}`), true);
   assert.equal((await inspectArcadeDbGraphProjectionStatus({ root, transport })).status, "verified-active-current");
-  // A remote pointer that is signed correctly but holds a field no Lode release wrote.
-  const signedPointer = transport.pointers.get(activated.projectId);
-  const unknownField = (named) => ({
-    code: "INVALID_GRAPH_PROJECTION_POINTER",
-    message: `Graph projection pointer contains unsupported fields: ${named}. Lode ${STORAGE_READER_VERSION.installed} does not write them; another program or a later Lode did. It is this Project's pointer record in the selected ArcadeDB database, and it was left as it is. This Lode has no step that replaces it.`,
-  });
-  const laterRequirements = {
-    version: 1,
-    snapshotId: JSON.parse(signedPointer).graphSnapshotId,
-    minimumReader: "9.9.9",
-    writer: "9.9.9",
-    layout: "whole",
-  };
-  for (const [extra, refusal] of [
-    [{ note: "x" }, unknownField("note")],
-    [{ protocol: { ...JSON.parse(signedPointer).protocol, note: "x" } }, unknownField("protocol.note")],
-    [
-      { laterField: 1, readerRequirements: laterRequirements },
-      {
-        code: "STORAGE_VERSION_MISMATCH",
-        message: `Storage layout whole needs Lode 9.9.9 or newer. This installation is ${STORAGE_READER_VERSION.installed}. This installation is older than the store (a downgrade). This is a version mismatch, not corrupted storage. This is the pointer record of this Project in the selected ArcadeDB database, and it was left as it is. Recovery: upgrade Lode to a version that can read this layout.`,
-      },
-    ],
-  ]) {
-    const { pointerId, pointerHash, ...payload } = { ...JSON.parse(signedPointer), ...extra };
-    const hash = crypto.createHash("sha256").update(graphProjectionCanonicalJson(payload)).digest("hex");
-    transport.pointers.set(
-      activated.projectId,
-      graphProjectionCanonicalJson({ ...payload, pointerId: `graph-projection-pointer-${hash.slice(0, 24)}`, pointerHash: hash }),
-    );
-    await assert.rejects(async () => await inspectArcadeDbGraphProjectionStatus({ root, transport }), refusal);
-    await assert.rejects(async () => await activateArcadeDbGraphProjection({ root, transport }), {
-      code: `ARCADEDB_ACTIVATION_STAGE_INCREMENTAL_SNAPSHOT_SYNC:${refusal.code}`,
-      message: `ArcadeDB activation stage failed: incremental-snapshot-sync. ${refusal.message}`,
-    });
-  }
-  transport.pointers.set(activated.projectId, signedPointer);
   const advancedSync = inspectArcadeDbIncrementalSyncReceipt({ projectRoot: root, storage, graph: advancedGraph });
   assert.equal(advancedSync.status, "verified-current");
   const advancedManifest = JSON.parse(transport.syncManifests.get(`${activated.projectId}:${advancedSync.receipt.syncId}`));

@@ -126,7 +126,7 @@ async function readRecoverableTemporalGraphProjection({ projectRoot, projectId, 
   const selected = createGraphProjectionAdapter({ storage, projectRoot, adapter });
   const pointerEntry = await selected.readPointer();
   if (!pointerEntry) return null;
-  const pointer = verifyGraphProjectionPointer(pointerEntry.document, null, null, pointerEntry.location);
+  const pointer = verifyGraphProjectionPointer(pointerEntry.document);
   if (pointer.projectId !== projectId) fail("Graph projection recovery belongs to a different Project.", "GRAPH_PROJECTION_PROJECT_MISMATCH");
   const snapshotEntry = await selected.readSnapshot(pointer.graphSnapshotId);
   if (!snapshotEntry) return null;
