@@ -56,6 +56,9 @@ async function untilWorkers(t, missing, reached, ended = () => false) {
 // Lode gives the system three seconds to say whether an owner is gone. On a loaded
 // machine it may not know by then, and says so: that read reports no exit, no
 // result and no replay. Once the owner is gone, a test asks until a read knows.
+// "settling" is accepted on the way too: a job with its result on disk says that
+// also while its owner is still reported as present. How often a read had to be
+// repeated is not asserted.
 async function afterExit(t, read) {
   let state;
   await untilWorkers(t, "No status read observed the owner's exit", async () => {
