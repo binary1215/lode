@@ -1001,6 +1001,16 @@ async function twoRunMembers(t, secondKey = "second-member", fixtureOptions = {}
     value(await frontDoor(path.join(f.installed, "scripts/mcp-server.mjs"), [], f.root, call(name, { project_root: f.root, ...args })));
   f.publicCli = (args) => frontDoor(path.join(f.installed, "scripts/head.mjs"), [args[0], f.root, ...args.slice(1), "--json"], f.root);
   f.closed = (member) => closedJob(t, f, member);
+  // Reading a patch asks for the owner's exit the same way, and refuses without it.
+  f.afterPatch = async (name, args) => {
+    let response;
+    await untilWorkers(t, "No read gave out the patch of a finished job", async () => {
+      response = await frontDoor(path.join(f.installed, "scripts/mcp-server.mjs"), [], f.root, call(name, { project_root: f.root, ...args }));
+      return response.error?.data?.reasonCode !== "WORKER_PATCH_NOT_AVAILABLE";
+    });
+    return value(response);
+  };
+  f.publicPatch = (authorization_id) => f.afterPatch("head_bounded_worker_job_patch", { authorization_id });
   f.completed = async (member) => assertJobCompleted(f, member, await f.closed(member));
   return f;
 }
@@ -1316,7 +1326,7 @@ test(
       f.prepared[0],
       await afterExit(t, () => f.publicMcp("head_bounded_worker_job_status", { authorization_id: f.prepared[0].authorizationId })),
     );
-    assert.ok((await f.publicMcp("head_bounded_worker_job_patch", { authorization_id: f.prepared[0].authorizationId })).candidate);
+    assert.ok((await f.publicPatch(f.prepared[0].authorizationId)).candidate);
     assert.deepEqual(f.pointers(), before);
   },
 );
@@ -1415,7 +1425,7 @@ test(
           assert.equal(state.replayAllowed, false);
         }
         assertJobCompleted(f, held, await afterExit(t, () => f.publicCli(["worker-start", "--task-key", held.taskKey])));
-        assert.ok((await f.publicMcp("head_bounded_worker_job_patch", { authorization_id })).candidate);
+        assert.ok((await f.publicPatch(authorization_id)).candidate);
       }
       assert.deepEqual(
         frozenFiles.map((file) => fs.readFileSync(file)),
@@ -1546,7 +1556,7 @@ test("public frontend loss after native terminal commit preserves exact result a
       assert.equal(state.ownerExitObserved, true);
       assert.equal(state.replayAllowed, false);
     }
-    assert.ok((await f.publicMcp("head_bounded_worker_job_patch", { authorization_id })).candidate);
+    assert.ok((await f.publicPatch(authorization_id)).candidate);
   }
   assert.deepEqual(
     files.map((file) => fs.readFileSync(file)),
@@ -1566,7 +1576,7 @@ test("public integration reconciles interrupted receipt publication and preserve
     before = f.pointers();
   await Promise.all(f.prepared.map((member) => f.publicCli(["worker-start", "--task-key", member.taskKey])));
   for (const member of f.prepared) await f.completed(member);
-  const prepared = await f.publicMcp("head_worker_integration", {
+  const prepared = await f.afterPatch("head_worker_integration", {
     action: "prepare",
     authorization_ids: f.prepared.map((member) => member.authorizationId),
     max_bytes: 4 * 1024 * 1024,
@@ -1708,7 +1718,7 @@ async function completedIntegration(t) {
   const f = await twoRunMembers(t);
   await Promise.all(f.prepared.map((member) => f.publicCli(["worker-start", "--task-key", member.taskKey])));
   for (const member of f.prepared) await f.completed(member);
-  const prepared = await f.publicMcp("head_worker_integration", {
+  const prepared = await f.afterPatch("head_worker_integration", {
     action: "prepare",
     authorization_ids: f.prepared.map((member) => member.authorizationId),
     max_bytes: 4 * 1024 * 1024,
@@ -1760,7 +1770,7 @@ test("public integration actual process crash after durable attempt stays unknow
   );
   assert.ok(rejected.error || rejected.result?.isError, "Unknown effect cannot be packaged as a completed whole result");
   assert.equal(fs.existsSync(path.join(f.root, f.layout.directory, "lineage/result-packets")), false);
-  for (const member of f.prepared) assert.ok((await f.publicMcp("head_bounded_worker_job_patch", { authorization_id: member.authorizationId })).candidate);
+  for (const member of f.prepared) assert.ok((await f.publicPatch(member.authorizationId)).candidate);
   assert.deepEqual(f.pointers(), before);
 });
 
