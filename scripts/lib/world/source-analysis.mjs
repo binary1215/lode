@@ -1180,7 +1180,7 @@ function startsPythonImport(text, index) {
 // when none closes. A ")" in a comment ("a,  # first (old)") does not close it,
 // and it holds no line that starts a statement. From any code of the list read
 // last the rest reads the same, so no text is read twice.
-function pythonLists(text) {
+export function pythonLists(text) {
   let last = { from: 0, to: -1, end: -1 };
   const read = (start) => {
     for (let index = start + 1; index < text.length; index += 1) {
@@ -1250,6 +1250,35 @@ function pythonImportedModules(text, behind = pythonImportsBehind(text)) {
   return modules;
 }
 
+// Reads the import lists in braces of JavaScript text, asked for in order: the
+// index behind the list that opens at start, or -1. A "}" in a comment does not
+// close it, and it holds no line that starts another import, so what lists that
+// do not close hold is read once; so is a comment that does not.
+function javascriptLists(text) {
+  const nextImport = /[^\S\n]*import\b(?!\s*(?:as\b|,))/y;
+  let block = { from: 0, to: -1 };
+  const blockEnd = (index) => {
+    if (index < block.from || index > block.to) {
+      const end = text.indexOf("*/", index);
+      block = { from: index, to: end < 0 ? text.length : end };
+    }
+    return block.to;
+  };
+  return (start) => {
+    for (let index = start + 1; index < text.length; index += 1) {
+      if (text[index] === "}") return index + 1;
+      if (text.startsWith("/*", index)) index = blockEnd(index + 2) + 1;
+      else if (text.startsWith("//", index)) {
+        index = text.indexOf("\n", index);
+        if (index < 0) return -1;
+      }
+      nextImport.lastIndex = index + 1;
+      if (text[index] === "\n" && nextImport.test(text)) return -1;
+    }
+    return -1;
+  };
+}
+
 function extractImportBindings(text, language) {
   const bindings = [];
   const add = (local, imported, specifier, namespace = false) => {
@@ -1260,8 +1289,7 @@ function extractImportBindings(text, language) {
     // dropped first, so a list spread over lines reads like one on a line.
     const addClause = (rawClause, specifier) => {
       const clause = rawClause
-        .replace(/\/\*[\s\S]*?\*\//g, " ")
-        .replace(/\/\/[^\n]*/g, " ")
+        .replace(/\/\/[^\n]*|\/\*[\s\S]*?\*\//g, " ")
         .replace(/\s+/g, " ")
         .trim();
       const namespace = clause.match(/(?:^|,)\s*\*\s*as\s+([A-Za-z_$][\w$]*)$/);
@@ -1277,10 +1305,19 @@ function extractImportBindings(text, language) {
     };
     for (const match of text.matchAll(/\bimport\s+([^;\n]+?)\s+from\s+["']([^"']+)["']/g)) addClause(match[1], match[2]);
     // A clause spread over lines (the single-line form above never matches it).
-    for (const match of text.matchAll(
-      /\bimport\s+((?:type\s+)?(?:[A-Za-z_$][\w$]*\s*,\s*)?(?:\*\s*as\s+[A-Za-z_$][\w$]*|\{[^}]*\}))\s*from\s*["']([^"']+)["']/g,
-    ))
-      if (match[1].includes("\n")) addClause(match[1], match[2]);
+    const listEnd = javascriptLists(text);
+    const from = /\s*from\s*["']([^"']+)["']/y;
+    const head = /\bimport\s+(?:type\s+)?(?:[A-Za-z_$][\w$]*\s*,\s*)?(?:\*\s*as\s+[A-Za-z_$][\w$]*|\{)/g;
+    for (let match = head.exec(text); match; match = head.exec(text)) {
+      const end = text[head.lastIndex - 1] === "{" ? listEnd(head.lastIndex - 1) : head.lastIndex;
+      if (end < 0) continue;
+      from.lastIndex = end;
+      const specifier = from.exec(text)?.[1];
+      if (specifier === undefined) continue;
+      const clause = text.slice(match.index + "import".length, end).trim();
+      if (clause.includes("\n")) addClause(clause, specifier);
+      head.lastIndex = from.lastIndex;
+    }
     for (const match of text.matchAll(/\b(?:const|let|var)\s+\{([^}]+)\}\s*=\s*require\s*\(\s*["']([^"']+)["']\s*\)/g)) {
       for (const item of match[1].split(",")) {
         const parts = item.trim().split(/\s*:\s*/);
