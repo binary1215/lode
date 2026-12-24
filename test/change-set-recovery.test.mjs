@@ -25,6 +25,9 @@ import { startFeatureMapping, reviewFeatureMapping } from "../scripts/lib/world/
 import { initializeProject, inspectProject } from "../scripts/lib/head-core.mjs";
 import { finishRun, getPendingReviewContext, reviewRun, startRun } from "../scripts/lib/runtime/run-lineage.mjs";
 import { buildWorldModel, inspectWorldModel, readWorldModelSnapshot } from "../scripts/lib/world/world-model.mjs";
+import { refreshWorldModel } from "../scripts/lib/world/incremental-refresh.mjs";
+import { queryProjectGraph } from "../scripts/lib/world/project-graph.mjs";
+import { formatCliResult } from "../scripts/lib/session/cli-presentation.mjs";
 
 const pluginRoot = path.resolve(import.meta.dirname, "..");
 
@@ -430,4 +433,69 @@ test("ChangeSet record 0.3 pins World endpoints while legacy originals and auxil
   assert.equal(reviewed.reviewDecision.protocol.version, "0.2.0");
   const state = JSON.parse(fs.readFileSync(path.join(f.root, f.layout.directory, "change-sets", "current.json"), "utf8"));
   assert.equal(state.protocol.version, "0.2.0");
+});
+
+test("a record copied under another name is not cited by the project graph and is named by a World build", async (t) => {
+  const f = await changeSetFixture(t, "copied-record");
+  const { reviewDecision } = await reviewChangeImpact(f.reviewRequest);
+  const before = await buildWorldModel({ root: f.root, persist: true });
+  assert.equal(before.sourceDiagnostics.changeSetRecords, undefined);
+  const records = [
+    ["records", "change-set", f.recorded.changeSet.changeSetId],
+    ["impact-candidate-sets", "change-impact-candidates", f.recorded.candidateSet.candidateSetId],
+    ["impact-review-decisions", "change-impact-review-decision", reviewDecision.reviewDecisionId],
+  ].map(([folder, prefix, id]) => ({
+    prefix,
+    id,
+    folder: `${f.layout.directory}/change-sets/${folder}`,
+    own: `${f.layout.directory}/change-sets/${folder}/${id}.json`,
+  }));
+  const graph = () => queryProjectGraph({ root: f.root, anchorIds: records.map((record) => record.id), depth: 0, details: true });
+  const cited = (result) => new Map(result.nodes.filter((node) => node.origin?.layer === "changes").map((node) => [node.nodeId, node.origin.path]));
+
+  // One copy is listed before the record itself and one after it.
+  const copies = records.flatMap(({ folder, prefix, id, own }) =>
+    ["0", "f"].map((digit) => {
+      const copy = `${folder}/${prefix}-${digit.repeat(24)}.json`;
+      fs.copyFileSync(path.join(f.root, own), path.join(f.root, copy));
+      return { path: copy, recordId: id };
+    }),
+  );
+  const copied = await graph();
+  assert.deepEqual(cited(copied), new Map(records.map((record) => [record.id, record.own])));
+  assert.deepEqual(
+    copied.integrity.excluded.filter((item) => item.reasonCode === "PROJECT_GRAPH_RECORD_NAME_MISMATCH").map((item) => item.path),
+    copies.map((copy) => copy.path),
+  );
+
+  const refreshed = await refreshWorldModel({ root: f.root });
+  assert.equal(refreshed.status, "unchanged");
+  assert.deepEqual(refreshed.diagnostics.changeSetRecords, { misnamed: copies });
+  const built = await buildWorldModel({ root: f.root, persist: true });
+  assert.equal(built.snapshot.worldModelId, before.snapshot.worldModelId, "the copies add nothing to the World");
+  assert.deepEqual(built.sourceDiagnostics.changeSetRecords, { misnamed: copies });
+  for (const [command, value] of [
+    ["world-index", built],
+    ["world-refresh", refreshed],
+  ]) {
+    const text = formatCliResult(command, value);
+    for (const copy of copies) assert.ok(text.includes(copy.path) && text.includes(copy.recordId), text);
+    assert.ok(text.includes("Take a copy out"));
+  }
+
+  // A renamed file is the only one that holds its record: named as well, and not cited.
+  for (const copy of copies) fs.rmSync(path.join(f.root, copy.path));
+  const [, , decision] = records;
+  const renamed = `${decision.folder}/${decision.prefix}-${"0".repeat(24)}.json`;
+  fs.renameSync(path.join(f.root, decision.own), path.join(f.root, renamed));
+  assert.deepEqual(
+    [...cited(await graph()).keys()].sort(),
+    records
+      .slice(0, 2)
+      .map((record) => record.id)
+      .sort(),
+  );
+  assert.deepEqual((await buildWorldModel({ root: f.root, persist: true })).sourceDiagnostics.changeSetRecords, {
+    misnamed: [{ path: renamed, recordId: decision.id }],
+  });
 });

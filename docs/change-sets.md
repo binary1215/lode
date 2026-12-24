@@ -109,6 +109,8 @@ The read-only MCP tools `lode_vcs` (`change_set_status`) and `lode_vcs` (`eviden
 
 Every artifact and pointer is content-derived and digest-verified. Source drift, unaccepted execution review, mismatched ResultPacket/ReviewDecision, missing pinned snapshots, stale candidate identity, tampering, active/pending Run conflict, and empty revision difference fail closed.
 
+Each record is stored under its own id, `<id>.json`. A file copied or renamed to another name is not a record of that name: the project graph does not cite it and lists its path among the excluded inputs. A World build (`world-index`, or a `world-refresh` that rebuilds) names each such file together with the id of the record it holds; a `world-refresh` that finds nothing changed since its last full comparison does not look at the files again. A copy adds nothing to the World. Take a copy out, or give a renamed file its record's id as its name again.
+
 ## Deferred boundaries
 
 Automatic ChangeSet creation from CI or filesystem events, inferred commit-to-ChangeSet matching, general execution-lineage graph projection, merge automation, imported ticket/backlog adapters, projection of document review receipts into later graphs, Obsidian/Notion projection, and GraphDB acceleration remain deferred. Non-blocking provider-Lode Conformance candidates are active as a separate P3/P4/P5 subsystem and never reuse this blocking impact-review state pointer; see [Conformance reconciliation](conformance-reconciliation.md). Explicit DocumentChangeCandidate review/application is active but does not create a ChangeSet or alter ChangeSet authority.

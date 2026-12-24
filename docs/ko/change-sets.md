@@ -110,6 +110,8 @@ VCS evidence attachment input:
 
 모든 artifact와 pointer는 콘텐츠에서 파생되고 다이제스트로 검증됩니다. source drift, 수락되지 않은 execution review, 일치하지 않는 ResultPacket/ReviewDecision, 누락된 pinned snapshot, stale candidate identity, tampering, active/pending Run conflict 및 빈 revision difference는 fail-closed 방식으로 실패합니다.
 
+각 기록은 자기 id를 이름으로 하는 `<id>.json`에 저장됩니다. 다른 이름으로 복사하거나 이름을 바꾼 파일은 그 이름의 기록이 아닙니다. 프로젝트 그래프는 그런 파일을 인용하지 않고 제외한 입력 목록에 경로를 적습니다. World 빌드(`world-index` 또는 다시 빌드하는 `world-refresh`)는 그런 파일을 그 안에 든 기록의 id와 함께 하나씩 알려 줍니다. 마지막 전체 비교 뒤로 바뀐 것이 없다고 확인한 `world-refresh`는 파일을 다시 살펴보지 않습니다. 복사본은 World에 아무것도 더하지 않습니다. 복사본은 치우고, 이름이 바뀐 파일은 기록의 id로 이름을 되돌리세요.
+
 ## 유예된 경계
 
 CI 또는 filesystem event로부터 ChangeSet 자동 생성, 추론된 commit-to-ChangeSet matching, 일반 execution-lineage graph projection, merge automation, imported ticket/backlog adapter, document review receipt를 이후 graph에 projection하는 작업, Obsidian/Notion projection 및 GraphDB acceleration은 계속 유예됩니다. 비차단 공급자 Lode Conformance candidate는 별도의 P3/P4/P5 subsystem으로 활성화되며 이 blocking impact-review state pointer를 재사용하지 않습니다. [Conformance 재정](conformance-reconciliation.md)을 참고하세요. 명시적 DocumentChangeCandidate review/application은 활성화되어 있지만 ChangeSet을 생성하거나 ChangeSet authority를 변경하지 않습니다.
