@@ -10,7 +10,7 @@ import { nearName } from "./lib/core/mcp-argument-validation.mjs";
 import { commandEntry, isManagedMutation, requireOperationSurface, requireSurface } from "./lib/session/managed-maintenance-surface.mjs";
 import { withSessionCallContext, sessionCallRequiresBinding, sessionSelectionUnresolved } from "./lib/session/session-routing.mjs";
 import { inspectProjectLocationExperience, withPluginFolder } from "./lib/session/project-bootstrap.mjs";
-import { formatCliError, formatCliResult } from "./lib/session/cli-presentation.mjs";
+import { formatCliError, formatCliResult, formatExportScope } from "./lib/session/cli-presentation.mjs";
 import { readSessionWorkList } from "./lib/session/session-work-context.mjs";
 import { readBoundedWorkerDispatch } from "./lib/worker/bounded-worker-dispatch.mjs";
 import { recordedRootSpelling, withOnDiskSpellingRetry } from "./lib/storage/project-root-spelling.mjs";
@@ -597,10 +597,7 @@ export function runCliMain(directArgs = process.argv.slice(2)) {
         await runCommand(normalizedArgs, {
           signal: sourceController.signal,
           onExportScope: (notice) =>
-            fs.writeSync(
-              process.stderr.fd,
-              jsonOutput ? `${JSON.stringify({ projectExportScope: notice })}\n` : `${notice.message}\n${notice.sourceNotice || ""}\n`,
-            ),
+            fs.writeSync(process.stderr.fd, jsonOutput ? `${JSON.stringify({ projectExportScope: notice })}\n` : formatExportScope(notice)),
           onProcess: (event) => {
             if (directCommand === "storage-gc" && !directArgs.includes("--diagnostics")) return;
             if (event.purpose === "snapshot-filesystem-qualification" && !directArgs.includes("--diagnostics")) return;
