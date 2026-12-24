@@ -103,6 +103,9 @@ observations; `lode_project_status` may include `nativeContext`, whose caller
 can differ from the requested Session. Read them as at-check facts:
 
 - receipt order is not causality or a complete census;
+- `lastSeenAt` is when the same event last reached Lode and `seenCount` how often
+  since Lode began counting it, or `"unknown"`; neither says when work was last
+  done;
 - `Stop`/`SubagentStop` means a response end, not success; a caller-level
   `SessionEnd` does not finish its tasks;
 - Claude's exact PID/birth check means only hosting-process presence, not child
@@ -268,9 +271,12 @@ the request's state and the id the next update has to follow.
 - **The user's words** go in complete and unchanged. A reading of your own belongs
   in `recorder_note`.
 - **A changed mind, or the same question on a new occasion,** is a new request
-  that names the earlier one in `supersedes`. When a raise is refused because the
-  question was asked before, do not retry it: the refusal shows the start of the
-  answer of the earlier occasion, and that does not answer this one.
+  that names the earlier one in `supersedes`. Name it yourself: Lode
+  recognises only the same request, word for word, from the same Session. The same
+  question with another `why_now` or other options is recorded as a new request.
+  When the same request is refused because it is no longer open, do not retry it:
+  the refusal shows the start of the answer of the earlier occasion, and that does
+  not answer this one.
 - **`conflict`** means two copies of the Project recorded different things. Show
   the user both ends and raise a new request that names the conflicted one.
 - The record is evidence. It grants no execution permission, approves nothing and

@@ -124,9 +124,16 @@ node <plugin-root>/scripts/lode.mjs status C:\path\to\project
 ```
 
 Successful human-readable status starts with one line ("Lode is ready — continue the
-task.") and adds one line for each notice that applies, such as root instruction files
-that were not written or a managed file that differs; it is usually two to five lines.
-A moved Project prints five lines that name resume. Exceptions name
+task."), adds one line for each notice that applies, such as root instruction files
+that were not written or a managed file that differs, and then names the folder of the
+plugin that answered; it is usually two to seven lines. That folder is the
+`<plugin-root>` of the examples here. When the Project records another folder,
+status opens the longer view, names that folder in one more line and says under
+`Attention` what to do; `--json` holds both in `pluginFolder`. That is so after a plugin
+update until you resume the Project. It also stays so for one of two Hosts that each
+have their own copy of the plugin, and nothing needs to be done then: the Project records
+one folder, and a resume from the other Host changes that record and the MCP files Lode
+wrote for the Project. A moved Project prints six lines that name resume. Exceptions name
 the owner, reason, affected operation, and next action; `doctor` or `--json`
 shows Core, optional Product governance, Context readiness, executing CLI/library
 and configured package versions, and technical details. Host tool loading is not
@@ -141,11 +148,44 @@ projection: reading it never activates Product, creates a Run, grants authority,
 or repairs drift. `profile` remains a choice for one initialize/resume operation,
 not a hidden project mode.
 
+`--runtime` names the Hosts the Project is set up for. To add one later, resume the
+Project with that Host:
+
+```powershell
+node <plugin-root>/scripts/lode.mjs resume C:\path\to\project --add-runtime claude
+```
+
+In a conversation, ask for it; the tool `lode_project_initialize_or_resume` takes the
+same Host as `add_runtime`.
+
+This adds one Host to the list and creates only files that are missing: `.mcp.json`
+for Claude Code when the plugin does not already serve the Project, and the root
+instruction files when you also pass `--write-root-instructions`. It changes no root
+file that is there and no settings outside the Project. Naming a Host that is already
+in the list adds nothing and says so. Run it as its own step, without
+`--profile product` or `--instruction-integration`; together with one of them it is
+refused and nothing is changed. Lode has no step that removes a Host.
+
+If a Project was moved, copied or imported and Lode added a Host or a root file to it
+afterwards, 0.3.0-beta.146 and older cannot read it: they refuse and change nothing.
+When two Hosts on one PC run different plugin versions, update both first.
+
+You can work in the Project from a Host that is not in the list. When Claude Code or
+Codex asks for status there, the answer says in one sentence (`hostSetup`) what is
+different and how to add it. OpenCode and the command line get no such sentence,
+because Lode cannot tell which Host is asking.
+
 The CLI `resume` resumes an existing Project and creates nothing: on a folder
 with no `.lode` it refuses and points to `init`. `init` and the MCP tool
 `lode_project_initialize_or_resume` still create a Project. A CLI option a
 command does not read, or an MCP argument outside the tool's schema, is refused
 with its name and, when one is close, the valid spelling; nothing runs.
+
+A conversation that starts before anything was saved gets one plain sentence from
+Lode instead of an empty context. When `LODE_AGENT_OPERATIONAL_STATE_ROOT` and its
+older name `HEAD_AGENT_OPERATIONAL_STATE_ROOT` name different folders, Lode reads
+neither memory nor its state for the conversation, and the start says so and which
+name to remove.
 
 Top-level status is one of `core_ready`,
 `product_evidence_required`, `product_review_required`, `product_ready`,

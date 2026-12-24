@@ -337,8 +337,9 @@ status reports `ready_world_changed` while current World evidence is unavailable
 or stale. After an explicit refresh verifies the current Canon and onboarding
 decision projection, readiness returns to ready without replacing historical
 approval snapshot IDs or asking for another approval. An unchanged refresh stays
-ready. A missing World base is rebuilt with explicit `world-index`; an existing
-stale base uses `world-refresh`. Status never runs either operation implicitly.
+ready. In a conversation, `lode_world` (`refresh`) builds a missing World base and
+refreshes a stale one. On the command line a missing base uses `world-index` and a
+stale one `world-refresh`. Status never runs either operation implicitly.
 
 Product Canon may change after onboarding is `ready` without a new onboarding
 review, through a reviewed and applied document change (`world-docs-review`,

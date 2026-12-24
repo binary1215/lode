@@ -30,7 +30,9 @@ function inspectLocationChain(root, directory, project, readOriginal = null) {
   const roots = [],
     seen = new Set(),
     invariant = (value) => {
-      const { projectRoot, location, ...rest } = value;
+      // A later resume may add a Host or write root files, so these two may
+      // differ from the earlier records; every other field must not.
+      const { projectRoot, location, runtimes, integrations, ...rest } = value;
       return JSON.stringify(rest);
     };
   const identity = invariant(project),

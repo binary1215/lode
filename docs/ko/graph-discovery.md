@@ -319,7 +319,7 @@ World가 없거나 관련 소스가 stale이면 현재 소스의 import·call을
 | 기존 surface | 수행하는 일 | 수행하지 않는 일 |
 | --- | --- | --- |
 | `lode_project_graph_index` / `graph-index` | 기존 검증 기록·관측의 교체 가능한 목록 색인을 갱신하고 동일 입력은 재사용합니다 | 저장소의 새 코드 관계를 추출하거나 기능 의미를 추론하지 않습니다 |
-| `world-refresh` | 이미 활성화된 World의 지원 코드 관계와 리비전 근거를 갱신합니다 | 없는 Product/World 기능을 활성화하거나 승인을 만들지 않습니다 |
+| `lode_world` (`refresh`) / `world-refresh` | 이미 활성화된 World의 지원 코드 관계와 리비전 근거를 갱신합니다 | 없는 Product/World 기능을 활성화하거나 승인을 만들지 않습니다 |
 | `lode_world` (`model`), `lode_projection` (`incremental_refresh_status`), `lode_world` (`query`) / `world-query` | 최신성·갱신 근거 또는 제한된 영향 관계를 읽습니다 | World 갱신을 실행하지 않습니다 |
 
 Core 초기화·재개와 지원되는 원본·관측 저장 경로는 이미 관측 색인을 갱신합니다.

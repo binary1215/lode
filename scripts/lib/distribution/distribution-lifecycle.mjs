@@ -41,7 +41,6 @@ function developmentOnlyFiles() {
     `docs/${developmentGoal}`,
     `docs/${validationProject}-onboarding-review-proposal.md`,
     "docs/HEAD-Agent_GraphDB_Brief_v4.md",
-    "docs/Lode_GraphDB_Brief_v4.md",
     "scripts/verify-publication-version.mjs",
     "scripts/lib/distribution/publication-version.mjs",
   ]);
@@ -206,6 +205,31 @@ function compositionForMetadata(pluginName, packageName) {
   fail("DISTRIBUTION_SOURCE_INVALID", "Plugin and package must use one exact supported artifact identity.");
 }
 
+// Documents outside the Skills keep their wording and their code fences; only a
+// link into a renamed Skill folder has to follow it, or the package ships a dead
+// link. This reads the inline form ](skills/...) only; the link test refuses
+// reference definitions, relative href and ](<...>).
+export function followSkillFolders(markdown, targetFolder) {
+  let fence = null;
+  return markdown
+    .split("\n")
+    .map((line) => {
+      const [, marker, rest] = line.match(/^\s*(`{3,}|~{3,})(.*)$/s) ?? [];
+      if (fence) {
+        if (marker?.startsWith(fence) && !rest.trim()) fence = null;
+        return line;
+      }
+      if (marker && !(marker[0] === "`" && rest.includes("`"))) {
+        fence = marker;
+        return line;
+      }
+      return line.replace(/(\]\((?:\.{1,2}\/)*skills\/)([a-z-]+)(?=\/)/g, (link, prefix, name) =>
+        targetFolder.has(name) ? prefix + targetFolder.get(name) : link,
+      );
+    })
+    .join("\n");
+}
+
 // This is build staging only. The installed implementation reads one fixed literal;
 // neither launcher spelling nor Project layout chooses its advertised vocabulary.
 function stageArtifactComposition(stageRoot, identity) {
@@ -266,6 +290,14 @@ function stageArtifactComposition(stageRoot, identity) {
       for (const skillRole of ["core", "onboarding", "conversation"]) text = text.replaceAll(source.skills[skillRole], target.skills[skillRole]);
       fs.writeFileSync(path.join(stageRoot, relative), text);
     }
+  }
+  const targetFolder = new Map(Object.entries(source.skills).map(([role, name]) => [name, target.skills[role]]));
+  for (const relative of walkRegularFiles(stageRoot)) {
+    if (path.extname(relative).toLowerCase() !== ".md" || relative.split(path.sep)[0] === "skills") continue;
+    const file = path.join(stageRoot, relative);
+    const text = fs.readFileSync(file, "utf8");
+    const linked = followSkillFolders(text, targetFolder);
+    if (linked !== text) fs.writeFileSync(file, linked);
   }
 }
 

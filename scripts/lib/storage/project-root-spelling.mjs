@@ -27,6 +27,7 @@ export function sameExceptDriveCase(left, right) {
     left.slice(1) === right.slice(1)
   );
 }
+export const sameFolder = (left, right) => left === right || sameExceptDriveCase(left, right);
 
 // The recorded spelling of `root` when the Project there recorded it with only
 // a different drive-letter case; otherwise `root` exactly as given. A record

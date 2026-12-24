@@ -199,16 +199,17 @@ test("actual hook command retains no-checkpoint purpose and unavailable directio
     rootDigest: sha(fs.realpathSync(root)),
     callerDigest: sha(JSON.stringify(["claude", "synthetic-hook-caller", null])),
   };
-  const snapshotRelative = path.join("native-observations", sha(JSON.stringify(owner)), "snapshot.json");
+  const snapshotRelative = path.join("native-observations", sha(JSON.stringify(owner)), "snapshot.json"),
+    lastSeenRelative = path.join(path.dirname(snapshotRelative), "last-seen.json");
   assert.deepEqual(
-    snapshot(operational).filter(([file]) => file !== snapshotRelative),
+    snapshot(operational).filter(([file]) => ![snapshotRelative, lastSeenRelative].includes(file)),
     beforeOperational,
     "Existing binding bytes/mtime/mode remain exact; no other operational artifact or lock may be added.",
   );
-  assert.equal(snapshot(operational).length, beforeOperational.length + 1);
+  assert.equal(snapshot(operational).length, beforeOperational.length + 2);
   const raw = fs.readFileSync(path.join(operational, snapshotRelative), "utf8");
   assert.ok(Buffer.byteLength(raw) <= NATIVE_OBSERVATION_LIMITS.bytes);
-  assert.doesNotMatch(raw, /synthetic-private-/u);
+  assert.doesNotMatch(raw + fs.readFileSync(path.join(operational, lastSeenRelative), "utf8"), /synthetic-private-/u);
   const afterOperational = snapshot(operational);
   // Validates schema, exact owner, digest and every slot/replay bound without writing.
   const state = createNativeObservationStore({ environment }).read({

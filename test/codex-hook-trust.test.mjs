@@ -100,7 +100,7 @@ test("Codex trust is read and presented only for explicitly selected Codex runti
       } else {
         assert.equal(reads, 0, "Unselected runtime must not read even a synthetic Codex config");
         assert.equal(experience.codexHookTrust, undefined);
-        assert.doesNotMatch(formatProjectStatus(experience, { doctor: true }), /Settings > Hooks|Codex hook/i);
+        assert.doesNotMatch(formatProjectStatus(experience, { doctor: true }).replace(/^Plugin folder: .*$/m, ""), /Settings > Hooks|Codex hook/i);
         assert.doesNotMatch(formatProjectBootstrap({ ...experience, projectAction: "initialized" }), /Settings > Hooks|Codex hook/i);
       }
     }

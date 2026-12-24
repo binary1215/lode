@@ -5,6 +5,8 @@ import path from "node:path";
 import test from "node:test";
 import { buildCodexMarketplaceSnapshot } from "../scripts/lib/distribution/codex-marketplace.mjs";
 import { buildClaudeMarketplaceSnapshot } from "../scripts/lib/distribution/claude-marketplace.mjs";
+import { followSkillFolders } from "../scripts/lib/distribution/distribution-lifecycle.mjs";
+import { artifactCompositionForIdentity } from "../scripts/lib/lode-artifact-composition.mjs";
 
 const pluginRoot = path.resolve(import.meta.dirname, "..");
 const skillRoot = path.join(pluginRoot, "skills", "lode-agent-core");
@@ -18,7 +20,7 @@ const files = [
     .map((name) => `references/${name}`),
 ];
 
-// This checks this Skill's inline Markdown links and ATX heading anchors, not
+// This checks inline Markdown links, ATX heading anchors and explicit ids, not
 // model behavior or every CommonMark extension. Ignore examples in code fences.
 function prose(markdown) {
   let fence = null;
@@ -37,7 +39,8 @@ function prose(markdown) {
 }
 
 function anchors(markdown) {
-  const found = new Set();
+  const tags = prose(markdown).replace(/`+[^`\n]*`+/g, "");
+  const found = new Set([...tags.matchAll(/<[a-z][^<>]*\sid="([^"]+)"/gi)].map((match) => match[1]));
   for (const line of prose(markdown).split("\n")) {
     const heading = line.match(/^ {0,3}#{1,6}\s+(.+?)(?:\s+#+)?\s*$/);
     if (!heading) continue;
@@ -53,20 +56,30 @@ function anchors(markdown) {
   return found;
 }
 
-function verifyLinks(file, root) {
+function readLinks(file, root) {
   const markdown = prose(fs.readFileSync(file, "utf8")).replace(/`+[^`\n]*`+/g, "");
   const checked = [];
-  for (const match of markdown.matchAll(/\[[^\]\n]*\]\(([^\s)]+)\)/g)) {
+  // Forms this test and the packager do not follow; write an inline link instead.
+  const problems = [...markdown.matchAll(/^ {0,3}\[[^\]\n]+\]:\s*\S+|\]\(<[^\n]*|\bhref="(?![a-z][a-z0-9+.-]*:)[^"]*"/gim)].map(
+    ([form]) => `Unread link form: ${form}`,
+  );
+  for (const match of markdown.matchAll(/\[(?:[^\]\n]|\n(?!\s*\n))*\]\(([^\s)]+)\)/g)) {
     const target = match[1];
     if (/^[a-z][a-z0-9+.-]*:/i.test(target)) continue;
+    checked.push(target);
     const [relative, fragment] = target.split("#");
     const resolved = relative ? path.resolve(path.dirname(file), decodeURIComponent(relative)) : file;
     const fromRoot = path.relative(root, resolved);
-    assert(!fromRoot.startsWith(`..${path.sep}`) && fromRoot !== ".." && !path.isAbsolute(fromRoot), `Link escapes root: ${target}`);
-    assert(fs.statSync(resolved, { throwIfNoEntry: false })?.isFile(), `Missing link file: ${target}`);
-    if (fragment) assert(anchors(fs.readFileSync(resolved, "utf8")).has(decodeURIComponent(fragment)), `Missing anchor: ${target}`);
-    checked.push(target);
+    if (fromRoot.startsWith(`..${path.sep}`) || fromRoot === ".." || path.isAbsolute(fromRoot)) problems.push(`Link escapes root: ${target}`);
+    else if (!fs.statSync(resolved, { throwIfNoEntry: false })?.isFile()) problems.push(`Missing link file: ${target}`);
+    else if (fragment && !anchors(fs.readFileSync(resolved, "utf8")).has(decodeURIComponent(fragment))) problems.push(`Missing anchor: ${target}`);
   }
+  return { checked, problems };
+}
+
+function verifyLinks(file, root) {
+  const { checked, problems } = readLinks(file, root);
+  assert.equal(problems.length, 0, problems.join("\n"));
   return checked;
 }
 
@@ -93,6 +106,17 @@ function assertReferencesReachable(skillLinks, label) {
   for (const name of references) assert(linked.has(`references/${name}`), `${label}: unreachable Core reference references/${name}`);
 }
 
+// Every Markdown file of one package, and every dead link in it at once.
+function packageLinks(packaged) {
+  const names = fs
+    .readdirSync(packaged, { recursive: true })
+    .map((name) => name.replaceAll("\\", "/"))
+    .filter((name) => name.endsWith(".md"))
+    .sort();
+  const links = names.map((name) => ({ name, ...readLinks(path.join(packaged, name), packaged) }));
+  return { links, dead: links.flatMap(({ name, problems }) => problems.map((problem) => `${name}: ${problem}`)) };
+}
+
 test("Lode Skills and all Core references route to existing files and anchors", () => {
   const checked = files.map((relative) => verifyLinks(path.join(skillRoot, relative), pluginRoot));
   assertReferencesReachable(checked[0], "source");
@@ -115,18 +139,57 @@ test("Lode Skills and all Core references route to existing files and anchors", 
   }
 });
 
-test("packaged Codex/Claude Skills keep every Core reference reachable and every link resolvable", (t) => {
-  const { root } = fixture(t);
-  for (const [client, build] of [
-    ["codex", buildCodexMarketplaceSnapshot],
-    ["claude", buildClaudeMarketplaceSnapshot],
-  ]) {
-    const outputRoot = path.join(root, client),
-      built = build({ sourceRoot: pluginRoot, outputRoot, name: "lode-agent-plugin" });
-    const packaged = path.join(outputRoot, "plugins", built.pluginName),
-      skill = path.join(packaged, "skills/lode-agent-core");
-    const checked = files.map((file) => verifyLinks(path.join(skill, file), packaged));
-    assertReferencesReachable(checked[0], client);
+// The compatibility package renames the Skill folders, so its documents are the
+// ones that can point at a folder the package does not have.
+for (const [client, build] of [
+  ["codex", buildCodexMarketplaceSnapshot],
+  ["claude", buildClaudeMarketplaceSnapshot],
+]) {
+  for (const identity of ["lode", "head"]) {
+    test(`the ${client} package of ${identity}-agent-core has no dead link in any Markdown file`, (t) => {
+      const { root } = fixture(t);
+      const composition = artifactCompositionForIdentity(identity);
+      const outputRoot = path.join(root, client);
+      const built = build({ sourceRoot: pluginRoot, outputRoot, name: composition.marketplaceName });
+      const packaged = path.join(outputRoot, "plugins", built.pluginName);
+      const { links, dead } = packageLinks(packaged);
+      assert.deepEqual(dead, []);
+
+      const targets = (name) => links.find((entry) => entry.name === name)?.checked ?? [];
+      const skill = composition.skills.core;
+      assertReferencesReachable(targets(`skills/${skill}/SKILL.md`), `${client} ${identity}`);
+      // Documents do link into the Skills; without such a link this test shows nothing.
+      const intoSkills = links.filter(({ name }) => name.startsWith("docs/")).flatMap(({ checked }) => checked.filter((target) => target.includes("/skills/")));
+      assert.ok(intoSkills.length > 0);
+      for (const target of intoSkills)
+        assert.ok(
+          Object.values(composition.skills).some((name) => target.includes(`/skills/${name}/`)),
+          target,
+        );
+    });
+  }
+}
+
+test("the packager follows a renamed Skill folder in a link and leaves code fences, other links and wording alone", () => {
+  const folders = new Map([["lode-agent-core", "head-agent-core"]]);
+  const link = "[one](../skills/lode-agent-core/SKILL.md#a)";
+  const followed = "[one](../skills/head-agent-core/SKILL.md#a)";
+  const follow = (lines, ending = "\n") => followSkillFolders(lines.join(ending), folders).split(ending);
+  assert.deepEqual(follow([link, "skills/lode-agent-core/", "[two](skills/other/SKILL.md)"]), [
+    followed,
+    "skills/lode-agent-core/",
+    "[two](skills/other/SKILL.md)",
+  ]);
+  assert.deepEqual(follow(["```code``` on one line", link]), ["```code``` on one line", followed]);
+  for (const ending of ["\n", "\r\n"]) {
+    // A shorter or other marker, or one with an info string, does not close a fence.
+    for (const [open, inner, close] of [
+      ["```md", "~~~", "```"],
+      ["````", "```", "````"],
+      ["~~~", "~~~md", "~~~~"],
+    ]) {
+      assert.deepEqual(follow([link, open, link, inner, link, close, link], ending), [followed, open, link, inner, link, close, followed]);
+    }
   }
 });
 
@@ -148,6 +211,27 @@ test("wrong fragments and fenced example headings do not pass as real anchors", 
     fs.writeFileSync(source, `[handoff](reference.md#${fragment})\n`);
     assert.throws(() => verifyLinks(source, root), /Missing anchor/);
   }
+});
+
+test("an id counts only inside a real tag, and a link text may run over a line break", (t) => {
+  const { root, source, reference } = fixture(t);
+  fs.appendFileSync(reference, '\n<a id="real"></a>\n`<a id="quoted">`\n<a data-id="other"></a>\n');
+  fs.writeFileSync(source, "[one\ntwo](reference.md#real)\n");
+  assert.deepEqual(verifyLinks(source, root), ["reference.md#real"]);
+  for (const fragment of ["quoted", "other"]) {
+    fs.writeFileSync(source, `[one\ntwo](reference.md#${fragment})\n`);
+    assert.throws(() => verifyLinks(source, root), /Missing anchor/);
+  }
+});
+
+test("a link form that the packager does not follow fails", (t) => {
+  const { root, source } = fixture(t);
+  for (const form of ["[one]: reference.md", "[one](<reference.md>)", '<a href="reference.md">one</a>']) {
+    fs.writeFileSync(source, `${form}\n`);
+    assert.throws(() => verifyLinks(source, root), /Unread link form/);
+  }
+  fs.writeFileSync(source, '<a href="https://example.com/">one</a>\n');
+  assert.deepEqual(verifyLinks(source, root), []);
 });
 
 test("directories and escaping paths are not valid reference files", (t) => {

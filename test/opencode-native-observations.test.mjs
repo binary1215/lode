@@ -63,6 +63,27 @@ test("portable OpenCode placeholder resolves to this package only in the loaded 
   assert.equal(fs.readFileSync(path.join(f.root, "opencode.json"), "utf8").includes(pluginRoot), false);
 });
 
+test(
+  "OpenCode repairs its launch when the plugin folder is recorded with the drive letter in the other case",
+  { skip: process.platform === "win32" ? false : "other-os: drive letters exist only on Windows" },
+  async (t) => {
+    const f = await fixture(t),
+      file = path.join(f.root, ".lode/generated/manifest.json"),
+      manifest = JSON.parse(fs.readFileSync(file, "utf8")),
+      [letter] = manifest.pluginRoot;
+    const record = (pluginRoot) => fs.writeFileSync(file, JSON.stringify({ ...manifest, pluginRoot }));
+    const launch = async () => {
+      const config = { mcp: { lode: { type: "local", command: ["node", "/scripts/mcp-server.mjs"], enabled: true } } };
+      await f.hooks.config(config);
+      return config.mcp.lode.command[1];
+    };
+    record((letter === letter.toUpperCase() ? letter.toLowerCase() : letter.toUpperCase()) + manifest.pluginRoot.slice(1));
+    assert.equal(await launch(), path.join(pluginRoot, "scripts/mcp-server.mjs"));
+    record(path.dirname(manifest.pluginRoot));
+    assert.equal(await launch(), "/scripts/mcp-server.mjs");
+  },
+);
+
 test("staged .js V1 default loader -> config/event -> shared writer -> raw MCP actual output text+structured", async (t) => {
   const f = await fixture(t, { map: { [caller.nativeSessionId]: { type: "busy" } } });
   const directory = path.join(f.base, ".opencode", "plugins");

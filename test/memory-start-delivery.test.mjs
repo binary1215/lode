@@ -104,11 +104,9 @@ test("without a selected Session, the Project's only Session gives its layer by 
   // The shared fixture has a second Session; this Project keeps only its default one.
   fs.rmSync(path.join(f.root, ".lode", "sessions", "by-id"), { recursive: true });
   const only = JSON.parse(fs.readFileSync(path.join(f.root, ".lode", "sessions", "current.json"), "utf8")).sessionId;
-  const bare = {
-    claude: (await sessionStartContext({ runtime: "claude", event: f.event(), environment: f.environment })).hookSpecificOutput.additionalContext,
-    codex: await f.codex(),
-    opencode: await f.opencode(),
-  };
+  // The start context without memory; before anything is saved the start itself is one plain sentence.
+  const context = async (runtime) => startupProjection(await f.host(runtime).enter({ root: f.root }), f.root, runtime);
+  const bare = { claude: await context("claude"), codex: await context("codex"), opencode: await context("opencode") };
   addMemory({ root: f.root, ...PROJECT });
   addMemory({ root: f.root, ...SESSION });
   const before = snapshot(f.base);

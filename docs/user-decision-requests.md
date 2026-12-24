@@ -29,8 +29,8 @@ request is shown, so finishing one changes the view without a change to the
 request. A to-do that cannot be found is shown as not found. If a work record of its
 Session cannot be read, the view says that the state may be older or is unknown.
 Lode usually checks this through its record index. If a damaged record names none of
-the to-dos shown and its file kept its size, the index can miss the damage; reading
-the records themselves finds it.
+the to-dos shown and its file kept its size and has a time older than the index, the
+index misses the damage; reading the records themselves finds it.
 
 A request names the Session that raised it. It can name the coordinating Session
 it is raised to; without one, the conversation keeps the question for you itself.
@@ -60,9 +60,13 @@ answer before anyone noted that the question was put to you.
 **Asking again.** If you change your mind, or the same question comes up on a new
 occasion, that is a new request which names the earlier one. The earlier one is
 then shown as replaced, with the question that replaced it, and counts as closed.
-Lode refuses to record a question a second time when the earlier one is no longer
-open, so an old answer is never taken for a new one. Only while it is still open
-does recording it again return the same request.
+
+Lode itself recognises only the same request: the same Session raises it again and
+every part of it is the same, word for word. While the earlier one is still open,
+that returns the request already recorded. Once it is no longer open, Lode refuses,
+so its old answer is never taken for a new one. The same question with another "why
+now" or other options is recorded as a new request, and Lode does not connect the
+two unless the new one names the earlier one.
 
 **Two copies of a Project.** The records are files that Git merges like any others.
 If two copies each added something to one request, both records arrive and the
@@ -108,7 +112,7 @@ that you answered in the conversation that asked:
 Your answer is stored exactly as it was given: no trimming, no changed line ends,
 nothing shortened. An answer that is too long, or that is not valid text, is
 refused instead of being changed. Views show your words in full; only when Lode
-refuses to record a question again does it quote just the start and say so. A note
+refuses to record the same request again does it quote just the start and say so. A note
 by the conversation that recorded them is kept apart and labelled as a note.
 
 Lode cannot know that the words are yours. The record says that a conversation

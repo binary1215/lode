@@ -167,7 +167,46 @@ Read-only MCP exposes:
 - `lode_projection` (`post_refresh_projection_status`);
 - `lode_projection` (`post_refresh_projection_receipt`).
 
-MCP does not expose refresh mutation.
+A conversation can start a refresh with `lode_world` (`refresh`), as the next section describes.
+
+## Refreshing from a conversation
+
+`lode_world` (`refresh`) does what the two commands do. When there is a World it is refreshed as `world-refresh` does it, with the same rules, refusals and receipt. When there is none, it is built as `world-index` does it, and the answer says `rebuilt`; a rebuild writes no refresh receipt. The three optional lists are those of the command: the exact changed paths you expect, trigger evidence and additional parent snapshots. They need a World that exists. A sub-agent cannot call this operation.
+
+A refresh can take minutes in a large repository, so it runs in a process of its own and the other Lode tools stay usable meanwhile. The call waits up to 45 seconds. Lode chose that figure to stay below the 60 seconds after which Codex ends a tool call by default; Claude Code and OpenCode allow hours. The answer is one of these:
+
+| Status | Meaning |
+| --- | --- |
+| `refreshed` | Something had changed and the World is current now. The receipt is in the answer; a very long list of paths is left out (see below the table). |
+| `unchanged` | Nothing had changed. The receipt is in the answer. |
+| `rebuilt` | There was no World and it was built. |
+| `running` | The work is not done. The conversation can go on; ask `lode_projection` (`incremental_refresh_status`) later how it ended. |
+
+A receipt names every changed path. When the answer would be longer than 64 Ki characters (65,536), it leaves out only those paths: `receipt` then has no `observedChanges`, and `leftOut` says how many paths were added, changed and removed, and how to read them. Everything else stays, such as `executionDrift`, which says whether running work or a waiting review needs attention. Read the paths with `lode_projection` (`incremental_refresh_receipt`) or, on the command line, with `world-refresh-read`. The receipt itself has no limit: a conversation may not be able to take a very long one from its Host, and then the command line is the way to read it. The status is shortened in the same way. The refresh itself is complete, and the stored receipt is whole.
+
+The status operation, and `world-refresh-status` on the command line, answer with one of these:
+
+| Status | Meaning |
+| --- | --- |
+| `current` | The World is the one of the last receipt, and nothing it was made from has changed since. |
+| `stale` | Something the World was made from has changed since, such as a file, the Git state or the state of the Session, or a later World has replaced the one of the last receipt. |
+| `not-refreshed` | There is a World, but it was built and never refreshed, so there is no receipt. |
+| `not-built` | There is no World. Lode says so when it also knows how the last run ended; otherwise the read is refused with the reason, for example `WORLD_MODEL_NOT_BUILT`. |
+| `running` | A refresh or a rebuild is at work, whoever started it. Its result is not known yet, and a second one is refused with `REFRESH_WRITER_BUSY`. |
+
+`lastRun` adds how the last run ended, when that is known:
+
+- `finished` or `failed`: the last refresh started from a conversation. This is left out once a later refresh or build has replaced it.
+- `ended-without-receipt`: the process ended before the work was done. Nothing needs repair; start the refresh again.
+- `held-under-another-computer-name`: the lock does not carry the name of this computer. Whether that refresh still runs cannot be seen, and a refresh here is refused with `REFRESH_WRITER_BUSY` as long as the lock is there.
+
+Lode knows a computer by its name alone. The last case therefore comes up in a Project folder that several computers share, in one that was copied during a refresh, and after this computer was renamed while a lock was left behind. Two computers with the same name are taken for one. If the refresh is still running on the other computer, wait for it. Lode has no operation that removes such a lock. When you are sure that no computer is refreshing this Project, delete the folder `refresh/writer.lock` in the Project's Lode folder (`.lode`) yourself; the World and the receipts are not in it.
+
+How a refresh ended is known only on the computer where it ran. On another computer a refresh that failed looks like one that was never started, and an interrupted one shows only its lock, if the folder has it. `finished` and `failed` are kept in Lode's local state folder, outside the Project, and are lost when that folder is cleared; an interrupted refresh is still told afterwards, by the lock it left in the Project. The World and the stored receipts are not affected.
+
+On Windows the refresh ends when the server of the conversation ends, for example when the application is closed. On Linux and macOS it goes on, unless the application ends every process the server started. An interrupted refresh leaves what an interrupted command leaves, and the next one on the same computer takes over its lock.
+
+Project status names a refresh only for a Project whose Product onboarding is ready. In other Projects it says nothing about a missing or outdated World; the refresh works there all the same.
 
 ## Failure policy
 

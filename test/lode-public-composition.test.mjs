@@ -27,8 +27,8 @@ test("one fixed source composition exposes one finite tool vocabulary and exact 
   });
   assert.ok(Object.isFrozen(ARTIFACT_COMPOSITION));
   assert.ok(Object.isFrozen(ARTIFACT_COMPOSITION.skills));
-  assert.equal(OPERATION_DESCRIPTORS.length, 160);
-  assert.equal(new Set(OPERATION_DESCRIPTORS.flatMap((item) => [item.legacyName, item.canonicalName])).size, 320);
+  assert.equal(OPERATION_DESCRIPTORS.length, 161);
+  assert.equal(new Set(OPERATION_DESCRIPTORS.flatMap((item) => [item.legacyName, item.canonicalName])).size, 322);
   for (const item of OPERATION_DESCRIPTORS) {
     assert.equal(resolveOperation(item.legacyName), item);
     assert.equal(resolveOperation(item.canonicalName), item);
@@ -48,7 +48,7 @@ test("one fixed source composition exposes one finite tool vocabulary and exact 
   assert.ok(tools.every((tool) => tool.name.startsWith("lode_")));
   assert.ok(catalogTools.every((tool) => tool.name.startsWith("lode_")));
   assert.equal(new Set(catalogTools.map((tool) => tool.name)).size, catalogTools.length);
-  assert.equal(operationCatalogTools.length, 155, "Discovery, the two routers and the native Hook helper are not operation catalog entries");
+  assert.equal(operationCatalogTools.length, 156, "Discovery, the two routers and the native Hook helper are not operation catalog entries");
   // Stage 3-F: grouped tools replace their member operations in the listed catalog.
   assert.equal(catalogTools.length, 54);
   assert.deepEqual(
