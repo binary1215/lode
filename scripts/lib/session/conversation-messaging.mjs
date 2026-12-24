@@ -1013,10 +1013,16 @@ function consumeTicket(input) {
   return inspectTicket(input, true);
 }
 
-export function writeOpenCodeCallerTicket({ root, session, args, environment = process.env, now = Date.now } = {}) {
-  if (!session || !ID.test(session.id || "") || typeof args !== "object" || args === null) return null;
+function openCodeCaller(session) {
+  if (!session || !ID.test(session.id || "")) return null;
   const subagent = typeof session.parentID === "string" && ID.test(session.parentID);
-  const caller = { runtime: "opencode", nativeSessionId: session.id, subagent, ...(subagent ? { rootSessionId: session.parentID } : {}) };
+  return { runtime: "opencode", nativeSessionId: session.id, subagent, ...(subagent ? { rootSessionId: session.parentID } : {}) };
+}
+
+// For a send only: the stored ticket is what lets one send use it once.
+export function writeOpenCodeCallerTicket({ root, session, args, environment = process.env, now = Date.now } = {}) {
+  if (typeof args !== "object" || args === null) return null;
+  const caller = openCodeCaller(session);
   if (!identityFromCaller(caller)) return null;
   const project = openProject(root);
   ensureMailbox(project);
@@ -1028,6 +1034,58 @@ export function writeOpenCodeCallerTicket({ root, session, args, environment = p
   if (!mac) return null;
   writeJson(project, path.join(project.messaging, "tickets", id + ".json"), { schemaVersion: 1, ...body, mac });
   return id;
+}
+
+// A list is a read, so its caller is known without a stored ticket. The plugin
+// signs the asking conversation and the current time window with the Host key a
+// registration made; the list signs every registered OpenCode conversation the
+// same way and looks for the match. No key, or a conversation that is not
+// registered, gives no caller; it never creates either.
+function listMark(key, project, identity, window) {
+  const tuple = [
+    "lode-conversation-list-caller-v1",
+    project.projectId,
+    project.root,
+    project.directory,
+    identity.address,
+    identity.subagent === true,
+    identity.parentSessionId ?? null,
+    window,
+  ];
+  return crypto.createHmac("sha256", key).update(JSON.stringify(tuple)).digest("hex").slice(0, 32);
+}
+const listWindow = (now) => Math.floor(nowMs(now) / CONVERSATION_LIMITS.ticketTtlMs);
+
+export function openCodeListCallerMark({ root, session, environment = process.env, now = Date.now } = {}) {
+  const identity = identityFromCaller(openCodeCaller(session));
+  if (!identity) return null;
+  const project = openProject(root);
+  if (path.resolve(recordedRootSpelling(session.directory || root)) !== project.root) return null;
+  const key = ticketKey(environment, project.root, false);
+  return key ? listMark(key, project, identity, listWindow(now)) : null;
+}
+
+function markedListCaller({ project, hostTicket, records, environment, now }) {
+  if (!TICKET_ID.test(hostTicket || "")) return null;
+  const directory = environment?.LODE_CONVERSATION_DIRECTORY;
+  if (directory && path.resolve(directory) !== project.root) return null;
+  let key;
+  try {
+    key = ticketKey(environment, project.root, false);
+  } catch (error) {
+    if (["CONVERSATION_TICKET_KEY_INVALID", "CONVERSATION_TICKET_KEY_CHANGED"].includes(error.code)) return null;
+    throw error;
+  }
+  if (!key) return null;
+  const given = Buffer.from(hostTicket, "hex");
+  const current = listWindow(now);
+  // The window may turn between the plugin's Hook and this read.
+  const record = records.find(
+    (item) =>
+      item.runtime === "opencode" &&
+      [current, current - 1].some((window) => crypto.timingSafeEqual(given, Buffer.from(listMark(key, project, item, window), "hex"))),
+  );
+  return record ? { address: record.address, runtime: record.runtime, subagent: record.subagent === true } : null;
 }
 
 function frameBody(body) {
@@ -1832,11 +1890,11 @@ export function listProjectConversations({
   platform = process.platform,
 } = {}) {
   const project = openProject(root);
-  const args = { project_root: root, to: null, body: null, reply_to: null };
   if (caller?.subagent === true && !identityFromCaller(caller)) fail("CONVERSATION_SUBAGENT_IDENTITY_REQUIRED", "A subagent cannot list as its parent.");
-  const self = identityFromCaller(caller) || inspectTicket({ root, hostTicket, args, environment, now }, false);
   const diagnostics = { unverified: 0 };
-  const rows = listPresence(project, environment, diagnostics)
+  const records = listPresence(project, environment, diagnostics);
+  const self = identityFromCaller(caller) || markedListCaller({ project, hostTicket, records, environment, now });
+  const rows = records
     .map((record) => ({ record, live: channelLive(record, environment, now, platform) }))
     .filter((item) => item.live.delivery !== "unreachable" && item.record.address !== self?.address)
     .sort((a, b) => a.record.address.localeCompare(b.record.address));
@@ -1847,6 +1905,12 @@ export function listProjectConversations({
     projectScoped: true,
     persisted: false,
     self: self ? { address: self.address, runtime: self.runtime, subagent: self.subagent === true } : null,
+    ...(self
+      ? {}
+      : {
+          callerNotice:
+            "Lode cannot tell which conversation asks: the Host did not name it, or it is not registered yet. If it is registered, it is one of the rows below.",
+        }),
     conversations: listed.map((item) => ({ ...publicConversation(item.record, item.live), session: sessionOf(item.record) })),
     omitted: Math.max(0, rows.length - CONVERSATION_LIMITS.maxList),
     ...(diagnostics.unverified

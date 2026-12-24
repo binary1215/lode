@@ -22,7 +22,13 @@ import {
   prepareUserPromptReference,
   acknowledgeUserPromptReference,
 } from "./lib/session/user-prompt-reference.mjs";
-import { deliverQueuedOpenCode, prepareOpenCodeInjection, registerOpenCodePresence, writeOpenCodeCallerTicket } from "./lib/session/conversation-messaging.mjs";
+import {
+  deliverQueuedOpenCode,
+  openCodeListCallerMark,
+  prepareOpenCodeInjection,
+  registerOpenCodePresence,
+  writeOpenCodeCallerTicket,
+} from "./lib/session/conversation-messaging.mjs";
 
 // Dependency-free OpenCode V1 server entry, source-shaped against v1.19.0.
 // No client creation, daemon, auth/config edits or canonical HEAD mutation.
@@ -422,8 +428,14 @@ export default {
           const targetArgs = routed ? output?.args?.arguments : output?.args;
           if (["lode_conversation_list", "lode_conversation_send"].includes(inner) && object(targetArgs) && nativeId(input?.sessionID)) {
             const session = await exactSession(input.sessionID);
-            if (session) registerOpenCodePresence({ root: lodeRoot(), session, client, environment });
-            const ticket = session && writeOpenCodeCallerTicket({ root: lodeRoot(), session, args: targetArgs, environment });
+            // A list is a read: it registers nothing and stores no ticket.
+            const send = inner === "lode_conversation_send";
+            if (session && send) registerOpenCodePresence({ root: lodeRoot(), session, client, environment });
+            const ticket =
+              session &&
+              (send
+                ? writeOpenCodeCallerTicket({ root: lodeRoot(), session, args: targetArgs, environment })
+                : openCodeListCallerMark({ root: lodeRoot(), session, environment }));
             if (ticket) {
               const descriptor = Object.getOwnPropertyDescriptor(targetArgs, "host_ticket");
               if (!descriptor || descriptor.writable !== false) targetArgs.host_ticket = ticket;

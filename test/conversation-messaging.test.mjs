@@ -16,6 +16,7 @@ import {
   listProjectConversations,
   listQuarantinedConversationItems,
   prepareHookInjection,
+  openCodeListCallerMark,
   registerConversationPresence,
   registerOpenCodePresence,
   sendProjectConversation,
@@ -1184,10 +1185,10 @@ test("malformed Host key is preserved and a fresh key is shared across operation
     deliver: async () => ({ outcome: "sent", evidence: "test-channel" }),
   });
   assert.equal(sent.from, "opencode:ses_ticket_child");
-  const listArgs = { project_root: root, to: null, body: null, reply_to: null };
-  const listTicket = writeOpenCodeCallerTicket({ root, session: child, args: listArgs, environment, now: Date.now });
+  const listMark = openCodeListCallerMark({ root, session: child, environment, now: Date.now });
+  assert.equal(listProjectConversations({ root, environment: mismatched, hostTicket: listMark, now: Date.now }).self?.address, "opencode:ses_ticket_child");
   const otherHome = { ...environment, HOME: path.join(home, "elsewhere"), USERPROFILE: path.join(home, "elsewhere") };
-  const missingSelf = listProjectConversations({ root, environment: otherHome, hostTicket: listTicket, now: Date.now });
+  const missingSelf = listProjectConversations({ root, environment: otherHome, hostTicket: listMark, now: Date.now });
   assert.equal(missingSelf.self, null);
 });
 

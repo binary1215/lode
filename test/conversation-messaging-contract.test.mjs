@@ -16,6 +16,8 @@ import {
   registerConversationPresence,
   registerHookPresence,
   listProjectConversations,
+  openCodeListCallerMark,
+  registerOpenCodePresence,
   sendProjectConversation,
   writeOpenCodeCallerTicket,
   prepareHookInjection,
@@ -26,6 +28,7 @@ import { deliverClaudeInbox } from "../scripts/lib/session/conversation-messagin
 import { deliverOpenCodePrompt } from "../scripts/lib/session/conversation-messaging-opencode.mjs";
 import { inspectCopiedProjectFiles } from "../scripts/lib/storage/project-copy-evidence.mjs";
 import { withLocalMutation } from "../scripts/lib/storage/project-mutation-lock.mjs";
+import plugin from "../scripts/opencode-plugin.mjs";
 import { supervisorFixtureRoot } from "./helpers/native-fixtures.mjs";
 
 const pluginRoot = path.resolve(import.meta.dirname, "..");
@@ -86,6 +89,105 @@ test("direct and typed read-only list never create mailbox, keys, registration o
   assert.deepEqual(inventory(f.root), before);
   assert.deepEqual(inventory(f.home), home);
   assert.equal(fs.existsSync(f.mailbox), false);
+});
+
+// Every file and folder below the fixture, with content and write time: a folder
+// made, or a file written again with the same bytes, shows too.
+function everything(base) {
+  return fs
+    .readdirSync(base, { recursive: true })
+    .map((name) => {
+      const file = path.join(base, name),
+        stat = fs.lstatSync(file, { bigint: true });
+      return [name, stat.isFile() ? hash(fs.readFileSync(file)) : "folder", String(stat.mtimeNs)].join(" ");
+    })
+    .sort();
+}
+async function openCode(f, sessions) {
+  const client = {
+    session: {
+      get: async ({ path: { id } }) => ({ data: { id, projectID: "host-project", directory: f.root, ...sessions[id] } }),
+      prompt: async () => ({ data: {} }),
+    },
+  };
+  const hooks = await plugin.server({ client, project: { id: "host-project" }, directory: f.root }, { environment: f.environment });
+  const call = async (sessionID, name, args, routed = false) => {
+    const output = { args: routed ? { name, arguments: args } : args };
+    const tool = routed ? "lode_tools_read" : name;
+    await hooks["tool.execute.before"]({ tool, sessionID, callID: "call-" + sessionID }, output);
+    const response = await dispatch(
+      { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: tool, arguments: output.args } },
+      { hostEnvironment: f.environment },
+    );
+    return { args, response, value: response.result?.structuredContent };
+  };
+  const join = (id) =>
+    registerOpenCodePresence({ root: f.root, session: { id, directory: f.root, ...sessions[id] }, client, environment: f.environment });
+  return { hooks, call, join };
+}
+
+test("a list asked from OpenCode writes nothing, in a new Project and with registered conversations", async (t) => {
+  const f = fixture(t);
+  const host = await openCode(f, { ses_one: {}, ses_two: {}, ses_child: { parentID: "ses_one" } });
+  t.after(() => host.hooks.dispose());
+  let before = everything(f.base);
+  for (const routed of [false, true]) {
+    const { args, response, value } = await host.call("ses_one", "lode_conversation_list", { project_root: f.root }, routed);
+    assert.equal(response.error, undefined);
+    assert.equal(args.host_ticket, undefined, "without a Host key there is nothing to sign with");
+    assert.equal(value.self, null);
+    assert.match(value.callerNotice, /cannot tell which conversation asks/);
+    assert.deepEqual(value.conversations, []);
+  }
+  assert.deepEqual(everything(f.base), before);
+
+  for (const id of ["ses_one", "ses_two", "ses_child"]) assert.ok(host.join(id));
+  before = everything(f.base);
+  for (const [id, subagent] of [
+    ["ses_one", false],
+    ["ses_child", true],
+  ])
+    for (const routed of [false, true]) {
+      const { args, value } = await host.call(id, "lode_conversation_list", { project_root: f.root }, routed);
+      assert.match(args.host_ticket, /^[a-f0-9]{32}$/);
+      assert.deepEqual(value.self, { address: "opencode:" + id, runtime: "opencode", subagent });
+      assert.equal(value.callerNotice, undefined);
+      assert.deepEqual(
+        value.conversations.map((row) => row.address),
+        ["opencode:ses_child", "opencode:ses_one", "opencode:ses_two"].filter((address) => address !== "opencode:" + id),
+      );
+    }
+  const unregistered = await host.call("ses_late", "lode_conversation_list", { project_root: f.root });
+  assert.equal(unregistered.value.self, null);
+  assert.equal(unregistered.value.conversations.length, 3);
+  assert.deepEqual(everything(f.base), before);
+
+  // A send still registers its sender and stores the ticket it uses once.
+  const sent = await host.call("ses_late", "lode_conversation_send", { project_root: f.root, to: "opencode:ses_two", body: "hello" });
+  assert.equal(sent.value.state, "queued");
+  assert.equal(sent.value.from, "opencode:ses_late");
+  assert.equal(fs.readdirSync(path.join(f.mailbox, "tickets-consumed")).length, 1);
+});
+
+test("a list mark names its caller for a short time only, in its own Project, and cannot send", async (t) => {
+  const f = fixture(t),
+    at = Date.parse("2026-12-24T00:00:00.000Z");
+  const session = { id: "ses_one", directory: f.root };
+  assert.ok(registerOpenCodePresence({ root: f.root, session, client: {}, environment: f.environment, now: () => at }));
+  f.register(who("codex", "receiver"));
+  const mark = openCodeListCallerMark({ root: f.root, session, environment: f.environment, now: () => at });
+  const self = (hostTicket, extra = {}) => listProjectConversations({ root: f.root, environment: f.environment, hostTicket, now: () => at, ...extra }).self;
+  assert.equal(self(mark)?.address, "opencode:ses_one");
+  assert.equal(self(mark, { now: () => at + 59_000 })?.address, "opencode:ses_one");
+  assert.equal(self(mark, { now: () => at + 60_000 }), null);
+  assert.equal(self((mark[0] === "0" ? "1" : "0") + mark.slice(1)), null);
+  assert.equal(self("not a mark"), null);
+  const other = fixture(t);
+  assert.ok(registerOpenCodePresence({ root: other.root, session: { id: "ses_one", directory: other.root }, client: {}, environment: other.environment }));
+  assert.equal(listProjectConversations({ root: other.root, environment: other.environment, hostTicket: mark, now: () => at }).self, null);
+  await assert.rejects(f.send({ caller: null, hostTicket: mark, now: () => at }), { code: "CONVERSATION_CALLER_UNAVAILABLE" });
+  // The Host names a Claude Code or Codex caller itself; a mark never replaces it.
+  assert.equal(self(mark, { caller: who("claude", "asker") })?.address, "claude:asker");
 });
 
 test("generic sender heartbeat preserves each verified rich channel and registration generation", async (t) => {
