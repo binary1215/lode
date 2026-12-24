@@ -17,10 +17,9 @@ import {
 import { buildWorldModel, inspectWorldModel } from "./world-model.mjs";
 import { refreshWorldModel } from "./incremental-refresh.mjs";
 import { withProjectMutationAsync } from "../storage/project-mutation-lock.mjs";
-import { failWith } from "../core/errors.mjs";
+import { failWith, listedFields } from "../core/errors.mjs";
 import { atomicWriteText as atomicWrite } from "../core/fs-atomic.mjs";
 import { escapesRoot } from "../core/path-safety.mjs";
-import { listedFields } from "../core/refusal-text.mjs";
 
 const MAX_CANDIDATES = 500;
 const MAX_EVIDENCE = 750;

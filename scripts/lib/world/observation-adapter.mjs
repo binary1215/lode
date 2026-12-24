@@ -9,8 +9,7 @@ import {
   verifyObservationTypeDescriptor,
 } from "./observation-contract.mjs";
 import { assertObservationProjectReady, recordCollectedObservation } from "./observation-store.mjs";
-import { failWith } from "../core/errors.mjs";
-import { listedFields } from "../core/refusal-text.mjs";
+import { failWith, listedFields } from "../core/errors.mjs";
 
 const fail = failWith("OBSERVATION_ADAPTER_ERROR");
 const JSON_EVENT_FILE_ADAPTER_KEY = "head.json-event-file-observation";

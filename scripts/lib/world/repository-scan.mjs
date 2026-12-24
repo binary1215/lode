@@ -16,8 +16,7 @@ import { buildRepositorySourceScope, pathWithinRepositorySourceScope, verifyRepo
 import { sha256Hex as digest } from "../core/digest.mjs";
 import { fileIdentity, loadFileStatCache, rememberFileStat, statMatchesCached } from "./refresh-input-generation.mjs";
 import { canonicalJson, canonicalValue as canonical } from "../core/canonical-json.mjs";
-import { failWith } from "../core/errors.mjs";
-import { listedFields } from "../core/refusal-text.mjs";
+import { failWith, listedFields } from "../core/errors.mjs";
 
 export const REPOSITORY_SCAN_VERSION = "0.5.1";
 export const REPOSITORY_SCAN_OPERATION = "repository.scan.v1";

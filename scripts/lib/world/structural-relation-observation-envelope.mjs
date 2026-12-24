@@ -1,6 +1,6 @@
 import { formatForVerifiedOwner, familyFormatForOriginal } from "../storage/project-storage-format.mjs";
 import { sha256Hex as hash } from "../core/digest.mjs";
-import { listedFields } from "../core/refusal-text.mjs";
+import { listedFields } from "../core/errors.mjs";
 
 export const STRUCTURAL_RELATION_OBSERVATION_ENVELOPE_VERSION = "0.1.0";
 

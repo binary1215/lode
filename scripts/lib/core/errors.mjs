@@ -2790,3 +2790,11 @@ export const REASON_CODES = Object.freeze([
   "WORLD_REFRESH_PROCESS_ENDED",
   "WORLD_REFRESH_PROCESS_UNAVAILABLE",
 ]);
+
+// Field names a caller made up, as a refusal may repeat them: at most ten, each
+// one bounded line. Any module may use this.
+export const listedFields = (names) =>
+  names
+    .slice(0, 10)
+    .map((name) => (name.length > 64 ? `${name.slice(0, 63)}…` : name).replace(/[\p{C}\p{Zl}\p{Zp}]/gu, "?"))
+    .join(", ") + (names.length > 10 ? ` and ${names.length - 10} more` : "");

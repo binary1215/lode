@@ -8,7 +8,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { publicToolName } from "../lode-artifact-composition.mjs";
 import { familyFormatForOriginal, resolveProjectStorage } from "../storage/project-storage-format.mjs";
-import { listedFields } from "../core/refusal-text.mjs";
+import { listedFields } from "../core/errors.mjs";
 
 const pluginRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
 

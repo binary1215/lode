@@ -9,7 +9,7 @@ import {
   validateWorkerIntegrationSettlementReason,
 } from "./worker-integration-application.mjs";
 import { prepareWorkerIntegrationResult, publishWorkerIntegrationResult, readWorkerIntegrationResult } from "./worker-integration-result.mjs";
-import { listedFields } from "../core/refusal-text.mjs";
+import { listedFields } from "../core/errors.mjs";
 
 const fail = (message) => {
   throw Object.assign(new Error(message), { code: "WORKER_INTEGRATION_INPUT_INVALID" });

@@ -8,9 +8,8 @@ import { managedRootFilesForProject, REPOSITORY_SCAN_EXCLUDED_DIRECTORIES } from
 import { inspectWorldModel, readWorldModel, readWorldModelSnapshot } from "./world-model.mjs";
 import { sha256Hex as digest } from "../core/digest.mjs";
 import { canonicalJson, canonicalValue as canonical } from "../core/canonical-json.mjs";
-import { failWith } from "../core/errors.mjs";
+import { failWith, listedFields } from "../core/errors.mjs";
 import { atomicWriteText as atomicWrite } from "../core/fs-atomic.mjs";
-import { listedFields } from "../core/refusal-text.mjs";
 
 export const REFRESH_TRIGGER_VERSION = "0.2.0";
 const LEGACY_REFRESH_TRIGGER_VERSION = "0.1.0";

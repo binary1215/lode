@@ -29,8 +29,7 @@ import {
   verifyArcadeDbIncrementalSyncManifest,
 } from "./arcadedb-incremental-sync.mjs";
 import { sha256Hex as digest } from "../core/digest.mjs";
-import { failWith } from "../core/errors.mjs";
-import { listedFields } from "../core/refusal-text.mjs";
+import { failWith, listedFields } from "../core/errors.mjs";
 import { atomicWriteText as atomicWrite } from "../core/fs-atomic.mjs";
 
 export const GRAPH_PROJECTION_ADAPTER_VERSION = "0.1.0";

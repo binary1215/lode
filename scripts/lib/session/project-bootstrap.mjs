@@ -38,8 +38,8 @@ import {
 } from "./session-routing.mjs";
 import { coreEntryGuidance } from "./lode-entry-guidance.mjs";
 import { safeSnapshotPath } from "../world/snapshot-storage-codec.mjs";
-import { fail } from "../core/errors.mjs";
-import { hostNotRecordedText, listedFields } from "../core/refusal-text.mjs";
+import { fail, listedFields } from "../core/errors.mjs";
+import { hostNotRecordedText } from "../core/refusal-text.mjs";
 import { sameFolder } from "../storage/project-root-spelling.mjs";
 import { captureEntryBasis } from "./entry-basis-capture.mjs";
 

@@ -3,8 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { sha256Hex as digest } from "../core/digest.mjs";
 import { canonicalJson, canonicalValue as canonical } from "../core/canonical-json.mjs";
-import { failWith } from "../core/errors.mjs";
-import { listedFields } from "../core/refusal-text.mjs";
+import { failWith, listedFields } from "../core/errors.mjs";
 
 export const RUNTIME_STATE_ADAPTER_VERSION = "0.1.0";
 export const EXTERNAL_RUNTIME_STATE_VERSION = "0.1.0";

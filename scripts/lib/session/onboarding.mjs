@@ -37,10 +37,9 @@ import { historicalEntryForPath, readCommittedHistoricalArtifactBoundary } from 
 import { publishHistoricalContinuityReceipt } from "./historical-continuity.mjs";
 import { readOnboardingProductSuccessor, verifyOnboardingCanonAtBase } from "./onboarding-product-successor.mjs";
 import { sha256Hex } from "../core/digest.mjs";
-import { failWith } from "../core/errors.mjs";
+import { failWith, listedFields } from "../core/errors.mjs";
 import { atomicWriteText as atomicWrite } from "../core/fs-atomic.mjs";
 import { escapesRoot } from "../core/path-safety.mjs";
-import { listedFields } from "../core/refusal-text.mjs";
 
 export const ONBOARDING_CANDIDATE_VERSION = "0.4.0";
 export const ONBOARDING_REVIEW_VERSION = "0.1.0";

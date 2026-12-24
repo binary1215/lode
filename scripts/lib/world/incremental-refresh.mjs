@@ -24,12 +24,11 @@ import { withRefreshWriterLease } from "./refresh-writer-lease.mjs";
 import { formatForVerifiedOwner, familyFormatForOriginal } from "../storage/project-storage-format.mjs";
 import { sha256Hex as digest } from "../core/digest.mjs";
 import { canonicalJson, canonicalValue as canonical } from "../core/canonical-json.mjs";
-import { failWith } from "../core/errors.mjs";
+import { failWith, listedFields } from "../core/errors.mjs";
 import { atomicWriteText as atomicWrite } from "../core/fs-atomic.mjs";
 import { readProductModelCanon } from "./product-model.mjs";
 import { openVerifiedWorlds } from "./verified-worlds.mjs";
 import { createWorldModelStoreAdapter } from "./world-model-store.mjs";
-import { listedFields } from "../core/refusal-text.mjs";
 
 export const INCREMENTAL_REFRESH_VERSION = "0.2.0";
 const LEGACY_INCREMENTAL_REFRESH_VERSION = "0.1.0";

@@ -60,7 +60,7 @@ import {
   runtimeResultFromMcp,
   workerIntegrationFromMcp,
 } from "./dispatch-adapters.mjs";
-import { listedFields } from "../core/refusal-text.mjs";
+import { listedFields } from "../core/errors.mjs";
 
 // head_world_model's formatted MCP response cap.
 export const WORLD_MODEL_STATUS_MCP_MAX_BYTES = 4 * 1024 * 1024;

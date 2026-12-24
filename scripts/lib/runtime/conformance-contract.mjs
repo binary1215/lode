@@ -3,8 +3,7 @@ import { formatForVerifiedOwner, familyFormatForOriginal } from "../storage/proj
 import { artifactAuthorityBoundary, verifyArtifactAuthorityBoundary } from "../core/authority-plane-contract.mjs";
 import { sha256Hex as conformanceDigest } from "../core/digest.mjs";
 import { canonicalJson as conformanceCanonicalJson, canonicalValue as canonical } from "../core/canonical-json.mjs";
-import { failWith } from "../core/errors.mjs";
-import { listedFields } from "../core/refusal-text.mjs";
+import { failWith, listedFields } from "../core/errors.mjs";
 
 export const CONFORMANCE_PROTOCOL_VERSION = "0.1.0";
 export const CONFORMANCE_CLAIM_KINDS = Object.freeze(["potential-conflict", "possible-conformance-gap"]);

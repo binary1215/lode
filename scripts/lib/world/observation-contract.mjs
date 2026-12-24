@@ -2,8 +2,7 @@ import { formatForVerifiedOwner, familyFormatForOriginal } from "../storage/proj
 import { SCHEMA_VERSION } from "../session/lode-core.mjs";
 import { sha256Hex } from "../core/digest.mjs";
 import { canonicalJson as observationCanonicalJson, canonicalValue as canonical } from "../core/canonical-json.mjs";
-import { failWith } from "../core/errors.mjs";
-import { listedFields } from "../core/refusal-text.mjs";
+import { failWith, listedFields } from "../core/errors.mjs";
 
 export const OBSERVATION_PROTOCOL_VERSION = "0.1.0";
 export const OBSERVATION_FORMS = Object.freeze(["event", "snapshot", "aggregate"]);

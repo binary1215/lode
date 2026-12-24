@@ -4,8 +4,7 @@ import path from "node:path";
 import { formatForVerifiedOwner, relativeProjectArtifact } from "../storage/project-storage-format.mjs";
 import { sha256Hex as digest } from "../core/digest.mjs";
 import { canonicalJson, canonicalValue as canonical } from "../core/canonical-json.mjs";
-import { failWith } from "../core/errors.mjs";
-import { listedFields } from "../core/refusal-text.mjs";
+import { failWith, listedFields } from "../core/errors.mjs";
 
 export const PRODUCT_MODEL_V1_VERSION = "0.1.0";
 export const PRODUCT_MODEL_V2_VERSION = "0.2.0";

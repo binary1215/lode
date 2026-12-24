@@ -10,9 +10,8 @@ import { loadObservationProjection } from "../world/observation-projection.mjs";
 import { readProjectDirection } from "./project-direction.mjs";
 import { sha256Hex as digest } from "../core/digest.mjs";
 import { canonicalJson, canonicalValue as canonical } from "../core/canonical-json.mjs";
-import { failWith } from "../core/errors.mjs";
+import { failWith, listedFields } from "../core/errors.mjs";
 import { atomicWriteText as atomicWrite } from "../core/fs-atomic.mjs";
-import { listedFields } from "../core/refusal-text.mjs";
 
 export const CONTEXT_COMPILER_VERSION = "0.23.0";
 import { CONTEXT_BUDGET_PROTOCOL_VERSION, DEFAULT_CONTEXT_BUDGET } from "./context-budget.mjs";

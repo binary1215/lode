@@ -18,7 +18,6 @@ import {
   ingestStructuredObservation,
   inspectObservationSources,
 } from "../scripts/lib/world/observation-adapter.mjs";
-import { listedFields } from "../scripts/lib/core/refusal-text.mjs";
 import { createObservationTypeDescriptor } from "../scripts/lib/world/observation-contract.mjs";
 import { loadObservationProjection, queryObservations } from "../scripts/lib/world/observation-projection.mjs";
 import { recordCollectedObservation, recordDerivedObservation } from "../scripts/lib/world/observation-store.mjs";
@@ -28,6 +27,7 @@ import { buildWorldModel, inspectWorldModelStatus, readWorldModel } from "../scr
 import { runCommand } from "../scripts/head.mjs";
 import { dispatch as dispatchMcp, operationCatalogTools as mcpTools } from "../scripts/mcp-server.mjs";
 import { seedLegacyProject } from "./helpers/legacy-project-fixture.mjs";
+import { listedFields } from "../scripts/lib/core/errors.mjs";
 
 const pluginRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const testParent = process.env.HEAD_AGENT_TEST_TMP || os.tmpdir();

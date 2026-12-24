@@ -4,9 +4,8 @@ import path from "node:path";
 import { familyFormatForOriginal, formatForVerifiedOwner, relativeProjectArtifact } from "../storage/project-storage-format.mjs";
 import { sha256Hex as digest } from "../core/digest.mjs";
 import { canonicalJson, canonicalValue as canonical } from "../core/canonical-json.mjs";
-import { failWith } from "../core/errors.mjs";
+import { failWith, listedFields } from "../core/errors.mjs";
 import { renamePath } from "../core/fs-atomic.mjs";
-import { listedFields } from "../core/refusal-text.mjs";
 
 export const REPOSITORY_SOURCE_SCOPE_VERSION = "0.1.0";
 export const REPOSITORY_SOURCE_SCOPE_RELATIVE_PATH = ".head/context/repository-source-scope.json";

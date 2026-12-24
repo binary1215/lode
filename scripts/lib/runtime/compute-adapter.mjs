@@ -2,7 +2,7 @@ import { constants as bufferConstants } from "node:buffer";
 import { familyFormatForOriginal, formatForVerifiedOwner } from "../storage/project-storage-format.mjs";
 import { sha256Hex as digest } from "../core/digest.mjs";
 import { canonicalJson, canonicalValue as canonical } from "../core/canonical-json.mjs";
-import { listedFields } from "../core/refusal-text.mjs";
+import { listedFields } from "../core/errors.mjs";
 
 export const COMPUTE_ADAPTER_CONTRACT_VERSION = "0.3.0";
 export const WORKER_PROTOCOL_VERSION = "0.2.0";

@@ -12,9 +12,8 @@ import {
 } from "./document-projection-adapter.mjs";
 import { sha256Hex as digest } from "../core/digest.mjs";
 import { canonicalJson, canonicalValue as canonical } from "../core/canonical-json.mjs";
-import { failWith } from "../core/errors.mjs";
+import { failWith, listedFields } from "../core/errors.mjs";
 import { atomicWriteText as atomicWrite } from "../core/fs-atomic.mjs";
-import { listedFields } from "../core/refusal-text.mjs";
 
 export const POST_REFRESH_PROJECTION_VERSION = "0.1.0";
 export const DEFAULT_POST_REFRESH_PROJECTION_MODE = "manual";
