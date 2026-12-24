@@ -29,6 +29,7 @@
     "change-set.mjs": "world",
     "claude-hooks-generation.mjs": "distribution",
     "claude-marketplace.mjs": "distribution",
+    "cli-launcher.mjs": "core",
     "cli-presentation.mjs": "session",
     "codex-hook-trust.mjs": "distribution",
     "codex-marketplace.mjs": "distribution",

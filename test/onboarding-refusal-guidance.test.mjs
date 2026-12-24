@@ -226,9 +226,10 @@ test("ONBOARDING_PRODUCT_CANON_CONFLICT names the entry and points to document c
   assert.equal((await inspectOnboarding({ root })).status, "awaiting_review");
   const expected = (text) => {
     assert.match(text, /Product Canon already has Capability "delivery" with different content/);
+    // The refusal itself names a command that runs here; the terminal text shortens it.
     assert.match(
       text,
-      /document change review \(lode-agent world-docs-capture <project>, then lode-agent world-docs-review <project>\), not through onboarding review/,
+      /document change review \((?:lode-agent|node "[^"]+\/scripts\/lode\.mjs") world-docs-capture <project>, then (?:lode-agent|node "[^"]+\/scripts\/lode\.mjs") world-docs-review <project>\), not through onboarding review/,
     );
   };
   const input = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "lode-onboarding-review-input-")), "review.json");

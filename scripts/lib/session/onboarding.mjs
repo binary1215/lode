@@ -40,7 +40,7 @@ import { sha256Hex } from "../core/digest.mjs";
 import { failWith } from "../core/errors.mjs";
 import { atomicWriteText as atomicWrite } from "../core/fs-atomic.mjs";
 import { escapesRoot } from "../core/path-safety.mjs";
-import { cliCommand } from "../lode-artifact-composition.mjs";
+import { runnableCommand } from "../core/cli-launcher.mjs";
 
 export const ONBOARDING_CANDIDATE_VERSION = "0.4.0";
 export const ONBOARDING_REVIEW_VERSION = "0.1.0";
@@ -1263,7 +1263,7 @@ function mergeAcceptedIntoCanon(previousModel, acceptedItems, storageOwner) {
     if (existing.has(identity) && onboardingCanonicalJson(existing.get(identity)) !== onboardingCanonicalJson(item.entity)) {
       fail(
         `Product Canon already has ${item.kind} "${item.entity.key}" with different content. Onboarding review only adds new entries; ` +
-          `change an existing entry through document change review (${cliCommand("world-docs-capture <project>")}, then ${cliCommand("world-docs-review <project>")}), not through onboarding review.`,
+          `change an existing entry through document change review (${runnableCommand("world-docs-capture <project>")}, then ${runnableCommand("world-docs-review <project>")}), not through onboarding review.`,
         "ONBOARDING_PRODUCT_CANON_CONFLICT",
       );
     }

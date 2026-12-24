@@ -1,5 +1,6 @@
 import { resolveOperation } from "../core/lode-operation-contract.mjs";
-import { cliCommand, publicHintText } from "../lode-artifact-composition.mjs";
+import { publicHintText } from "../lode-artifact-composition.mjs";
+import { commandsForReading, runnableCommand } from "../core/cli-launcher.mjs";
 import { runtimeAdditionText } from "../core/refusal-text.mjs";
 import { organizeSelectedWorkBodies, SESSION_TODO_EXPANSION, workBodyTuples } from "./session-work-body-organization.mjs";
 import { isDeepStrictEqual } from "node:util";
@@ -74,7 +75,7 @@ function integrationNotices(value) {
       lines.push(
         `World/Graph reader (${display(layer.layer)}): ${display(layer.state)}; ${display(layer.reasonCode)}.${
           layer.reasonCode === "STORAGE_VERSION_MISMATCH"
-            ? ` Version mismatch, not corrupted storage. Recovery: upgrade Lode, or run ${cliCommand("world-index <project>")} with a Lode that can read this layout.`
+            ? ` Version mismatch, not corrupted storage. Recovery: upgrade Lode, or run ${runnableCommand("world-index <project>")} with a Lode that can read this layout.`
             : ""
         } ${layer.message ? display(layer.message) + " " : ""}Core work continues; inspect only needed projection data with a compatible reader. Details: --json.`,
       );
@@ -1785,7 +1786,7 @@ export function formatEarlierDecision({ requestId, answer, withdrawn }) {
     );
   }
   lines.push(
-    `Read it whole with lode_user_decision_list and request_id ${requestId}, on the command line ${cliCommand("decision list <project>")} --request ${requestId}.`,
+    `Read it whole with lode_user_decision_list and request_id ${requestId}, on the command line ${runnableCommand("decision list <project>")} --request ${requestId}.`,
   );
   return lines.join("\n");
 }
@@ -1852,9 +1853,11 @@ export function formatMcpToolContent(name, value) {
 }
 
 export function formatCliError(error) {
+  const reason = commandsForReading(String(error?.message || "Unknown error"));
   return (
     "Lode could not complete that step.\n" +
-    terminalBlock("Reason", error?.message || "Unknown error") +
+    terminalBlock("Reason", reason.text) +
+    (reason.note ? `${reason.note}\n` : "") +
     terminalBlock("Code", error?.code || "CLI_ERROR") +
     "Failure is not proof of state change or approval. Details: --json\n"
   );
@@ -1877,12 +1880,12 @@ function directionLines(direction) {
 
 export function formatProjectDirectionRead(value) {
   if (value == null)
-    return `No common Project direction is recorded (not an approved empty direction).\nRecord the user's direction with ${cliCommand("project-direction-update <project>")} --input <file>; the first one needs no --expected-direction.\n`;
+    return `No common Project direction is recorded (not an approved empty direction).\nRecord the user's direction with ${runnableCommand("project-direction-update <project>")} --input <file>; the first one needs no --expected-direction.\n`;
   if (!originalObject(value) || typeof value.directionId !== "string") return `${JSON.stringify(value, null, 2)}\n`;
   return `${[
     `Common Project direction ${value.directionId} (previous: ${value.previousDirectionId ?? "none"}).`,
     ...directionLines(value),
-    `To change it: ${cliCommand("project-direction-update <project>")} --input <file> --expected-direction ${value.directionId}.`,
+    `To change it: ${runnableCommand("project-direction-update <project>")} --input <file> --expected-direction ${value.directionId}.`,
     "Full record: --json",
   ].join("\n")}\n`;
 }
@@ -2049,8 +2052,8 @@ function formatWorldSummary(command, value) {
     for (const [key, count] of Object.entries(leftOut.changedPaths)) fact(`Recorded refresh source ${key}`, count);
     lines.push(
       PRINTABLE_ID.test(leftOut.refreshReceiptId)
-        ? `The changed paths are too many for this answer. Read them: ${cliCommand('world-refresh-read "<project>"')} --receipt "${leftOut.refreshReceiptId}" --json`
-        : `The changed paths are too many for this answer. Read them with ${cliCommand("world-refresh-read <project>")} and the receipt named in --json.`,
+        ? `The changed paths are too many for this answer. Read them: ${runnableCommand('world-refresh-read "<project>"')} --receipt "${leftOut.refreshReceiptId}" --json`
+        : `The changed paths are too many for this answer. Read them with ${runnableCommand("world-refresh-read <project>")} and the receipt named in --json.`,
     );
   }
   const flags = Object.entries(value?.changes || {})
@@ -2097,7 +2100,7 @@ function formatWorldSummary(command, value) {
   if (["refreshed", "unchanged"].includes(value?.receipt?.status) && (postRefresh?.status === "failed" || postRefresh?.status?.startsWith("blocked-")))
     lines.push("World refresh remains recorded; this document outcome does not roll it back. Independent work continues.");
   if (/^document-change-candidate-set-[a-f0-9]{24}$/u.test(postOutcome?.candidateSetId || ""))
-    lines.push(`Read document candidates: ${cliCommand('world-docs-candidates "<project>"')} --candidate-set "${postOutcome.candidateSetId}" --json`);
+    lines.push(`Read document candidates: ${runnableCommand('world-docs-candidates "<project>"')} --candidate-set "${postOutcome.candidateSetId}" --json`);
   fact("Evidence gap", value?.reasonCode);
   fact("Saved result", value?.receiptFile || value?.file || value?.projection?.projectionLocation || projection.projectionLocation);
   fact("Saved post-refresh result", postRefresh?.receiptFile);
@@ -2107,7 +2110,7 @@ function formatWorldSummary(command, value) {
   const mutating = ["world-index", "world-refresh", "world-docs-build", "world-docs-capture"].includes(command);
   if (mutating)
     lines.push(
-      `Raw output is available with --json on the original command; do not repeat a mutation solely to inspect details. Read-only checks: ${cliCommand("world-status <project>")} and ${cliCommand("world-docs-status <project>")}, with --json.`,
+      `Raw output is available with --json on the original command; do not repeat a mutation solely to inspect details. Read-only checks: ${runnableCommand("world-status <project> --json")}, and world-docs-status in the same way.`,
     );
   else {
     const id = command === "world-docs-candidates" ? candidate?.candidateSetId : command === "world-refresh-read" ? value?.receipt?.refreshReceiptId : null;
@@ -2115,7 +2118,7 @@ function formatWorldSummary(command, value) {
     lines.push(
       id && !argument
         ? "Full original result: add --json to the original command with its exact arguments."
-        : `${leftOut ? "The other details" : "Full original result"}: ${cliCommand(`${command} "<project>"`)}${argument} --json`,
+        : `${leftOut ? "The other details" : "Full original result"}: ${runnableCommand(`${command} "<project>"`)}${argument} --json`,
     );
   }
   return `${lines.join("\n")}\n`;

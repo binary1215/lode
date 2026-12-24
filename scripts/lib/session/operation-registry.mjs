@@ -15,7 +15,7 @@
 // listed here keep their original MCP/CLI dispatch branches.
 // test/dispatch-recordings.test.mjs pins the call each surface makes.
 import path from "node:path";
-import { cliCommand } from "../lode-artifact-composition.mjs";
+import { runnableCommand } from "../core/cli-launcher.mjs";
 import fs from "node:fs";
 import { resolveOperation } from "../core/lode-operation-contract.mjs";
 import { DEFAULT_CONTEXT_BUDGET } from "./context-budget.mjs";
@@ -3425,7 +3425,8 @@ export const OPERATIONS = Object.freeze([
     name: "lode_bounded_worker_dispatch",
     tool: {
       name: "lode_bounded_worker_dispatch",
-      description: `Create or verify one P3 non-Lode worker ownership record bound to an exact current Run or idle Session ExecutionAuthorization. Execute with ${cliCommand("managed worker-execute <project>")}; for Session pass --input with the exact sessionRequest. This cannot change WholePlan, recovery direction, or review state.`,
+      description:
+        "Create or verify one P3 non-Lode worker ownership record bound to an exact current Run or idle Session ExecutionAuthorization. Execute it on the command line (managed worker-execute); for Session pass --input with the exact sessionRequest. This cannot change WholePlan, recovery direction, or review state.",
       inputSchema: {
         type: "object",
         properties: {
@@ -6204,7 +6205,7 @@ export const OPERATIONS = Object.freeze([
         const unexpected = Object.keys(input).filter((key) => !["sourceKind", "events", "maxEvents"].includes(key));
         if (unexpected.length) throw new Error(`Refresh trigger event ingestion contains unsupported fields: ${unexpected.sort().join(", ")}`);
         if (input.sourceKind !== "ci")
-          throw new Error(`world-refresh-events accepts only sourceKind ci; use ${cliCommand("world-refresh-watch <project>")} for filesystem events.`);
+          throw new Error(`world-refresh-events accepts only sourceKind ci; use ${runnableCommand("world-refresh-watch <project>")} for filesystem events.`);
         return await processRefreshTriggerBatch({ root, ...input });
       },
     },
@@ -6644,7 +6645,7 @@ export async function explainUnownedProjectRoot(error, root, { storage = "explai
   if (hint) return Object.assign(new Error(projectNotResumedText(real, hint)), { code: hint.reasonCode, cause: error });
   return Object.assign(
     new Error(
-      `No Lode Project is initialized in ${real}. Initialize one there (${cliCommand("init <project>")}, MCP lode_project_initialize_or_resume) only when Lode use was requested, or name the folder that holds the Project. Nothing was changed.`,
+      `No Lode Project is initialized in ${real}. Initialize one there (${runnableCommand("init <project>")}, MCP lode_project_initialize_or_resume) only when Lode use was requested, or name the folder that holds the Project. Nothing was changed.`,
     ),
     { code: "NOT_INITIALIZED", cause: error },
   );
@@ -6656,7 +6657,7 @@ export function projectNotResumedText(root, hint) {
   const state = hint.reasonCode === "PROJECT_RELOCATION_PENDING" ? "its move to this folder is pending" : "it has not been resumed at this folder";
   return (
     `This folder holds the existing Lode Project${id}${previous} but ${state}. ` +
-    `Resume it here first (${cliCommand("resume <project>")}, MCP lode_project_initialize_or_resume); do not initialize a replacement. Nothing was changed.`
+    `Resume it here first (${runnableCommand("resume <project>")}, MCP lode_project_initialize_or_resume); do not initialize a replacement. Nothing was changed.`
   );
 }
 

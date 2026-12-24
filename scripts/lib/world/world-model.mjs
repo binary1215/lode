@@ -88,7 +88,8 @@ import { withRefreshWriterLease } from "./refresh-writer-lease.mjs";
 import { readGraphProject, safeGraphFile } from "./discovery-index.mjs";
 import { SOURCE_ANALYSIS_VERSION } from "./source-analysis.mjs";
 import { withSessionRoute } from "../session/session-routing.mjs";
-import { cliCommand, publicHintCall } from "../lode-artifact-composition.mjs";
+import { publicHintCall } from "../lode-artifact-composition.mjs";
+import { runnableCommand } from "../core/cli-launcher.mjs";
 import { familyFormatForOriginal, formatForVerifiedOwner, relativeProjectArtifact, projectOwnsRecordedSnapshot } from "../storage/project-storage-format.mjs";
 import { sha256Hex as digest } from "../core/digest.mjs";
 import { failWith } from "../core/errors.mjs";
@@ -1523,7 +1524,7 @@ export function buildWorldModelStatusProjection(inspection, { sampleLimit = WORL
       serializedByteLength: snapshotSerializedByteLength(snapshot),
       worldModelId: snapshot.worldModelId,
       worldModelHash: snapshot.worldModelHash,
-      localInspectionCommand: cliCommand("world-status <project>"),
+      localInspectionCommand: runnableCommand("world-status <project>"),
       boundedDetailTools: ["lode_world_query", "lode_temporal_graph", "lode_git_history", "lode_runtime_state"].map((name) => publicHintCall(name)),
     },
   };

@@ -12,6 +12,7 @@ import { initializeProject, convergeProjectInstallation, inspectProject, inspect
 import { seedLegacyProject } from "./helpers/legacy-project-fixture.mjs";
 import { coreEntryGuidance } from "../scripts/lib/session/lode-entry-guidance.mjs";
 import { ARTIFACT_COMPOSITION, publicToolName } from "../scripts/lib/lode-artifact-composition.mjs";
+import { runnableCommand } from "../scripts/lib/core/cli-launcher.mjs";
 import { formatForVerifiedOwner } from "../scripts/lib/storage/project-storage-format.mjs";
 import { createRecoveryCheckpoint } from "../scripts/lib/session/compaction-recovery.mjs";
 import { compileContext, readContextCapsule } from "../scripts/lib/session/context-compiler.mjs";
@@ -573,7 +574,7 @@ test("defaults to the constitutional core without activating Product or Graph go
       repositoryEvidence: "requires-explicit-product-world",
       worldModelId: null,
       entrypoint: {
-        cli: `${ARTIFACT_COMPOSITION.identity}-agent context-prepare <project> --task <exact-task>`,
+        cli: runnableCommand("context-prepare <project> --task <exact-task>"),
         mcpTool: publicToolName("head_context"),
         mcpArguments: { action: "prepare" },
       },

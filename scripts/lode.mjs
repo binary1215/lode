@@ -2,7 +2,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { ARTIFACT_COMPOSITION, cliCommand } from "./lib/lode-artifact-composition.mjs";
+import { ARTIFACT_COMPOSITION } from "./lib/lode-artifact-composition.mjs";
+import { runnableCommand } from "./lib/core/cli-launcher.mjs";
 import { legacyReasonCodeFields } from "./lib/core/errors.mjs";
 import { callRegistered, explainUnownedProjectRoot, unownedRootModeForCommand, registeredCommand } from "./lib/session/operation-registry.mjs";
 import { removedCommandError } from "./lib/core/removed-names.mjs";
@@ -428,13 +429,13 @@ async function runSpelledCommand(
 ) {
   const entry = commandEntry(argv);
   if (entry.argv[0] === "memory")
-    throw Object.assign(new Error(`memory needs list, add or remove, then the project folder: ${cliCommand("memory list <project>")}. Nothing was run.`), {
+    throw Object.assign(new Error(`memory needs list, add or remove, then the project folder: ${runnableCommand("memory list <project>")}. Nothing was run.`), {
       code: "CLI_MEMORY_COMMAND_INCOMPLETE",
     });
   if (entry.argv[0] === "decision")
     throw Object.assign(
       new Error(
-        `decision needs list, raise, presented, answered, coordinator-answered, withdrawn or waiting-work, then the project folder: ${cliCommand("decision list <project>")}. Nothing was run.`,
+        `decision needs list, raise, presented, answered, coordinator-answered, withdrawn or waiting-work, then the project folder: ${runnableCommand("decision list <project>")}. Nothing was run.`,
       ),
       { code: "CLI_DECISION_COMMAND_INCOMPLETE" },
     );
