@@ -207,7 +207,7 @@ can.
 - **Conformance** ([reconciliation](../../../docs/conformance-reconciliation.md)):
   `lode_conformance` (`prepare`), then your own semantic comparison cited with
   exact anchors in (`propose`); read (`queue`) in pages at work boundaries. Lode
-  may acknowledge or defer a Finding as itself, with `actor: "head"` and no user
+  may acknowledge or defer a Finding as itself, with `actor: "head"` (the recorded name of Lode) and no user
   confirmation; it never acts as the user or overrides a disposition the user
   made. Closing or
   dismissing one needs the user's disposition, then (`disposition`) with

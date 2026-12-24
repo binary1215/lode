@@ -192,7 +192,8 @@ workers retain the following review/integration boundary. P5 lease/process/wait 
 at-most-once use and reports progress, but neither dispatch nor wait can alter the
 WholePlan or create a ReviewDecision. Only the resulting P3 ResultPacket reaches
 Fresh Lode; explicit P1 review and the existing reviewed-result integration are
-still required before a new P2 checkpoint is written.
+still required before a new P2 checkpoint is written. Waves and `worker-apply`
+are for Runs only.
 
 `BoundedWorkerWave` may group multiple such dispatches only when their exact
 Project, Lode Session, active Run, WholePlan, ExecutionContract, and Capsule

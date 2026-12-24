@@ -22,7 +22,8 @@ documents. Each entry links to the document that defines it in full.
 
 ## The five planes, P1 to P5
 
-Every record belongs to one plane. A plane says what a record may decide.
+The records Lode makes each belong to one plane. A plane says what a record may
+decide. Text you own, such as `.lode/instructions/project.md`, is outside the planes.
 
 | Plane | Holds | It cannot |
 | --- | --- | --- |

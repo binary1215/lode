@@ -124,7 +124,7 @@ field를 제공할 수 없습니다. 순차 관찰의 일치는 원자적 filesy
 감지할 수 없습니다. 관찰이 바뀌면 새로 읽어야 하고 integrity 실패와 필수 artifact 누락은
 선택적 증거 누락으로 다시 표시되지 않습니다.
 
-독립적으로 소유 가능한 worker 실행은 정확한 Session 또는 Run `ExecutionAuthorization` 위에 하나의 P3 `BoundedWorkerDispatch`를 기록합니다. Session 결과는 wait/result 조회를 통해 Lode가 증거로 소비하며, Run 적용이나 필수 영속 Capsule, P1/P2 진행을 요구하지 않습니다. P5 lease/process/wait는 at-most-once 사용을 강제하지만 WholePlan을 바꾸거나 ReviewDecision을 만들 수 없습니다. Run 결과는 기존 P3 ResultPacket → Fresh Lode → 명시적 P1 검토 → reviewed-result integration을 유지합니다. Wave와 worker-apply는 Run 전용입니다.
+독립적으로 소유 가능한 worker 실행은 정확한 Session 또는 Run `ExecutionAuthorization` 위에 하나의 P3 `BoundedWorkerDispatch`를 기록합니다. Session 결과는 wait/result 조회를 통해 Lode가 증거로 소비하며, Run 적용이나 필수 영속 Capsule, P1/P2 진행을 요구하지 않습니다. P5 lease/process/wait는 at-most-once 사용을 강제하지만 WholePlan을 바꾸거나 ReviewDecision을 만들 수 없습니다. Run 결과는 기존 P3 ResultPacket → Fresh Lode → 명시적 P1 검토 → reviewed-result integration을 유지합니다. Wave와 `worker-apply`는 Run 전용입니다.
 
 `BoundedWorkerWave`는 정확한 Project, Lode Session, active Run, WholePlan, ExecutionContract, Capsule lineage가 모두 동일할 때만 여러 dispatch를 묶을 수 있습니다. 이는 어떤 승인도 부여하지 않으며 각 lease는 독립적으로 유지됩니다. P3 seal에는 모든 member에 대한 검증된 소비가 필요하고, P4 status는 그 seal을 만들 수 없습니다. Wave의 실패, 완료, abandonment, result projection과 P5 wait는 P1 review나 P2 recovery direction을 만들 수 없습니다.
 
