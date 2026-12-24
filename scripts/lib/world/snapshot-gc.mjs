@@ -2,7 +2,6 @@ import { inspectPhysicalStorage, summarizeObservedStorageFiles, mergePhysicalSto
 import fs from "node:fs";
 import path from "node:path";
 import { readGraphProject, safeGraphFile } from "./discovery-index.mjs";
-import { readSnapshotFile } from "./snapshot-storage-codec.mjs";
 import {
   beginSnapshotCollection,
   withSnapshotCollectionUnlink,
@@ -18,16 +17,8 @@ import {
 } from "./snapshot-deletion-closure.mjs";
 import { qualifySnapshotFileSystem } from "./snapshot-filesystem.mjs";
 import { sha256Hex as sha } from "../core/digest.mjs";
-import {
-  ancestryIdsOf,
-  currentRecordPaths,
-  describeSnapshotRetention,
-  isCurrentPointerRoot,
-  isHistoryRoot,
-  namedRecordIds,
-  resolveSnapshotRetentionPolicy,
-} from "./snapshot-retention-policy.mjs";
-import { judgeMissingReference, planRetentionReleases, readRetentionReleases, writeRetentionRelease } from "./snapshot-retention-releases.mjs";
+import { describeSnapshotRetention, resolveSnapshotRetentionPolicy } from "./snapshot-retention-policy.mjs";
+import { planRetentionReleases, readRetentionReleases, writeRetentionRelease } from "./snapshot-retention-releases.mjs";
 
 // References from history to snapshots an earlier windowed apply released: a
 // count, the dates, and the first few, so a reader sees "released by retention
@@ -60,11 +51,7 @@ function releasedReferenceSummary(references) {
 // Dry-run remains zero-write and observational. Explicit apply separately
 // verifies the supported typed closure under cooperative publisher lifetimes.
 export const SNAPSHOT_GC_UNCOVERED_WRITERS = Object.freeze([]);
-const ids = (text) => [...new Set(text.match(/\b(?:world-model|graph-snapshot|source-snapshot)-[a-f0-9]{24}\b/g) || [])];
-const MAX_FILES = 50_000,
-  MAX_SCAN_BYTES = 1024 * 1024 * 1024;
-const snapshotPath = (relative) =>
-  /\/(?:world-model|graph-projection)\/snapshots\/((?:world-model|graph-snapshot)-[a-f0-9]{24})\.json(?:\.gz)?$/.exec(relative);
+const MAX_FILES = 50_000;
 export function inspectSnapshotGarbageCollection({ root = ".", apply = false, retention = null } = {}) {
   if (typeof apply !== "boolean") throw new Error("apply must be a boolean.");
   const owner = readGraphProject(root),
@@ -72,16 +59,11 @@ export function inspectSnapshotGarbageCollection({ root = ".", apply = false, re
     storage = owner.storage;
   if (!owner.project) throw Object.assign(new Error("Project is not initialized."), { code: "NOT_INITIALIZED" });
   const prefix = storage.directory,
-    snapshots = [],
-    roots = [],
-    issues = [],
-    scanned = [],
-    bytePins = [];
+    issues = [];
   const physicalRows = [],
     physicalParts = [],
     physicalIssues = [];
   let count = 0,
-    bytesRead = 0,
     stopped = false;
   const deferredBackends = [];
   const issue = (relative, reasonCode) => issues.push({ path: relative, reasonCode });
@@ -113,14 +95,14 @@ export function inspectSnapshotGarbageCollection({ root = ".", apply = false, re
   // record that cannot be used is an issue and excuses nothing. Without records
   // the walk keeps nothing extra.
   const releases = readRetentionReleases({ root: projectRoot, storage, projectId: owner.project.projectId });
-  const withReleases = releases.records.length > 0;
+  // How many bytes stand where, by name and size only. What the files say is
+  // read once, by the apply's own readers below.
   function walk(relative) {
     let file, stat;
     try {
       file = safeGraphFile(projectRoot, relative);
       stat = fs.lstatSync(file);
     } catch (error) {
-      issue(relative, error.code || "STORAGE_PATH_UNAVAILABLE");
       physicalIssues.push({ path: relative, reasonCode: error.code || "PHYSICAL_ENTRY_UNAVAILABLE" });
       return;
     }
@@ -131,7 +113,6 @@ export function inspectSnapshotGarbageCollection({ root = ".", apply = false, re
       return;
     }
     if (stat.isSymbolicLink() || (!stat.isDirectory() && (!stat.isFile() || stat.nlink !== 1))) {
-      issue(relative, "UNSAFE_STORAGE_ENTRY");
       physicalIssues.push({ path: relative, reasonCode: "UNSAFE_PHYSICAL_ENTRY_EXCLUDED" });
       return;
     }
@@ -146,26 +127,15 @@ export function inspectSnapshotGarbageCollection({ root = ".", apply = false, re
         issue(relative, "TYPED_BACKEND_OBSERVATION_REQUIRED");
         return;
       }
-      // A live/unknown operation is preservation evidence, never something this
-      // diagnostic removes or waits for. No age/PID-based owner reclamation.
-      if (relative === prefix + "/.operations" || relative === prefix + "/refresh/writer.lock" || /\/refresh\/writer\.lock\..*\.staging$/.test(relative)) {
-        const directory = fs.opendirSync(file);
-        try {
-          if (directory.readSync()) {
-            issue(relative, "ACTIVE_OR_UNKNOWN_WRITER");
-            physicalIssues.push({ path: relative, reasonCode: "TRANSIENT_COORDINATION_EXCLUDED" });
-          }
-        } finally {
-          directory.closeSync();
-        }
-        return;
-      }
-      // The apply's inventory rules: a folder the apply does not enter (a
-      // mailbox, a folder of the user's own, an unsupported folder) is not
+      // The apply's inventory rules: a folder the apply does not enter (a lock,
+      // a mailbox, a folder of the user's own, an unsupported folder) is not
       // entered here either. Its bytes are outside this count, and said so.
       const kind = classifyGcStorePath(relative.slice(prefix.length + 1), { directory: true });
+      if (kind === "lock") {
+        if (fs.readdirSync(file).length) physicalIssues.push({ path: relative, reasonCode: "TRANSIENT_COORDINATION_EXCLUDED" });
+        return;
+      }
       if (kind !== "walk") {
-        if (kind === "unsupported") issue(relative, "UNSUPPORTED_GC_STORAGE_DIRECTORY");
         physicalIssues.push({ path: relative, reasonCode: "NOT_INVENTORIED_BY_STORAGE_GC" });
         return;
       }
@@ -175,189 +145,51 @@ export function inspectSnapshotGarbageCollection({ root = ".", apply = false, re
       }
       return;
     }
-    if (++count > MAX_FILES || bytesRead + stat.size > MAX_SCAN_BYTES) {
+    if (++count > MAX_FILES) {
       stopped = true;
-      issue(relative, "STORAGE_SCAN_INCOMPLETE");
+      physicalIssues.push({ path: relative, reasonCode: "PHYSICAL_OBSERVATION_LIMIT" });
       return;
     }
     physicalRows.push({ relative: relative.slice(prefix.length + 1), bytes: stat.size });
-    // The apply's inventory rules: caches, generated output, release records and
-    // the user's own product graph files are not roots and not issues.
-    const kind = classifyGcStorePath(relative.slice(prefix.length + 1), { directory: false });
-    if (kind === "ignore" || kind === "user-kept") return;
-    if (kind === "unsupported") {
-      issue(relative, relative.endsWith(".tmp") ? "UNPUBLISHED_OR_UNKNOWN_STAGE" : "UNSUPPORTED_GC_REFERENCE_ROOT");
-      return;
-    }
-    let bytes, document, text;
-    try {
-      const match = snapshotPath(relative);
-      if (match) {
-        const read = readSnapshotFile(file);
-        bytes = read.bytes;
-        document = read.document;
-        text = JSON.stringify(document);
-        bytesRead += Buffer.byteLength(text);
-        if (bytesRead > MAX_SCAN_BYTES) {
-          stopped = true;
-          issue(relative, "STORAGE_SCAN_INCOMPLETE");
-          return;
-        }
-        if (document.projectId && document.projectId !== owner.project.projectId) issue(relative, "CROSS_PROJECT_SNAPSHOT");
-        if ((document.worldModelId || document.graphSnapshotId) !== match[1]) {
-          issue(relative, "SNAPSHOT_FILENAME_ID_MISMATCH");
-          return;
-        }
-        const identityIds = [
-          document.worldModelId,
-          document.graphSnapshotId,
-          document.sourceSnapshotId,
-          document.temporalProvenanceGraph?.graphSnapshotId,
-          document.temporalProvenanceGraph?.sourceSnapshotId,
-        ].filter(Boolean);
-        snapshots.push({
-          id: match[1],
-          path: relative,
-          bytes: bytes.length,
-          sha256: sha(bytes),
-          identityIds,
-          references: ids(text),
-          ...(withReleases ? { ancestryIds: ancestryIdsOf(document) } : {}),
-        });
-      } else {
-        bytes = fs.readFileSync(file);
-        bytesRead += bytes.length;
-        text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
-        if (relative.endsWith(".json")) {
-          document = JSON.parse(text);
-          if (document.projectId && document.projectId !== owner.project.projectId) issue(relative, "CROSS_PROJECT_REFERENCE_ROOT");
-          if (document.schemaVersion !== undefined && ![1, 2].includes(document.schemaVersion)) issue(relative, "UNKNOWN_REFERENCE_SCHEMA");
-          const pending = [document];
-          while (pending.length) {
-            const value = pending.pop();
-            if (!value || typeof value !== "object") continue;
-            if (typeof value.path === "string" && snapshotPath(value.path) && Number.isInteger(value.byteLength) && typeof value.sha256 === "string")
-              bytePins.push(value);
-            for (const child of Object.values(value)) if (child && typeof child === "object") pending.push(child);
-          }
-        } else if (!/\.(?:md|txt|gitignore)$/.test(relative) && !relative.endsWith("/.gitignore")) issue(relative, "UNKNOWN_REFERENCE_FILE_TYPE");
-        const storeRelative = relative.slice(prefix.length + 1);
-        roots.push({
-          path: relative,
-          relative: storeRelative,
-          references: ids(text),
-          ...(withReleases && isCurrentPointerRoot(storeRelative) && document ? { namedRecordIds: namedRecordIds(document) } : {}),
-          ...(withReleases && document && typeof document === "object" ? { ancestryIds: ancestryIdsOf(document) } : {}),
-        });
-      }
-      scanned.push({ path: relative, bytes: bytes.length, sha256: sha(bytes) });
-    } catch (error) {
-      issue(relative, error.code || "REFERENCE_ROOT_UNREADABLE");
-    }
   }
   walk(prefix);
-  const physicalIds = new Map();
-  for (const item of snapshots) {
-    if (physicalIds.has(item.id)) issue(item.path, "SNAPSHOT_REPRESENTATION_CONFLICT");
-    physicalIds.set(item.id, item.path);
-  }
-  const byId = new Map();
-  for (const snapshot of snapshots)
-    for (const id of snapshot.identityIds) {
-      if (!byId.has(id)) byId.set(id, []);
-      byId.get(id).push(snapshot);
-    }
-  const walkIssueCount = issues.length;
-  for (const problem of releases.problems) issue(problem.path, problem.reasonCode);
-  const releasedReferences = [];
-  // The records the current pointers name are not history, in every mode.
-  const protectedPaths = withReleases ? currentRecordPaths(roots) : new Set();
-  const snapshotById = new Map(snapshots.map((item) => [item.id, item]));
-  const rootByRelative = new Map(roots.map((item) => [item.relative, item]));
-  const reasons = new Map(),
-    queue = roots.flatMap((root) => root.references.map((id) => ({ id, reason: "retained-reference:" + root.path })));
-  const pinnedFiles = new Map(scanned.map((item) => [item.path, item]));
-  for (const pin of bytePins) {
-    const actual = pinnedFiles.get(pin.path);
-    if (!actual || actual.bytes !== pin.byteLength || actual.sha256 !== pin.sha256) issue(pin.path, "HISTORICAL_BYTE_REFERENCE_UNAVAILABLE");
-    else queue.push({ id: snapshotPath(pin.path)[1], reason: "exact-historical-byte-reference:" + pin.path });
-  }
-  for (let i = 0; i < queue.length; i++) {
-    const { id, reason } = queue[i],
-      matches = byId.get(id) || [];
-    if (!matches.length) {
-      // A dry run does not open snapshot-objects.git or snapshot-bundles. A
-      // whole World or Graph snapshot is either a file here or a ref of the git
-      // store (a bundle is only a part a whole snapshot names), so such an id
-      // that is neither is reported as missing. Another id (a source snapshot
-      // inside a graph) may sit inside an unopened backend's content.
-      const wholeSnapshot = /^(?:world-model|graph-snapshot)-[a-f0-9]{24}$/.test(id);
-      // An id a release record names is judged even where the dry run cannot see
-      // a backend, unless the snapshot that record released is still stored (an
-      // unlink failed after the record was written): then the id is present.
-      const listed = releases.released.get(id);
-      if (listed && byId.has(listed.snapshotId)) continue;
-      if (!listed && (wholeSnapshot ? gitStoreNamesSnapshot(id) : deferredBackends.length)) continue;
-      // judgeMissingReference: history (an older refresh record, a stored
-      // snapshot's own lineage ids) or any other root naming a released id is
-      // reported, not an issue; anything else is.
-      const release = listed;
-      const fromHistory = reason.startsWith("dependency-of:")
-        ? (snapshotById.get(reason.slice("dependency-of:".length))?.ancestryIds || []).includes(id)
-        : reason.startsWith("retained-reference:") && isHistoryRoot(reason.slice("retained-reference:".length + prefix.length + 1), protectedPaths);
-      const rootRelative = reason.startsWith("retained-reference:") ? reason.slice("retained-reference:".length + prefix.length + 1) : null;
-      const verdict = judgeMissingReference({
-        release,
-        fromRoot: rootRelative !== null,
-        history: fromHistory,
-        current: rootRelative !== null && (isCurrentPointerRoot(rootRelative) || protectedPaths.has(rootRelative)),
-        lineage: rootRelative !== null && (rootByRelative.get(rootRelative)?.ancestryIds || []).includes(id),
-      });
-      if (verdict !== "missing") {
-        releasedReferences.push({
-          kind: verdict,
-          path: reason.slice(reason.indexOf(":") + 1),
-          id,
-          releasedAt: release.releasedAt,
-          releaseId: release.releaseId,
-          record: release.path,
-        });
-        continue;
-      }
-      issue(id, "RETAINED_SNAPSHOT_REFERENCE_UNAVAILABLE");
-      continue;
-    }
-    for (const snapshot of matches) {
-      if (reasons.has(snapshot.path)) continue;
-      reasons.set(snapshot.path, reason);
-      for (const dependency of snapshot.references) queue.push({ id: dependency, reason: "dependency-of:" + snapshot.id });
-    }
-  }
-  const observedUnreferenced = snapshots.filter((item) => !reasons.has(item.path));
   const retentionPolicy = resolveSnapshotRetentionPolicy({ root: owner.projectRoot, storage: owner.storage, override: retention });
-  // Without a window the dry run is what it was before retention existed: a
-  // cheap string scan that names nothing as reclaimable. With a window it runs
-  // the apply's own walk, root readers and selection (minus the git snapshot
-  // store and the bundle store, which it does not open), so it names exactly
-  // the files the apply would delete from what it can see.
-  let windowed = null;
-  if (!retentionPolicy.preserveAllHistory) {
-    windowed = observeSnapshotRetentionClosure({ root: owner.projectRoot, retention, gitStoreNamesSnapshot, deferredBackends });
-    // The reference walk above is the default scan; under a window the apply's closure judges references instead.
-    issues.splice(walkIssueCount);
-    for (const item of windowed.issues) issues.push(item);
-    releasedReferences.splice(0, releasedReferences.length, ...windowed.releasedReferences);
+  // With a window or without one, the preview runs the apply's own walk, root
+  // readers and selection (minus the git snapshot store and the bundle store,
+  // which it does not open). So it names the files the apply would delete from
+  // what it can see, and it stops at what the apply would stop at, with the
+  // same path and code.
+  let observed;
+  try {
+    observed = observeSnapshotRetentionClosure({ root: projectRoot, retention, gitStoreNamesSnapshot, deferredBackends });
+  } catch (error) {
+    observed = {
+      snapshots: [],
+      retained: new Set(),
+      observedReasons: new Map(),
+      issues: [{ path: prefix, reasonCode: error.code || "GC_INVENTORY_UNREADABLE" }],
+      omittedIssues: 0,
+      releaseRules: new Map(),
+      releasedReferences: [],
+      entries: [],
+      decodedBytes: 0,
+    };
   }
+  const { snapshots, observedReasons: reasons, releasedReferences } = observed;
+  issues.push(...observed.issues);
+  const observedUnreferenced = snapshots.filter((item) => !reasons.has(item.path));
   const typedBackendDeferred = deferredBackends.length > 0 && issues.every((item) => item.reasonCode === "TYPED_BACKEND_OBSERVATION_REQUIRED");
   const nextAction = typedBackendDeferred
     ? "Dry-run did not open snapshot-objects.git or snapshot-bundles, so it cannot certify deletions from those backends. Run storage-gc --apply. That reads them. gc_applied with applyPerformed false means the typed closure kept every referenced snapshot."
     : null;
-  // D5: when the dry run already knows apply would refuse (issues other than
-  // the unopened typed backends), it names nothing as reclaimable.
-  const applyWouldRefuse = issues.length > 0 && !typedBackendDeferred;
-  const candidatePaths = new Set(
-    windowed && !applyWouldRefuse ? windowed.snapshots.filter((row) => !windowed.retained.has(row.path)).map((row) => row.path) : [],
-  );
+  // D5: when the dry run already knows apply would refuse, it names nothing as
+  // reclaimable, and says so with the status and the code the apply would give.
+  const applyWouldRefuse = observed.issues.length > 0;
+  const refusalCode = applyWouldRefuse
+    ? observed.issues.find((item) => ["STORAGE_VERSION_MISMATCH", "INVALID_READER_REQUIREMENTS"].includes(item.reasonCode))?.reasonCode ||
+      "SNAPSHOT_GC_REFERENCE_COVERAGE_INCOMPLETE"
+    : null;
+  const candidatePaths = new Set(applyWouldRefuse ? [] : snapshots.filter((row) => !observed.retained.has(row.path)).map((row) => row.path));
   const rows = snapshots.map((item) => {
     const reclaim = candidatePaths.has(item.path);
     return {
@@ -368,16 +200,12 @@ export function inspectSnapshotGarbageCollection({ root = ".", apply = false, re
       observedReference: reasons.get(item.path) || null,
       disposition: reclaim ? "reclaim" : "retain",
       reasonCode: reclaim
-        ? "RETENTION_WINDOW_RELEASED"
-        : windowed
-          ? applyWouldRefuse
-            ? "INCOMPLETE_REFERENCE_COVERAGE"
-            : "RETAINED_REFERENCE_CLOSURE"
-          : reasons.has(item.path)
-            ? "RETAINED_REFERENCE_CLOSURE"
-            : issues.length
-              ? "INCOMPLETE_REFERENCE_COVERAGE"
-              : "APPLY_REQUIRES_TYPED_CLOSURE_AND_LIFETIME",
+        ? observed.releaseRules.get(item.path) === "outside-retention-window"
+          ? "RETENTION_WINDOW_RELEASED"
+          : "NOT_REFERENCED"
+        : applyWouldRefuse
+          ? "INCOMPLETE_REFERENCE_COVERAGE"
+          : "RETAINED_REFERENCE_CLOSURE",
     };
   });
   const reclaimable = rows.filter((item) => item.disposition === "reclaim");
@@ -386,10 +214,14 @@ export function inspectSnapshotGarbageCollection({ root = ".", apply = false, re
     authorityPlane: "P4",
     persisted: false,
     projectId: owner.project.projectId,
-    status: apply ? "gc_apply_unavailable_preserved" : "gc_dry_run",
+    // A preview the apply would refuse says what the apply says. One it would
+    // not refuse has deleted nothing, so it is a dry run and applyStatus names
+    // the answer to expect.
+    status: apply ? "gc_apply_unavailable_preserved" : applyWouldRefuse ? "gc_preserved" : "gc_dry_run",
     requestedApply: apply,
-    ...(apply && !typedBackendDeferred ? { code: "SNAPSHOT_GC_APPLY_UNAVAILABLE" } : {}),
-    applyAvailable: issues.length === 0 || typedBackendDeferred,
+    ...(apply ? (typedBackendDeferred ? {} : { code: "SNAPSHOT_GC_APPLY_UNAVAILABLE" }) : refusalCode ? { code: refusalCode } : {}),
+    applyStatus: applyWouldRefuse ? "gc_preserved" : "gc_applied",
+    applyAvailable: !applyWouldRefuse,
     ...(nextAction ? { nextAction } : {}),
     applyPerformed: false,
     deletedCount: 0,
@@ -398,13 +230,13 @@ export function inspectSnapshotGarbageCollection({ root = ".", apply = false, re
     retention: {
       ...describeSnapshotRetention(retentionPolicy),
       reclaimableSnapshots: reclaimable.length,
-      released: reclaimable.map((item) => ({ id: item.id, path: item.path, bytes: item.bytes, rule: windowed.releaseRules.get(item.path) || "unreferenced" })),
+      released: reclaimable.map((item) => ({ id: item.id, path: item.path, bytes: item.bytes, rule: observed.releaseRules.get(item.path) || "unreferenced" })),
       releaseRecords: releases.records.length,
       ...(releases.staging.length ? { releaseStaging: releases.staging } : {}),
       ...releasedReferenceSummary(releasedReferences),
       // What only the apply checks; the preview says so instead of implying it.
-      ...(windowed ? { checksNotMade: ["filesystem qualification", "an active storage GC elsewhere"] } : {}),
-      ...(windowed && deferredBackends.length
+      checksNotMade: ["filesystem qualification", "an active storage GC elsewhere"],
+      ...(deferredBackends.length
         ? { unseenBackends: deferredBackends, note: "snapshots stored in these backends were not read; the apply reads them and may keep more" }
         : {}),
     },
@@ -419,17 +251,21 @@ export function inspectSnapshotGarbageCollection({ root = ".", apply = false, re
     observedUnreferencedCount: observedUnreferenced.length,
     observedUnreferencedBytes: observedUnreferenced.reduce((n, item) => n + item.bytes, 0),
     interpretation: retentionPolicy.preserveAllHistory
-      ? "Retention is off: observed unreferenced IDs are candidates for further verification, not established safe deletions. Every retained reference and its ancestry is preserved. No age or last-N deletion. This inspection does not delete."
+      ? "Retention is off: rows marked reclaim are the snapshot files no record and no kept snapshot names, which --apply would delete. Every retained reference and its ancestry is preserved. No age or last-N deletion. This inspection does not delete."
       : "A retention window is in force: rows marked reclaim are the snapshot files --apply with the same window would delete. Current pointers and what they name, decision and record pins, snapshots named by hash, snapshots without a trustworthy time and the window stay. Source texts, Canon and Session records are not snapshot files and are not deleted. This inspection does not delete.",
-    basis: { digest: sha(JSON.stringify(scanned)), readConsistency: "observed-sequence-not-atomic-filesystem-snapshot", scannedFiles: count, bytesRead },
+    basis: {
+      digest: sha(JSON.stringify(observed.entries.map(({ path: file, bytes, sha256 }) => ({ path: file, bytes, sha256 })))),
+      readConsistency: "observed-sequence-not-atomic-filesystem-snapshot",
+      scannedFiles: count,
+      bytesRead: observed.decodedBytes,
+    },
     backendInspection: { mode: "synchronous-file-observation", deferredBackends, authority: "no-deletion-certificate" },
     coverage: {
       scanComplete: !stopped && issues.length === 0,
-      referenceValidity: "not-certified-by-string-scan",
-      schemaCoverage: "typed-validity-not-asserted-for-root-documents",
+      referenceValidity: applyWouldRefuse ? "incomplete-preserved" : "typed-supported-root-closure-without-unopened-backends",
       writerCoverage: "not-certified-by-zero-write-inspection",
       issues: issues.slice(0, 200),
-      omittedIssues: Math.max(0, issues.length - 200),
+      omittedIssues: Math.max(0, issues.length - 200) + (observed.omittedIssues || 0),
     },
     snapshots: rows.slice(0, 200),
     omittedSnapshots: Math.max(0, rows.length - 200),

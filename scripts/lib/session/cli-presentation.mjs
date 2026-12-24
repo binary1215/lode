@@ -2285,6 +2285,29 @@ function snapshotRetentionLines(retention, { applied, value = {} }) {
   return [...lines, ...releaseProblemLines(value)];
 }
 
+// What stands in the way of a cleanup: each folder or record, and why. The
+// preview and a refused --apply say the same thing.
+function cleanupRefusalLines(value) {
+  const issues = (value.coverage?.issues || []).filter((item) => item.reasonCode !== "TYPED_BACKEND_OBSERVATION_REQUIRED");
+  if (!issues.length) return [];
+  const more = issues.length - 10 + (value.coverage.omittedIssues || 0);
+  return [
+    value.requestedApply
+      ? "Nothing was deleted, because the cleanup could not read or trust these:"
+      : `--apply would delete nothing now (${value.applyStatus}, ${value.code}), because the cleanup cannot read or trust these:`,
+    ...issues.slice(0, 10).map((item) => `  ${item.path} (${item.reasonCode})`),
+    ...(more > 0 ? [`  and ${more} more`] : []),
+  ];
+}
+
+function cleanupForecast(value) {
+  const count = value.retention?.reclaimableSnapshots || 0;
+  const unseen = value.retention?.unseenBackends
+    ? " The git snapshot store and the bundle store were not read: --apply reads them, deletes the parts nothing needs any more, and may keep more snapshots."
+    : "";
+  return `--apply${value.retention?.mode === "window" ? " with the same window" : ""} would delete ${count} snapshot file(s), ${value.reclaimableBytes} bytes. This inspection deleted nothing.${unseen}`;
+}
+
 function formatSnapshotStorage(value) {
   const releasedByWindow = (value.retention?.released || []).some((item) => item.rule === "outside-retention-window");
   if (value.requestedApply)
@@ -2313,6 +2336,7 @@ function formatSnapshotStorage(value) {
         ? `Observed inventoried file bytes before cleanup: ${value.physicalStorage.observedFileBytes}; coverage ${value.physicalStorage.coverage.complete ? "complete" : "partial"}. This is not safe reclaimable space or allocated disk usage.`
         : null,
       ...snapshotRetentionLines(value.retention, { applied: true, value }),
+      ...(value.status === "gc_preserved" ? cleanupRefusalLines(value) : []),
       value.nativeProcessCleanup ? "Native cleanup was not verified; process details: --json." : null,
       value.retiredRefCount ? "Retired refs: " + value.retiredRefCount + "; other files unlinked: " + (value.deletedCount - value.retiredRefCount) + "." : null,
       value.writtenPackBytes || value.publishedPackBytes
@@ -2342,9 +2366,7 @@ function formatSnapshotStorage(value) {
       value.observedUnreferencedBytes +
       " bytes (not certified safe to delete).",
     ...snapshotRetentionLines(value.retention, { applied: false, value }),
-    value.retention?.mode === "window"
-      ? `This inspection would delete ${value.reclaimableBytes} snapshot-file bytes; --apply with the same window performs that cleanup.${value.retention.unseenBackends ? " The git snapshot store and bundle store were not read; the apply reads them and may keep more." : ""}`
-      : "Inspection preserved every file. Explicit --apply verifies supported references before cleanup.",
+    ...(value.applyStatus === "gc_preserved" ? cleanupRefusalLines(value) : [cleanupForecast(value)]),
     "Details and preservation reasons: --json.",
     "",
   ]

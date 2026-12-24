@@ -38,10 +38,13 @@ import {
   namedRecordIds,
   resolveSnapshotRetentionPolicy,
   selectRetainedSnapshotIds,
+  snapshotIdsIn,
   SNAPSHOT_RETENTION_RELATIVE,
 } from "./snapshot-retention-policy.mjs";
 import { judgeMissingReference, readRetentionReleases, RETENTION_RELEASE_DIRECTORY } from "./snapshot-retention-releases.mjs";
 import { inspectStorageReaderCompatibility } from "./snapshot-storage-compatibility.mjs";
+import { verifySnapshotRecordRoot } from "./snapshot-record-roots.mjs";
+import { snapshotStoreFolderUse } from "./snapshot-store-folders.mjs";
 
 const ids = (encoded) => [...new Set(encoded.match(/\b(?:world-model|graph-snapshot|source-snapshot)-[a-f0-9]{24}\b/g) || [])];
 const target = /^(world-model|graph-projection)\/snapshots\/((?:world-model|graph-snapshot)-[a-f0-9]{24})\.json(?:\.gz)?$/;
@@ -189,7 +192,8 @@ export function verifyRoot(relative, document, owner) {
     if (!document.mcpServers || typeof document.mcpServers !== "object") failure("INVALID_GC_GENERATED_CONFIG");
   } else if (relative === "generated/opencode.json") {
     if (!document.mcp || !Array.isArray(document.instructions)) failure("INVALID_GC_GENERATED_CONFIG");
-  } else failure("UNSUPPORTED_GC_REFERENCE_ROOT");
+  } else if (verifySnapshotRecordRoot(relative, document, owner)) return "record";
+  else failure("UNSUPPORTED_GC_REFERENCE_ROOT");
 }
 
 // bookkeeping: the fields only a retention window or a release record needs
@@ -217,29 +221,24 @@ export function referenceSummary(document, { bookkeeping = true } = {}) {
   };
 }
 
-// The folders storage GC knows how to read. Anything else is an issue, except
-// a folder inside the product graph folder, which is the user's own.
-const SUPPORTED_GC_DIRECTORY =
-  /^(?:graph-discovery|context(?:\/capsules)?|generated|world-model(?:\/snapshots)?|graph-projection(?:\/snapshots)?|sessions(?:\/(?:records|ledger|work-evidence|runs(?:\/run-[0-9]+-[a-f0-9]{6})?|by-id(?:\/session-[a-f0-9-]{36}(?:\/(?:work-evidence|ledger))?)?))?|onboarding(?:\/storage-selections)?|roles|instructions|lineage(?:\/(?:whole-plans|execution-contracts|result-packets|review-decisions))?|change-sets(?:\/(?:records|vcs-evidence|impact-candidate-sets|impact-review-decisions))?|refresh(?:\/(?:requests|receipts|retention-releases))?|document-projection(?:\/post-refresh(?:\/(?:policies|receipts))?)?|observations(?:\/(?:source-bundles|descriptors|records(?:\/by-source-key)?|derived|receipts))?|context\/product-graph(?:\/(?:유저플로우 기획서|화면설계서|승인|확인|실행 기록|build))?)$/;
-
 // What storage GC does with one path of the store (relative to the store
 // directory). The apply's inventory and the dry run both ask this, so a file
 // the apply keeps silently is never an issue in the preview, and the reverse.
-//   directories: "walk", "skip" (coordination and mailbox folders), "operations",
-//     "backend" (git snapshot store, bundle store), "user-kept" (a folder of the
-//     user's own in the product graph folder), "unsupported";
+//   directories: "walk", "skip" (coordination and mailbox folders), "lock" (a
+//     writer's lock), "backend" (git snapshot store, bundle store), "user-kept"
+//     (a folder of the user's own in the product graph folder), "unsupported".
+//     Which folder is which stands in snapshot-store-folders.mjs;
 //   files: "snapshot", "json-root", "text-root", "canon" (product graph Canon,
-//     a text root), "ignore" (caches, generated product graph output, release
-//     records, read on their own), "user-kept", "unsupported".
+//     a text root), "loose-text" (a file of a folder that names no snapshot,
+//     read only for an id that stands in it all the same), "ignore" (caches,
+//     generated product graph output, release records, read on their own),
+//     "user-kept", "unsupported".
 export function classifyGcStorePath(relative, { directory }) {
   const name = String(relative || "").replaceAll("\\", "/");
   const nfc = name.normalize("NFC");
   if (directory) {
-    if (!name) return "walk";
-    if (name === ".snapshot-gc" || name === "messaging") return "skip";
-    if (name === ".operations") return "operations";
-    if (name === "snapshot-objects.git" || name === "snapshot-bundles") return "backend";
-    if (SUPPORTED_GC_DIRECTORY.test(nfc)) return "walk";
+    const use = snapshotStoreFolderUse(nfc);
+    if (use) return use === "records" || use === "text" ? "walk" : use;
     if (nfc.startsWith(PRODUCT_GRAPH_DIRECTORY + "/")) return "user-kept";
     return "unsupported";
   }
@@ -258,6 +257,11 @@ export function classifyGcStorePath(relative, { directory }) {
     return target?.canon ? "canon" : "user-kept";
   }
   if (target.test(name)) return "snapshot";
+  // An import, a move or a copy of the Project that has not finished.
+  if (/(?:^|\/)(?:import-)?pending\.json$/.test(name)) return "unsupported";
+  // What people asked Lode to remember, beside the records of the Project or of a Session.
+  if (/^(?:sessions\/(?:by-id\/session-[a-f0-9-]{36}\/)?)?memory\.md$/.test(name)) return "loose-text";
+  if (name.includes("/") && snapshotStoreFolderUse(path.posix.dirname(nfc)) === "text") return "loose-text";
   if (name.endsWith(".json")) return "json-root";
   if (name === ".gitignore" || /^(?:instructions\/project|generated\/(?:head|lode)-instructions|roles\/(?:head|lode|developer|coder|reviewer))\.md$/.test(name))
     return "text-root";
@@ -292,7 +296,7 @@ function newInventory({ root, storage, owner, maxSummaryBytes, checkContinue, bo
 }
 
 // One walk over the store, shared by the apply (which yields to the event loop
-// at every file) and the windowed dry run (which runs it straight through).
+// at every file) and the dry run (which runs it straight through).
 // It yields once after each file it read.
 function* inventoryWalk(inventory, relative = "") {
   const { root, base, storage, owner, issue } = inventory;
@@ -310,8 +314,8 @@ function* inventoryWalk(inventory, relative = "") {
   if (stat.isDirectory()) {
     const kind = classifyGcStorePath(relative, { directory: true });
     if (kind === "skip" || kind === "backend") return;
-    if (kind === "operations") {
-      if (fs.readdirSync(file).length) issue(relative, "ACTIVE_OR_UNKNOWN_WRITER");
+    if (kind === "lock") {
+      if (fs.readdirSync(file).length) issue(storage.directory + "/" + relative, "ACTIVE_OR_UNKNOWN_WRITER");
       return;
     }
     // The product graph folder is written by hand: a folder Lode does not
@@ -322,7 +326,7 @@ function* inventoryWalk(inventory, relative = "") {
       return;
     }
     if (kind === "unsupported") {
-      issue(relative, "UNSUPPORTED_GC_STORAGE_DIRECTORY");
+      issue(storage.directory + "/" + relative, "UNSUPPORTED_GC_STORAGE_DIRECTORY");
       return;
     }
     for (const name of fs.readdirSync(file).sort()) yield* inventoryWalk(inventory, relative ? relative + "/" + name : name);
@@ -372,10 +376,19 @@ function* inventoryWalk(inventory, relative = "") {
         return;
       }
       document = new TextDecoder("utf-8", { fatal: true }).decode(read.bytes);
-    } else if (kind === "json-root") document = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(read.bytes));
-    else if (kind === "text-root") document = new TextDecoder("utf-8", { fatal: true }).decode(read.bytes);
+    } else if (kind === "json-root") {
+      try {
+        document = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(read.bytes));
+      } catch {
+        // Named by its path, and the walk goes on: the other records still count.
+        issue(storage.directory + "/" + relative, "GC_ORIGINAL_VERIFICATION_FAILED");
+        return;
+      }
+    } else if (kind === "text-root") document = new TextDecoder("utf-8", { fatal: true }).decode(read.bytes);
+    // Any bytes at all: only the ids are looked for, and they are plain ASCII.
+    else if (kind === "loose-text") document = read.bytes.toString("latin1");
     else {
-      issue(relative, "UNSUPPORTED_GC_REFERENCE_ROOT");
+      issue(storage.directory + "/" + relative, "UNSUPPORTED_GC_REFERENCE_ROOT");
       return;
     }
   }
@@ -410,7 +423,19 @@ function* inventoryWalk(inventory, relative = "") {
       };
     } else {
       const summary = referenceSummary(document, inventory);
-      if (typeof document !== "string") verifyRoot(relative, document, owner);
+      if (kind === "loose-text") {
+        // A digest there is not the digest of a snapshot, and there can be many.
+        summary.digestReferences = [];
+        summary.looseReferences = summary.references;
+      } else if (typeof document !== "string") {
+        // A record names a snapshot in a field of its own. An id inside a longer
+        // text (a document's words, a rationale) keeps that snapshot too, but
+        // nobody promised that it is there.
+        if (verifyRoot(relative, document, owner) === "record") {
+          const named = snapshotIdsIn(document);
+          summary.looseReferences = summary.references.filter((id) => !named.has(id));
+        }
+      }
       retainedRow = { ...entry, ...summary };
     }
   } catch (error) {
@@ -455,7 +480,7 @@ function releaseRules(candidates, snapshots, roots, windowed) {
 const physicalPathKey = (value) => (process.platform === "win32" ? value.toLowerCase() : value);
 
 // Which snapshots stay, from the inventoried rows and roots and the retention
-// decision. The apply and the windowed dry run both call this, so a preview
+// decision. The apply and the dry run both call this, so a preview
 // names exactly what the apply deletes from the rows it can see. `deferred`
 // lets the dry run, which does not open the git snapshot store or the bundle
 // store, leave an id or a byte pin that may live there unjudged instead of
@@ -491,9 +516,12 @@ export function selectRetainedClosure({
     queue = [],
     pinnedOids = new Set(),
     pinnedPaths = new Set();
+  const reasons = new Map();
+  let follower = null;
   const retain = (row) => {
     if (!retained.has(row.path)) {
       retained.add(row.path);
+      if (follower) reasons.set(row.path, (follower.id ? "dependency-of:" : "retained-reference:") + (follower.id || follower.path));
       queue.push(row);
     }
   };
@@ -523,8 +551,12 @@ export function selectRetainedClosure({
       lineage: !summary.id && (summary.ancestryIds || []).includes(id),
       history: summary.id ? (summary.ancestryIds || []).includes(id) : isHistoryRoot(summary.relative || summary.path, protectedPaths),
     });
-    if (verdict === "missing") issue(summary.path, reasonCode);
-    else releasedReferences.push({ kind: verdict, path: summary.path, id, releasedAt: release.releasedAt, releaseId: release.releaseId, record: release.path });
+    if (verdict === "missing") {
+      // An id that only stands in a text is kept when it is there. When it is
+      // not, no record lost anything.
+      if (!summary.looseReferences?.includes(id)) issue(summary.path, reasonCode);
+    } else
+      releasedReferences.push({ kind: verdict, path: summary.path, id, releasedAt: release.releasedAt, releaseId: release.releaseId, record: release.path });
   };
   const windowed = !decision.preserveAllHistory;
   const selected = (id) =>
@@ -532,6 +564,7 @@ export function selectRetainedClosure({
     decision.keepIds.has(id) ||
     (byId.get(id) || []).some((row) => decision.keepIds.has(row.id) || (row.identityIds || []).some((item) => decision.keepIds.has(item)));
   function follow(summary) {
+    follower = summary;
     const ancestry = new Set(summary.ancestryIds || []);
     const history = isHistoryRoot(summary.relative || summary.path, decision.protectedPaths);
     for (const id of summary.references || []) {
@@ -586,10 +619,10 @@ export function selectRetainedClosure({
   }
   if (windowed) for (const row of snapshots) if (selected(row.id)) retain(row);
   for (let index = 0; index < queue.length; index += 1) follow(queue[index]);
-  return { retained, pinnedOids, pinnedPaths, releasedReferences };
+  return { retained, reasons, pinnedOids, pinnedPaths, releasedReferences };
 }
 
-// The windowed dry run: the apply's own walk, root readers and selection,
+// The dry run: the apply's own walk, root readers and selection,
 // without opening the git snapshot store or the bundle store and without
 // writing. Rows that live in those stores are not seen here; an id or a pin
 // that may live there is left to the apply instead of being called missing.
@@ -646,7 +679,18 @@ export function observeSnapshotRetentionClosure({ root, retention = null, gitSto
     },
   });
   const candidates = inventory.issues.length ? [] : inventory.snapshots.filter((row) => !retained.has(row.path));
+  // Which record names a snapshot, window or not: what is kept without a window.
+  const { reasons: observedReasons } = selectRetainedClosure({
+    snapshots: inventory.snapshots,
+    roots: inventory.roots,
+    decision: { preserveAllHistory: true },
+    files: inventory.entries,
+    issue: () => {},
+  });
   return {
+    entries: inventory.entries,
+    decodedBytes: inventory.decodedBytes,
+    observedReasons,
     snapshots: inventory.snapshots,
     retained,
     issues: inventory.issues,

@@ -26,7 +26,7 @@ import { inspectGraphLineage } from "../scripts/lib/world/graph-lineage.mjs";
 import { adoptVerifiedProjectCopy } from "../scripts/lib/storage/project-copy-adoption.mjs";
 import { buildSnapshotDeletionClosure, selectRetainedClosure } from "../scripts/lib/world/snapshot-deletion-closure.mjs";
 import { readPostRefreshProjectionReceipt } from "../scripts/lib/world/incremental-refresh.mjs";
-import { processRefreshTriggerBatch } from "../scripts/lib/world/refresh-trigger.mjs";
+import { processRefreshTriggerBatch, readRefreshTriggerDelivery } from "../scripts/lib/world/refresh-trigger.mjs";
 import { ConformanceTriggerRegistry } from "../scripts/lib/runtime/conformance-trigger-adapter.mjs";
 import { createRecoveryCheckpoint as checkpointFor } from "../scripts/lib/session/compaction-recovery.mjs";
 import {
@@ -109,7 +109,7 @@ test("H1: under a window the dry run names exactly what the next apply deletes, 
   assert.equal((await inspectIncrementalRefresh({ root: f.root })).status, "current");
 });
 
-test("H4: without a window the dry run is the pre-retention preview and the apply deletes only a real orphan next to refresh history", async (t) => {
+test("H4: without a window the dry run names, and the apply deletes, only a real orphan next to refresh history", async (t) => {
   const f = project(t);
   for (let i = 0; i < 3; i += 1) await f.next();
   // A published World and Graph that nothing names: a write whose pointer never followed.
@@ -126,11 +126,12 @@ test("H4: without a window the dry run is the pre-retention preview and the appl
   assert.equal(dry.retention.source, "not-configured");
   assert.equal(dry.retention.keepCount, null);
   assert.equal(dry.retention.keepDays, null);
-  assert(
-    dry.snapshots.every((row) => row.disposition === "retain"),
-    "the default preview names nothing as reclaimable",
+  assert.equal(dry.applyStatus, "gc_applied");
+  assert.deepEqual(reclaimIds(dry), orphanIds, "the preview names what the apply deletes");
+  assert.equal(
+    dry.reclaimableBytes,
+    dry.snapshots.filter((row) => orphanIds.includes(row.id)).reduce((sum, row) => sum + row.bytes, 0),
   );
-  assert.equal(dry.reclaimableBytes, 0);
   const unreferenced = dry.snapshots
     .filter((row) => !row.observedReference)
     .map((row) => row.id)
@@ -379,7 +380,7 @@ test("snapshots in the git object store under a window: they have no trustworthy
     dry.retention.unseenBackends?.some((item) => item.endsWith("snapshot-objects.git")),
     true,
   );
-  assert.match(formatCliResult("storage-gc", dry), /were not read; the apply reads them and may keep more/);
+  assert.match(formatCliResult("storage-gc", dry), /were not read: --apply reads them, .* and may keep more snapshots/);
   const applied = await applySnapshotGarbageCollection({ root: f.root, retention: WINDOW });
   assert.equal(applied.status, "gc_applied", JSON.stringify({ code: applied.code, issues: applied.coverage?.issues }));
   assert.equal(applied.retiredRefCount, 0, "no git-stored snapshot is released");
@@ -1010,16 +1011,17 @@ test("K3: a link or a special file inside a mailbox or a folder of the user's ow
   assert.deepEqual(deletedIds(applied), reclaimIds(dry));
 });
 
-test("K4: the windowed preview says what it did not check", async (t) => {
+test("K4: the preview says what it did not check, with a window and without one", async (t) => {
   const f = project(t);
   for (let i = 0; i < 3; i += 1) await f.next();
-  const dry = inspectSnapshotGarbageCollection({ root: f.root, retention: WINDOW });
-  assert.deepEqual(dry.retention.checksNotMade, ["filesystem qualification", "an active storage GC elsewhere"]);
-  assert.match(
-    formatCliResult("storage-gc", dry),
-    /Not checked by this preview \(the apply checks them\): filesystem qualification, an active storage GC elsewhere\./,
-  );
-  assert.equal(inspectSnapshotGarbageCollection({ root: f.root }).retention.checksNotMade, undefined);
+  for (const retention of [WINDOW, null]) {
+    const dry = inspectSnapshotGarbageCollection({ root: f.root, retention });
+    assert.deepEqual(dry.retention.checksNotMade, ["filesystem qualification", "an active storage GC elsewhere"]);
+    assert.match(
+      formatCliResult("storage-gc", dry),
+      /Not checked by this preview \(the apply checks them\): filesystem qualification, an active storage GC elsewhere\./,
+    );
+  }
 });
 
 test("K5: the apply result names staging leftovers too", async (t) => {
@@ -1061,7 +1063,7 @@ test("K6/J8: every internal reader of an old receipt refuses a released World", 
   await assert.rejects(readIncrementalRefreshReceipt({ root: f.root, refreshReceiptId: oldest }), { code: "WORLD_MODEL_SNAPSHOT_RELEASED" });
 });
 
-test("K6/J8: a store with refresh-trigger deliveries is refused by storage GC before any release, so a delivery never reads a released World", async (t) => {
+test("K6/J8: a refresh-trigger delivery keeps both Worlds it names, so it never reads a released World", async (t) => {
   const f = project(t);
   for (let i = 0; i < 2; i += 1) await f.next();
   for (let i = 0; i < 2; i += 1) {
@@ -1073,12 +1075,23 @@ test("K6/J8: a store with refresh-trigger deliveries is refused by storage GC be
     });
     assert.equal(delivered.status, "refreshed");
   }
+  for (let i = 0; i < 2; i += 1) await f.next();
+  const deliveries = path.join(f.store, "refresh/triggers/deliveries");
+  const named = [...new Set(fs.readdirSync(deliveries).flatMap((name) => namedWorlds(path.join(deliveries, name))))].sort();
+  assert.equal(named.length, 3, "two deliveries, and the first one's next World is the second one's base");
+  const before = worldIds(f);
   const applied = await applySnapshotGarbageCollection({ root: f.root, retention: WINDOW });
-  t.diagnostic(JSON.stringify({ status: applied.status, code: applied.code, issues: applied.coverage?.issues?.slice(0, 3) }));
-  assert.equal(applied.code, "SNAPSHOT_GC_REFERENCE_COVERAGE_INCOMPLETE");
-  assert(applied.coverage.issues.some((item) => item.reasonCode === "UNSUPPORTED_GC_STORAGE_DIRECTORY" && /refresh\/triggers/.test(item.path)));
-  assert.equal(applied.deletedCount, 0);
-  assert.deepEqual(releaseFiles(f), []);
+  assert.equal(applied.status, "gc_applied", JSON.stringify(applied.coverage?.issues));
+  assert.ok(applied.deletedCount > 0);
+  assert.deepEqual(
+    named.filter((id) => !worldIds(f).includes(id)),
+    [],
+  );
+  assert.ok(worldIds(f).length < before.length);
+  for (const name of fs.readdirSync(deliveries)) {
+    const read = await readRefreshTriggerDelivery({ root: f.root, triggerDeliveryId: name.replace(/\.json$/, "") });
+    assert.equal(read.delivery.status, "refreshed");
+  }
 });
 
 test("K6/J5: an apply writes several records when it releases more than one record holds; a failed later write names the ones already written and deletes nothing", async (t) => {
