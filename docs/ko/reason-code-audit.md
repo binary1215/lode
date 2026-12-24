@@ -3,9 +3,9 @@
 # 거절 코드 감사
 
 조사일: 2026-11-12, 0.3.0-beta.115(`main` b466613) 기준. 모든 수치와
-문서화된 코드 목록은 0.3.0-beta.147 기준으로 다시 뽑았습니다. 이 버전은 코드 다섯 개를
-더했습니다. 둘은 대화에서 시작하는 World 새로 고침에, 둘은 Project 상태와 Host 추가에,
-하나는 준비하지 않은 연결에 Project 문서를 게시하려 할 때 씁니다.
+문서화된 코드 목록은 0.3.0-beta.148 기준으로 다시 뽑았습니다. 이 버전은 코드 여섯 개를
+더했습니다. 넷은 ChangeSet과 VCS evidence 기록에, 하나는 저장된 Policy를 알리지 않고
+지우게 될 문서 변경에, 하나는 드라이브 종류에 대한 답이 너무 늦은 저장소 정리에 씁니다.
 스크립트는 이 보고서 자체는 세지 않습니다.
 
 이 감사는 `REASON_CODES`(`scripts/lib/core/errors.mjs`)에 있는 거절 코드마다,
@@ -40,18 +40,18 @@
 
 | 항목 | 코드 수 |
 | --- | --- |
-| `REASON_CODES` 항목 | 2,610 |
-| 배포 코드나 Go에서 사용 | 385 |
+| `REASON_CODES` 항목 | 2,616 |
+| 배포 코드나 Go에서 사용 | 390 |
 | — 직접 비교 | 173 |
 | — prefix 분기에 포함 | 20 |
 | — 맵의 키로만 사용 | 25 |
-| — 배열이나 `Set`에만 나열 | 177 |
+| — 배열이나 `Set`에만 나열 | 182 |
 | — Go 소스에 등장 | 5 |
-| 영문 문서·스킬에 문서화 | 63(스킬 10) |
-| 테스트·검증기가 단언 | 891 |
-| **조용한 코드** | **2,200**(84%) |
-| — 조용하지만 테스트가 단언 | 623 |
-| — 조용하고 단언도 없음 | 1,577 |
+| 영문 문서·스킬에 문서화 | 70(스킬 10) |
+| 테스트·검증기가 단언 | 911 |
+| **조용한 코드** | **2,198**(84%) |
+| — 조용하지만 테스트가 단언 | 632 |
+| — 조용하고 단언도 없음 | 1,566 |
 | 옛 `HEAD_*` 표기를 아직 함께 돌려줌 | 121 |
 
 **prefix 분기.** 다음 네 prefix가 코드 묶음으로 분기합니다.
@@ -73,22 +73,22 @@
 
 | 영역 | 코드 | 사용 | 문서 | 조용함 | 조용함·테스트 |
 | --- | --- | --- | --- | --- | --- |
-| `INVALID_*` | 574 | 59 | 4 | 514 | 97 |
+| `INVALID_*` | 574 | 59 | 5 | 513 | 99 |
 | `CODEX_*` | 180 | 13 | 0 | 167 | 71 |
-| `PROJECT_*` | 126 | 40 | 5 | 83 | 25 |
+| `PROJECT_*` | 127 | 41 | 5 | 83 | 25 |
 | `PRODUCT_*` | 123 | 20 | 12 | 98 | 25 |
 | `RUNTIME_*` | 92 | 11 | 1 | 81 | 29 |
 | `ARCADEDB_*` | 83 | 12 | 0 | 71 | 15 |
-| `DOCUMENT_*` | 78 | 6 | 2 | 71 | 11 |
+| `DOCUMENT_*` | 79 | 7 | 3 | 71 | 11 |
 | `ONBOARDING_*` | 75 | 8 | 3 | 67 | 11 |
 | `WORKER_*` | 61 | 18 | 0 | 43 | 24 |
 | `SESSION_*` | 48 | 18 | 2 | 30 | 15 |
-| `SNAPSHOT_*` | 46 | 13 | 1 | 32 | 16 |
+| `SNAPSHOT_*` | 46 | 13 | 3 | 31 | 16 |
 | `SOURCE_*` | 45 | 23 | 0 | 22 | 7 |
 | `UNSUPPORTED_*` | 42 | 6 | 0 | 36 | 8 |
 | `CLAUDE_*` | 41 | 1 | 0 | 40 | 10 |
-| `REFRESH_*` | 41 | 1 | 1 | 40 | 3 |
-| `CHANGE_*` | 35 | 2 | 0 | 33 | 2 |
+| `REFRESH_*` | 41 | 1 | 2 | 39 | 3 |
+| `CHANGE_*` | 37 | 3 | 1 | 34 | 5 |
 | `GRAPH_*` | 34 | 2 | 2 | 30 | 12 |
 | `WORK_*` | 34 | 7 | 3 | 26 | 6 |
 | `CONVERSATION_*` | 33 | 8 | 2 | 23 | 7 |
@@ -99,13 +99,13 @@
 | `RUN_*` | 30 | 3 | 1 | 27 | 13 |
 | `CONFORMANCE_*` | 27 | 5 | 1 | 22 | 8 |
 | `PREPARED_*` | 27 | 3 | 0 | 24 | 8 |
-| `TEMPORAL_*` | 27 | 2 | 0 | 25 | 7 |
+| `TEMPORAL_*` | 27 | 3 | 0 | 24 | 7 |
 | `BOUNDED_*` | 26 | 6 | 0 | 20 | 8 |
 | `COMPACTION_*` | 25 | 6 | 0 | 19 | 8 |
 | `NATIVE_*` | 25 | 2 | 2 | 21 | 8 |
 | `USER_*` | 25 | 10 | 0 | 15 | 13 |
 | `WORLD_*` | 24 | 6 | 4 | 18 | 5 |
-| `GC_*` | 22 | 0 | 0 | 22 | 4 |
+| `GC_*` | 23 | 0 | 1 | 22 | 4 |
 | `OBSERVATION_*` | 21 | 7 | 0 | 14 | 2 |
 | `UNKNOWN_*` | 21 | 2 | 0 | 19 | 2 |
 | `POST_*` | 20 | 0 | 0 | 20 | 1 |
@@ -114,13 +114,13 @@
 
 | 마지막 단어 | 조용한 코드 |
 | --- | --- |
-| (`INVALID_*` prefix) | 514 |
-| `MISMATCH` | 387 |
-| `CONFLICT` | 104 |
+| (`INVALID_*` prefix) | 513 |
+| `MISMATCH` | 389 |
+| `CONFLICT` | 103 |
 | `INVALID` | 91 |
 | `REQUIRED` | 85 |
 | `ERROR` | 85 |
-| `MISSING` | 66 |
+| `MISSING` | 65 |
 | `UNAVAILABLE` | 62 |
 | `DRIFT` | 57 |
 | `FOUND` | 51 |
@@ -128,15 +128,17 @@
 
 ## 문서화된 코드
 
-영문 문서나 스킬이 이름을 밝힌 코드는 63개(스킬 10개)이며, 에이전트가 이 값으로 분기할 수 있습니다.
+영문 문서나 스킬이 이름을 밝힌 코드는 70개(스킬 10개)이며, 에이전트가 이 값으로 분기할 수 있습니다.
 - `CHAIN_BUILD_CHANGED`, `CHAIN_TOOL_NOT_CHAINABLE`,
-  `CHAIN_TOOL_REFUSED`, `COMPUTE_OUTPUT_LIMIT`
-- `CONFORMANCE_RESOLUTION_STALE`, `CONVERSATION_ENTRY_BASIS_CHANGED`,
-  `CONVERSATION_NOT_SENT`, `DIVERGENT_DEPLOYMENT_RESULT_REPLAY`
-- `DOCUMENT_CHANGE_PROJECTION_LIMIT`, `DOCUMENT_PROJECTION_UNREVIEWED_DRIFT`,
-  `GRAPH_PROJECTION_STALE`, `GRAPH_SNAPSHOT_RECEIPT_SELF_REFERENCE`
-- `INVALID_SESSION_INPUT`, `INVALID_SESSION_WORK_EVIDENCE`,
-  `INVALID_SNAPSHOT_COMPOSITION`, `INVALID_TOOL_ARGUMENTS`
+  `CHAIN_TOOL_REFUSED`, `CHANGE_SET_BASE_SNAPSHOT_MISMATCH`
+- `COMPUTE_OUTPUT_LIMIT`, `CONFORMANCE_RESOLUTION_STALE`,
+  `CONVERSATION_ENTRY_BASIS_CHANGED`, `CONVERSATION_NOT_SENT`
+- `DIVERGENT_DEPLOYMENT_RESULT_REPLAY`, `DOCUMENT_CHANGE_PRODUCT_MODEL_VERSION_LOSS`,
+  `DOCUMENT_CHANGE_PROJECTION_LIMIT`, `DOCUMENT_PROJECTION_UNREVIEWED_DRIFT`
+- `GC_FILESYSTEM_ANSWER_LATE`, `GRAPH_PROJECTION_STALE`,
+  `GRAPH_SNAPSHOT_RECEIPT_SELF_REFERENCE`, `INVALID_SESSION_INPUT`
+- `INVALID_SESSION_WORK_EVIDENCE`, `INVALID_SNAPSHOT_COMPOSITION`,
+  `INVALID_TOOL_ARGUMENTS`, `INVALID_WORLD_MODEL_STORE_DOCUMENT`
 - `LOCAL_MUTATION_CLEANUP_FAILED`, `LOCAL_WORKER_BACKEND_UNAVAILABLE`,
   `LOCAL_WORKER_EFFORT_UNAVAILABLE`, `LOCAL_WORKER_RUNTIME_MODEL_MISMATCH`
 - `LOCAL_WORKER_RUNTIME_UNRESOLVED`, `MANAGED_OPERATION_NOT_ON_DEFAULT_SURFACE`,
@@ -153,14 +155,15 @@
   `PROJECT_DOCUMENT_TARGET_NOT_PREPARED`, `PROJECT_GRAPH_RECORD_LIMIT`
 - `PROJECT_NOT_READY`, `PROJECT_RELOCATION_AVAILABLE`,
   `PROJECT_RELOCATION_PENDING`, `RECOVERY_BASIS_NOT_HELD`
-- `REFRESH_WRITER_BUSY`, `RUNTIME_ADAPTER_CONTROL_NOT_ENABLED`,
-  `RUN_RESULT_LEGACY_INTEGRATION_PENDING`, `SESSION_PATH_ESCAPE`
-- `SESSION_SELECTION_LOST`, `SINGLE_SESSION_ENTRY_AVAILABLE`,
-  `SNAPSHOT_GIT_EXECUTABLE_UNAVAILABLE`, `STORAGE_VERSION_MISMATCH`
-- `WORK_DOCUMENT_CONFIGURATION_CHANGED`, `WORK_DOCUMENT_NAME_OCCUPIED`,
-  `WORK_DOCUMENT_RECORD_TAMPER`, `WORLD_MODEL_CANON_BASIS_CONFLICT`
-- `WORLD_MODEL_NOT_BUILT`, `WORLD_MODEL_SNAPSHOT_MISSING`,
-  `WORLD_MODEL_SNAPSHOT_RELEASED`
+- `REFRESH_POINTER_CONFLICT`, `REFRESH_WRITER_BUSY`,
+  `RUNTIME_ADAPTER_CONTROL_NOT_ENABLED`, `RUN_RESULT_LEGACY_INTEGRATION_PENDING`
+- `SESSION_PATH_ESCAPE`, `SESSION_SELECTION_LOST`,
+  `SINGLE_SESSION_ENTRY_AVAILABLE`, `SNAPSHOT_GIT_EXECUTABLE_UNAVAILABLE`
+- `SNAPSHOT_POINTER_TARGET_MISSING`, `SNAPSHOT_STORAGE_DRIFT`,
+  `STORAGE_VERSION_MISMATCH`, `WORK_DOCUMENT_CONFIGURATION_CHANGED`
+- `WORK_DOCUMENT_NAME_OCCUPIED`, `WORK_DOCUMENT_RECORD_TAMPER`,
+  `WORLD_MODEL_CANON_BASIS_CONFLICT`, `WORLD_MODEL_NOT_BUILT`
+- `WORLD_MODEL_SNAPSHOT_MISSING`, `WORLD_MODEL_SNAPSHOT_RELEASED`
 
 ## 병합 후보
 
@@ -168,17 +171,17 @@
 그대로 둡니다. 설계 4.6에 따라 예전 코드는 2개 마이너 버전 동안 응답의 별도 필드로 함께
 돌려줍니다.
 
-1. **그대로 둘 것.** 사용되는 385개와 문서화된 63개는 그대로 둡니다. prefix 분기 네
+1. **그대로 둘 것.** 사용되는 390개와 문서화된 70개는 그대로 둡니다. prefix 분기 네
    묶음 안에서는 최소한 prefix를 유지합니다.
-2. **1차 후보.** 테스트가 단언하지 않는 조용한 코드 1,577개입니다. 영역마다 마지막
+2. **1차 후보.** 테스트가 단언하지 않는 조용한 코드 1,566개입니다. 영역마다 마지막
    단어가 같은 코드를 영역 코드 하나로 묶습니다. 예를 들어 `PRODUCT_*_MISMATCH`는
    `PRODUCT_MISMATCH`로, `CODEX_*_INVALID`는 `CODEX_INVALID`로 묶습니다. 테스트는 바뀌지
    않고, 레지스트리 목록과 코드를 내는 곳만 바뀝니다.
-3. **2차 후보.** 테스트가 단언하는 조용한 코드 623개입니다. 묶는 방식은 같지만, 테스트
+3. **2차 후보.** 테스트가 단언하는 조용한 코드 632개입니다. 묶는 방식은 같지만, 테스트
    단언마다 영역 코드나 예전 코드 필드로 옮겨야 합니다.
 4. **`INVALID_*`(574개).** 가장 큰 묶음이고 대부분 입력이나 기록의 형태 검사입니다.
    `INVALID_INPUT`(호출 입력)과 `INVALID_RECORD`(저장된 기록) 두 개로 대부분을 덮을 수
-   있습니다. 사용되는 코드는 59개, 문서화된 코드는 4개뿐입니다.
+   있습니다. 사용되는 코드는 59개, 문서화된 코드는 5개뿐입니다.
 5. **병합 대상에서 제외.** 옛 `HEAD_*` 표기를 아직 함께 돌려주는 121개는 3.6의 별칭
    기간을 먼저 따릅니다.
 

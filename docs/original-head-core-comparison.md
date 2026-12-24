@@ -2,7 +2,7 @@
 
 Compared: 2026-12-22.
 
-- Lode: version 0.3.0-beta.147. The Lode values were measured on 2026-12-24, on
+- Lode: version 0.3.0-beta.148. The Lode values were measured on 2026-12-24, on
   the code of this version before it was released.
 - Original: [`Won6314/head-agent-core`](https://github.com/Won6314/head-agent-core),
   branch `context-0.11.0` at commit
