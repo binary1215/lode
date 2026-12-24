@@ -630,6 +630,42 @@ for (const [mode, status, modelCallAttempted = true] of [
   });
 }
 
+test("a cancel between the app-server's spawn and its first message ends cancelled, with a receipt only for a verified close", async (t) => {
+  const f = await fixture(t);
+  const controller = new AbortController();
+  let cleanup;
+  const control = createCodexProposalExecutionControl({
+    authorizationHash: f.authorization.authorizationHash,
+    deadlineAt: Date.now() + RUN_BUDGET_MS,
+    onCleanup(value) {
+      cleanup = value;
+    },
+  });
+  const onProcessEvent = (event) => {
+    f.processEvents.push(event);
+    if (event.phase === "provider" && event.type === "spawn") controller.abort();
+  };
+  const result = await f.execute("normal", { signal: controller.signal, onProcessEvent }, control).catch((error) => error);
+  assert.equal(cleanup.threadStartAttempted, false);
+  assert.equal(cleanup.modelCallAttempted, false);
+  const { status, release } = f.lease();
+  assert.equal(status, "consumed-released");
+  // The stop meets a supervisor that has reported its processes, or one that has
+  // not come so far. Only the first can say that they closed.
+  if (cleanup.cleanup) {
+    assert.equal(result.receipt.status, "cancelled");
+    assert.equal(result.receipt.processBoundary.ownershipEstablished, true);
+    assert.equal(result.receipt.processBoundary.treeCleanupVerified, true);
+    assert.equal(result.draft.providerResult, null);
+    assert.equal(release.lifecycleReceiptId, result.receipt.receiptId);
+  } else {
+    assert.equal(result.code, "CODEX_FRESH_PROPOSAL_CLEANUP_UNCERTAIN");
+    assert.match(result.cause.code, /_CANCELLED$/u);
+    assert.deepEqual([release.operationStatus, release.lifecycleReceiptId], ["threw", null]);
+  }
+  f.assertP2();
+});
+
 for (const nativePrefix of [false, true])
   test(`${nativePrefix ? "native prefix" : "fresh"} accepts every listed notification and still reads the result from completed items only`, async (t) => {
     const f = await fixture(t, { nativePrefix });
@@ -762,11 +798,14 @@ for (const [scenario, lostWhen] of [
 ])
   test(`fresh ${scenario} claims no cleanup when its app-server is lost as soon as it has ${lostWhen}`, async (t) => {
     const f = await fixture(t);
-    let supervisorPid, cleanup;
+    let supervisorPid,
+      cleanup,
+      lost = false;
     // Without its supervisor nothing can report that the owned processes closed.
     const lose = () => {
       process.kill(supervisorPid, "SIGKILL");
-      while (!processEnded(supervisorPid)) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5);
+      const end = performance.now() + 60_000;
+      while (!(lost = processEnded(supervisorPid)) && performance.now() < end) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5);
     };
     const control = createCodexProposalExecutionControl({
       authorizationHash: f.authorization.authorizationHash,
@@ -785,6 +824,7 @@ for (const [scenario, lostWhen] of [
       if (lostWhen === "started") lose();
     };
     await assert.rejects(f.execute(scenario, { onProcessEvent }, control), { code: "CODEX_FRESH_PROPOSAL_CLEANUP_UNCERTAIN" });
+    assert.equal(lost, true, "the supervisor was gone before the run went on");
     assert.equal(f.processEvents.filter((event) => event.type === "exit" && event.phase === "preflight").length, scenario === "normal" ? 0 : 1);
     assert.equal(cleanup.cleanup, null);
     assert.equal(cleanup.modelCallAttempted, lostWhen === "completed");

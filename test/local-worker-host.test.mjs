@@ -68,6 +68,11 @@ async function afterExit(t, read) {
   });
   return state;
 }
+async function closedJob(t, f, member) {
+  const input = { root: f.root, authorizationId: member.authorizationId };
+  await untilWorkers(t, "The exact native owner did not exit", () => f.jobs.readBoundedWorkerJob(input, { onProcess }).ownerExitObserved);
+  return afterExit(t, () => f.jobs.reconcileBoundedWorkerJob(input, { onProcess }));
+}
 function schemaSpawn(_command, args) {
   const key = args.join(" ");
   const output =
@@ -601,17 +606,12 @@ test("a prepared worker of an earlier pinned build is refused with one next step
 
 test("a finished worker's status shows both provider facts, and an older record says not recorded", { skip }, async (t) => {
   const f = await fixture(t);
-  const member = await f.host.prepareLocalBoundedWorker(f.input, { root: f.root, protocolFixtureBackend: f.backend });
+  const member = await f.host.prepareLocalBoundedWorker({ ...f.input, timeoutMs: LONG_JOB.timeout_ms }, { root: f.root, protocolFixtureBackend: f.backend });
   f.prepared.push(member);
   await f.host.startLocalBoundedWorker({ root: f.root, taskKey: f.input.taskKey });
-  const input = { root: f.root, authorizationId: member.authorizationId },
-    end = Date.now() + 60000;
-  let state = f.jobs.readBoundedWorkerJob(input, { onProcess });
-  while (!state.ownerExitObserved && Date.now() < end) {
-    await pause();
-    state = f.jobs.readBoundedWorkerJob(input, { onProcess });
-  }
-  state = assertJobCompleted(f, member, f.jobs.reconcileBoundedWorkerJob(input, { onProcess }));
+  const input = { root: f.root, authorizationId: member.authorizationId };
+  const read = () => afterExit(t, () => f.jobs.readBoundedWorkerJob(input, { onProcess }));
+  const state = assertJobCompleted(f, member, await closedJob(t, f, member));
   assert.deepEqual(state.providerContact, {
     threadStartAttempted: true,
     modelCallAttempted: true,
@@ -624,7 +624,7 @@ test("a finished worker's status shows both provider facts, and an older record 
   // A record written before the fact existed.
   delete terminal.result.threadStartAttempted;
   fs.writeFileSync(file, JSON.stringify({ ...terminal, terminalDigest: crypto.createHash("sha256").update(JSON.stringify(terminal)).digest("hex") }));
-  const older = f.jobs.readBoundedWorkerJob(input, { onProcess });
+  const older = await read();
   assert.equal(older.status, "completed");
   assert.deepEqual(older.providerContact, {
     threadStartAttempted: "not recorded",
@@ -633,16 +633,27 @@ test("a finished worker's status shows both provider facts, and an older record 
   });
   assert.equal(Object.hasOwn(older, "stopReason"), false);
   // Why Lode stopped a run is shown from the same record.
-  const stopReason = { code: "CODEX_RPC_PROPOSAL_NOTIFICATION_UNEXAMINED", notification: "hook/started", text: "Synthetic reason" };
-  const stopped = { ...terminal, result: { ...terminal.result, stopReason } };
-  fs.writeFileSync(file, JSON.stringify({ ...stopped, terminalDigest: crypto.createHash("sha256").update(JSON.stringify(stopped)).digest("hex") }));
-  assert.deepEqual(f.jobs.readBoundedWorkerJob(input, { onProcess }).stopReason, stopReason);
+  const reason = { code: "CODEX_RPC_PROPOSAL_NOTIFICATION_UNEXAMINED", notification: "hook/started", text: "A sentence that is not Lode's" };
+  const recordReason = (stopReason) => {
+    const stopped = { ...terminal, result: { ...terminal.result, stopReason } };
+    fs.writeFileSync(file, JSON.stringify({ ...stopped, terminalDigest: crypto.createHash("sha256").update(JSON.stringify(stopped)).digest("hex") }));
+  };
+  recordReason(reason);
+  const shown = (await read()).stopReason;
+  assert.deepEqual([shown.code, shown.notification], [reason.code, reason.notification]);
+  assert.match(shown.text, /^Codex sent the notification hook\/started, which is not one Lode has examined .* not a failure of the task\.$/u);
+  // The file is not trusted for more than the name.
+  for (const other of [{ ...reason, code: "SOMETHING_ELSE" }, { ...reason, notification: "two words" }, { ...reason, notification: "a".repeat(129) }, "text"]) {
+    recordReason(other);
+    assert.equal(Object.hasOwn(await read(), "stopReason"), false);
+  }
   // Neither a damaged nor a missing record changes the job's own status.
   fs.writeFileSync(file, "{}");
-  assert.equal(f.jobs.readBoundedWorkerJob(input, { onProcess }).status, "completed");
-  assert.equal(f.jobs.readBoundedWorkerJob(input, { onProcess }).providerContact.threadStartAttempted, "unreadable");
+  const damaged = await read();
+  assert.equal(damaged.status, "completed");
+  assert.equal(damaged.providerContact.threadStartAttempted, "unreadable");
   fs.unlinkSync(file);
-  assert.equal(f.jobs.readBoundedWorkerJob(input, { onProcess }).providerContact.threadStartAttempted, "not recorded");
+  assert.equal((await read()).providerContact.threadStartAttempted, "not recorded");
 });
 
 test("a run stopped at an unexamined notification shows why in the job's own status", { skip }, async (t) => {
@@ -653,9 +664,7 @@ test("a run stopped at an unexamined notification shows why in the job's own sta
   );
   f.prepared.push(member);
   await f.host.startLocalBoundedWorker({ root: f.root, taskKey: "fixture-unexamined-notice" });
-  const input = { root: f.root, authorizationId: member.authorizationId };
-  await untilWorkers(t, "The job's owner did not exit", () => f.jobs.readBoundedWorkerJob(input, { onProcess }).ownerExitObserved);
-  const state = f.jobs.reconcileBoundedWorkerJob(input, { onProcess });
+  const state = await closedJob(t, f, member);
   assert.equal(state.status, "failed", workerJobEvidence(f, member, state));
   assert.equal(state.stopReason.code, "CODEX_RPC_PROPOSAL_NOTIFICATION_UNEXAMINED");
   assert.equal(state.stopReason.notification, "fixture/unexamined");
@@ -665,8 +674,10 @@ test("a run stopped at an unexamined notification shows why in the job's own sta
   assert.equal(JSON.stringify(state).includes("private fixture content"), false);
 });
 
-// Jobs start on Windows only (WORKER_JOB_PLATFORM_UNSUPPORTED elsewhere). The run
-// underneath is tested on every system in runtime-codex-proposal.test.mjs.
+// Jobs start on Windows only (WORKER_JOB_PLATFORM_UNSUPPORTED elsewhere). This pins
+// the job's status only: its run has no preflight, and such a run never got a
+// receipt. That a verified preflight does not stand in for the lost process is
+// tested on every system in runtime-codex-proposal.test.mjs.
 test("a run whose processes were not verified as closed is incomplete and has no receipt", { skip }, async (t) => {
   const f = await fixture(t);
   const member = await f.host.prepareLocalBoundedWorker(
@@ -675,9 +686,7 @@ test("a run whose processes were not verified as closed is incomplete and has no
   );
   f.prepared.push(member);
   await f.host.startLocalBoundedWorker({ root: f.root, taskKey: "fixture-lost-supervisor" });
-  const input = { root: f.root, authorizationId: member.authorizationId };
-  await untilWorkers(t, "The job's owner did not exit", () => f.jobs.readBoundedWorkerJob(input, { onProcess }).ownerExitObserved);
-  const state = f.jobs.reconcileBoundedWorkerJob(input, { onProcess });
+  const state = await closedJob(t, f, member);
   assert.equal(state.status, "incomplete", workerJobEvidence(f, member, state));
   assert.equal(state.result, null);
   assert.equal(state.replayAllowed, false);
@@ -1160,17 +1169,16 @@ async function twoRunMembers(t, secondKey = "second-member", fixtureOptions = {}
   f.publicMcp = async (name, args = {}) =>
     value(await frontDoor(path.join(f.installed, "scripts/mcp-server.mjs"), [], f.root, call(name, { project_root: f.root, ...args })));
   f.publicCli = (args) => frontDoor(path.join(f.installed, "scripts/head.mjs"), [args[0], f.root, ...args.slice(1), "--json"], f.root);
-  f.closed = async (member) => {
-    const input = { root: f.root, authorizationId: member.authorizationId };
-    await untilWorkers(t, "The exact native owner did not exit", () => f.jobs.readBoundedWorkerJob(input, { onProcess }).ownerExitObserved);
-    return afterExit(t, () => f.jobs.reconcileBoundedWorkerJob(input, { onProcess }));
-  };
+  f.closed = (member) => closedJob(t, f, member);
   // Reading a patch asks for the owner's exit the same way, and refuses without it.
+  // No other state of a finished job may be the reason of a refusal.
   f.afterPatch = async (name, args) => {
     let response;
     await untilWorkers(t, "No read gave out the patch of a finished job", async () => {
       response = await frontDoor(path.join(f.installed, "scripts/mcp-server.mjs"), [], f.root, call(name, { project_root: f.root, ...args }));
-      return response.error?.data?.reasonCode !== "WORKER_PATCH_NOT_AVAILABLE";
+      if (response.error?.data?.reasonCode !== "WORKER_PATCH_NOT_AVAILABLE") return true;
+      assert.match(response.error.message, /; the worker's job is (?:unknown|settling)\./u);
+      return false;
     });
     return value(response);
   };

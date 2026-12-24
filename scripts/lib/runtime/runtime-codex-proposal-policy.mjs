@@ -73,31 +73,35 @@ export const CODEX_PROPOSAL_NOTIFICATIONS = new Map([
     'accepted only while its status is "disabled" and it has no other than its defined fields; then dropped, nothing kept or shown',
   ],
 ]);
-export const CODEX_PROPOSAL_NOTIFICATION_UNEXAMINED = "CODEX_RPC_PROPOSAL_NOTIFICATION_UNEXAMINED";
 const remoteControlIsOff = (params) =>
   params !== null &&
   typeof params === "object" &&
   !Array.isArray(params) &&
   Object.hasOwn(params, "status") &&
   Object.entries(params).every(([key, value]) => Object.hasOwn(REMOTE_CONTROL_FIELDS, key) && REMOTE_CONTROL_FIELDS[key](value));
+const isPlainName = (name) => typeof name === "string" && /^[A-Za-z0-9_./-]{1,128}$/u.test(name);
+const NAME_NOT_SHOWN = "(name not shown)";
+const unexaminedText = (notification) =>
+  `Codex sent the notification ${notification}, ${
+    notification === CODEX_REMOTE_CONTROL_STATUS
+      ? "and it did not say plainly that remote control is off"
+      : "which is not one Lode has examined and accepts in a proposal run"
+  }, so Lode did not continue. This is a refusal to continue, not a failure of the task.`;
 // Names the notification, never its content. A name that is not a plain
 // protocol name is not repeated either.
 export function assertCodexProposalNotification(method, params) {
-  const remoteControl = method === CODEX_REMOTE_CONTROL_STATUS;
-  if (remoteControl ? remoteControlIsOff(params) : CODEX_PROPOSAL_NOTIFICATIONS.has(method)) return;
-  const notification = typeof method === "string" && /^[A-Za-z0-9_./-]{1,128}$/u.test(method) ? method : "(name not shown)";
-  throw Object.assign(
-    new Error(
-      `Codex sent the notification ${notification}, ${
-        remoteControl ? "and it did not say plainly that remote control is off" : "which is not one Lode has examined and accepts in a proposal run"
-      }, so Lode did not continue. This is a refusal to continue, not a failure of the task.`,
-    ),
-    { code: CODEX_PROPOSAL_NOTIFICATION_UNEXAMINED, notification },
-  );
+  if (method === CODEX_REMOTE_CONTROL_STATUS ? remoteControlIsOff(params) : CODEX_PROPOSAL_NOTIFICATIONS.has(method)) return;
+  const notification = isPlainName(method) ? method : NAME_NOT_SHOWN;
+  throw Object.assign(new Error(unexaminedText(notification)), { code: "CODEX_RPC_PROPOSAL_NOTIFICATION_UNEXAMINED", notification });
 }
-// A policy made for a build Lode no longer pins: a sound record, unlike a
-// policy conflict, that needs a new preparation.
-export const CODEX_FRESH_PROPOSAL_PINNED_BUILD_CHANGED = "CODEX_FRESH_PROPOSAL_PINNED_BUILD_CHANGED";
+// A stop reason read back from a run's record. Only the name is taken from the
+// file, by the rule that wrote it; the sentence is Lode's own. Anything else is
+// not a stop reason.
+export function codexRecordedStopReason(recorded) {
+  const { code, notification } = recorded ?? {};
+  if (code !== "CODEX_RPC_PROPOSAL_NOTIFICATION_UNEXAMINED" || !(isPlainName(notification) || notification === NAME_NOT_SHOWN)) return null;
+  return { code, notification, text: unexaminedText(notification) };
+}
 
 // Two separate facts about one run. modelCallAttempted: generation was
 // requested (turn/start was written). threadStartAttempted: a thread was
@@ -398,11 +402,12 @@ export function verifyCodexFreshProposalPolicyPlan(policy) {
     path.basename(policy.startupConfig.model_instructions_file) !== "codex-proposal-instructions.txt"
   )
     fail("Invalid fresh proposal policy.");
-  // Before the recipe comparison: the recipe belongs to the pinned build and
-  // may have changed with it.
+  // A policy made for a build Lode no longer pins is a sound record, unlike a
+  // policy conflict, that needs a new preparation. Before the recipe comparison:
+  // the recipe belongs to the pinned build and may have changed with it.
   if (policy.evidenceMode === "actual-provider" && policy.executableIdentity.contentDigest !== CODEX_FRESH_PROPOSAL_EXECUTABLE_DIGEST)
     throw Object.assign(new Error("This proposal policy was made for a Codex build other than the one Lode pins now."), {
-      code: CODEX_FRESH_PROPOSAL_PINNED_BUILD_CHANGED,
+      code: "CODEX_FRESH_PROPOSAL_PINNED_BUILD_CHANGED",
     });
   const instructionState = policy.globalInstructionState.map((item, index) => {
     if (

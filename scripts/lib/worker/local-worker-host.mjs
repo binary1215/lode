@@ -32,7 +32,6 @@ import {
   buildCodexFreshProposalPolicyPlan,
   verifyCodexFreshProposalPolicyPlan,
   codexProviderContact,
-  CODEX_FRESH_PROPOSAL_PINNED_BUILD_CHANGED,
   assertCodexFreshProposalPolicy,
 } from "../runtime/runtime-codex-proposal-policy.mjs";
 import { buildCodexNativePrefixPolicyPlan, verifyCodexNativePrefixPolicyPlan, assertCodexNativePrefixPolicy } from "../runtime/runtime-codex-prefix-policy.mjs";
@@ -230,7 +229,7 @@ function verifyPreparedPolicy({ policy, request }) {
       if (request.runtime !== "claude" || policy.wireModel !== request.model) fail("Prepared Claude policy differs from its request.");
     } else verifyCodexFreshProposalPolicyPlan(policy);
   } catch (cause) {
-    if (cause.code !== CODEX_FRESH_PROPOSAL_PINNED_BUILD_CHANGED) throw cause;
+    if (cause.code !== "CODEX_FRESH_PROPOSAL_PINNED_BUILD_CHANGED") throw cause;
     // The old record stays as it is, so its task key keeps this answer. The key
     // is named because Lode derives one when the caller gives none.
     throw Object.assign(

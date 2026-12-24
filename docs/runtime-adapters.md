@@ -675,7 +675,8 @@ From the thread request on, Codex may contact the provider before any turn. That
 was seen on one newer build whose network connections were blocked. It was never
 observed on the pinned build. So the first fact says that the point was reached,
 not that a contact happened, and "no generation was requested" does not mean that
-nothing went to the provider. No decision of Lode's about replay or retry reads
+nothing went to the provider. Before the thread request a run also sends
+`account/read` and `model/list`; neither fact covers them. No decision of Lode's about replay or retry reads
 either fact.
 
 Each fact is `true`, `false` or one of two words that do not mean no:
@@ -689,9 +690,12 @@ run, with the status `completed` or `failed`. With `not-started`, `unknown`,
 `running`, `settling`, `cancelled`, `timed-out` or `incomplete`, and with a `failed`
 that has no settled result, it shows neither fact. A thread may have been requested
 in such a run all the same. A run whose processes Lode started but could not verify
-as closed gets no receipt, because a receipt would state that they were. Its job is
-`incomplete`, unless the job itself was cancelled, ran out of time or was stopped
-for another reason; then the status says that.
+as closed gets no receipt, because a receipt would state that they were. It ends with
+the code `CODEX_FRESH_PROPOSAL_CLEANUP_UNCERTAIN`, whatever ended it first, and the
+run's lease keeps only the digest of that code. What ended it first, such as a
+cancellation, a time limit or an unexamined notification, is only in the `cause` of the
+thrown error. Its job is `incomplete`, unless the job itself was cancelled, ran out of
+time or was stopped for another reason; then the status says that.
 
 **Notifications.** In a proposal run Lode accepts 23 notification names: the start
 and progress of its own thread and turn, their text and reasoning, and passive

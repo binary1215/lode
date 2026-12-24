@@ -44,9 +44,10 @@ import { buildCodexProposalResultSchema } from "../scripts/lib/runtime/runtime-c
 import { skipReason, supervisorFixtureRoot } from "./helpers/native-fixtures.mjs";
 import { holdLoopAfterInputEnded } from "./helpers/late-close.mjs";
 
-// No test here is about running out of time. This is the longest limit an
-// authorization takes, and longer than the test runner lets one test last.
-const RUN_BUDGET_MS = 3_600_000;
+// No test here is about running out of time. This is far more than a run takes, and
+// less than the ten minutes the test runner gives one test: a product that never
+// sends what a test waits for fails that test with its own code.
+const RUN_BUDGET_MS = 300_000;
 const pluginRoot = path.resolve(import.meta.dirname, "..");
 const installedExecutable = process.env.LODE_AGENT_PREFIX_CAPTURE_EXECUTABLE || process.env.HEAD_AGENT_PREFIX_CAPTURE_EXECUTABLE;
 const hash = (value) => crypto.createHash("sha256").update(value).digest("hex");
@@ -294,6 +295,8 @@ test("fresh launch rejects missing consumption, copied capability and wrong root
     assert.equal(f.journal.length, 0);
     await f.launch(context, { deadlineAt: limit });
     assert.equal(f.transport.inspect().started, true);
+    // The close below can be verified only once the supervisor has reported its processes.
+    await f.ready();
   });
 });
 

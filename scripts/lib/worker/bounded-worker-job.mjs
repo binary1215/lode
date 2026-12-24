@@ -32,7 +32,7 @@ import { withProjectMutation } from "../storage/project-mutation-lock.mjs";
 import { verifyWorkerWorkspace, collectWorkerWorkspacePatch } from "./worker-workspace.mjs";
 import { verifyWorkerPatchCandidate } from "./worker-patch-basis.mjs";
 import { verifyCodexWorkerPolicyPlan, inspectCodexWorkerPolicyCapability, withCodexWorkerPolicyCapability } from "../runtime/runtime-codex-worker-policy.mjs";
-import { codexProviderContact, verifyCodexFreshProposalPolicyPlan } from "../runtime/runtime-codex-proposal-policy.mjs";
+import { codexProviderContact, codexRecordedStopReason, verifyCodexFreshProposalPolicyPlan } from "../runtime/runtime-codex-proposal-policy.mjs";
 import { verifyCodexNativePrefixPolicyPlan } from "../runtime/runtime-codex-prefix-policy.mjs";
 import { verifyClaudeFreshProposalPolicyPlan, claudeWorkerFailureGuidance } from "../runtime/runtime-claude-proposal-policy.mjs";
 import { buildWorkerPatchProposalCandidate, isWorkerPatchProposalMode } from "./worker-patch-proposal.mjs";
@@ -612,7 +612,8 @@ export async function startBoundedWorkerJob(
 function recordedCodexRun(operationalRoot, authorization) {
   try {
     const result = readRuntimeOutputSpool({ operationalRoot, authorization }).terminal?.result;
-    return { providerContact: codexProviderContact(result), ...(result?.stopReason ? { stopReason: result.stopReason } : {}) };
+    const stopReason = codexRecordedStopReason(result?.stopReason);
+    return { providerContact: codexProviderContact(result), ...(stopReason ? { stopReason } : {}) };
   } catch (error) {
     return { providerContact: codexProviderContact(null, { unreadable: error.code !== "ENOENT" }) };
   }
@@ -785,7 +786,10 @@ export function readBoundedWorkerPatch({ root = ".", authorizationId } = {}, ins
   const { projectRoot, authorization } = identity(root, authorizationId);
   const state = readBoundedWorkerJob({ root: projectRoot, authorizationId }, inspection);
   if (state.status !== "completed" || !state.workspacePatch)
-    fail(`No complete terminal-bound workspace patch is available.${state.guidance ? ` ${state.guidance}` : ""}`, "WORKER_PATCH_NOT_AVAILABLE");
+    fail(
+      `No complete terminal-bound workspace patch is available; the worker's job is ${state.status}.${state.guidance ? ` ${state.guidance}` : ""}`,
+      "WORKER_PATCH_NOT_AVAILABLE",
+    );
   const directory = jobDirectory(resolveRuntimeOperationalStateRoot({ projectRoot, storage: originalFormat(authorization), create: false }), authorization);
   const frozen = read(path.join(directory, "workspace-patch.json"), authorization.limits.maxInputBytes * 4 + 1024 * 1024);
   if (hash(encode(frozen)) !== state.workspacePatch.frozenDigest) fail("Worker patch changed during its read.");
