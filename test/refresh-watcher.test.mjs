@@ -223,6 +223,12 @@ test("a change reported without a name starts a refresh only when the source fil
   fs.utimesSync(source, 1_700_000_000, 1_700_000_000);
   assert.equal(await after(null), "unchanged", "another time, the same content");
   assert.equal(await after(null), "nothing done", "and that only once");
+  // A time in whole seconds, just written: another edit in the same tick could not be seen.
+  const tick = Math.floor(Date.now() / 1000) + 2;
+  fs.utimesSync(source, tick, tick);
+  assert.equal(await after(null), "unchanged");
+  assert.equal(await after(null), "unchanged", "it is looked at again");
+  await until("the end of that tick", async () => (await after(null)) === "nothing done");
   assert.equal(await after("src/watched.mjs"), "unchanged", "a named change is always looked at");
   // A name that is no path of the Project says no more than that something changed.
   assert.equal(await after("../elsewhere.mjs"), "nothing done");
