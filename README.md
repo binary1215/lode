@@ -272,7 +272,8 @@ lode-agent --version
 ```
 
 The installer stages a content-verified release in the current user's data
-directory and writes launchers to `~/.local/bin`. `lode-agent` is found by name only
+directory and writes launchers to `~/.local/bin`, or to the folder you set with
+`--bin-dir` or `LODE_AGENT_BIN_DIR`. `lode-agent` is found by name only
 when that folder is on your PATH; the installer does not add it. It does not edit a shell
 profile, a Codex cache, remote GraphDB, or an existing project before the
 explicit `--project` initialization step.

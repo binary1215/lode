@@ -3425,8 +3425,7 @@ export const OPERATIONS = Object.freeze([
     name: "lode_bounded_worker_dispatch",
     tool: {
       name: "lode_bounded_worker_dispatch",
-      description:
-        "Create or verify one P3 non-Lode worker ownership record bound to an exact current Run or idle Session ExecutionAuthorization. Execute via CLI worker-execute; for Session pass --input with the exact sessionRequest. This cannot change WholePlan, recovery direction, or review state.",
+      description: `Create or verify one P3 non-Lode worker ownership record bound to an exact current Run or idle Session ExecutionAuthorization. Execute with ${cliCommand("managed worker-execute <project>")}; for Session pass --input with the exact sessionRequest. This cannot change WholePlan, recovery direction, or review state.`,
       inputSchema: {
         type: "object",
         properties: {
@@ -6204,7 +6203,8 @@ export const OPERATIONS = Object.freeze([
         const input = inputJson(options, "Refresh trigger event ingestion");
         const unexpected = Object.keys(input).filter((key) => !["sourceKind", "events", "maxEvents"].includes(key));
         if (unexpected.length) throw new Error(`Refresh trigger event ingestion contains unsupported fields: ${unexpected.sort().join(", ")}`);
-        if (input.sourceKind !== "ci") throw new Error("world-refresh-events accepts only sourceKind ci; use world-refresh-watch for filesystem events.");
+        if (input.sourceKind !== "ci")
+          throw new Error(`world-refresh-events accepts only sourceKind ci; use ${cliCommand("world-refresh-watch <project>")} for filesystem events.`);
         return await processRefreshTriggerBatch({ root, ...input });
       },
     },

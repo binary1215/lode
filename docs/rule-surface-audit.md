@@ -112,9 +112,10 @@ character total is higher than the 44,905 recorded then because
 These are the counts of 0.3.0-beta.118. The same script on 0.3.0-beta.147 gives
 23, 58, 54 and 156.
 
-The default `tools/list` result is 29,201 characters of JSON (29,201 UTF-8
-bytes; all ASCII). A Host that defers tool schemas may send less of it to the
-model; the script measures what the server returns.
+The default `tools/list` result was 29,201 characters of JSON in 0.3.0-beta.118 and
+is 31,399 in 0.3.0-beta.147 (as many UTF-8 bytes; all ASCII). A Host that defers
+tool schemas may send less of it to the model; the script measures what the server
+returns.
 
 ## Calls for save, resume and delegation
 

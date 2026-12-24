@@ -1790,7 +1790,7 @@ export const productGraphWalk = (() => {
     if (key === "content") return (changes.contentChanges || []).map((item) => {
       const sides = content?.entries?.get(item.id);
       const head = `${item.type} ${item.id} (${CHANGE_WORDS[item.change] || item.change})`;
-      if (!sides) return { text: `${head} — 이전 본문 ${item.beforeRetained ? "보관됨" : "없음"}. 본문은 product-graph-query <project> changes --list content 로만 본다.`, nodeId: item.change === "removed" ? null : item.id };
+      if (!sides) return { text: `${head} — 이전 본문 ${item.beforeRetained ? "보관됨" : "없음"}. 본문은 lode-agent product-graph-query <project> changes --list content 로만 본다.`, nodeId: item.change === "removed" ? null : item.id };
       const detail = { ...item, before: sides.before, after: sides.after };
       return { text: contentItemText(detail), nodeId: sides.after.status === "absent" ? null : item.id, detail };
     });
@@ -1900,7 +1900,7 @@ export const productGraphWalk = (() => {
     else section("소스가 그대로인 곳에서 달라진 것 (원인은 적지 않는다)", changeItems(changes, "unexplained"));
     section("다시 볼 것 (보고만 한다. 문서·뜻 줄·승인은 바꾸지 않는다)", changeItems(changes, "reviewAgain"));
     if (changes.content?.changed)
-      lines.push(`- 내용이 바뀐 노드 ${changes.content.changed}개 (이전 본문 보관 ${changes.content.beforeRetained}개). 본문은 여기 넣지 않는다: product-graph-query <project> changes --list content`);
+      lines.push(`- 내용이 바뀐 노드 ${changes.content.changed}개 (이전 본문 보관 ${changes.content.beforeRetained}개). 본문은 여기 넣지 않는다: lode-agent product-graph-query <project> changes --list content`);
     lines.push("");
     return lines;
   }
