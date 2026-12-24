@@ -3374,21 +3374,41 @@ test("activates an ArcadeDB projection only after adapter-neutral conformance an
   assert.throws(() => inspectArcadeDbGraphProjectionActivation({ projectRoot: root, storage }), { code: "ARCADEDB_ACTIVATION_DIGEST_MISMATCH" });
 });
 
-// Answers every request with the credentials it received, in the way its mode says.
+// A database server that adds the credentials it received to every answer. Given
+// the stored data it answers the reads; otherwise it refuses in the way asked for.
 // It runs in a worker because the status reads block this thread while they wait.
 const ECHO_SERVER = `
 const { parentPort } = require("node:worker_threads");
-let mode = 200, requests = 0;
-const server = require("node:http").createServer((request, response) => {
-  requests++;
+let mode, paths = [];
+const rows = (command, params, data) => {
+  const page = (field, id) => data[field].filter((row) => row[id] > params.afterId).slice(0, 50);
+  if (command.includes("schema:types")) return data.types;
+  if (command.startsWith("SELECT pointerJson")) return [{ pointerJson: data.pointerJson }];
+  if (command.startsWith("SELECT documentJson")) return [{ documentJson: data.documentJson }];
+  if (command.startsWith("SELECT topologyJson")) return [{ topologyJson: data.topologyJson }];
+  if (command.startsWith("SELECT nodeJson")) return page("nodes", "nodeId");
+  if (command.startsWith("SELECT edgeJson")) return page("edges", "edgeId");
+  throw new Error("unexpected query: " + command);
+};
+const server = require("node:http").createServer(async (request, response) => {
+  let body = "";
+  for await (const chunk of request) body += chunk;
+  paths.push(request.url);
   const sent = request.headers.authorization || "",
     echo = sent + " " + Buffer.from(sent.replace(/^Basic /, ""), "base64").toString("utf8");
   if (mode === "text") return response.end(echo);
-  response.writeHead(mode, { "Content-Type": "application/json", "X-Echo": sent });
-  response.end(JSON.stringify({ result: [{ name: echo, type: echo, json: echo }], error: echo, detail: echo, exception: echo }));
+  const json = (status, value) => {
+    response.writeHead(status, { "Content-Type": "application/json", "X-Echo": echo });
+    response.end(JSON.stringify({ ...value, user: echo }));
+  };
+  if (typeof mode === "number") return json(mode, { result: [{ name: echo, type: echo }], error: echo, detail: echo, exception: echo });
+  if (request.url.startsWith("/api/v1/ready")) return json(200, {});
+  if (request.url.startsWith("/api/v1/exists/")) return json(200, { result: true });
+  const { command, params } = JSON.parse(body);
+  json(200, { result: rows(command, params, mode) });
 });
 server.listen(0, "127.0.0.1", () => parentPort.postMessage(server.address().port));
-parentPort.on("message", (next) => { mode = next; parentPort.postMessage(requests); });
+parentPort.on("message", (next) => { if (next) mode = next; parentPort.postMessage(paths); paths = []; });
 `;
 
 test("the GraphDB status answers show the selected target and never a credential value", async (t) => {
@@ -3400,7 +3420,8 @@ test("the GraphDB status answers show the selected target and never a credential
   const server = new Worker(ECHO_SERVER, { eval: true });
   t.after(() => server.terminate());
   const [port] = await once(server, "message");
-  const echo = async (mode) => {
+  // Sets what the server does next and returns the paths asked for since the last time.
+  const echo = async (mode = null) => {
     server.postMessage(mode);
     return (await once(server, "message"))[0];
   };
@@ -3441,17 +3462,41 @@ test("the GraphDB status answers show the selected target and never a credential
     await read(failureCode, projection(new MockArcadeDbTransport({ storage: inspectProject(root).storage, failureCode })));
 
   // The real transport reads the values and sends them; the server sends them back.
-  const seen = {};
-  for (const mode of [200, 401, 500, "text"]) {
-    const before = await echo(mode);
-    seen[mode] = [
-      (await read(`remote status, ${mode}`, () => runCommand(["world-graph-remote-status", root]))).status,
-      await read(`database status, ${mode}`, () => runCommand(["world-graph-remote-database-status", root])),
-    ];
-    assert.ok((await echo(mode)) >= before + 2, "both reads reached the server");
-    assert.deepEqual(seen[mode][1].shown, [], "the database status names no part of the target");
-  }
-  assert.equal(seen[401][0], "ARCADEDB_AUTHENTICATION_FAILED");
+  const remote = async (name, mode) => {
+    await echo(mode);
+    const reads = [];
+    for (const command of ["world-graph-remote-status", "world-graph-remote-database-status"]) {
+      reads.push(await read(`${command}, ${name}`, () => runCommand([command, root])));
+      assert.ok((await echo()).length > 0, `${command} reached the server`);
+    }
+    return reads;
+  };
+  const [[key, pointerJson]] = mock.pointers,
+    snapshotKey = `${key}:${JSON.parse(pointerJson).graphSnapshotId}`,
+    stored = mock.topologies.get(snapshotKey),
+    byId = (values, json, id) => values.map((value) => ({ [json]: value, [id]: JSON.parse(value)[id] })).sort((a, b) => (a[id] < b[id] ? -1 : 1));
+  const data = {
+    types: mock.readSchemaTypes(),
+    pointerJson,
+    documentJson: mock.snapshots.get(snapshotKey),
+    topologyJson: stored.topologyJson,
+    nodes: byId(stored.nodeJsons, "nodeJson", "nodeId"),
+    edges: byId(stored.edgeJsons, "edgeJson", "edgeId"),
+  };
+  assert.deepEqual(await remote("working", data), [
+    { status: "verified-active-current", shown: target },
+    { status: "compatible-complete-reserved-schema", shown: [] },
+  ]);
+  assert.equal((await runCommand(["world-graph-remote-status", root])).projection.adapter.fallbackUsed, false, "read from the server, not from the local copy");
+  assert.deepEqual(await remote("refused", 401), [
+    { status: "ARCADEDB_AUTHENTICATION_FAILED", shown: [] },
+    { status: "ARCADEDB_AUTHENTICATION_FAILED", shown: [] },
+  ]);
+  assert.deepEqual(await remote("failing", 500), [
+    { status: "verified-active-current", shown: target },
+    { status: "ARCADEDB_TRANSPORT_UNAVAILABLE", shown: [] },
+  ]);
+  for (const mode of [200, "text"]) assert.deepEqual((await remote(`unreadable, ${mode}`, mode))[1].shown, []);
   const preflight = await read("preflight", () => inspectArcadeDbCredentialPreflight({ root, storage: inspectProject(root).storage }));
   assert.deepEqual(preflight, { status: "credential-references-available", shown: Object.values(names) });
   await server.terminate();

@@ -267,7 +267,9 @@ exact-predecessor compare-and-swap으로 remote pointer를 전진시키고 별�
 content-addressed activation 및 sync receipt를 저장합니다. `world-graph-remote-status`와
 `lode_projection` (`graphdb_projection_status`)는 선택한 endpoint, database 이름, secret
 reference 이름을 보여 줍니다. `lode_projection` (`graphdb_database_status`)는 이 셋을
-보여 주지 않습니다. 어느 것도 credential value는 절대 보여 주지 않습니다. initialization 또는
+보여 주지 않습니다. Lode는 어느 응답에도 credential value를 절대 넣지 않습니다. database
+상태에는 Lode가 예약한 type에 대해 database 서버가 알려 준 내용도 서버가 보낸 그대로
+나옵니다. initialization 또는
 activation 실패 시 완전한 local graph mirror가 recovery path로 남으며 Product Canon을
 승격할 수 없습니다.
 
