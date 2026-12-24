@@ -943,28 +943,38 @@ test("a name before a bracket is found with whatever may stand between", () => {
 // test runner's limit.
 function assertGrowsNoFaster(t, name, first, textOf, run) {
   let turn = 0;
-  const least = (size) => {
-    const took = [];
-    for (let done = 0; done < 3; done += 1) {
-      // Each run its own text: what is kept from the one before must not help.
-      const text = textOf(size, (turn += 1));
-      if (Buffer.byteLength(text) >= 1024 * 1024) return null;
-      const start = performance.now();
-      run(text);
-      took.push(performance.now() - start);
-    }
-    return Math.min(...took);
+  const once = (size) => {
+    // Each run its own text: what is kept from the one before must not help.
+    const text = textOf(size, (turn += 1));
+    if (Buffer.byteLength(text) >= 1024 * 1024) return null;
+    const start = performance.now();
+    run(text);
+    return performance.now() - start;
   };
-  const base = least(0);
-  let small = least(first);
-  assert.notEqual(small, null, `${name}: the first size is more than a build reads`);
+  // The least of three runs of each size, or null for one no build reads. Sizes
+  // that are compared take turns, so that a busy moment falls on them all.
+  const least = (...sizes) => {
+    const took = sizes.map(() => Infinity);
+    for (let done = 0; done < 3; done += 1)
+      for (const [at, size] of sizes.entries()) {
+        const time = once(size);
+        if (time === null) return null;
+        took[at] = Math.min(took[at], time);
+      }
+    return took;
+  };
+  const [base] = least(0);
+  const smallest = least(first);
+  assert.notEqual(smallest, null, `${name}: the first size is more than a build reads`);
+  let [small] = smallest;
   let compared = 0;
   for (let size = first; compared < 2; size *= 2) {
-    const large = least(size * 2);
-    if (large === null) break;
-    if (small - base >= 100) {
+    const both = small - base >= 100 ? least(size, size * 2) : least(size * 2);
+    if (both === null) break;
+    const large = both.at(-1);
+    if (both.length === 2 && both[0] - base >= 100) {
       compared += 1;
-      const [before, after] = [small - base, large - base];
+      const [before, after] = [both[0] - base, large - base];
       assert.ok(after <= 3 * before, `${name}: size ${size} ${before.toFixed(0)} ms, size ${size * 2} ${after.toFixed(0)} ms`);
     }
     small = large;
@@ -1218,9 +1228,10 @@ for (const [name, commented] of [
 // ---------- import 읽기 ----------
 
 const facts = (language) => (text) => analyzeSourceFile(text, language, "a");
-// Several readings in a run, so that the largest sizes take the 100 ms.
+// Many readings in a run, so that sizes far below the largest take the 100 ms: near
+// 1 MiB the time also grows with the memory that the text and its lists take.
 const often = (read) => (text) => {
-  for (let count = 0; count < 5; count += 1) read(text);
+  for (let count = 0; count < 20; count += 1) read(text);
 };
 const dependenciesOf = (language) => (text) => extractSourceDependencies(text, language, "a");
 const units = (unit) => (size) => unit.repeat(Math.ceil(size / unit.length));
