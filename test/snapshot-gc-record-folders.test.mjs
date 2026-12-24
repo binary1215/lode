@@ -10,7 +10,7 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { initializeProject, inspectProject } from "../scripts/lib/session/lode-core.mjs";
-import { startOnboarding, reviewOnboarding } from "../scripts/lib/session/onboarding.mjs";
+import { readOnboardingCandidateSet, reviewOnboarding, startOnboarding } from "../scripts/lib/session/onboarding.mjs";
 import { updateProjectDirection } from "../scripts/lib/session/project-direction.mjs";
 import { raiseUserDecisionRequest } from "../scripts/lib/session/user-decision-requests.mjs";
 import { addMemory } from "../scripts/lib/session/bounded-memory.mjs";
@@ -18,29 +18,38 @@ import { prepareCompaction } from "../scripts/lib/session/compaction-recovery.mj
 import { formatCliResult } from "../scripts/lib/session/cli-presentation.mjs";
 import { observeReleaseState } from "../scripts/lib/distribution/release-observation.mjs";
 import {
+  inspectConformanceQueue,
   prepareConformanceAssessment,
   proposeConformanceFindings,
   proposeConformanceResolution,
+  readConformanceFinding,
   recordConformanceDisposition,
 } from "../scripts/lib/runtime/conformance-reconciliation.mjs";
 import {
   buildWorldModel,
   captureWorldMarkdownChanges,
+  inspectWorldMarkdownProjection,
   inspectWorldModel,
   materializeWorldMarkdownProjection,
   readWorldModelSnapshot,
 } from "../scripts/lib/world/world-model.mjs";
 import { refreshWorldModel } from "../scripts/lib/world/incremental-refresh.mjs";
 import { processRefreshTriggerBatch, readRefreshTriggerDelivery } from "../scripts/lib/world/refresh-trigger.mjs";
-import { reviewDocumentChanges } from "../scripts/lib/world/document-change-review.mjs";
-import { reviewFeatureMapping, startFeatureMapping } from "../scripts/lib/world/feature-mapping.mjs";
+import {
+  inspectDocumentChangeReviewStatus,
+  readDocumentChangeApplicationReceipt,
+  readDocumentChangeReviewDecision,
+  reviewDocumentChanges,
+} from "../scripts/lib/world/document-change-review.mjs";
+import { inspectFeatureMapping, readFeatureMappingCandidateSet, reviewFeatureMapping, startFeatureMapping } from "../scripts/lib/world/feature-mapping.mjs";
 import { proposeProductPolicy, reviewProductPolicy } from "../scripts/lib/world/product-policy.mjs";
 import { initializeArcadeDbDatabase } from "../scripts/lib/world/arcadedb-database-lifecycle.mjs";
 import { configureWorkDocuments } from "../scripts/lib/world/work-document-publication.mjs";
 import { prepareProjectDocuments } from "../scripts/lib/world/project-document-publication.mjs";
-import { activateArcadeDbGraphProjection } from "../scripts/lib/world/graphdb-projection-activation.mjs";
+import { activateArcadeDbGraphProjection, inspectArcadeDbGraphProjectionStatus } from "../scripts/lib/world/graphdb-projection-activation.mjs";
 import { applySnapshotGarbageCollection, inspectSnapshotGarbageCollection } from "../scripts/lib/world/snapshot-gc.mjs";
-import { SNAPSHOT_STORE_FOLDERS, snapshotStoreFolderUse } from "../scripts/lib/world/snapshot-store-folders.mjs";
+import { SNAPSHOT_STORE_FOLDERS, SNAPSHOT_STORE_ROOT_FILES, snapshotStoreFolderUse } from "../scripts/lib/world/snapshot-store-folders.mjs";
+import { classifyGcStorePath } from "../scripts/lib/world/snapshot-deletion-closure.mjs";
 import { MockArcadeDbTransport } from "./helpers/mock-arcadedb-transport.mjs";
 
 const pluginRoot = path.resolve(import.meta.dirname, "..");
@@ -101,9 +110,12 @@ const issuesOf = (result) =>
 
 // The preview and the apply of one state: the preview's answer is the apply's.
 async function collect(f, retention = WINDOW) {
+  const rootFiles = fs.readdirSync(f.store, { withFileTypes: true }).filter((entry) => entry.isFile());
   const dry = inspectSnapshotGarbageCollection({ root: f.root, retention });
+  if (dry.applyStatus === "gc_applied") for (const { name } of rootFiles) assert.ok(Object.hasOwn(SNAPSHOT_STORE_ROOT_FILES, name), name);
   const applied = await applySnapshotGarbageCollection({ root: f.root, retention });
   assert.equal(dry.applyStatus, applied.status, JSON.stringify({ dry: issuesOf(dry), applied: issuesOf(applied), code: applied.code }));
+  assert.equal(dry.status, "gc_dry_run");
   assert.equal(dry.code, applied.code);
   assert.deepEqual(issuesOf(dry), issuesOf(applied));
   const whole = (rows) =>
@@ -119,10 +131,12 @@ async function collect(f, retention = WINDOW) {
 // same one; they leave first, so that what stays is held by `folder` alone.
 // `carried`: each new World repeats the records of the folder, so the snapshot
 // goes once the Worlds built without the folder are the ones that stay.
+// `write` returns a call of the command that reads the record: its answer after
+// the apply is the one from before.
 async function keptBy(t, { folder, also = [], carried = false, write }) {
   const f = project(t);
   await f.advance(3);
-  const proof = await write(f);
+  const read = await write(f);
   const before = bytesUnder(f, [folder]);
   assert.ok(Object.keys(before).length, `${folder} has records`);
   const text = Object.values(before).join("\n");
@@ -132,6 +146,7 @@ async function keptBy(t, { folder, also = [], carried = false, write }) {
   await f.advance(3);
   for (const other of also) fs.rmSync(path.join(f.store, other), { recursive: true, force: true });
 
+  const answer = await read();
   const { applied } = await collect(f);
   assert.equal(applied.status, "gc_applied", JSON.stringify(issuesOf(applied)));
   assert.ok(applied.deletedCount > 0, "what nothing names is deleted");
@@ -142,7 +157,7 @@ async function keptBy(t, { folder, also = [], carried = false, write }) {
     await readWorldModelSnapshot({ root: f.root, worldModelId: row.world });
   }
   assert.deepEqual(bytesUnder(f, [folder]), before, "no record is changed or deleted");
-  if (proof) await proof(f);
+  assert.deepEqual(await read(), answer, "the command that reads the record answers as before");
 
   // Without the folder the same snapshots go, so nothing else kept them.
   fs.rmSync(path.join(f.store, folder), { recursive: true });
@@ -176,7 +191,10 @@ test("onboarding/candidate-sets keeps the snapshot its candidates were read from
   keptBy(t, {
     folder: "onboarding/candidate-sets",
     also: ["onboarding/current.json"],
-    write: async (f) => void (await startOnboarding({ root: f.root, mode: "new", brief })),
+    write: async (f) => {
+      const { candidateSet } = await startOnboarding({ root: f.root, mode: "new", brief });
+      return () => readOnboardingCandidateSet({ root: f.root, candidateSetId: candidateSet.candidateSetId });
+    },
   }));
 
 test("graph-projection/arcadedb keeps the graphs its activation and its synchronization name", (t) =>
@@ -201,6 +219,11 @@ test("graph-projection/arcadedb keeps the graphs its activation and its synchron
       assert.equal(activated.status, "verified-active");
       for (const part of ["activations", "conformance", "sync/receipts", "topology/activations", "database-lifecycle/audits", "database-lifecycle/receipts"])
         assert.ok(filesUnder(path.join(f.store, "graph-projection/arcadedb", part)).length, part);
+      return async () => {
+        const status = await inspectArcadeDbGraphProjectionStatus({ root: f.root, transport });
+        assert.ok(status.status);
+        return status;
+      };
     },
   }));
 
@@ -223,6 +246,12 @@ test("document-changes keeps the snapshots a capture, its review and its applica
       assert.equal(reviewed.status, "applied");
       for (const part of ["candidate-sets", "review-decisions", "application-bases", "applications", "product-model-revisions"])
         assert.ok(filesUnder(path.join(f.store, "document-changes", part)).length, part);
+      const [application] = filesUnder(path.join(f.store, "document-changes/applications"));
+      return async () => [
+        await inspectDocumentChangeReviewStatus({ root: f.root, candidateSetId: captured.candidateSet.candidateSetId }),
+        readDocumentChangeReviewDecision({ root: f.root, reviewDecisionId: reviewed.reviewDecision.reviewDecisionId }),
+        readDocumentChangeApplicationReceipt({ root: f.root, applicationReceiptId: path.basename(application, ".json") }),
+      ];
     },
   }));
 
@@ -230,7 +259,10 @@ test("document-projection/markdown keeps the graph its pages were written from",
   keptBy(t, {
     folder: "document-projection/markdown",
     also: ["generated/knowledge"],
-    write: async (f) => void (await materializeWorldMarkdownProjection({ root: f.root })),
+    write: async (f) => {
+      await materializeWorldMarkdownProjection({ root: f.root });
+      return () => inspectWorldMarkdownProjection({ root: f.root });
+    },
   }));
 
 test("feature-mappings keeps the World its candidates and its review name", (t) =>
@@ -272,6 +304,10 @@ test("feature-mappings keeps the World its candidates and its review name", (t) 
         rationale: "The file is the implementation.",
       });
       for (const part of ["candidate-sets", "review-decisions", "current.json"]) assert.ok(fs.existsSync(path.join(f.store, "feature-mappings", part)), part);
+      return async () => [
+        await inspectFeatureMapping({ root: f.root }),
+        readFeatureMappingCandidateSet({ root: f.root, candidateSetId: started.candidateSet.candidateSetId }),
+      ];
     },
   }));
 
@@ -322,6 +358,7 @@ test("conformance keeps the World its findings were made against", (t) =>
         rationale: "Not needed now.",
       });
       for (const part of ["findings", "resolutions", "dispositions"]) assert.ok(filesUnder(path.join(f.store, "conformance", part)).length, part);
+      return async () => [readConformanceFinding({ root: f.root, findingId }), await inspectConformanceQueue({ root: f.root })];
     },
   }));
 
@@ -453,6 +490,98 @@ test("two Projects with the same work lose the same number of files, whether or 
   assert.deepEqual(results[1], results[0]);
 });
 
+test("an id that stands in any file without a field for one keeps its snapshot", async (t) => {
+  // Every folder of this kind is read in the same way ...
+  for (const [folder, use] of SNAPSHOT_STORE_FOLDERS)
+    if (use === "text" && !folder.includes("<"))
+      for (const name of ["one.json", "one.md", "one"]) assert.equal(classifyGcStorePath(`${folder}/${name}`, { directory: false }), "loose-text", folder);
+  // ... and ten of them on disk, each with the id of another World in it. What
+  // else the files say does not matter: one is no JSON, one is not even text.
+  const places = [
+    "memory.md",
+    "project-direction/revisions/one.json",
+    "user-decisions/one.json",
+    "product-policy/candidates/one.json",
+    "release-observations/releases/one.json",
+    "document-projection/work/one.json",
+    "sessions/compaction/one.json",
+    "sessions/integrations/requests/one.json",
+    "project-location/copies/one.json",
+    "runtime/worker-waves/one.bin",
+  ];
+  const f = project(t);
+  await f.advance(places.length + 1);
+  const { worldModelId: current } = (await inspectWorldModel({ root: f.root })).snapshot;
+  const old = [...stored(f).worlds].filter((id) => id !== current);
+  const forms = (await worldRows(f)).filter((row) => old.includes(row.world));
+  await f.advance(3);
+  places.forEach((place, index) => {
+    const row = forms[index];
+    // A World's id, its Graph's or its source's: each keeps the World.
+    const id = [row.world, row.graph, row.source][index % 3];
+    const file = path.join(f.store, place);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, Buffer.concat([Buffer.from([0xff, 0x00, 0x7b]), Buffer.from(`cut "${id}" short`)]));
+  });
+  const { applied } = await collect(f);
+  assert.equal(applied.status, "gc_applied", JSON.stringify(issuesOf(applied)));
+  forms.forEach((row, index) => assert.ok(stored(f).worlds.has(row.world), places[index]));
+  for (const place of places) fs.rmSync(path.join(f.store, place));
+  assert.equal((await collect(f)).applied.status, "gc_applied");
+  for (const row of forms) assert.equal(stored(f).worlds.has(row.world), false, "only the text kept it");
+});
+
+const linked = (f, file) => {
+  const other = path.join(f.root, "elsewhere.json");
+  fs.writeFileSync(other, "{}\n");
+  fs.linkSync(other, file);
+};
+// Each thing that stops a collection: where it stands, what makes it, and what
+// a person reads about it.
+const session = "sessions/by-id/session-00000000-0000-0000-0000-000000000000";
+const STOPS = [
+  ["future.json", "a file nobody decided about", /does not know it/],
+  ["notes.txt", "a file nobody decided about", /does not know it/],
+  ["onboarding/other.json", "a record of no known form", /does not know it/],
+  [`${session}/import-pending.json`, "an unfinished import into a Session", /Run the same project-import again/],
+  [`${session}/imports/project-bundle-${"0".repeat(24)}/pending.json`, "an unfinished import into a Session", /Run the same project-import again/],
+  ["change-sets/.current.json.00000000-0000-0000-0000-000000000000.tmp", "what an interrupted write left", /interrupted write left this file/],
+  ["sessions/records/.one-00000000-0000-0000-0000-000000000000.part", "what an interrupted copy left", /interrupted write left this file/],
+  [".operations/project-import.lock", "the lock of a writer", /A Lode program is writing/, "folder"],
+  ["refresh/writer.lock", "the lock of a refresh", /run world-refresh/, "folder"],
+  [`runtime/execution-leases/execution-authorization-${"0".repeat(24)}/owner.lock`, "a lock of an older version", /older Lode version/, "folder"],
+  ["user-decisions/linked.json", "a file with a second name elsewhere", /It is a link/, "link"],
+];
+test("whatever stops the collection is named by its place, with what a person can do, and nothing is deleted", async (t) => {
+  const f = project(t);
+  await f.advance(4);
+  const before = stored(f);
+  for (const [place, what, nextStep, kind = "file"] of STOPS) {
+    const file = path.join(f.store, place);
+    const made = fs.mkdirSync(path.dirname(file), { recursive: true });
+    if (kind === "folder") {
+      fs.mkdirSync(file);
+      fs.writeFileSync(path.join(file, "one.json"), "{}\n");
+    } else if (kind === "link") linked(f, file);
+    else fs.writeFileSync(file, "{}\n");
+    const { dry, applied } = await collect(f);
+    assert.equal(applied.status, "gc_preserved", what);
+    assert.equal(applied.code, "SNAPSHOT_GC_REFERENCE_COVERAGE_INCOMPLETE", what);
+    assert.equal(applied.deletedCount, 0);
+    for (const answer of [dry, applied]) {
+      const named = answer.coverage.issues.filter((issue) => issue.path === `${f.storage.directory}/${place}`);
+      assert.equal(named.length, 1, `${what}: ${JSON.stringify(issuesOf(answer))}`);
+      assert.match(named[0].nextStep, nextStep, what);
+      const text = formatCliResult("storage-gc", answer);
+      assert.ok(text.includes(place) && text.includes(named[0].nextStep), text);
+    }
+    fs.rmSync(made ?? file, { recursive: true, force: true });
+    fs.rmSync(file, { recursive: true, force: true });
+  }
+  assert.deepEqual(stored(f), before);
+  assert.equal((await collect(f)).applied.status, "gc_applied", "with all of it gone the collection runs");
+});
+
 test("a folder nobody decided about stops the collection, in the preview and in the apply, with one code", async (t) => {
   const f = project(t);
   await f.advance(4);
@@ -462,7 +591,7 @@ test("a folder nobody decided about stops the collection, in the preview and in 
   for (const retention of [WINDOW, null]) {
     const { dry, applied } = await collect(f, retention);
     assert.equal(applied.status, "gc_preserved");
-    assert.equal(dry.status, "gc_preserved");
+    assert.equal(dry.applyStatus, "gc_preserved");
     assert.equal(applied.code, "SNAPSHOT_GC_REFERENCE_COVERAGE_INCOMPLETE");
     assert.equal(applied.deletedCount, 0);
     assert.deepEqual(issuesOf(applied), [{ path: `${f.storage.directory}/future-records`, reasonCode: "UNSUPPORTED_GC_STORAGE_DIRECTORY" }]);
@@ -615,6 +744,23 @@ test("every storage folder the code names is in the folder table, so a new one i
     const without = new Set([...known].filter((name) => name !== folder && !name.startsWith(folder + "/")));
     assert.ok(undecided(paths, without).length, folder);
   }
+});
+
+test("every file the code names directly in the storage folder is in the list of root files", () => {
+  const lib = path.join(pluginRoot, "scripts/lib");
+  const found = new Map();
+  for (const file of fs.readdirSync(lib, { recursive: true }).filter((item) => item.endsWith(".mjs"))) {
+    const code = fs.readFileSync(path.join(lib, file), "utf8");
+    const add = (match) => found.set(match[1], [...(found.get(match[1]) || []), file]);
+    // `${storage.directory}/a.json`, storage.directory + "/a.json", path.join(root, storage.directory, "a.json"), ".lode/a.json"
+    for (const match of code.matchAll(/\$\{[^{}]*(?:storage|format|owner)[^{}]*directory\}\/([a-z0-9._-]*\.[a-z0-9]+)(?=["'`])/gi)) add(match);
+    for (const match of code.matchAll(/(?:storage|format|owner)(?:\.storage|\([^()]*\))?\.directory(?: *\+ *"\/|, *")([a-z0-9._-]*\.[a-z0-9]+)"/gi)) add(match);
+    for (const match of code.matchAll(/["'`]\.(?:lode|head)\/([a-z0-9._-]*\.[a-z0-9]+)["'`]/gi)) add(match);
+  }
+  for (const name of ["project.json", ".gitignore"]) assert.ok(found.has(name), `the scan sees ${name}`);
+  // The Git store is a folder with a dot in its name.
+  const unknown = [...found].filter(([name]) => name !== "snapshot-objects.git" && !Object.hasOwn(SNAPSHOT_STORE_ROOT_FILES, name));
+  assert.deepEqual(unknown, [], "A module names a file in the storage folder that storage GC does not know.");
 });
 
 test("the folder table has one use for each folder and none for a folder it does not list", () => {

@@ -2295,7 +2295,7 @@ function cleanupRefusalLines(value) {
     value.requestedApply
       ? "Nothing was deleted, because the cleanup could not read or trust these:"
       : `--apply would delete nothing now (${value.applyStatus}, ${value.code}), because the cleanup cannot read or trust these:`,
-    ...issues.slice(0, 10).map((item) => `  ${item.path} (${item.reasonCode})`),
+    ...issues.slice(0, 10).flatMap((item) => [`  ${item.path} (${item.reasonCode})`, ...(item.nextStep ? [`    ${item.nextStep}`] : [])]),
     ...(more > 0 ? [`  and ${more} more`] : []),
   ];
 }

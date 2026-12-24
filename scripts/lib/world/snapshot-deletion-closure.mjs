@@ -44,7 +44,7 @@ import {
 import { judgeMissingReference, readRetentionReleases, RETENTION_RELEASE_DIRECTORY } from "./snapshot-retention-releases.mjs";
 import { inspectStorageReaderCompatibility } from "./snapshot-storage-compatibility.mjs";
 import { verifySnapshotRecordRoot } from "./snapshot-record-roots.mjs";
-import { snapshotStoreFolderUse } from "./snapshot-store-folders.mjs";
+import { SNAPSHOT_STORE_ROOT_FILES, snapshotStoreFolderUse } from "./snapshot-store-folders.mjs";
 
 const ids = (encoded) => [...new Set(encoded.match(/\b(?:world-model|graph-snapshot|source-snapshot)-[a-f0-9]{24}\b/g) || [])];
 const target = /^(world-model|graph-projection)\/snapshots\/((?:world-model|graph-snapshot)-[a-f0-9]{24})\.json(?:\.gz)?$/;
@@ -259,6 +259,7 @@ export function classifyGcStorePath(relative, { directory }) {
   if (target.test(name)) return "snapshot";
   // An import, a move or a copy of the Project that has not finished.
   if (/(?:^|\/)(?:import-)?pending\.json$/.test(name)) return "unsupported";
+  if (!name.includes("/") && !Object.hasOwn(SNAPSHOT_STORE_ROOT_FILES, name)) return "unsupported";
   // What people asked Lode to remember, beside the records of the Project or of a Session.
   if (/^(?:sessions\/(?:by-id\/session-[a-f0-9-]{36}\/)?)?memory\.md$/.test(name)) return "loose-text";
   if (name.includes("/") && snapshotStoreFolderUse(path.posix.dirname(nfc)) === "text") return "loose-text";
@@ -302,20 +303,34 @@ function* inventoryWalk(inventory, relative = "") {
   const { root, base, storage, owner, issue } = inventory;
   inventory.checkContinue();
   if (++inventory.scannedEntries > 50_000) failure("GC_INVENTORY_INCOMPLETE");
-  const file = safeSnapshotPath(root, path.join(base, relative)),
+  let file, stat;
+  try {
+    file = safeSnapshotPath(root, path.join(base, relative));
     stat = fs.lstatSync(file);
+  } catch (error) {
+    // A link inside the store is named; the store folder itself must be real.
+    if (!relative || error.code !== "UNSAFE_SNAPSHOT_PATH") throw error;
+    issue(storage.directory + "/" + relative, "UNSAFE_GC_STORAGE_ENTRY");
+    return;
+  }
   // Release records (and a staging leftover of one) are checked by their own
   // reader, which knows the hard-link pair an interrupted create can leave.
   if (!stat.isDirectory() && !stat.isSymbolicLink() && relative.startsWith(RETENTION_RELEASE_DIRECTORY + "/")) {
     inventory.storedBytes += stat.size;
     return;
   }
-  if (stat.isSymbolicLink() || (!stat.isDirectory() && (!stat.isFile() || stat.nlink !== 1))) failure("UNSAFE_GC_STORAGE_ENTRY");
+  if (stat.isSymbolicLink() || (!stat.isDirectory() && (!stat.isFile() || stat.nlink !== 1))) {
+    issue(storage.directory + "/" + relative, "UNSAFE_GC_STORAGE_ENTRY");
+    return;
+  }
   if (stat.isDirectory()) {
     const kind = classifyGcStorePath(relative, { directory: true });
     if (kind === "skip" || kind === "backend") return;
     if (kind === "lock") {
-      if (fs.readdirSync(file).length) issue(storage.directory + "/" + relative, "ACTIVE_OR_UNKNOWN_WRITER");
+      // Named by what is in it, so that a person sees which writer it is.
+      const held = fs.readdirSync(file).sort();
+      if (relative === ".operations") for (const name of held) issue(storage.directory + "/" + relative + "/" + name, "ACTIVE_OR_UNKNOWN_WRITER");
+      else if (held.length) issue(storage.directory + "/" + relative, "ACTIVE_OR_UNKNOWN_WRITER");
       return;
     }
     // The product graph folder is written by hand: a folder Lode does not

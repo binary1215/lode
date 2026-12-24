@@ -207,6 +207,14 @@ export const SNAPSHOT_STORE_FOLDERS = Object.freeze([
   ["world-model/snapshots", "records"],
 ]);
 
+// The files that stand directly in the storage folder, by the same words. Any
+// other file there stops the collection.
+export const SNAPSHOT_STORE_ROOT_FILES = Object.freeze({
+  ".gitignore": "text",
+  "memory.md": "text",
+  "project.json": "records",
+});
+
 const escaped = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const COMPILED = SNAPSHOT_STORE_FOLDERS.map(([folder, use]) => [
   new RegExp(
@@ -227,4 +235,34 @@ export function snapshotStoreFolderUse(relative) {
     .replaceAll("\\", "/")
     .normalize("NFC");
   return COMPILED.find(([pattern]) => pattern.test(name))?.[1] || null;
+}
+
+const LOST = "It names a snapshot or a record that is not there. Restore the missing file from a backup, or keep everything as it is.";
+const CHANGED = "Its content is not what Lode wrote, so what it names cannot be trusted. Restore it from a backup.";
+
+// What a person can do about one thing that stopped the collection.
+export function snapshotStoreIssueNextStep({ path: file, reasonCode }) {
+  const name = String(file || "").replaceAll("\\", "/");
+  if (reasonCode === "TYPED_BACKEND_OBSERVATION_REQUIRED") return null;
+  if (/\/project-location\/pending\.json$/.test(name))
+    return "A move, a copy or an import of this Project has not finished. Run that command again (resume or project-import), then the cleanup.";
+  if (/\/(?:import-)?pending\.json$/.test(name)) return "An import into this Session has not finished. Run the same project-import again, then the cleanup.";
+  if (/\/execution-leases\/[^/]+\/owner\.lock$/.test(name))
+    return "A run of an older Lode version left this lock. When that run has ended, delete this folder.";
+  if (reasonCode === "ACTIVE_OR_UNKNOWN_WRITER")
+    return /\/refresh\//.test(name)
+      ? "A refresh is running, or one ended without finishing. Wait for it. If none is running, run world-refresh: it clears what was left."
+      : "A Lode program is writing, or one ended without finishing. Wait for it. If none is running, run the interrupted command again: it clears its own lock.";
+  if (/\/\.[^/]+\.(?:tmp|part|staging)$/.test(name)) return "An interrupted write left this file. When no Lode program works in this Project, delete it.";
+  if (["UNSUPPORTED_GC_STORAGE_DIRECTORY", "UNSUPPORTED_GC_REFERENCE_ROOT", "UNSUPPORTED_GC_ROOT_SCHEMA", "UNSUPPORTED_GC_SOURCE_SCHEMA"].includes(reasonCode))
+    return "This Lode version does not know it. If a newer version wrote it, run the cleanup with that version. If you put it there, move it out of this folder.";
+  if (reasonCode === "STORAGE_VERSION_MISMATCH") return "A newer Lode version wrote this Project. Run the cleanup with that version.";
+  if (reasonCode === "UNSAFE_GC_STORAGE_ENTRY") return "It is a link, or a file with a second name elsewhere. Replace it with a plain file or folder.";
+  if (/(?:_LIMIT|INVENTORY_INCOMPLETE|ENTRY_TOO_LARGE)$/.test(reasonCode))
+    return "The storage folder is larger than the cleanup can read (50,000 files, 1 GiB in all). This version cannot clean it.";
+  if (reasonCode === "GC_INVENTORY_DRIFT") return "It changed while it was read. Run the cleanup again.";
+  if (/^E[A-Z]+$/.test(reasonCode) || reasonCode === "GC_INVENTORY_UNREADABLE")
+    return "It could not be read. Close the programs that may hold it, check who may read it, and run the cleanup again.";
+  if (/(?:REFERENCE_UNAVAILABLE|_MISSING)$/.test(reasonCode)) return LOST;
+  return CHANGED;
 }

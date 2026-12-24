@@ -74,24 +74,30 @@ CLI에서 `--apply`를 명시하면 별도의 typed 참조 검증이 끝날 때�
 - 믿을 만한 시각이 없는 스냅샷(git 스냅샷 저장소 안의 것)
 - 계보와 상관없이 가장 최근 World n개나 최근 n일 안에 쓴 World, 그리고 남는 스냅샷이 쓰는 모든 것
 
-refresh trigger의 delivery는 역사가 아닙니다. 읽을 때 그 앞과 뒤의 World를 열기 때문에 둘 다 지킵니다. 그래서 watcher가 갱신하는 Project에서는 창이 있어도 어떤 delivery도 가리키지 않는 World만 지워집니다. 포인터가 더는 가리키지 않는 예전 refresh 역사(receipt, request, post-refresh receipt)는 World를 지키지 않고, 남는 World의 부모도 창 밖이면 함께 지워집니다. "최근"은 스냅샷 파일의 수정 시각이며 World를 처음 쓸 때 정해집니다. 나중에 다시 발행된 World는 처음 시각을 유지하므로 개수에서 밀려날 수 있습니다. 미래 시각인 파일은 그 시각이 지날 때까지 자리를 차지합니다. 시각을 바꾸거나 모두 같게 만드는 복원은 창을 넓히거나 순서를 바꿀 수 있습니다(시각이 같으면 id 순서). 어떤 경우에도 포인터나 기록이 묶은 스냅샷은 지우지 않습니다.
+refresh trigger의 delivery는 역사가 아닙니다. 읽을 때 그 앞과 뒤의 World를 열기 때문에 창이 있어도 둘 다 지킵니다. 그 결과는 "정리가 읽는 폴더" 절에 적었습니다. 포인터가 더는 가리키지 않는 예전 refresh 역사(receipt, request, post-refresh receipt)는 World를 지키지 않고, 남는 World의 부모도 창 밖이면 함께 지워집니다. "최근"은 스냅샷 파일의 수정 시각이며 World를 처음 쓸 때 정해집니다. 나중에 다시 발행된 World는 처음 시각을 유지하므로 개수에서 밀려날 수 있습니다. 미래 시각인 파일은 그 시각이 지날 때까지 자리를 차지합니다. 시각을 바꾸거나 모두 같게 만드는 복원은 창을 넓히거나 순서를 바꿀 수 있습니다(시각이 같으면 id 순서). 어떤 경우에도 포인터나 기록이 묶은 스냅샷은 지우지 않습니다.
 
 창이 있는 apply는 무엇이든 지우기 전에 release 기록을 씁니다. Lode 저장소의 `refresh/retention-releases/retention-release-<24 hex>.json`이며, Project, 적용된 정책, 시각, 수집 시도, 이제 지울 모든 World와 Graph(해시와 identity id 포함)를 담습니다. 큰 apply는 항목 2,000개 이하인 기록 여러 개로 나눠 쓰므로 reader가 받는 4 MiB에 한참 못 미칩니다. 기록은 덧붙이기만 합니다. 고쳐 쓰지 않고 정리 대상도 아닙니다. 쓰지 못하면 아무것도 지우지 않습니다. 기본 apply(창 없음), 모든 dry run, 지울 것이 없는 apply는 기록을 쓰지 않습니다. ref가 pack된 git 저장 스냅샷(미뤄짐)은 적지 않습니다. World를 Graph보다 먼저 지우므로, 중간에 실패하거나 취소된 apply는 기껏해야 현재 아무것도 가리키지 않는 Graph를 남길 뿐 Graph 없는 World를 남기지 않습니다. 그 뒤에는 어떤 모드(창, 창 없음, 정책 파일을 지웠거나 잘못됨)에서든, 저장돼 있지 않고 유효한 release 기록에 적힌 스냅샷을 가리키는 참조는 모든 dry run과 apply에서 문제가 아니라 보고 항목입니다. 그것을 가리키는 역사(예전 refresh receipt·request·post-refresh receipt, 저장된 스냅샷 자신의 계보 id)는 그 날짜에 보존 정책으로 release됐다고 적습니다(`retention.releasedReferences`). 그 밖의 기록(Capsule, checkpoint, Session 작업, 결정 등, release 전이든 후든)이 가리키면 "보존 정책이 release한 스냅샷을 가리키는 기록"(`retention.recordsNamingReleased`, 기록 경로, id, release 기록과 날짜)으로 적고 사람이 읽는 출력에 개수를 보입니다. pin은 스냅샷이 release되지 않게 막을 수는 있어도 이미 release된 것을 되살릴 수 없으므로 GC를 막지 않습니다. 해시로 가리킨 World는 release 기록에 같은 해시가 있을 때만 이렇게 셉니다. 현재 포인터, 또는 refresh 포인터가 가리키는 receipt와 request가 현재로 가리키는 것은 결코 면제하지 않습니다(그것이 담은 부모 목록만 역사입니다). 내용이 돌아오면 World id도 돌아오므로 release된 World가 다시 현재가 될 수 있고, 그 뒤 현재 World가 없으면 예전 기록이 뭐라 하든 없는 것으로 보고합니다(문제가 되고, reader에는 `WORLD_MODEL_SNAPSHOT_MISSING`). 저장된 스냅샷 자신의 내용이 가리키는 참조, 바이트 pin, 유효한 기록이 없는 없는 스냅샷 참조는 전처럼 문제입니다. 저장된 스냅샷은 기록이 뭐라 하든 언제나 pin 대상입니다. 그런 receipt를 `world-refresh-read`로 읽으면 날짜와 함께 `released-by-retention`으로 답하고(receipt와 request는 여전히 digest로 검증됩니다), 그 밖의 refresh receipt reader와 World 자체를 읽는 경우는 `WORLD_MODEL_SNAPSHOT_RELEASED`로 실패하며, `graph-lineage-status`는 release된 World를 나열합니다. 저장된 스냅샷은 기록이 뭐라 하든 언제나 있는 것으로 읽습니다. 어떤 기록에도 없는 스냅샷이 없으면 여전히 문제입니다. 읽거나 검증할 수 없는 기록, 다른 Project의 기록은 아무것도 면제하지 않습니다. 그 기록을 이름으로 적은 문제가 되고, 그 기록이 다루던 참조는 다시 없는 것으로 셉니다. 중단된 생성이 그 폴더에 남긴 staging 파일(혼자이거나 발행한 기록과 hard link로 이어진 것)은 dry run과 apply 결과(`retention.releaseStaging`)에 이름을 적고 무시합니다. 손으로 지워도 됩니다. 기록을 쓴 뒤 unlink가 실패하거나 취소되면 그 스냅샷은 저장된 채 읽을 수 있고, 나중에 그것을 지우는 창 있는 apply가 새 기록에 다시 적습니다. 폴더째 복사해 채택한 Project는 release 기록과 정책 파일을 함께 가져가며, 창은 복사본 자신의 파일 시각으로 World 순서를 정합니다. 포터블 export bundle은 World 역사, refresh receipt, release 기록을 모두 옮기지 않으므로 가져온 Project에는 손상돼 보일 예전 receipt가 없습니다. release 기록을 모르는 예전 Lode는 release된 역사를 없는 것으로 보고합니다.
 
 dry run은 apply와 같은 walk, root 검증, 선택을 거치고, 저장소의 모든 경로(root, 캐시, product graph 폴더 안의 사용자 파일, mailbox 파일, 문제)를 같은 규칙으로 판단하므로 `reclaim`으로 적은 줄이 같은 창의 apply가 지울 스냅샷 파일입니다. 포인터가 더 새 reader를 요구하는 저장소는 apply처럼 거절합니다. apply가 들어가지 않는 폴더(mailbox, 사용자 자신의 폴더, 지원하지 않는 폴더)에는 들어가지 않습니다. git 스냅샷 저장소와 bundle 저장소는 열지 않고, 파일 시스템 자격 확인이나 다른 곳에서 진행 중인 storage GC 확인도 하지 않습니다. 결과에 그렇게 적으며(`retention.unseenBackends`, `retention.checksNotMade`), apply는 그것까지 읽고 확인하므로 더 지키거나 거절할 수 있습니다. git 저장소 안의 Graph는 자신의 시각이 없어 그 World가 남는 동안 남습니다. 창이 없으면 dry run은 같은 walk를 거치고 부모를 모두 남기므로, `reclaim`으로 적은 줄은 아무것도 가리키지 않는 스냅샷입니다.
 
-dry run은 apply가 할 답을 그대로 합니다. apply가 거절할 상황이면 dry run의 `status`는 `gc_preserved`이고 apply와 같은 `code`를 적으며, `coverage.issues`에 같은 폴더와 기록이 있고, `reclaim`으로 적는 줄은 없습니다. 그렇지 않으면 아무것도 바꾸지 않았으므로 `status`는 `gc_dry_run`이고 `applyStatus`는 `gc_applied`입니다. 종료 코드는 두 경우 모두 0입니다.
+dry run은 apply가 할 답을 그대로 합니다. 아무것도 바꾸지 않으므로 `status`는 언제나 `gc_dry_run`입니다. `applyStatus`는 apply가 할 답을 적습니다. `gc_applied`이거나, apply와 같은 `code`가 붙은 `gc_preserved`입니다. 뒤의 경우에는 `coverage.issues`에 apply의 답과 같은 폴더와 기록이 있고, `reclaim`으로 적는 줄은 없습니다. dry run의 종료 코드는 두 경우 모두 0입니다. dry run이 보지 못하는 것은 git 스냅샷 저장소와 bundle 저장소 안의 손상, Project가 있는 드라이브의 종류, 지금 진행 중인 다른 정리입니다. apply는 이런 이유로 여전히 거절할 수 있습니다.
 
 ### 정리가 읽는 폴더
 
-Lode가 저장소에 쓰는 모든 폴더는 `scripts/lib/world/snapshot-store-folders.mjs`에 적혀 있고, 정리가 그 폴더를 어떻게 다룰지 이 목록이 정합니다.
+Lode가 저장소에 쓰는 모든 폴더와 저장소 바로 아래의 모든 파일은 `scripts/lib/world/snapshot-store-folders.mjs`에 적혀 있고, 정리가 그 폴더를 어떻게 다룰지 이 목록이 정합니다.
 
 - **스냅샷을 가리킬 수 있는 기록**은 그 종류의 reader로 검증하고, 기록이 가리키는 스냅샷을 모두 남깁니다. Session 기록과 checkpoint, 작업 근거, Run과 실행 계보, Capsule, product graph 문서, change set, 관찰 기록, refresh 기록과 trigger delivery, conformance의 finding과 resolution, 문서 변경의 후보·검토·적용, Markdown 보기 자신의 기록, feature mapping, 온보딩 후보, 그래프 데이터베이스의 활성화·동기화 기록이 여기에 듭니다.
-- **스냅샷을 적는 필드가 없는 파일**은 검증하지 않으며 정리를 멈추지 않습니다. 프로젝트 방향, 올린 결정 요청, 메모리, product policy, 제품 신호부터 결과까지의 기록, release 관찰, 압축, 가져오기, 옮기거나 복사한 Project의 이력, 관리 실행과 worker, 작업 문서 게시, 생성된 Markdown 페이지가 여기에 듭니다. 이런 파일의 글 안에 스냅샷 id가 있으면 그 스냅샷은 그래도 남깁니다. base64로 저장한 내용은 찾아보지 않습니다.
+- **스냅샷을 적는 필드가 없는 파일**은 검증하지 않으며 정리를 멈추지 않습니다. 프로젝트 방향, 올린 결정 요청, 메모리, product policy, 제품 신호부터 결과까지의 기록, release 관찰, 압축, 가져오기, 옮기거나 복사한 Project의 이력, 관리 실행과 worker, 작업 문서 게시, 생성된 Markdown 페이지가 여기에 듭니다. 이런 파일의 글 안에 World, 그래프 스냅샷, 소스 스냅샷의 id(`world-model-`, `graph-snapshot-`, `source-snapshot-` 뒤에 16진수 24자리)가 있으면 그 스냅샷은 그래도 남깁니다. 앞에 그 이름이 없는 해시와 base64로 저장한 내용은 알아보지 못합니다.
 - **기록을 쓰는 쪽의 잠금**은 누가 쥐고 있는 동안 정리를 멈춥니다.
-- **목록에 없는 폴더**는 정리를 멈춥니다. reader가 받아들이지 않는 기록이나 없는 스냅샷을 가리키는 기록도 마찬가지입니다. 그때는 아무것도 지우지 않고, 결과에 그 이름을 하나씩 적습니다.
+- **목록에 없는 폴더나 파일**은 정리를 멈춥니다. reader가 받아들이지 않는 기록, 없는 스냅샷을 가리키는 기록, 끝나지 않은 가져오기·옮기기·복사, 중단된 쓰기가 남긴 파일, 링크도 마찬가지입니다. 그때는 아무것도 지우지 않습니다.
 
-복사한 Project에서는 복사할 때의 파일 목록이 그때의 스냅샷을 가리키므로 그 스냅샷은 남습니다.
+결과에는 정리를 멈춘 것마다 경로와 할 수 있는 일을 적습니다(`coverage.issues`의 `nextStep` 필드).
+
+다음 기록은 생각보다 더 많이 남깁니다.
+
+- **watcher의 trigger delivery.** Lode는 delivery를 지우지 않으며, 각 delivery는 그 갱신 앞의 World와 뒤의 World를 지킵니다. 그래서 watcher가 갱신하는 Project에서는 보존 창이 있어도 World가 늘기만 합니다. 소스 파일이 하나인 작은 예에서 watcher가 본 편집 열 번은 World 11개를 남겼고, World 하나만 남기는 창으로 정리해도 하나도 지워지지 않았습니다. 같은 편집 열 번을 명령으로 갱신했을 때는 그 창이 2개를 남겼습니다.
+- **복사의 기록.** 복사한 Project에서는 복사할 때의 파일 목록이 그때의 스냅샷을 가리키므로 그 스냅샷은 남습니다. Project가 어디에서 왔는지 증명하는 데 필요하므로 이 기록을 지우는 것은 없습니다.
+- **생성된 Markdown 페이지.** 페이지를 만든 World와 그 부모의 id가 페이지에 적혀 있습니다. 이 둘은 페이지를 다시 만들거나, 지우거나, 페이지에서 그 id가 없어질 때까지 남습니다.
 
 예전 정리가 계속 거절되던 Project는 처음 성공한 정리에서 오래된 스냅샷을 한꺼번에 많이 잃을 수 있습니다. 먼저 dry run을 실행해 `reclaim`으로 적은 줄을 읽으세요. apply는 그 스냅샷과 그 스냅샷만 쓰던 조각을 지웁니다.
 

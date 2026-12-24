@@ -294,7 +294,7 @@ test("storage inspection traces retained history and reports unreferenced bytes 
     JSON.stringify({ schemaVersion: 999, worldModelId: orphan.snapshot.worldModelId }),
   );
   const unknown = inspectSnapshotGarbageCollection({ root: f.root, apply: true });
-  assert(unknown.coverage.issues.some((issue) => /unknown-reference\.json$/.test(issue.path) && issue.reasonCode === "UNSUPPORTED_GC_ROOT_SCHEMA"));
+  assert(unknown.coverage.issues.some((issue) => /unknown-reference\.json$/.test(issue.path) && issue.reasonCode === "UNSUPPORTED_GC_REFERENCE_ROOT"));
   assert.equal(unknown.deletedCount, 0);
 });
 test("same-input index and refresh observations preserve IDs or disclose actual provenance differences", async (t) => {
@@ -543,13 +543,14 @@ test("CLI distinguishes successful inspection from unavailable requested apply a
   assert.equal(dry.code, 0, dry.stderr);
   // The inspection succeeded, so exit code 0; its answer is the one --apply gives below.
   const preview = JSON.parse(dry.stdout);
-  assert.equal(preview.status, "gc_preserved");
+  assert.equal(preview.status, "gc_dry_run");
   const apply = await invoke(true);
   assert.equal(apply.code, 1, apply.stderr);
   assert.equal(apply.signal, null);
   assert.equal(apply.stderr, "", "normal cleanup output stays quiet; process details require diagnostics");
   const report = JSON.parse(apply.stdout);
   assert.equal(report.code, "SNAPSHOT_GC_REFERENCE_COVERAGE_INCOMPLETE");
+  assert.equal(preview.applyStatus, report.status);
   assert.equal(preview.code, report.code);
   assert.deepEqual(preview.coverage.issues, report.coverage.issues);
   assert.equal(report.deletedCount, 0);

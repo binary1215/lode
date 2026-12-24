@@ -15,6 +15,7 @@ import {
   snapshotFileIdentity,
   sameSnapshotFileIdentity,
 } from "./snapshot-deletion-closure.mjs";
+import { snapshotStoreIssueNextStep } from "./snapshot-store-folders.mjs";
 import { qualifySnapshotFileSystem } from "./snapshot-filesystem.mjs";
 import { sha256Hex as sha } from "../core/digest.mjs";
 import { describeSnapshotRetention, resolveSnapshotRetentionPolicy } from "./snapshot-retention-policy.mjs";
@@ -52,6 +53,12 @@ function releasedReferenceSummary(references) {
 // verifies the supported typed closure under cooperative publisher lifetimes.
 export const SNAPSHOT_GC_UNCOVERED_WRITERS = Object.freeze([]);
 const MAX_FILES = 50_000;
+// Each thing that stops a collection, with what a person can do about it.
+const withNextStep = (item) => {
+  const nextStep = snapshotStoreIssueNextStep(item);
+  return nextStep ? { ...item, nextStep } : item;
+};
+
 export function inspectSnapshotGarbageCollection({ root = ".", apply = false, retention = null } = {}) {
   if (typeof apply !== "boolean") throw new Error("apply must be a boolean.");
   const owner = readGraphProject(root),
@@ -183,7 +190,7 @@ export function inspectSnapshotGarbageCollection({ root = ".", apply = false, re
     ? "Dry-run did not open snapshot-objects.git or snapshot-bundles, so it cannot certify deletions from those backends. Run storage-gc --apply. That reads them. gc_applied with applyPerformed false means the typed closure kept every referenced snapshot."
     : null;
   // D5: when the dry run already knows apply would refuse, it names nothing as
-  // reclaimable, and says so with the status and the code the apply would give.
+  // reclaimable, and gives the status (applyStatus) and the code of the apply.
   const applyWouldRefuse = observed.issues.length > 0;
   const refusalCode = applyWouldRefuse
     ? observed.issues.find((item) => ["STORAGE_VERSION_MISMATCH", "INVALID_READER_REQUIREMENTS"].includes(item.reasonCode))?.reasonCode ||
@@ -214,10 +221,9 @@ export function inspectSnapshotGarbageCollection({ root = ".", apply = false, re
     authorityPlane: "P4",
     persisted: false,
     projectId: owner.project.projectId,
-    // A preview the apply would refuse says what the apply says. One it would
-    // not refuse has deleted nothing, so it is a dry run and applyStatus names
-    // the answer to expect.
-    status: apply ? "gc_apply_unavailable_preserved" : applyWouldRefuse ? "gc_preserved" : "gc_dry_run",
+    // A preview is a dry run whatever it finds. applyStatus, code and the
+    // issues are the answer the apply would give.
+    status: apply ? "gc_apply_unavailable_preserved" : "gc_dry_run",
     requestedApply: apply,
     ...(apply ? (typedBackendDeferred ? {} : { code: "SNAPSHOT_GC_APPLY_UNAVAILABLE" }) : refusalCode ? { code: refusalCode } : {}),
     applyStatus: applyWouldRefuse ? "gc_preserved" : "gc_applied",
@@ -264,7 +270,7 @@ export function inspectSnapshotGarbageCollection({ root = ".", apply = false, re
       scanComplete: !stopped && issues.length === 0,
       referenceValidity: applyWouldRefuse ? "incomplete-preserved" : "typed-supported-root-closure-without-unopened-backends",
       writerCoverage: "not-certified-by-zero-write-inspection",
-      issues: issues.slice(0, 200),
+      issues: issues.slice(0, 200).map(withNextStep),
       omittedIssues: Math.max(0, issues.length - 200) + (observed.omittedIssues || 0),
     },
     snapshots: rows.slice(0, 200),
@@ -383,7 +389,7 @@ export async function applySnapshotGarbageCollection({
       decodedInputBytes: closure.decodedBytes,
       retainedSummaryBytes: closure.summaryBytes,
       maxSummaryBytes: closure.maxSummaryBytes,
-      issues: closure.issues.slice(0, 200),
+      issues: closure.issues.slice(0, 200).map(withNextStep),
       omittedIssues: closure.omittedIssues || 0,
     };
     if (closure.productGraphKept?.length) result.productGraphKept = closure.productGraphKept;
