@@ -1399,11 +1399,15 @@ test("a process that runs for long asks again for its start time a minute after 
       messaging.sendProjectConversation({ root, environment, caller: { runtime: "claude", nativeSessionId: from, agentId: null, subagent: false, parentSessionId: null }, to, body, waitMs: 0 });
   `;
   // Another process, for which every start time can be read, sends a message meanwhile.
-  const other = modules + `
+  const other =
+    modules +
+    `
     answering = true;
     process.stdout.write((await send("claude-other", "codex:codex-other", "meanwhile")).state);
   `;
-  const script = modules + `
+  const script =
+    modules +
+    `
     let clock = 1000;
     performance.now = () => clock;
     const { spawn } = childProcess;

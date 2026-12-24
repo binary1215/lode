@@ -232,7 +232,6 @@ test("an OpenCode session event registers its conversation outside the Project, 
   await host.event("ses_one");
   assert.equal(registry().filter((line) => !first.includes(line)).length, 1);
   assert.deepEqual(everything(f.root), project, "nothing is written into the Project");
-
 });
 
 test("the first message of a Project reaches an idle OpenCode conversation at the next look for the inbox", async (t) => {
