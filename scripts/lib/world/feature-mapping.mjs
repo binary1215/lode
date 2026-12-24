@@ -205,12 +205,23 @@ function evidenceArtifact({ sourceKind, sourceNodeId, sourceRevisionId, path: so
   return { ...payload, evidenceId: `feature-mapping-evidence-${hash.slice(0, 24)}`, evidenceHash: hash };
 }
 
-function candidateArtifact({ relationshipType, from, to, evidenceIds, explanation, confidence, sourceSnapshotId, origin }, storage) {
-  if (!Number.isFinite(confidence) || confidence < 0 || confidence > 1)
+// What can be checked in one proposed candidate without looking at the graph.
+function candidateForm(item, index) {
+  const label = `Feature mapping proposal candidate ${index}`;
+  assertRecordFields(item, ["relationshipType", "sourceNodeId", "productNodeId", "explanation", "confidence"], label);
+  const relationshipType = requiredText(item.relationshipType, `${label}.relationshipType`).toUpperCase();
+  if (!["IMPLEMENTS", "VERIFIED_BY"].includes(relationshipType))
+    fail("Feature mapping proposal relationshipType must be IMPLEMENTS or VERIFIED_BY.", "INVALID_FEATURE_MAPPING_PROPOSAL");
+  const sourceNodeId = requiredText(item.sourceNodeId, `${label}.sourceNodeId`),
+    productNodeId = requiredText(item.productNodeId, `${label}.productNodeId`);
+  if (!Number.isFinite(item.confidence) || item.confidence < 0 || item.confidence > 1)
     fail("Feature mapping candidate confidence must be from zero through one.", "INVALID_FEATURE_MAPPING_CONFIDENCE");
-  const normalizedExplanation = requiredText(explanation, "Candidate explanation");
-  if (normalizedExplanation.length > 2000)
-    fail("Feature mapping candidate explanation must contain at most 2000 characters.", "INVALID_FEATURE_MAPPING_PROPOSAL");
+  const explanation = requiredText(item.explanation, "Candidate explanation");
+  if (explanation.length > 2000) fail("Feature mapping candidate explanation must contain at most 2000 characters.", "INVALID_FEATURE_MAPPING_PROPOSAL");
+  return { relationshipType, sourceNodeId, productNodeId, explanation, confidence: item.confidence };
+}
+
+function candidateArtifact({ relationshipType, from, to, evidenceIds, explanation, confidence, sourceSnapshotId, origin }, storage) {
   const payload = {
     schemaVersion: 1,
     kind: "FeatureMappingCandidate",
@@ -218,7 +229,7 @@ function candidateArtifact({ relationshipType, from, to, evidenceIds, explanatio
     from,
     to,
     evidenceIds: [...new Set(evidenceIds)].sort(),
-    explanation: normalizedExplanation,
+    explanation,
     confidence: Number(confidence.toFixed(6)),
     sourceSnapshotId,
     origin,
@@ -295,6 +306,20 @@ function candidatesFromSemanticProposal(proposal, worldModel, storage) {
   const productNodes = graph.nodes.filter((node) => ["Feature", "Capability"].includes(node.kind));
   const evidenceById = new Map();
 
+  // Checked before anything else, so that a proposal that is malformed or made for
+  // another basis is refused whether or not this Project has something to map.
+  let proposed = [];
+  if (proposal != null) {
+    assertRecordFields(proposal, ["schemaVersion", "sourceSnapshotId", "productModelId", "candidates"], "Feature mapping semantic proposal");
+    if (proposal.schemaVersion !== 1) fail("Feature mapping semantic proposal schemaVersion must be 1.", "INVALID_FEATURE_MAPPING_PROPOSAL");
+    if (requiredText(proposal.sourceSnapshotId, "Feature mapping proposal sourceSnapshotId") !== graph.sourceSnapshotId)
+      fail("Feature mapping proposal is bound to a stale SourceSnapshot.", "FEATURE_MAPPING_PROPOSAL_DRIFT");
+    if (requiredText(proposal.productModelId, "Feature mapping proposal productModelId") !== worldModel.productModel.productModelId)
+      fail("Feature mapping proposal is bound to stale Product Canon.", "FEATURE_MAPPING_PROPOSAL_DRIFT");
+    if (!Array.isArray(proposal.candidates) || !proposal.candidates.length || proposal.candidates.length > MAX_CANDIDATES)
+      fail(`Feature mapping proposal must contain 1 through ${MAX_CANDIDATES} candidates.`, "INVALID_FEATURE_MAPPING_PROPOSAL");
+    proposed = proposal.candidates.map(candidateForm);
+  }
   if (!productNodes.length) {
     return {
       candidates: [],
@@ -321,22 +346,10 @@ function candidatesFromSemanticProposal(proposal, worldModel, storage) {
       ],
     };
   }
-  assertRecordFields(proposal, ["schemaVersion", "sourceSnapshotId", "productModelId", "candidates"], "Feature mapping semantic proposal");
-  if (proposal.schemaVersion !== 1) fail("Feature mapping semantic proposal schemaVersion must be 1.", "INVALID_FEATURE_MAPPING_PROPOSAL");
-  if (requiredText(proposal.sourceSnapshotId, "Feature mapping proposal sourceSnapshotId") !== graph.sourceSnapshotId)
-    fail("Feature mapping proposal is bound to a stale SourceSnapshot.", "FEATURE_MAPPING_PROPOSAL_DRIFT");
-  if (requiredText(proposal.productModelId, "Feature mapping proposal productModelId") !== worldModel.productModel.productModelId)
-    fail("Feature mapping proposal is bound to stale Product Canon.", "FEATURE_MAPPING_PROPOSAL_DRIFT");
-  if (!Array.isArray(proposal.candidates) || !proposal.candidates.length || proposal.candidates.length > MAX_CANDIDATES)
-    fail(`Feature mapping proposal must contain 1 through ${MAX_CANDIDATES} candidates.`, "INVALID_FEATURE_MAPPING_PROPOSAL");
 
-  const candidates = proposal.candidates.map((item, index) => {
-    assertRecordFields(item, ["relationshipType", "sourceNodeId", "productNodeId", "explanation", "confidence"], `Feature mapping proposal candidate ${index}`);
-    const relationshipType = requiredText(item.relationshipType, `Feature mapping proposal candidate ${index}.relationshipType`).toUpperCase();
-    if (!["IMPLEMENTS", "VERIFIED_BY"].includes(relationshipType))
-      fail("Feature mapping proposal relationshipType must be IMPLEMENTS or VERIFIED_BY.", "INVALID_FEATURE_MAPPING_PROPOSAL");
-    const sourceNode = nodeById.get(requiredText(item.sourceNodeId, `Feature mapping proposal candidate ${index}.sourceNodeId`));
-    const productNode = nodeById.get(requiredText(item.productNodeId, `Feature mapping proposal candidate ${index}.productNodeId`));
+  const candidates = proposed.map(({ relationshipType, sourceNodeId, productNodeId, explanation, confidence }) => {
+    const sourceNode = nodeById.get(sourceNodeId);
+    const productNode = nodeById.get(productNodeId);
     if (!sourceNode || !productNode)
       fail("Feature mapping proposal references a node absent from the current GraphSnapshot.", "FEATURE_MAPPING_PROPOSAL_EVIDENCE_MISSING");
     if (!["Feature", "Capability"].includes(productNode.kind))
@@ -387,8 +400,8 @@ function candidatesFromSemanticProposal(proposal, worldModel, storage) {
         from,
         to,
         evidenceIds: [evidence.evidenceId],
-        explanation: item.explanation,
-        confidence: item.confidence,
+        explanation,
+        confidence,
         sourceSnapshotId: graph.sourceSnapshotId,
         origin: "fresh-head-semantic-mapping-proposal",
       },

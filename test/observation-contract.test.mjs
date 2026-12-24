@@ -26,6 +26,7 @@ import { recordProductHypothesis, recordProductSignal } from "../scripts/lib/wor
 import { buildWorldModel, inspectWorldModelStatus, readWorldModel } from "../scripts/lib/world/world-model.mjs";
 import { runCommand } from "../scripts/head.mjs";
 import { dispatch as dispatchMcp, operationCatalogTools as mcpTools } from "../scripts/mcp-server.mjs";
+import { seedLegacyProject } from "./helpers/legacy-project-fixture.mjs";
 
 const pluginRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const testParent = process.env.HEAD_AGENT_TEST_TMP || os.tmpdir();
@@ -392,6 +393,117 @@ test("exposes the JSON event-file reference adapter through the advanced Host CL
   });
   assert.equal(replay.status, "existing");
 });
+
+test("an ingest that lacks a part is refused with a reason that names it, over MCP as on the CLI", async (t) => {
+  const { root } = fixture();
+  const area = fs.mkdtempSync(path.join(testParent, "head-agent-observation-incomplete-"));
+  t.after(() => [root, area].forEach((folder) => fs.rmSync(folder, { recursive: true, force: true })));
+  const type = descriptor("example.release.health", [{ key: "healthy", type: "boolean", required: true }], ["event"]);
+  const whole = { binding: binding(), descriptor: type, input: input({ suffix: "whole", subjectType: "example.release", payload: { healthy: true } }) };
+  const without = (value, field) => Object.fromEntries(Object.entries(value).filter(([key]) => key !== field));
+  const snake = (value) =>
+    Array.isArray(value)
+      ? value.map(snake)
+      : value && typeof value === "object"
+        ? Object.fromEntries(Object.entries(value).map(([key, item]) => [key.replace(/[A-Z]/g, (letter) => "_" + letter.toLowerCase()), snake(item)]))
+        : value;
+  for (const [change, code, reason] of [
+    [
+      { descriptor: {} },
+      "INVALID_OBSERVATION_INPUT",
+      /missing forms, payloadSchema \(payload_schema over MCP\), typeKey \(type_key over MCP\), typeVersion \(type_version over MCP\)\.$/,
+    ],
+    [{ descriptor: undefined }, "INVALID_OBSERVATION_INPUT", /ObservationTypeDescriptor/],
+    [{ descriptor: null }, "INVALID_OBSERVATION_INPUT", /ObservationTypeDescriptor input must be an object/],
+    [{ descriptor: without(type, "payloadSchema") }, "INVALID_OBSERVATION_INPUT", /missing payloadSchema/],
+    [{ descriptor: { ...type, payloadSchema: { additionalFields: false } } }, "INVALID_OBSERVATION_INPUT", /missing fields/],
+    [{ descriptor: { ...type, payloadSchema: { additionalFields: false, fields: [null] } } }, "INVALID_OBSERVATION_DESCRIPTOR", /schema field 0/],
+    [{ binding: undefined }, "INVALID_OBSERVATION_INPUT", /ObservationSourceBinding/],
+    [{ input: undefined }, "INVALID_OBSERVATION_INPUT", /Observation input must be an object/],
+    [{ input: without(whole.input, "temporalScope") }, "INVALID_OBSERVATION_INPUT", /temporalScope/],
+    [{ input: without(whole.input, "coverage") }, "INVALID_OBSERVATION_INPUT", /coverage/],
+  ]) {
+    const { input: observed, ...parts } = { ...whole, ...change },
+      name = JSON.stringify(change),
+      file = path.join(area, "input.json");
+    const { error } = await dispatchMcp({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "tools/call",
+      params: {
+        name: "lode_observation_ingest",
+        arguments: JSON.parse(JSON.stringify({ project_root: root, ...snake({ ...parts, observation: observed }), confirm_host_observation: true })),
+      },
+    });
+    assert.match(error?.message ?? "accepted", reason, name);
+    assert.equal(error.data.reasonCode, code, name);
+    fs.writeFileSync(file, JSON.stringify({ ...parts, input: observed }));
+    await assert.rejects(runCommand(["observation-ingest", root, "--input", file]), { code, message: error.message }, name);
+  }
+  const invented = Object.fromEntries(
+    ["line\nbreak", "\u202e\u001b[31m", "x".repeat(5000), ...Array.from({ length: 9 }, (_, index) => `\u202fy${index}`)].map((key) => [key, 1]),
+  );
+  assert.throws(
+    () => createObservationTypeDescriptor({ ...type, ...invented }),
+    ({ code, message }) => {
+      assert.equal(code, "INVALID_OBSERVATION_INPUT");
+      assert.match(message, /^ObservationTypeDescriptor input fields are invalid: not supported [ -~…\u202f]* and 2 more\.$/, "one line of plain characters");
+      assert.ok(message.includes("line?break") && message.includes("??[31m, ") && message.length < 300, message);
+      return true;
+    },
+  );
+});
+
+test("observation-sources lists the older names where there is no Project to follow", (t) => {
+  const folder = fs.mkdtempSync(path.join(testParent, "head-agent-observation-no-project-"));
+  t.after(() => fs.rmSync(folder, { recursive: true, force: true }));
+  const file = path.join(folder, "file.txt");
+  fs.writeFileSync(file, "");
+  for (const root of [undefined, folder, file, path.join(folder, "missing")])
+    assert.equal(inspectObservationSources({ root }).adapters[0].adapterKey, "head.structured-host-observation", String(root));
+});
+
+for (const directory of [".lode", ".head"]) {
+  test(`every adapter key that observation-sources lists is accepted by the ingest of the same ${directory} Project`, async (t) => {
+    let root;
+    if (directory === ".lode") root = fixture().root;
+    else {
+      root = fs.mkdtempSync(path.join(testParent, "head-agent-observation-legacy-"));
+      seedLegacyProject(root, pluginRoot);
+    }
+    const hostRoot = fs.mkdtempSync(path.join(testParent, "head-agent-observation-host-"));
+    t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+    t.after(() => fs.rmSync(hostRoot, { recursive: true, force: true }));
+    assert.equal(inspectProject(root).storage.directory, directory);
+    const name = directory.slice(1);
+
+    const viaCli = await runCommand(["observation-sources", root]);
+    const viaMcp = await dispatchMcp({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "tools/call",
+      params: { name: "lode_observation_sources", arguments: { project_root: root } },
+    });
+    assert.deepEqual(viaMcp.result.structuredContent.adapters, viaCli.adapters);
+    const keys = viaCli.adapters.map((item) => item.adapterKey);
+    assert.deepEqual(keys, [`${name}.structured-host-observation`, `${name}.json-event-file-observation`]);
+    assert.equal(viaCli.protocol.name, `${name}-agent-core-observation`);
+
+    const type = descriptor("example.release.health", [{ key: "healthy", type: "boolean", required: true }], ["event"]);
+    const structured = await ingestStructuredObservation({
+      root,
+      binding: { ...binding(), adapterKey: keys[0] },
+      descriptor: type,
+      input: input({ suffix: "listed", subjectType: "example.release", payload: { healthy: true } }),
+    });
+    assert.equal(structured.status, "recorded");
+    const eventFile = path.join(hostRoot, "event.json");
+    fs.writeFileSync(eventFile, JSON.stringify(event({ eventKey: "listed", subjectType: "example.release", payload: { healthy: true } })));
+    const configFile = path.join(hostRoot, "source.json");
+    fs.writeFileSync(configFile, JSON.stringify({ binding: { ...fileBinding(), adapterKey: keys[1] }, descriptor: type, eventFile }));
+    assert.equal((await runCommand(["observation-file-ingest", root, "--input", configFile])).status, "recorded");
+  });
+}
 
 test("preflights the local project before a Host adapter can perform external collection", async () => {
   const missingRoot = path.join(testParent, `head-agent-observation-missing-${crypto.randomUUID()}`);
