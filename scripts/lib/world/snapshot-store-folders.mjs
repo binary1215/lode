@@ -264,6 +264,6 @@ export function snapshotStoreIssueNextStep({ path: file, reasonCode, missing }) 
   if (reasonCode === "GC_INVENTORY_DRIFT") return "It changed while it was read. Run the cleanup again.";
   if (/^E[A-Z]+$/.test(reasonCode) || reasonCode === "GC_INVENTORY_UNREADABLE")
     return "It could not be read. Close the programs that may hold it, check who may read it, and run the cleanup again.";
-  if (/(?:REFERENCE_UNAVAILABLE|_MISSING)$/.test(reasonCode)) return lost(missing);
+  if (/(?:REFERENCE_UNAVAILABLE|HASH_UNAVAILABLE|_MISSING)$/.test(reasonCode)) return lost(missing);
   return CHANGED;
 }

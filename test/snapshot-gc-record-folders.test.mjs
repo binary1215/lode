@@ -11,6 +11,7 @@ import path from "node:path";
 import test from "node:test";
 import { initializeProject, inspectProject } from "../scripts/lib/session/lode-core.mjs";
 import { readOnboardingCandidateSet, reviewOnboarding, startOnboarding } from "../scripts/lib/session/onboarding.mjs";
+import { initializeOrResumeProject } from "../scripts/lib/session/project-bootstrap.mjs";
 import { updateProjectDirection } from "../scripts/lib/session/project-direction.mjs";
 import { raiseUserDecisionRequest } from "../scripts/lib/session/user-decision-requests.mjs";
 import { addMemory } from "../scripts/lib/session/bounded-memory.mjs";
@@ -462,6 +463,56 @@ for (const [place, write] of Object.entries(NAMES_NONE))
     assert.ok(applied.deletedCount > 0);
     assert.deepEqual(read(), before, "the record is untouched");
   });
+
+// The folder a Project says it stands in, changed as a copy from another
+// computer would have it: nothing here can prove where it comes from.
+function fromElsewhere(f, root) {
+  const store = path.join(root, f.storage.directory);
+  const projectFile = path.join(store, "project.json");
+  const manifestFile = path.join(store, "generated/manifest.json");
+  fs.writeFileSync(
+    projectFile,
+    JSON.stringify({ ...JSON.parse(fs.readFileSync(projectFile, "utf8")), projectRoot: "C:/elsewhere/synthetic-project" }, null, 2) + "\n",
+  );
+  const manifest = JSON.parse(fs.readFileSync(manifestFile, "utf8"));
+  manifest.managed.find((entry) => entry.path === `${f.storage.directory}/project.json`).sha256 = sha(fs.readFileSync(projectFile));
+  fs.writeFileSync(manifestFile, JSON.stringify(manifest, null, 2) + "\n");
+}
+
+test("a moved Project and an adopted copy are cleaned up like any other, and the copy's record keeps the snapshots it lists", async (t) => {
+  const f = project(t);
+  await f.advance(4);
+  for (const folder of ["project-direction", "user-decisions", "sessions/compaction", "memory.md"]) await NAMES_NONE[folder](f);
+  const base = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "lode-gc-places-")));
+  t.after(() => fs.rmSync(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
+  const at = (root) => ({ ...f, root, store: path.join(root, f.storage.directory), source: path.join(root, "example.py") });
+  const moved = at(path.join(base, "moved"));
+  const copied = at(path.join(base, "copied"));
+  fs.cpSync(f.root, copied.root, { recursive: true });
+  fs.renameSync(f.root, moved.root);
+
+  await initializeOrResumeProject({ root: moved.root, pluginRoot });
+  const before = stored(moved);
+  const first = (await collect(moved)).applied;
+  assert.equal(first.status, "gc_applied", JSON.stringify(issuesOf(first)));
+  assert.ok(first.deletedCount > 0 && stored(moved).worlds.size < before.worlds.size, "what nothing names is deleted in the moved Project");
+
+  fromElsewhere(f, copied.root);
+  await initializeOrResumeProject({ root: copied.root, pluginRoot, copiedProject: "verified-copy" });
+  const inherited = stored(copied);
+  for (const step of [5, 6, 7, 8]) {
+    fs.writeFileSync(copied.source, `def add(a, b):\n    return a + b + ${step}\n`);
+    await refreshWorldModel({ root: copied.root });
+  }
+  const second = (await collect(copied)).applied;
+  assert.equal(second.status, "gc_applied", JSON.stringify(issuesOf(second)));
+  assert.ok(second.deletedCount > 0, "what nothing names is deleted in the copy");
+  const kept = stored(copied);
+  for (const world of inherited.worlds) assert.ok(kept.worlds.has(world), `${world}, listed by the record of the copy, stays`);
+  for (const worldModelId of kept.worlds) assert.equal((await readWorldModelSnapshot({ root: copied.root, worldModelId })).status, "verified");
+  await initializeOrResumeProject({ root: copied.root, pluginRoot });
+  assert.equal((await inspectWorldModel({ root: copied.root })).status, "current");
+});
 
 test("a snapshot id someone wrote into a goal keeps that snapshot, and an id of a snapshot that is not stored is no issue", async (t) => {
   const f = project(t);

@@ -420,7 +420,9 @@ function* inventoryWalk(inventory, relative = "") {
   let retainedRow = null;
   try {
     if (match) {
-      const hydrated = hydrateSnapshotEntry({ root, storage, entry: { document } });
+      // With its location: in an adopted copy of a Project, a World made before
+      // the copy is accepted by the file it stands in, as the ordinary reader does.
+      const hydrated = hydrateSnapshotEntry({ root, storage, entry: { document, location: file } });
       document = hydrated.document;
       const summary = referenceSummary(document, inventory);
       const original = match[2].startsWith("world-model-")
