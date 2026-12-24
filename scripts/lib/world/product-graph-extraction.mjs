@@ -1515,19 +1515,58 @@ function kindsByName(analysis) {
   ));
 }
 
+// Where the first item of a list ordered by at(item) stands that is not below value.
+function firstFrom(list, value, at) {
+  let low = 0;
+  let high = list.length;
+  while (low < high) {
+    const middle = (low + high) >>> 1;
+    if (at(list[middle]) < value) low = middle + 1;
+    else high = middle;
+  }
+  return low;
+}
+
 // At a class or object literal level the scan also names what a method
 // declares inside itself (const visit = () => {…} in run() is A.visit): such a
 // name is seen only from inside that same member, so it counts when one member
 // holds both the use, at index, and the declaration. A member of its own is
 // never a bare name inside another member. By position, not by line: members
-// can share one.
-function declaredInSameMember(analysis, prefix, target, index) {
-  const [targetStart, targetEnd] = analysis.rangeOf.get(target);
-  return analysis.symbols.some((member) => {
-    if (member === target || member.scopePath !== prefix || (member.kind !== "function" && member.kind !== "binding")) return false;
-    const [start, end] = analysis.rangeOf.get(member);
-    return start <= index && index < end && start <= targetStart && targetEnd <= end && (start < targetStart || targetEnd < end);
-  });
+// can share one. Gives those of targets, all that owner declares by one name;
+// two at most, as two are not told apart. Both the members and the targets are
+// put in order once, so that many uses of many of one name are each looked up.
+function declaredInSameMember(analysis, owner, targets, index) {
+  if (!targets.length) return targets;
+  // The members of each owner that stand in no other of its members, in order:
+  // what one inside holds, the outer one holds too.
+  if (!analysis.outerMembers) {
+    analysis.outerMembers = new Map();
+    const members = analysis.symbols
+      .filter((symbol) => symbol.kind === "function" || symbol.kind === "binding")
+      .map((symbol) => [symbol.scopePath, ...analysis.rangeOf.get(symbol)]);
+    for (const [scope, start, end] of members.sort((a, b) => a[1] - b[1] || b[2] - a[2])) {
+      if (!analysis.outerMembers.has(scope)) analysis.outerMembers.set(scope, []);
+      const outer = analysis.outerMembers.get(scope);
+      if (!outer.length || end > outer.at(-1)[1]) outer.push([start, end]);
+    }
+    analysis.placesOf = new Map();
+  }
+  if (!analysis.placesOf.has(targets))
+    analysis.placesOf.set(
+      targets,
+      targets.map((target) => [target, ...analysis.rangeOf.get(target)]).sort((a, b) => a[1] - b[1]),
+    );
+  const outer = analysis.outerMembers.get(owner) ?? [];
+  const places = analysis.placesOf.get(targets);
+  const own = new Set();
+  for (let at = firstFrom(outer, index + 1, ([, end]) => end); at < outer.length && outer[at][0] <= index; at += 1) {
+    const [start, end] = outer[at];
+    for (let place = firstFrom(places, start, ([, from]) => from); place < places.length && places[place][1] < end && own.size < 2; place += 1) {
+      const [target, from, to] = places[place];
+      if (to <= end && (start < from || to < end)) own.add(target);
+    }
+  }
+  return [...own];
 }
 
 function enclosingClass(analysis, qualifiedName) {
@@ -1555,7 +1594,8 @@ function resolveCall(relative, analysis, call, bindings, context) {
   const language = analysis.language;
   const table = globals[language === "python" ? "python" : "javascript"];
   const pick = (file, qualifiedName, filter = null) => {
-    const list = found(file, qualifiedName).filter((symbol) => !filter || filter(symbol));
+    const all = found(file, qualifiedName);
+    const list = filter ? all.filter(filter) : all;
     return list.length === 1 ? { target: list[0] } : list.length > 1 ? { reason: "ambiguous" } : null;
   };
   const valueAt = (file, name) => {
@@ -1596,7 +1636,7 @@ function resolveCall(relative, analysis, call, bindings, context) {
       const kind = kinds.get(prefix);
       if (kind === "function" || kind === "binding" || (language === "python" && kind === "class" && length === scope.length)) return outcome;
       // Two members can each declare one of that name.
-      const own = found(relative, `${prefix}.${name}`).filter((target) => declaredInSameMember(analysis, prefix, target, call.index));
+      const own = declaredInSameMember(analysis, prefix, found(relative, `${prefix}.${name}`), call.index);
       if (own.length) return own.length === 1 ? { target: own[0] } : outcome;
     }
     return null;
@@ -2902,7 +2942,7 @@ function valueUses(code) {
         const kind = kinds.get(owner);
         const target = code.unique(relative, `${owner}.${name}`);
         if (target && kind && kind !== "class") return target;
-        const own = code.found(relative, `${owner}.${name}`).filter((item) => declaredInSameMember(analysis, owner, item, index));
+        const own = declaredInSameMember(analysis, owner, code.found(relative, `${owner}.${name}`), index);
         if (own.length === 1) return own[0];
       }
       return null;
