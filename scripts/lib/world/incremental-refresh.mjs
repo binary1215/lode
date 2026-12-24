@@ -24,7 +24,7 @@ import { withRefreshWriterLease } from "./refresh-writer-lease.mjs";
 import { formatForVerifiedOwner, familyFormatForOriginal } from "../storage/project-storage-format.mjs";
 import { sha256Hex as digest } from "../core/digest.mjs";
 import { canonicalJson, canonicalValue as canonical } from "../core/canonical-json.mjs";
-import { failWith } from "../core/errors.mjs";
+import { failWith, listedFields } from "../core/errors.mjs";
 import { atomicWriteText as atomicWrite } from "../core/fs-atomic.mjs";
 import { readProductModelCanon } from "./product-model.mjs";
 import { openVerifiedWorlds } from "./verified-worlds.mjs";
@@ -64,7 +64,7 @@ function recordedInputsMatch(snapshot, scannedFiles, projectRoot, storage) {
 function assertFields(record, allowed, label) {
   if (!record || typeof record !== "object" || Array.isArray(record)) fail(`${label} must be an object.`, "INVALID_REFRESH_SCHEMA");
   const unexpected = Object.keys(record).filter((key) => !allowed.includes(key));
-  if (unexpected.length) fail(`${label} contains unsupported fields: ${unexpected.sort().join(", ")}`, "INVALID_REFRESH_SCHEMA");
+  if (unexpected.length) fail(`${label} contains unsupported fields: ${listedFields(unexpected.sort())}`, "INVALID_REFRESH_SCHEMA");
 }
 
 function readyProject(root) {
@@ -909,6 +909,9 @@ async function refreshWorldModelLocked({
     diagnostics: {
       repositoryScan: repositoryScanExecution.diagnostics,
       ...(nextPreview?.sourceDiagnostics.changeSetRecords ? { changeSetRecords: nextPreview.sourceDiagnostics.changeSetRecords } : {}),
+      ...(nextPreview?.sourceDiagnostics.releaseObservationRecords
+        ? { releaseObservationRecords: nextPreview.sourceDiagnostics.releaseObservationRecords }
+        : {}),
       semanticConformance: "validated-by-repository-scan-contract; full-reference equivalence is covered by conformance tests",
     },
   };

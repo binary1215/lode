@@ -3,7 +3,7 @@ import { formatForVerifiedOwner, familyFormatForOriginal } from "../storage/proj
 import { artifactAuthorityBoundary, verifyArtifactAuthorityBoundary } from "../core/authority-plane-contract.mjs";
 import { sha256Hex as conformanceDigest } from "../core/digest.mjs";
 import { canonicalJson as conformanceCanonicalJson, canonicalValue as canonical } from "../core/canonical-json.mjs";
-import { failWith } from "../core/errors.mjs";
+import { failWith, listedFields } from "../core/errors.mjs";
 
 export const CONFORMANCE_PROTOCOL_VERSION = "0.1.0";
 export const CONFORMANCE_CLAIM_KINDS = Object.freeze(["potential-conflict", "possible-conformance-gap"]);
@@ -23,7 +23,7 @@ const fail = failWith("CONFORMANCE_CONTRACT_ERROR");
 function exactFields(value, allowed, label) {
   if (!value || typeof value !== "object" || Array.isArray(value)) fail(`${label} must be an object.`, "INVALID_CONFORMANCE_ARTIFACT");
   const unexpected = Object.keys(value).filter((key) => !allowed.includes(key));
-  if (unexpected.length) fail(`${label} contains unsupported fields: ${unexpected.sort().join(", ")}.`, "INVALID_CONFORMANCE_ARTIFACT");
+  if (unexpected.length) fail(`${label} contains unsupported fields: ${listedFields(unexpected.sort())}.`, "INVALID_CONFORMANCE_ARTIFACT");
 }
 
 function text(value, label, max = 8192, { optional = false } = {}) {

@@ -29,7 +29,7 @@ import { FEATURE_MAPPING_VERSION, loadFeatureMappingProjection } from "./feature
 import { CHANGE_SET_PROJECTION_VERSION, CHANGE_SET_VERSION, loadChangeSetProjection, VCS_EVIDENCE_VERSION } from "./change-set-projection.mjs";
 import { DOCUMENT_CHANGE_GRAPH_PROJECTION_VERSION, loadDocumentChangeProjection } from "./document-change-projection.mjs";
 import { loadProductOperatingProjection, PRODUCT_OPERATING_LOOP_VERSION } from "./product-operating-projection.mjs";
-import { loadReleaseObservationProjection, RELEASE_OBSERVATION_VERSION } from "../distribution/release-observation-projection.mjs";
+import { loadReleaseObservationProjection, releasesWithoutVcsEvidence, RELEASE_OBSERVATION_VERSION } from "../distribution/release-observation-projection.mjs";
 import { loadObservationProjection } from "./observation-projection.mjs";
 import { OBSERVATION_PROTOCOL_VERSION } from "./observation-contract.mjs";
 import {
@@ -1762,6 +1762,10 @@ async function buildWorldModelLocked({
     productOperatingProjectionInput || loadProductOperatingProjection({ storage, projectRoot: project.projectRoot, projectId: project.projectId });
   const releaseObservationProjection =
     releaseObservationProjectionInput || loadReleaseObservationProjection({ storage, projectRoot: project.projectRoot, projectId: project.projectId });
+  const withoutVcsEvidence = releasesWithoutVcsEvidence({ projection: releaseObservationProjection, vcsEvidence: changeSetProjection.vcsEvidence, storage });
+  const releaseObservationRecords = withoutVcsEvidence.length
+    ? { releaseObservationRecords: { count: withoutVcsEvidence.length, withoutVcsEvidence: withoutVcsEvidence.slice(0, 100) } }
+    : {};
   const git = gitHeadState(project.projectRoot);
   const runtimeState = runtimeStateFor(inspected.state);
   const indexer = indexerState();
@@ -2099,6 +2103,7 @@ async function buildWorldModelLocked({
         sourceRelationEvidence: sourceRelationResult.diagnostics,
         codeAnalysis: { reused: codeAnalysisReused, inputBasis: codeAnalysisInputBasis },
         ...changeSetRecords,
+        ...releaseObservationRecords,
       },
     };
 
@@ -2324,6 +2329,7 @@ async function buildWorldModelLocked({
       sourceRelationEvidence: sourceRelationResult.diagnostics,
       codeAnalysis: { reused: codeAnalysisReused, inputBasis: codeAnalysisInputBasis },
       ...changeSetRecords,
+      ...releaseObservationRecords,
     },
   };
 }

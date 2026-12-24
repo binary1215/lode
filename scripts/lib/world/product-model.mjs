@@ -4,7 +4,7 @@ import path from "node:path";
 import { formatForVerifiedOwner, relativeProjectArtifact } from "../storage/project-storage-format.mjs";
 import { sha256Hex as digest } from "../core/digest.mjs";
 import { canonicalJson, canonicalValue as canonical } from "../core/canonical-json.mjs";
-import { failWith } from "../core/errors.mjs";
+import { failWith, listedFields } from "../core/errors.mjs";
 
 export const PRODUCT_MODEL_V1_VERSION = "0.1.0";
 export const PRODUCT_MODEL_V2_VERSION = "0.2.0";
@@ -45,7 +45,7 @@ function stringKeys(value, label) {
 function assertFields(record, allowed, label) {
   if (!record || typeof record !== "object" || Array.isArray(record)) fail(`${label} must be an object.`, "INVALID_PRODUCT_MODEL");
   const unexpected = Object.keys(record).filter((field) => !allowed.includes(field));
-  if (unexpected.length) fail(`${label} contains unsupported fields: ${unexpected.sort().join(", ")}`, "UNSUPPORTED_PRODUCT_FIELD");
+  if (unexpected.length) fail(`${label} contains unsupported fields: ${listedFields(unexpected.sort())}`, "UNSUPPORTED_PRODUCT_FIELD");
 }
 
 function namedEntities(value, label, extraFields = [], normalizeExtra = () => ({})) {

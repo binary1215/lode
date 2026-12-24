@@ -10,7 +10,7 @@ import { loadObservationProjection } from "../world/observation-projection.mjs";
 import { readProjectDirection } from "./project-direction.mjs";
 import { sha256Hex as digest } from "../core/digest.mjs";
 import { canonicalJson, canonicalValue as canonical } from "../core/canonical-json.mjs";
-import { failWith } from "../core/errors.mjs";
+import { failWith, listedFields } from "../core/errors.mjs";
 import { atomicWriteText as atomicWrite } from "../core/fs-atomic.mjs";
 
 export const CONTEXT_COMPILER_VERSION = "0.23.0";
@@ -928,7 +928,7 @@ function normalizeEvidenceNeeds(evidenceNeeds) {
   const normalized = evidenceNeeds.map((value, index) => {
     if (!value || typeof value !== "object" || Array.isArray(value)) fail(`Evidence need ${index} must be an object.`, "INVALID_EVIDENCE_NEEDS");
     const unknownKeys = Object.keys(value).filter((key) => !allowedKeys.has(key));
-    if (unknownKeys.length) fail(`Evidence need ${index} has unsupported fields: ${unknownKeys.sort().join(", ")}.`, "INVALID_EVIDENCE_NEEDS");
+    if (unknownKeys.length) fail(`Evidence need ${index} has unsupported fields: ${listedFields(unknownKeys.sort())}.`, "INVALID_EVIDENCE_NEEDS");
     const id = String(value.id || "")
       .trim()
       .toLocaleLowerCase();
@@ -994,7 +994,7 @@ function normalizeEvidenceNeeds(evidenceNeeds) {
       }
       const graphAnchorKeys = new Set(["projectId", "worldModelId", "graphSnapshotId", "nodeIds", "depth", "maxNodes", "maxEdges"]);
       const unsupported = Object.keys(value.graphAnchor).filter((key) => !graphAnchorKeys.has(key));
-      if (unsupported.length) fail(`Evidence need ${id} graphAnchor has unsupported fields: ${unsupported.sort().join(", ")}.`, "INVALID_EVIDENCE_NEEDS");
+      if (unsupported.length) fail(`Evidence need ${id} graphAnchor has unsupported fields: ${listedFields(unsupported.sort())}.`, "INVALID_EVIDENCE_NEEDS");
       const projectId = String(value.graphAnchor.projectId || "").trim();
       const worldModelId = String(value.graphAnchor.worldModelId || "").trim();
       const graphSnapshotId = String(value.graphAnchor.graphSnapshotId || "").trim();

@@ -15,7 +15,7 @@ import { normalizeSessionWorkEvidence, recordSessionWorkEvidence } from "./sessi
 import { formatForVerifiedOwner, familyFormatForOriginal } from "../storage/project-storage-format.mjs";
 import { sha256Hex as digest } from "../core/digest.mjs";
 import { canonicalJson, canonicalValue as canonical } from "../core/canonical-json.mjs";
-import { failWith } from "../core/errors.mjs";
+import { failWith, listedFields } from "../core/errors.mjs";
 
 export const COMPACTION_RECOVERY_VERSION = "0.3.0";
 export const RECOVERY_CHECKPOINT_SYNC_VERSION = "0.1.0";
@@ -746,7 +746,7 @@ export function syncRecoveryCheckpoint(options = {}) {
   ]);
   const unexpected = Object.keys(options).filter((key) => !allowed.has(key));
   if (unexpected.length)
-    fail(`Recovery checkpoint sync contains unsupported fields: ${unexpected.sort().join(", ")}`, "INVALID_RECOVERY_CHECKPOINT_SYNC_INPUT");
+    fail(`Recovery checkpoint sync contains unsupported fields: ${listedFields(unexpected.sort())}`, "INVALID_RECOVERY_CHECKPOINT_SYNC_INPUT");
   // The same rule as the tool description: only a Host-verified caller whose
   // Host holds a basis may omit the id; everyone else names where to get it.
   if (typeof options.expectedRecoveryBasisId !== "string" || !options.expectedRecoveryBasisId.trim())

@@ -8,6 +8,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { publicToolName } from "../lode-artifact-composition.mjs";
 import { familyFormatForOriginal, resolveProjectStorage } from "../storage/project-storage-format.mjs";
+import { listedFields } from "../core/errors.mjs";
 
 const pluginRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
 
@@ -273,7 +274,7 @@ export function workerIntegrationInput(args) {
   for (const [key, value] of Object.entries(args)) {
     if (key === "project_root") continue;
     if (!Object.hasOwn(workerIntegrationFieldNames, key))
-      throw Object.assign(new Error(`Unsupported worker integration fields: ${key}.`), { code: "WORKER_INTEGRATION_INPUT_INVALID" });
+      throw Object.assign(new Error(`Unsupported worker integration fields: ${listedFields([key])}.`), { code: "WORKER_INTEGRATION_INPUT_INVALID" });
     request[workerIntegrationFieldNames[key]] = value;
   }
   return request;

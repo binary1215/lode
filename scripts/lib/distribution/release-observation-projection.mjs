@@ -141,16 +141,20 @@ function safeDirectory(projectRoot, relative) {
   return directory;
 }
 
-function readArtifacts(projectRoot, relative, label) {
+export const releaseObservationFileText = (document) => `${JSON.stringify(document, null, 2)}\n`;
+
+// `additional` are records about to be written: they must fit beside the stored ones.
+function readArtifacts(projectRoot, relative, label, { idField, additional = [] }) {
   const directory = safeDirectory(projectRoot, relative);
-  if (!fs.existsSync(directory)) return [];
   let totalBytes = 0;
-  const files = fs
-    .readdirSync(directory)
-    .filter((name) => name.endsWith(".json"))
-    .sort();
+  const files = fs.existsSync(directory)
+    ? fs
+        .readdirSync(directory)
+        .filter((name) => name.endsWith(".json"))
+        .sort()
+    : [];
   if (files.length > LIMITS.maxArtifacts) fail(`${label} count exceeds the configured limit.`, "RELEASE_OBSERVATION_LIMIT");
-  return files.map((name) => {
+  const stored = files.map((name) => {
     const file = path.join(directory, name);
     const stat = fs.lstatSync(file);
     if (stat.isSymbolicLink() || !stat.isFile() || stat.size > LIMITS.maxArtifactBytes)
@@ -159,6 +163,34 @@ function readArtifacts(projectRoot, relative, label) {
     if (totalBytes > LIMITS.maxTotalBytes) fail(`${label} total bytes exceed the configured limit.`, "RELEASE_OBSERVATION_LIMIT");
     return JSON.parse(fs.readFileSync(file, "utf8"));
   });
+  const names = new Set(files);
+  const added = additional.filter((document) => !names.has(`${document[idField]}.json`));
+  const sizes = added.map((document) => Buffer.byteLength(releaseObservationFileText(document), "utf8"));
+  const addedBytes = sizes.reduce((sum, size) => sum + size, 0),
+    largest = Math.max(0, ...sizes);
+  const passed =
+    files.length + added.length > LIMITS.maxArtifacts
+      ? `the folder holds ${files.length} files and may hold ${LIMITS.maxArtifacts}`
+      : largest > LIMITS.maxArtifactBytes
+        ? `one of them has ${largest} bytes and a file may have ${LIMITS.maxArtifactBytes}`
+        : totalBytes + addedBytes > LIMITS.maxTotalBytes
+          ? `they add ${addedBytes} bytes to ${totalBytes} and the folder may hold ${LIMITS.maxTotalBytes}`
+          : "";
+  if (passed) fail(`${label} records in ${relative} cannot take ${added.length} more: ${passed}. Nothing was written.`, "RELEASE_OBSERVATION_LIMIT");
+  return [...stored, ...added];
+}
+
+// Releases whose stored VCS evidence id does not name evidence of their ChangeSet with their
+// commit. An earlier Lode did not check this; the World builds and names them.
+export function releasesWithoutVcsEvidence({ projection, vcsEvidence = [], storage }) {
+  const evidenceById = new Map(vcsEvidence.map((item) => [item.vcsEvidenceId, item]));
+  const folder = relativeProjectArtifact(storage, "release-observations", "releases");
+  return projection.releases
+    .filter(({ changeSetId, vcsEvidenceId, commit }) => {
+      const evidence = evidenceById.get(vcsEvidenceId);
+      return changeSetId !== null && (evidence?.changeSetId !== changeSetId || !evidence.commitObservations.some((item) => item.objectId === commit));
+    })
+    .map(({ releaseObservationId, changeSetId, vcsEvidenceId }) => ({ path: `${folder}/${releaseObservationId}.json`, changeSetId, vcsEvidenceId }));
 }
 
 function projectionPayload({ projectId, branchStates, deploymentResults, releases, storage }) {
@@ -244,7 +276,7 @@ export function verifyReleaseObservationProjectionInput(projection, storage = un
   return projection;
 }
 
-export function loadReleaseObservationProjection({ projectRoot, projectId, storage } = {}) {
+export function loadReleaseObservationProjection({ projectRoot, projectId, storage, additional = {} } = {}) {
   const directories = storage
     ? {
         branchStates: relativeProjectArtifact(storage, "release-observations", "branch-states"),
@@ -252,13 +284,22 @@ export function loadReleaseObservationProjection({ projectRoot, projectId, stora
         releases: relativeProjectArtifact(storage, "release-observations", "releases"),
       }
     : DIRECTORIES;
-  const branchStates = readArtifacts(projectRoot, directories.branchStates, "BranchStateObservation")
+  const branchStates = readArtifacts(projectRoot, directories.branchStates, "BranchStateObservation", {
+    idField: "branchStateObservationId",
+    additional: additional.branchStates,
+  })
     .map((item) => verifyBranchStateObservation(item, projectId, storage))
     .sort((a, b) => a.branchStateObservationId.localeCompare(b.branchStateObservationId));
-  const deploymentResults = readArtifacts(projectRoot, directories.deploymentResults, "DeploymentResultObservation")
+  const deploymentResults = readArtifacts(projectRoot, directories.deploymentResults, "DeploymentResultObservation", {
+    idField: "deploymentResultObservationId",
+    additional: additional.deploymentResults,
+  })
     .map((item) => verifyDeploymentResultObservation(item, projectId, storage))
     .sort((a, b) => a.deploymentResultObservationId.localeCompare(b.deploymentResultObservationId));
-  const releases = readArtifacts(projectRoot, directories.releases, "ReleaseObservation")
+  const releases = readArtifacts(projectRoot, directories.releases, "ReleaseObservation", {
+    idField: "releaseObservationId",
+    additional: additional.releases,
+  })
     .map((item) => verifyReleaseObservation(item, projectId, storage))
     .sort((a, b) => a.releaseObservationId.localeCompare(b.releaseObservationId));
   const payload = projectionPayload({ projectId, branchStates, deploymentResults, releases, storage });

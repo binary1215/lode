@@ -109,7 +109,7 @@ The read-only MCP tools `lode_vcs` (`change_set_status`) and `lode_vcs` (`eviden
 
 Every artifact and pointer is content-derived and digest-verified. Source drift, unaccepted execution review, mismatched ResultPacket/ReviewDecision, missing pinned snapshots, stale candidate identity, tampering, active/pending Run conflict, and empty revision difference fail closed.
 
-Each record is stored under its own id, `<id>.json`. A file copied or renamed to another name is not a record of that name: the project graph does not cite it and lists its path among the excluded inputs. A World build (`world-index`, or a `world-refresh` that rebuilds) names each such file together with the id of the record it holds; a `world-refresh` that finds nothing changed since its last full comparison does not look at the files again. A copy adds nothing to the World. Take a copy out, or give a renamed file its record's id as its name again. A JSON file in these folders that holds no record id stops the World build, which names the file.
+Each record is stored under its own id, `<id>.json`. A file copied or renamed to another name is not a record of that name: the project graph does not cite it and lists its path among the excluded inputs. A World build (`world-index`, or a `world-refresh` that rebuilds) names each such file together with the id of the record it holds; a `world-refresh` that finds nothing changed since its last full comparison does not look at the files again. A copy adds nothing to the World. Take a copy out, or give a renamed file its record's id as its name again. A file in these folders that holds no record at all, for example an empty file or `{}`, ends the build with its path: restore it from a copy or take it out.
 
 ## Deferred boundaries
 

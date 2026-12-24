@@ -2,7 +2,7 @@ import { formatForVerifiedOwner, familyFormatForOriginal } from "../storage/proj
 import { SCHEMA_VERSION } from "../session/lode-core.mjs";
 import { sha256Hex } from "../core/digest.mjs";
 import { canonicalJson as observationCanonicalJson, canonicalValue as canonical } from "../core/canonical-json.mjs";
-import { failWith } from "../core/errors.mjs";
+import { failWith, listedFields } from "../core/errors.mjs";
 
 export const OBSERVATION_PROTOCOL_VERSION = "0.1.0";
 export const OBSERVATION_FORMS = Object.freeze(["event", "snapshot", "aggregate"]);
@@ -17,13 +17,6 @@ const fail = failWith("OBSERVATION_CONTRACT_ERROR");
 export function observationDigest(value) {
   return sha256Hex(typeof value === "string" ? value : observationCanonicalJson(value));
 }
-
-// Field names a caller made up: at most ten, each one bounded line.
-const listedFields = (names) =>
-  names
-    .slice(0, 10)
-    .map((name) => (name.length > 64 ? `${name.slice(0, 63)}…` : name).replace(/[\p{C}\p{Zl}\p{Zp}]/gu, "?"))
-    .join(", ") + (names.length > 10 ? ` and ${names.length - 10} more` : "");
 
 // Over MCP the arguments are spelled in snake case; an input's refusal names both.
 const withMcpSpelling = (field) => {
@@ -247,7 +240,7 @@ export function validateObservationPayload(descriptor, payload) {
   if (!payload || typeof payload !== "object" || Array.isArray(payload)) fail("Observation payload must be an object.", "INVALID_OBSERVATION_PAYLOAD");
   const fields = new Map(descriptor.payloadSchema.fields.map((field) => [field.key, field]));
   const unknown = Object.keys(payload).filter((key) => !fields.has(key));
-  if (unknown.length) fail(`Observation payload has unsupported fields: ${unknown.sort().join(", ")}.`, "INVALID_OBSERVATION_PAYLOAD");
+  if (unknown.length) fail(`Observation payload has unsupported fields: ${listedFields(unknown.sort())}.`, "INVALID_OBSERVATION_PAYLOAD");
   for (const field of fields.values()) {
     if (!(field.key in payload)) {
       if (field.required) fail(`Observation payload is missing ${field.key}.`, "INVALID_OBSERVATION_PAYLOAD");

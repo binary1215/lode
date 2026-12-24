@@ -27,6 +27,7 @@ import { buildWorldModel, inspectWorldModelStatus, readWorldModel } from "../scr
 import { runCommand } from "../scripts/head.mjs";
 import { dispatch as dispatchMcp, operationCatalogTools as mcpTools } from "../scripts/mcp-server.mjs";
 import { seedLegacyProject } from "./helpers/legacy-project-fixture.mjs";
+import { listedFields } from "../scripts/lib/core/errors.mjs";
 
 const pluginRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const testParent = process.env.HEAD_AGENT_TEST_TMP || os.tmpdir();
@@ -454,6 +455,21 @@ test("an ingest that lacks a part is refused with a reason that names it, over M
       return true;
     },
   );
+});
+
+test("no refusal repeats the field names a caller made up without a bound", async () => {
+  assert.equal(listedFields(["b\u2028c", "z".repeat(65)]), `b?c, ${"z".repeat(63)}…`);
+  assert.equal(listedFields(Array.from({ length: 11 }, (_, index) => `f${index}`)), "f0, f1, f2, f3, f4, f5, f6, f7, f8, f9 and 1 more");
+  const lib = path.join(pluginRoot, "scripts", "lib");
+  const unbounded = fs
+    .readdirSync(lib, { recursive: true })
+    .filter((name) => name.endsWith(".mjs"))
+    .flatMap((name) =>
+      [...fs.readFileSync(path.join(lib, name), "utf8").matchAll(/unsupported[a-z ]* fields?:? \$\{(?!listedFields\()[^}]*\}/gi)].map(
+        ([text]) => `${name}: ${text}`,
+      ),
+    );
+  assert.deepEqual(unbounded, []);
 });
 
 test("observation-sources lists the older names where there is no Project to follow", (t) => {

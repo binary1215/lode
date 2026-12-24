@@ -12,7 +12,7 @@ import {
 } from "./document-projection-adapter.mjs";
 import { sha256Hex as digest } from "../core/digest.mjs";
 import { canonicalJson, canonicalValue as canonical } from "../core/canonical-json.mjs";
-import { failWith } from "../core/errors.mjs";
+import { failWith, listedFields } from "../core/errors.mjs";
 import { atomicWriteText as atomicWrite } from "../core/fs-atomic.mjs";
 
 export const POST_REFRESH_PROJECTION_VERSION = "0.1.0";
@@ -35,7 +35,7 @@ const json = (value) => `${JSON.stringify(value, null, 2)}\n`;
 function assertFields(record, allowed, label) {
   if (!record || typeof record !== "object" || Array.isArray(record)) fail(`${label} must be an object.`, "INVALID_POST_REFRESH_PROJECTION_SCHEMA");
   const unexpected = Object.keys(record).filter((key) => !allowed.includes(key));
-  if (unexpected.length) fail(`${label} contains unsupported fields: ${unexpected.sort().join(", ")}`, "INVALID_POST_REFRESH_PROJECTION_SCHEMA");
+  if (unexpected.length) fail(`${label} contains unsupported fields: ${listedFields(unexpected.sort())}`, "INVALID_POST_REFRESH_PROJECTION_SCHEMA");
 }
 
 function readyProject(root) {
