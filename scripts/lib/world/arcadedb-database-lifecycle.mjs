@@ -47,21 +47,25 @@ function assertLifecycleTransport(transport) {
 const CREDENTIAL_MARK = "[credential]";
 
 // The one gate between what the database server reports and an answer. It takes
-// out every exact occurrence of a credential value that Lode holds for the call:
-// the two referenced values and the encoded pair it sends. Occurrences that touch
-// or overlap become one mark, so nothing tells a length or leaves a part behind.
+// out every exact occurrence of a secret that Lode holds for the call: the password
+// and the encoded pair of user name and password that it sends. A secret of up to
+// three characters is taken out only where it is the whole reported value; taking
+// it out of ordinary words would tell it. Occurrences that touch or overlap become
+// one mark, so nothing tells a length or leaves a part behind.
 // Lode's own schema words, exactly as Lode spells them, stay: they are the same
 // whatever the credentials are, and a mark inside one would tell what was taken
 // out. For the same reason keys that Lode writes itself never come here. What the
 // gate returns is shown as it is: changing it, its case too, could make a value.
 function serverTextGate(references, ownWords) {
   const [username, password] = [references?.username, references?.password].map((name) => (name && process.env[name]) || "");
-  const held = [username, password, username || password ? Buffer.from(`${username}:${password}`, "utf8").toString("base64") : ""].filter(Boolean);
+  const held = password ? [password, Buffer.from(`${username}:${password}`, "utf8").toString("base64")] : [];
+  const within = held.filter((secret) => [...secret].length > 3);
   const own = new Set(ownWords);
   const text = (value) => {
     if (own.has(value)) return value;
+    if (held.includes(value)) return CREDENTIAL_MARK;
     const spans = [];
-    for (const secret of held) for (let at = value.indexOf(secret); at !== -1; at = value.indexOf(secret, at + 1)) spans.push([at, at + secret.length]);
+    for (const secret of within) for (let at = value.indexOf(secret); at !== -1; at = value.indexOf(secret, at + 1)) spans.push([at, at + secret.length]);
     if (!spans.length) return value;
     let shown = "",
       end = 0;

@@ -3503,7 +3503,7 @@ test("the GraphDB status answers show the selected target and never a credential
     previous = Object.values(names).map((name) => [name, process.env[name]]);
   t.after(() => previous.forEach(([name, value]) => (value === undefined ? delete process.env[name] : (process.env[name] = value))));
   for (const key of Object.keys(names)) process.env[names[key]] = values[key];
-  const forbidden = [...Object.values(values), Buffer.from(`${values.username}:${values.password}`).toString("base64")],
+  const forbidden = [values.password, Buffer.from(`${values.username}:${values.password}`).toString("base64")],
     target = [`http://127.0.0.1:${port}`, "selected_database", ...Object.values(names)];
   // The whole answer or the whole error, whichever the read gives.
   const read = async (name, call) => {
@@ -3565,11 +3565,11 @@ test("the GraphDB status answers show the selected target and never a credential
   const types = structuredClone(data.types),
     [first, second] = types,
     long = "x".repeat(4090);
-  first.type = "{username}";
+  first.type = "{password}";
   second.properties[0].type = "{password}";
   second.properties.push(
     { name: "{password} twice {password}", type: "STRING", mandatory: true },
-    { name: "note", type: "STRING", regexp: `${long}{password}${long}`, max: "{username}:{password}", min: "{header}" },
+    { name: "note", type: "STRING", regexp: `${long}{password}${long}`, max: "user {password}", min: "{header}" },
   );
   assert.deepEqual((await remote("repeating", { ...data, types }))[1], { status: "incompatible-reserved-schema", shown: [] });
   const repeated = await runCommand(["world-graph-remote-database-status", root]),
@@ -3583,7 +3583,7 @@ test("the GraphDB status answers show the selected target and never a credential
     ],
   );
   const note = repeated.indexChecks.find((item) => item.reservedType === second.name).schemaEvidence.properties.find((item) => item.name === "note");
-  assert.deepEqual([note.regexp, note.max, note.min], [`${long}[credential]${long}`, "[credential]:[credential]", "Basic [credential]"]);
+  assert.deepEqual([note.regexp, note.max, note.min], [`${long}[credential]${long}`, "user [credential]", "Basic [credential]"]);
 
   // Values that are also Lode's own words, a part of them or numbers change no
   // judgement, and nothing of a value is left where two of them overlap.
@@ -3618,7 +3618,22 @@ test("the GraphDB status answers show the selected target and never a credential
   numbered[0].properties.push({ name: "zabcdez", type: "INTEGER", max: 123456, min: 7 });
   const shownProperty = (audit) =>
     audit.indexChecks.find((item) => item.reservedType === numbered[0].name).schemaEvidence.properties.find((item) => item.min === 7);
-  assert.equal(shownProperty(audited("abc", "cde", numbered)).name, "z[credential]z");
+  numbered[0].properties.at(-1).name = "zababababz";
+  assert.equal(shownProperty(audited("user-a", "abab", numbered)).name, "z[credential]z");
+  // A password of one to three characters is taken out only as a whole value: a
+  // hole in an ordinary word would tell it. The user name is not a secret.
+  Object.assign(numbered[0].properties.at(-1), { max: "abc", regexp: "é😀b", name: "xabcy" });
+  for (const [password, max, regexp] of [
+    ["abc", "[credential]", "é😀b"],
+    ["é😀b", "abc", "[credential]"],
+    ["a", "abc", "é😀b"],
+  ]) {
+    const property = shownProperty(audited("xabc", password, numbered));
+    assert.deepEqual([property.name, property.max, property.regexp], ["xabcy", max, regexp]);
+  }
+  Object.assign(numbered[0].properties.at(-1), { max: 100, regexp: "1000" });
+  assert.deepEqual(Object.values(shownProperty(audited("1", "100", numbered))).slice(-2), ["[credential]", "1000"]);
+  numbered[0].properties.at(-1).max = 123456;
   assert.equal(shownProperty(audited("user-a", "123456", numbered)).max, "[credential]");
   assert.equal(shownProperty(audited("", "", unheld)).name, "xOg==y");
   Object.assign(process.env, { [names.username]: values.username, [names.password]: values.password });
