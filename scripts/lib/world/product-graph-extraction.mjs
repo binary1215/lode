@@ -3250,17 +3250,22 @@ function endedTables(text) {
   return found;
 }
 
-// A name in square brackets, "]]" one of its characters, at most 128 (what SQL
-// Server takes, so that one that does not close is given up): not a list of values
-// or an index ("ARRAY ['a']", "INT [3]").
-const SQL_BRACKET_NAME = /\[(?!\s*['"\d\]])(?:[^\]\n]|\]\]){1,128}\]/y;
+// What stands in square brackets where a name can, at most 128 characters (what
+// SQL Server takes, so that one that does not close is given up): not a list of
+// strings or an index ("ARRAY ['a']", "INT [3]").
+const SQL_BRACKETS = /\[(?!\s*['"\d\]])[^\]\n]{1,128}\]/y;
+// The longest $tag$...$tag$ looked into for whether it reads as SQL.
+const SQL_TAGGED = 10_000;
 
 // The $$ and $tag$ marks of SQL text: at(index) gives the one that starts there
-// or "", next(mark, from) the index of the same one from there on, or -1.
+// or "", next(mark, from) the index of the same one from there on, or -1. A mark
+// that a DELIMITER line names ends statements and is none.
 function dollarMarks(text) {
   const marks = new Map();
   const places = new Map();
+  const delimiters = new Set([...text.matchAll(/^[ \t]*DELIMITER[ \t]+(\S+)/gim)].map((match) => match[1]));
   for (const { 1: mark, index } of text.matchAll(/(?=(\$(?:[A-Za-z_]\w*)?\$))/g)) {
+    if (delimiters.has(mark)) continue;
     marks.set(index, mark);
     if (!places.has(mark)) places.set(mark, []);
     places.get(mark).push(index);
@@ -3301,9 +3306,13 @@ function sqlReader(text, starts, statements, dollars, { escapes = false, hash = 
   };
   const lineEnd = finder("\n");
   const blockEnd = finder("*/");
+  // Whether the "#" at index starts a comment: not the end of a column's name
+  // ("serial# INT") or a "#>" or "#{".
+  const isHash = (index) =>
+    text[index] === "#" && !/[>{]/.test(text[index + 1] ?? "") && !/[,(\n.]\s*[\w$]+$/.test(text.slice(Math.max(0, index - 100), index));
   // The last index of the comment that starts at index, or -1 when none does.
   const comment = (index) => {
-    if (text.startsWith("--", index) || (hash && text[index] === "#")) return lineEnd(index);
+    if (text.startsWith("--", index) || (hash && isHash(index))) return lineEnd(index);
     return text.startsWith("/*", index) ? blockEnd(index + 2) + 1 : -1;
   };
   // The last index of the string or quoted name that starts at index; -1 when it
@@ -3326,10 +3335,27 @@ function sqlReader(text, starts, statements, dollars, { escapes = false, hash = 
     return index;
   };
   const isQuote = (character) => character === "'" || character === '"' || character === "`";
+  // Whether the text from index to end is whole by itself: no string or comment in
+  // it goes on behind the end, and its brackets are its own.
+  const readsAlone = (index, end) => {
+    let depth = 0;
+    for (; index < end && depth >= 0; index += 1) {
+      if (isQuote(text[index])) {
+        const quote = text[index];
+        for (index += 1; index < end && text[index] !== quote; index += 1) if (escapes && text[index] === "\\") index += 1;
+        if (index >= end) return false;
+      } else if (text[index] === "(") depth += 1;
+      else if (text[index] === ")") depth -= 1;
+      else index = Math.max(index, comment(index));
+    }
+    return depth === 0 && index <= end;
+  };
   // The last index of the string or quoted name that starts at index, -1 when it
   // is stray, null when none starts there. Some dialects know more than quotes:
-  // $$it's$$ and $tag$...$tag$, [user's id] where a name can stand, q'[it's]'.
-  // Where such a one does not end, its first character means nothing.
+  // $$it's$$, $tag$it's$tag$, [user's id] and q'[it's]'. Where such a one does not
+  // end, its first character means nothing. [ ] holds a list of values too, and two
+  // $name$ can be two places of a template ("DEFAULT $min$, y INT DEFAULT $min$"):
+  // so read where what stands between is whole SQL by itself.
   const oracleEnds = new Map();
   const opensOracle = (index) =>
     text[index] === "'" && /(?:^|[^\w$])n?q$/i.test(text.slice(Math.max(0, index - 3), index)) && /[^\s\w']/.test(text[index + 1] ?? "");
@@ -3338,11 +3364,16 @@ function sqlReader(text, starts, statements, dollars, { escapes = false, hash = 
     if (character === "$") {
       const tag = /[\w$]/.test(text[index - 1] ?? "") ? "" : dollars.at(index);
       const end = tag ? dollars.next(tag, index + tag.length) : -1;
-      return end >= 0 && end < limitAt(index, to) ? end + tag.length - 1 : null;
+      if (end < 0 || end >= limitAt(index, to)) return null;
+      const from = index + tag.length;
+      const places = tag.length > 2 && end - from < SQL_TAGGED && /[\s,);]/.test(text[from]) && /[\s,(=]/.test(text[end - 1]);
+      return places && readsAlone(from, end) ? null : end + tag.length - 1;
     }
     if (character === "[") {
-      SQL_BRACKET_NAME.lastIndex = index;
-      return !/[\w\])]/.test(text[index - 1] ?? "") && SQL_BRACKET_NAME.test(text) ? SQL_BRACKET_NAME.lastIndex - 1 : null;
+      SQL_BRACKETS.lastIndex = index;
+      if (/[\w\])[]/.test(text[index - 1] ?? "") || !SQL_BRACKETS.test(text)) return null;
+      const end = SQL_BRACKETS.lastIndex - 1;
+      return readsAlone(index + 1, end) ? null : end;
     }
     if (opensOracle(index)) {
       const mark = `${{ "[": "]", "(": ")", "{": "}", "<": ">" }[text[index + 1]] ?? text[index + 1]}'`;
@@ -3391,9 +3422,11 @@ function sqlReader(text, starts, statements, dollars, { escapes = false, hash = 
     // The parts between the commas of the columns from open to close, without
     // comments: { from, text }, from just behind the comma before. No comma in
     // brackets, a string or a comment parts any. null when a quote is stray.
-    parts(open, close) {
+    // Square brackets count (lists) when each that opens closes.
+    parts(open, close, lists = true) {
       const parts = [{ from: open + 1, text: "" }];
       let depth = 0;
+      let square = 0;
       for (let index = open + 1; index < close; index += 1) {
         const character = text[index];
         const part = parts.at(-1);
@@ -3403,14 +3436,16 @@ function sqlReader(text, starts, statements, dollars, { escapes = false, hash = 
         if (end >= 0) {
           part.text += string === null ? " " : text.slice(index, end + 1);
           index = end;
-        } else if (character === "," && depth === 0) parts.push({ from: index + 1, text: "" });
+        } else if (character === "," && depth === 0 && square === 0) parts.push({ from: index + 1, text: "" });
         else {
           if (character === "(") depth += 1;
           else if (character === ")") depth -= 1;
+          else if (character === "[" && lists) square += 1;
+          else if (character === "]" && square) square -= 1;
           part.text += character;
         }
       }
-      return parts;
+      return square ? this.parts(open, close, false) : parts;
     },
     // A table's options, from index to the ";" or the next CREATE TABLE. sound:
     // no bracket closes there that did not open there, no quote is stray, and
@@ -3500,21 +3535,16 @@ function createdTables(source, { statements = false } = {}) {
   let taken = 0;
   for (const [at, match] of matches.entries()) {
     if (match.index < taken && !ended.has(match.index)) continue;
-    const { open, to, ends } = endsOf[at];
+    const { open, to } = endsOf[at];
+    // A "#" starts a comment wherever the columns read soundly so.
+    const hashed = endsOf[at].ends.filter((end) => end.sound && readings[end.index].hash);
+    const ends = hashed.length ? hashed : endsOf[at].ends;
     // The plain end of the columns, unless it is the next statement's.
     const endFrom = (from) => {
       const end = ended.get(match.index) ?? -1;
       return end > from && !SQL_NEXT_CREATE.test(text.slice(from, end)) ? end : -1;
     };
-    // Of two readings that fit alike everywhere, the one that knows a "#" outside
-    // strings as a comment: hardly any SQL means something else by it.
-    const [best] = ends.sort(
-      (left, right) =>
-        left.rank - right.rank ||
-        misfit[left.index] - misfit[right.index] ||
-        (readings[right.index].hash ?? 0) - (readings[left.index].hash ?? 0) ||
-        left.close - right.close,
-    );
+    const [best] = ends.sort((left, right) => left.rank - right.rank || misfit[left.index] - misfit[right.index] || left.close - right.close);
     if (best && !best.known && !statements && lastEnd < open) continue;
     let close = best?.close ?? -1;
     if (!best?.sound) close = Math.max(close, endFrom(best ? close : open));

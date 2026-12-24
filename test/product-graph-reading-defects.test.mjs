@@ -330,8 +330,33 @@ test("a column is what stands between the commas of the columns themselves", (t)
   };
   // A comment behind a column's comma, beside one before it.
   both(lines("CREATE TABLE a (", "  x INT, -- the first, the only", "  y INT /* old: q INT, r INT */, # no", "  z INT", ");"), ["a(x y z)"]);
-  // Not every SQL means a comment by "#": a name behind a comma there stays.
-  both(lines("CREATE TABLE a (", "  x INT, # no, not", "  y INT", ");"), ["a(not x y)"]);
+  // A "#" starts a comment, whatever that holds.
+  both(lines("CREATE TABLE a (", "  x INT, # no, not", "  y INT", ");"), ["a(x y)"]);
+  both(lines("CREATE TABLE a (", "  x INT, # was (y INT);", "  z INT # one, two", ");"), ["a(x z)"]);
+  both(lines("CREATE TABLE a (", "  x INT, # don't, never", "  y INT, # it's, [ok", "  z INT", ");"), ["a(x y z)"]);
+  both(lines("CREATE TABLE a (x INT# the user's, one", ", y INT);"), ["a(x y)"]);
+  // Not at the end of a column's name, in a "#{", or where the columns would not close.
+  both("CREATE TABLE a (serial# INT, line# INT, z INT, PRIMARY KEY (serial#, line#));", ["a(line serial z)"]);
+  both(lines("CREATE TABLE a (x INT DEFAULT #{v}, y INT,", " z INT);"), ["a(x y z)"]);
+  both("CREATE TABLE a (x INT DEFAULT 5 # 3, y INT);", ["a(x y)"]);
+  // Lists of values, one in another too.
+  both("CREATE TABLE a (m INT[][] DEFAULT ARRAY[[lo, hi]], tags TEXT[], y INT);", ["a(m tags y)"]);
+  both("CREATE TABLE a (m BOOL[][] DEFAULT ARRAY[[true,false],[false,true]], tags TEXT[], y INT);", ["a(m tags y)"]);
+  both("CREATE TABLE a (m Array(Array(Int8)) DEFAULT [[lo, hi]], tags Array(String), y INT);", ["a(m tags y)"]);
+  both("CREATE TABLE a (x INT[] DEFAULT ARRAY [c, d], y INT, z TEXT DEFAULT ['a]b', c]);", ["a(x y z)"]);
+  // Places of a template, and a mark that ends statements: no strings.
+  both("CREATE TABLE a (x INT DEFAULT $min$, y INT DEFAULT $max$, z INT DEFAULT $min$, w INT);", ["a(w x y z)"]);
+  both(lines("CREATE TABLE a (x INT DEFAULT $min$, -- user's first", " y INT DEFAULT $min$, z INT);"), ["a(x y z)"]);
+  both(
+    lines(
+      "DELIMITER $$",
+      "CREATE TABLE a (x INT, y INT) $$",
+      "CREATE PROCEDURE p() BEGIN CREATE TABLE tmp (k INT, l INT); END $$",
+      "DELIMITER ;",
+      "CREATE TABLE c (m INT, n INT);",
+    ),
+    ["a(x y)", "c(m n)", "tmp(k l)"],
+  );
   both(lines("CREATE TABLE a (", "  x INT -- the first", "  , y INT", ");"), ["a(x y)"]);
   // Names in brackets and strings are no columns of their own.
   both("CREATE TABLE a (x TEXT CHECK (x IN (one, two)), y ENUM('p', 'q, r INT'), z DECIMAL(10, 2));", ["a(x y z)"]);
@@ -348,6 +373,7 @@ test("an odd quote in a dollar string, a bracket name or a q'[...]' takes no col
     "x TEXT DEFAULT 'c:\\', y INT, z TEXT DEFAULT q'{it's}'": "x y z",
     "x TEXT DEFAULT 'it''s', y INT, z TEXT DEFAULT 'don''t', w INT": "w x y z",
     "x TEXT DEFAULT $$#fff$$, y INT,\n z INT": "x y z",
+    "x TEXT DEFAULT $q$c:\\$q$, y INT, z TEXT DEFAULT $q$it's$q$, w INT": "w x y z",
     "x TEXT DEFAULT $$)$$,\n y INT,\n z INT": "x y z",
     // What only looks like one.
     "x INT[], y TEXT[] DEFAULT ARRAY['a','b'], z INT [3], w TEXT DEFAULT '$$', v INT": "v w x y z",
