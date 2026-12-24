@@ -21,7 +21,7 @@ import {
 import { onboardingCanonicalJson, onboardingDigest } from "../../../scripts/lib/session/onboarding-contract.mjs";
 import { inspectLegacyOnboarding } from "../src/legacy-validator.mjs";
 import { applyMigration } from "../src/migrator.mjs";
-import { legacyReadyFixture, pluginRoot, snapshotFiles } from "./fixture.mjs";
+import { legacyReadyFixture, pluginRoot, snapshotFiles, writeLegacyWorldSnapshot } from "./fixture.mjs";
 
 const boundaryFiles = (root) => snapshotFiles(root, (name) => name.startsWith(".head/onboarding/historical-boundaries/"));
 
@@ -423,11 +423,9 @@ test("committed replay rejects a divergent inventory and cross-project or wrong-
     code: "HISTORICAL_BOUNDARY_PROJECT_MISMATCH",
   });
   applyHistoricalArtifactBoundary({ root: fixture.root, verifiedInventory: inspected.capability, hostMode: "explicit-one-shot" });
-  const worldModelId = fixture.accepted.state.worldModelId;
-  const worldPath = `.head/world-model/snapshots/${worldModelId}.json`;
-  const worldFile = path.join(fixture.root, ...worldPath.split("/"));
-  const world = readJson(worldFile);
-  const worldBytes = fs.readFileSync(worldFile);
+  const { world, relative: worldPath } = writeLegacyWorldSnapshot(fixture.project);
+  const worldModelId = world.worldModelId;
+  const worldBytes = fs.readFileSync(path.join(fixture.root, ...worldPath.split("/")));
   const extraEntries = [
     ...inspected.entries,
     {
@@ -497,7 +495,8 @@ test("inventory bounds reject path escape, oversize, excessive count, and symlin
       );
       return;
     } catch (junctionError) {
-      if (["EPERM", "EACCES"].includes(junctionError.code)) return t.skip(`Symlink and junction creation unavailable: ${error.code}/${junctionError.code}`);
+      if (["EPERM", "EACCES"].includes(junctionError.code))
+        return t.skip(`host-limit: Symlink and junction creation unavailable: ${error.code}/${junctionError.code}`);
       throw junctionError;
     }
   }

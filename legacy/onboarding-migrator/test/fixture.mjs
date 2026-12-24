@@ -2,9 +2,9 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { initializeProject } from "../../../scripts/lib/head-core.mjs";
 import { reviewOnboarding, startOnboarding } from "../../../scripts/lib/session/onboarding.mjs";
 import { onboardingCanonicalJson, onboardingDigest } from "../../../scripts/lib/session/onboarding-contract.mjs";
+import { seedLegacyProject } from "../../../test/helpers/legacy-project-fixture.mjs";
 
 export const pluginRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
 
@@ -21,12 +21,38 @@ function writeJson(file, value) {
   fs.writeFileSync(file, `${JSON.stringify(value, null, 2)}\n`);
 }
 
+// Written by hand in the shape of World protocol 0.5.3, which stored each World as
+// one file and which candidate protocol 0.1.0 named. Present Core cannot write it:
+// it keeps Worlds in another store. The migrator reads its kind, protocol and bytes.
+export function writeLegacyWorldSnapshot(project) {
+  const file = "src/delivery.mjs";
+  const content = fs.readFileSync(path.join(project.projectRoot, file));
+  const world = identified(
+    {
+      schemaVersion: 1,
+      kind: "RepositoryWorldModel",
+      protocol: { name: "head-agent-core-world-model", version: "0.5.3" },
+      projectId: project.projectId,
+      projectRoot: project.projectRoot,
+      files: [{ path: file, digest: onboardingDigest(content), size: content.byteLength, symbols: [], dependencies: [] }],
+      skipped: [],
+      summary: { fileCount: 1, symbolCount: 0, dependencyCount: 0 },
+    },
+    "worldModelId",
+    "worldModelHash",
+    "world-model",
+  );
+  const relative = `.head/world-model/snapshots/${world.worldModelId}.json`;
+  writeJson(path.join(project.projectRoot, ...relative.split("/")), world);
+  return { world, relative };
+}
+
 export async function legacyReadyFixture({ version = "0.3.0", opaquePreviousRevision = false } = {}) {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "head-mig-r3-")));
   fs.writeFileSync(path.join(root, "README.md"), "# Delivery service\n");
   fs.mkdirSync(path.join(root, "src"));
   fs.writeFileSync(path.join(root, "src", "delivery.mjs"), "export const deliver = value => ({ delivered: value });\n");
-  initializeProject({ root, pluginRoot, runtimes: ["codex"] });
+  const { project } = seedLegacyProject(root, pluginRoot);
   const started = await startOnboarding({
     root,
     mode: "new",
@@ -57,7 +83,7 @@ export async function legacyReadyFixture({ version = "0.3.0", opaquePreviousRevi
   delete candidatePayload.producerReviewDecisionId;
   delete candidatePayload.worldModelId;
   if (version === "0.1.0") {
-    candidatePayload.worldModelId = accepted.state.worldModelId;
+    candidatePayload.worldModelId = writeLegacyWorldSnapshot(project).world.worldModelId;
     candidatePayload.reviewDecisionId = null;
   } else if (version === "0.2.0") candidatePayload.reviewDecisionId = null;
   else candidatePayload.producerReviewDecisionId = null;
@@ -88,7 +114,7 @@ export async function legacyReadyFixture({ version = "0.3.0", opaquePreviousRevi
     delete revision.authority;
     writeJson(file, revision);
   }
-  return { root, started, accepted, candidate, review, state };
+  return { root, project, started, accepted, candidate, review, state };
 }
 
 export async function legacyRevisedReadyFixture() {
@@ -96,7 +122,7 @@ export async function legacyRevisedReadyFixture() {
   fs.writeFileSync(path.join(root, "README.md"), "# Delivery service\n");
   fs.mkdirSync(path.join(root, "src"));
   fs.writeFileSync(path.join(root, "src", "delivery.mjs"), "export const deliver = value => ({ delivered: value });\n");
-  initializeProject({ root, pluginRoot, runtimes: ["codex"] });
+  seedLegacyProject(root, pluginRoot);
   const started = await startOnboarding({
     root,
     mode: "new",

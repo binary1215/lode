@@ -49,6 +49,7 @@ import {
   observationCoverageFromMcp,
   observationDescriptorFromMcp,
   observationInputFromMcp,
+  observationTemporalScopeFromMcp,
   preparedRuntimeRead,
   productFeatureResolutionFromMcp,
   requireMcpConfirmation,
@@ -5213,7 +5214,7 @@ export const OPERATIONS = Object.freeze([
           descriptor: observationDescriptorFromMcp(args.descriptor),
           input: {
             subject: args.subject,
-            temporalScope: { observedAt: args.temporal_scope.observed_at, start: args.temporal_scope.start, end: args.temporal_scope.end },
+            temporalScope: observationTemporalScopeFromMcp(args.temporal_scope),
             inputObservationIds: args.input_observation_ids,
             algorithm: args.algorithm,
             coverage: observationCoverageFromMcp(args.coverage),
