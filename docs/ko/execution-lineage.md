@@ -47,7 +47,7 @@ Run은 성공 문자열만으로 끝날 수 없습니다. 완료 시 증거와 �
 
 활성 계보 프로토콜은 `0.4.0`입니다. 현재의 각 계보 아티팩트에는 검증된 [`AuthorityPlaneContract`](authority-plane-contract.md) 경계가 포함됩니다. WholePlanSnapshot과 ExecutionContract는 P2 복구/계보 레코드이고, ResultPacket은 복구, Canon 변경 및 검토 권한이 거짓으로 설정된 P3 증거이며, ReviewDecision은 P1 규범 레코드입니다. ResultPacket은 의사결정을 뒷받침할 수 있지만, 의사결정을 만들거나 유일한 복구 소스가 될 수 없습니다.
 
-현재 구현은 결정론적 Fresh Lode 검토 프로젝션을 만들며, 공통 감독 런타임 경로를 통해 권한이 부여된 Codex 또는 OpenCode 일회성 호출을 실행할 수 있습니다. 실패로 폐쇄되는 적용 브리지는 완료되고 검증되었으며 트랜스크립트가 없는 Run 초안만 정규 `ResultPacket`과 Fresh Lode 프로젝션으로 변환합니다. 공급자 세션 재개 또는 하이드레이션은 의미나 복구에 필요하지 않으며, 어떤 런타임 결과도 `ReviewDecision`을 만들어 내지 않습니다. 호출한 Lode가 검증된 프로젝션을 소비하고 해당 의사결정을 제공해야 합니다.
+현재 구현은 결정론적 Fresh Lode 검토 프로젝션을 만들며, 공통 감독 런타임 경로를 통해 권한이 부여된 Claude Code, Codex 또는 OpenCode 일회성 호출을 실행할 수 있습니다. 실패로 폐쇄되는 적용 브리지는 완료되고 검증되었으며 트랜스크립트가 없는 Run 초안만 정규 `ResultPacket`과 Fresh Lode 프로젝션으로 변환합니다. 공급자 세션 재개 또는 하이드레이션은 의미나 복구에 필요하지 않으며, 어떤 런타임 결과도 `ReviewDecision`을 만들어 내지 않습니다. 호출한 Lode가 검증된 프로젝션을 소비하고 해당 의사결정을 제공해야 합니다.
 
 ## 명시적 변경 명령
 

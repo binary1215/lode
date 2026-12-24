@@ -1,4 +1,4 @@
-# ComputeAdapter and WorkerProtocol baseline
+# ComputeAdapter and WorkerProtocol
 
 Read [`architecture.md`](architecture.md) and
 [`authority-plane-contract.md`](authority-plane-contract.md) before changing
@@ -110,8 +110,7 @@ The World Model consumes only a successfully validated complete result. Any othe
 
 The tracked corpus under `benchmarks/repository-scan-v1/basic` covers file, symbol, dependency, binding, call, Unicode, classification, exclusion, and failure behavior. `npm run benchmark:repository-scan` repeats the reference operation, fails on semantic identity drift, and reports timing only as non-semantic diagnostics.
 
-## Explicitly deferred
+## What the adapter does not do
 
-- compute-backed graph construction, traversal, or Context selection operations;
-- benchmark-based migration of file scanning, parsing, World Model construction, graph traversal, or Context selection;
-- native backends.
+- `repository.scan.v1` is the only operation. Graph construction, traversal and Context selection do not run through a `ComputeAdapter`.
+- There is no native backend.

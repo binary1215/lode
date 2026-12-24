@@ -52,7 +52,7 @@ ResultPacket is P3 evidence with false recovery, Canon-mutation, and review
 authority, and ReviewDecision is a P1 normative record. A ResultPacket can support
 a decision but cannot create one or become the only recovery source.
 
-The current implementation builds a deterministic Fresh Lode review projection and can run an authorized Codex or OpenCode one-shot invocation through the common supervised runtime path. A fail-closed application bridge converts only a completed, verified, transcript-free Run draft into the canonical `ResultPacket` and Fresh Lode projection. Provider-session resume or hydration is not required for meaning or recovery, and no runtime result manufactures a `ReviewDecision`; the calling Lode must consume the verified projection and provide that decision.
+The current implementation builds a deterministic Fresh Lode review projection and can run an authorized Claude Code, Codex or OpenCode one-shot invocation through the common supervised runtime path. A fail-closed application bridge converts only a completed, verified, transcript-free Run draft into the canonical `ResultPacket` and Fresh Lode projection. Provider-session resume or hydration is not required for meaning or recovery, and no runtime result manufactures a `ReviewDecision`; the calling Lode must consume the verified projection and provide that decision.
 
 ## Explicit mutation commands
 

@@ -2,7 +2,7 @@
 
 Lode works directly by default. When ordinary delegation helps, use available Host tools with a short brief and independent ownership, then have Lode check and combine results. No managed authorization, registry or wave is required merely to delegate. Preserve completed work; continue the unfinished part directly or sequentially only after confirming it never started or no effects remain. Inspect uncertain overlapping effects before replacement, while independent work continues.
 
-Use the detailed contracts below for useful new or retained managed work when durable ownership, recovery or effect reconciliation needs them. CLI uses `node <plugin-root>/scripts/lode.mjs managed <command> ...`; typed MCP discovers the original schema and routes through `lode_tools_call` with `execution_mode: "managed"`. Raw managed names remain fenced on the ordinary server. The retained maintenance CLI/server stays compatible. History/status/wait/result reads and exact owned cancellation remain ordinary diagnostics. Lode selects the means without a user unlock or extra approval; original authorization, lease and effect checks still apply.
+Use the detailed contracts below for useful new or retained managed work when durable ownership, recovery or effect reconciliation needs them. CLI uses `lode-agent managed <command> ...`; typed MCP discovers the original schema and routes through `lode_tools_call` with `execution_mode: "managed"`. Raw managed names remain fenced on the ordinary server. The retained maintenance CLI/server stays compatible. History/status/wait/result reads and exact owned cancellation remain ordinary diagnostics. Lode selects the means without a user unlock or extra approval; original authorization, lease and effect checks still apply.
 
 Routing is not an authorization or automatic failure fallback. Original authorization/lease, transaction and record checks remain intact; an ordinary Host fork is not a managed launch. File edits, worker count or ordinary failure alone do not select this path. All paths preserve user edits and leave Canon/P2 authority with Lode and the user.
 
@@ -11,7 +11,7 @@ Routing is not an authorization or automatic failure fallback. Original authoriz
 Fresh one-shot context is the current managed adapter default, not a universal
 preference for ordinary Host delegation. Lode chooses fork/fresh by the
 contribution's context needs using the [Skill guidance](../skills/lode-agent-core/SKILL.md#choose-execution-and-preserve-judgment),
-independently of choosing B or C and within actual adapter support.
+independently of choosing ordinary delegation or managed execution, and within actual adapter support.
 An optional Codex native-fork Host adapter
 binds a completed source-turn cutoff and exact inherited prefix; an app's fork
 command is not a substitute bounded launch route. Native fork remains unavailable
@@ -82,7 +82,7 @@ selected target preimages or absence, with no worker-owned write paths. Lode
 selects that evidence before authorization; targets identify what may be proposed,
 not what the model may modify. Existing `0.6` write-bound execution is unchanged.
 The fixed Codex proposal policy is separate from the selected-exec policy below;
-see its [runtime contract](runtime-adapters.md#fresh-patch-proposal-backend-candidate).
+see its [runtime contract](runtime-adapters.md#codex-fresh-patch-proposal-backend).
 
 The optional Codex policy plan is frozen before authorization. A trusted Host
 then binds its effective-enforcement guard to the exact authorization, retained

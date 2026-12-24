@@ -1,6 +1,6 @@
 > 이 문서는 영어 원문 [`compute-adapter.md`](../compute-adapter.md)의 한국어 번역입니다.
 
-# ComputeAdapter 및 WorkerProtocol baseline
+# ComputeAdapter 및 WorkerProtocol
 
 이 plane을 변경하기 전에 [`architecture.md`](architecture.md)와
 [`authority-plane-contract.md`](authority-plane-contract.md)를 읽으세요.
@@ -106,8 +106,7 @@ World Model은 성공적으로 검증된 complete result만 사용합니다. 다
 
 `benchmarks/repository-scan-v1/basic` 아래 tracked corpus는 file, symbol, dependency, binding, call, Unicode, classification, exclusion 및 failure behavior를 다룹니다. `npm run benchmark:repository-scan`은 reference operation을 반복 실행하고 semantic identity drift가 발생하면 실패하며 timing을 non-semantic diagnostic으로만 보고합니다.
 
-## 명시적으로 유예된 항목
+## Adapter가 하지 않는 일
 
-- compute-backed graph construction, traversal 또는 Context selection operation;
-- file scanning, parsing, World Model construction, graph traversal 또는 Context selection의 benchmark-based migration;
-- native backend.
+- operation은 `repository.scan.v1` 하나뿐입니다. Graph construction, traversal, Context selection은 `ComputeAdapter`로 실행하지 않습니다.
+- native backend는 없습니다.

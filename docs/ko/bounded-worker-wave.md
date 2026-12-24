@@ -2,7 +2,7 @@
 
 # 공급자 중립적 제한 worker 실행 wave
 
-`BoundedWorkerWave`는 Lode Core를 worker launcher, 공급자 세션 레지스트리 또는 Herdr
+`BoundedWorkerWave`는 Lode Core를 worker launcher, 공급자 세션 레지스트리 또는 host 앱
 adapter로 만들지 않으면서 하나의 간결한 실행 wave 보기를 추가합니다. 이미 생성되고
 검증된 `BoundedWorkerDispatch` 레코드를 정확히 하나의 활성 Run 계보 아래 묶습니다.
 
@@ -24,7 +24,7 @@ adapter로 만들지 않으면서 하나의 간결한 실행 wave 보기를 추�
 wave 생성은 기존 권한 ID 2~64개만 받습니다. `ExecutionAuthorization`을 생성하지 않고,
 role, runtime, model, workspace mode 또는 action을 선택하지 않으며, 어떤 구성원의
 범위도 넓히지 않습니다. 모든 구성원은 독립적인 at-most-once lease를 유지합니다.
-caller handle, 공급자 세션 ID, pane, socket, TUI 명령 및 Herdr 정체성은 Core 의미
+caller handle, 공급자 세션 ID, pane, socket 및 TUI 명령은 Core 의미
 상태 밖에 있습니다.
 
 read, status, result-read, wait는 저장된 Project·Run 관계, plan, contract,
@@ -68,9 +68,9 @@ retry는 실패합니다. 둘은 같은 create-only terminal slot을 두고 경�
 seal/abandon을 시도해도 두 개의 최종 진실을 만들 수 없습니다.
 
 wave 완료는 ResultPacket을 적용하거나, Fresh Lode review를 만들거나,
-`ReviewDecision`을 생성하거나, checkpoint를 통합하지 않습니다. HF-009는 독립 worker
-dispatch와 실행 소유권으로 유지됩니다. HF-010은 각 fragment가 아니라 Run의
-단일 전체 결과를 명시적으로 검토하여 통합하는 경로입니다.
+`ReviewDecision`을 생성하거나, checkpoint를 통합하지 않습니다. 각 worker는 자신의
+dispatch와 실행 소유권을 유지합니다. 통합은 나중에 명시적으로 검토한 뒤 이뤄지며,
+각 fragment가 아니라 Run의 단일 전체 결과를 대상으로 합니다.
 컨텍스트 선택, 부분 실행, 단일 worker 적용과 Lode의 통합 finish 구분은
 [worker 컨텍스트와 통합](worker-context-integration.md)을 참고합니다.
 

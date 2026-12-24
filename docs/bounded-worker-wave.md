@@ -1,7 +1,7 @@
 # Provider-neutral bounded worker launch waves
 
 `BoundedWorkerWave` adds one concise launch-wave view without turning Lode Core
-into a worker launcher, provider-session registry, or Herdr adapter. It groups
+into a worker launcher, provider-session registry, or host-application adapter. It groups
 already-created and already-verified `BoundedWorkerDispatch` records beneath one
 exact active Run lineage.
 
@@ -23,8 +23,8 @@ force a wave; history/status/wait remain ordinary diagnostics.
 Wave creation accepts only 2-64 existing authorization IDs. It creates no
 `ExecutionAuthorization`, chooses no role, runtime, model, workspace mode, or
 action, and widens no member scope. Every member retains its independent
-at-most-once lease. Caller handles, provider session IDs, panes, sockets, TUI
-commands, and Herdr identities are outside Core semantic state.
+at-most-once lease. Caller handles, provider session IDs, panes, sockets and TUI
+commands are outside Core semantic state.
 
 Read, status, result-read and wait verify the stored Project, Run relationships,
 plan, contract, Capsule, dispatch and authorization hashes. They remain usable
@@ -69,9 +69,9 @@ create-only terminal slot, so concurrent seal/abandon attempts cannot produce
 two terminal truths.
 
 Wave completion does not apply a ResultPacket, build Fresh Lode review, create a
-`ReviewDecision`, or integrate a checkpoint. HF-009 remains independent worker
-dispatch and execution ownership. HF-010 remains the later explicit reviewed
-result integration path for the Run's single whole result, not each fragment.
+`ReviewDecision`, or integrate a checkpoint. Each worker keeps its own
+dispatch and execution ownership. Integration comes later, after an explicit
+review, for the Run's single whole result and not for each fragment.
 For context selection, partial launch and the distinction between single-worker
 application and Lode's combined finish, see
 [worker context and integration](worker-context-integration.md).

@@ -79,17 +79,16 @@ When the World Model is current, task-relevant observations compete under the no
 
 Stale observations and their metadata are excluded. A Capsule can request expansion through `get_runtime_state`, but that remains a read operation.
 
-## Boundary and deferred controls
+## Boundary
 
 `RuntimeStateAdapter` remains observation-only. Claude Code, Codex, and OpenCode
 one-shot Session and Run execution, caller fencing, at-most-once leases, and
 native descendant ownership are active through the separate Runtime Adapter
-contracts; all three have deterministic protocol fixtures, while only Codex and
-OpenCode currently retain live model-call evidence. These capabilities do not
-widen this import adapter into a control plane.
+contracts. These capabilities do not widen this import adapter into a control
+plane.
 
-Provider-session hydration or hidden-session restoration, general resume/stream,
-provider-session messaging, and subscription remain deferred optional Runtime
-Adapter capabilities. P2-first optional exact Lode attachment and exact-owned
+What Lode does not do with a provider session is listed once, in
+[Runtime adapters](runtime-adapters.md#what-lode-does-not-do-with-a-provider-runtime).
+P2-first optional exact Lode attachment and exact-owned
 one-shot interrupt/close belong to the separate active host/runtime boundaries,
 not this observation adapter.

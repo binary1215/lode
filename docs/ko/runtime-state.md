@@ -80,8 +80,8 @@ World Model이 현재 상태이면 작업 관련 관찰이 `RuntimeStateEvidence
 
 오래된 관찰과 그 메타데이터는 제외됩니다. Capsule은 `get_runtime_state`를 통해 확장을 요청할 수 있지만, 이는 여전히 읽기 작업입니다.
 
-## 경계 및 연기된 제어
+## 경계
 
-`RuntimeStateAdapter`는 관찰 전용으로 유지됩니다. Claude Code, Codex 및 OpenCode의 일회성 Session 및 Run 실행, 호출자 fencing, at-most-once 리스 및 네이티브 자손 소유권은 별도의 Runtime Adapter 계약을 통해 활성화됩니다. 세 런타임 모두 결정론적 프로토콜 픽스처를 갖지만, 현재 라이브 모델 호출 증거를 보존하는 것은 Codex와 OpenCode뿐입니다. 이러한 기능이 이 가져오기 어댑터를 제어 플레인으로 확장하지는 않습니다.
+`RuntimeStateAdapter`는 관찰 전용으로 유지됩니다. Claude Code, Codex 및 OpenCode의 일회성 Session 및 Run 실행, 호출자 fencing, at-most-once 리스 및 네이티브 자손 소유권은 별도의 Runtime Adapter 계약을 통해 활성화됩니다. 이러한 기능이 이 가져오기 어댑터를 제어 플레인으로 확장하지는 않습니다.
 
-공급자 세션 hydration 또는 숨겨진 세션 복원, 일반적인 resume/stream, 공급자 세션 메시징 및 구독은 연기된 선택적 Runtime Adapter 기능으로 유지됩니다. P2 우선의 선택적 정확한 Lode attachment와 정확히 소유된 일회성 interrupt/close는 별도의 활성 호스트/런타임 경계에 속하며, 이 관찰 어댑터에는 속하지 않습니다.
+Lode가 provider session으로 하지 않는 일은 [Runtime adapters](runtime-adapters.md#lode가-provider-runtime으로-하지-않는-일) 한곳에 정리되어 있습니다. P2 우선의 선택적 정확한 Lode attachment와 정확히 소유된 일회성 interrupt/close는 별도의 활성 호스트/런타임 경계에 속하며, 이 관찰 어댑터에는 속하지 않습니다.

@@ -119,10 +119,10 @@ Canon, completion 또는 recovery 권위가 없습니다. Wave의 `started`는 �
 `ResultPacket -> Fresh Lode -> 명시적 ReviewDecision -> 명시적 P2 checkpoint
 통합`으로 유지됩니다.
 
-이 단계에는 의도적으로 public CLI/MCP 표면을 추가하지 않습니다.
+Admission에는 의도적으로 public CLI/MCP 표면이 없습니다.
 provisioning, Host expectation 저장, cancellation 연결 및 restart 검증은
 provider-neutral Host adapter의 책임입니다. provider session ID, PID, socket,
-pane, TUI 상태 및 Herdr identity는 Core semantic state에 저장하지 않습니다.
+pane 및 TUI 상태는 Core semantic state에 저장하지 않습니다.
 
 ## 검증
 

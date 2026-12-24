@@ -121,11 +121,10 @@ mean durable authorization consumption or terminal runtime result, never queue
 or reservation state. Result flow remains `ResultPacket -> Fresh Lode ->
 explicit ReviewDecision -> explicit P2 checkpoint integration`.
 
-There is intentionally no public CLI/MCP surface in this slice. Provisioning,
+Admission intentionally has no public CLI/MCP surface. Provisioning,
 Host expectation storage, cancellation wiring, and restart validation belong
 to a provider-neutral Host adapter. Provider session IDs, process IDs, sockets,
-panes, TUI state, and Herdr identities are not persisted in Core semantic
-state.
+panes and TUI state are not persisted in Core semantic state.
 
 ## Verification
 
