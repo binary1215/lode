@@ -46,12 +46,27 @@ const LONG_JOB = { timeout_ms: 300_000 };
 // when the job's own limit and its closing have passed, or when the test ends.
 async function untilWorkers(t, missing, reached, ended = () => false) {
   const end = Date.now() + LONG_JOB.timeout_ms + 60_000;
-  while (!reached()) {
-    if (ended() && !reached()) assert.fail(`${missing}; a job ended first`);
+  while (!(await reached())) {
+    if (ended() && !(await reached())) assert.fail(`${missing}; a job ended first`);
     if (t.signal.aborted) assert.fail(`${missing}; the test ended first`);
     if (Date.now() >= end) assert.fail(`${missing} within the limit of a job`);
     await pause();
   }
+}
+// Lode gives the system three seconds to say whether an owner is gone. On a loaded
+// machine it may not know by then, and says so: that read reports no exit, no
+// result and no replay. Once the owner is gone, a test asks until a read knows.
+async function afterExit(t, read) {
+  let state;
+  await untilWorkers(t, "No status read observed the owner's exit", async () => {
+    state = await read();
+    if (state.ownerExitObserved) return true;
+    assert.ok(["unknown", "settling"].includes(state.status), `an owner that is gone was reported as ${state.status}`);
+    assert.equal(state.result, null);
+    assert.equal(state.replayAllowed, false);
+    return false;
+  });
+  return state;
 }
 function schemaSpawn(_command, args) {
   const key = args.join(" ");
@@ -1137,8 +1152,18 @@ async function twoRunMembers(t, secondKey = "second-member", fixtureOptions = {}
   f.closed = async (member) => {
     const input = { root: f.root, authorizationId: member.authorizationId };
     await untilWorkers(t, "The exact native owner did not exit", () => f.jobs.readBoundedWorkerJob(input, { onProcess }).ownerExitObserved);
-    return f.jobs.reconcileBoundedWorkerJob(input, { onProcess });
+    return afterExit(t, () => f.jobs.reconcileBoundedWorkerJob(input, { onProcess }));
   };
+  // Reading a patch asks for the owner's exit the same way, and refuses without it.
+  f.afterPatch = async (name, args) => {
+    let response;
+    await untilWorkers(t, "No read gave out the patch of a finished job", async () => {
+      response = await frontDoor(path.join(f.installed, "scripts/mcp-server.mjs"), [], f.root, call(name, { project_root: f.root, ...args }));
+      return response.error?.data?.reasonCode !== "WORKER_PATCH_NOT_AVAILABLE";
+    });
+    return value(response);
+  };
+  f.publicPatch = (authorization_id) => f.afterPatch("head_bounded_worker_job_patch", { authorization_id });
   f.completed = async (member) => assertJobCompleted(f, member, await f.closed(member));
   return f;
 }
@@ -1318,13 +1343,17 @@ test("fresh public frontends restore HEAD direction and rediscover completed and
   for (const restored of [await f.publicCli(["session-restore"]), await f.publicMcp("head_session_restore")]) {
     assert.equal(restored.projection.consumerInstruction.historicalCheckpointContext.nextExpectedResult, direction);
   }
-  assertJobCompleted(f, f.prepared[0], await f.publicMcp("head_bounded_worker_job_status", { authorization_id: f.prepared[0].authorizationId }));
+  assertJobCompleted(
+    f,
+    f.prepared[0],
+    await afterExit(t, () => f.publicMcp("head_bounded_worker_job_status", { authorization_id: f.prepared[0].authorizationId })),
+  );
   const rediscovered = await f.publicMcp("head_bounded_worker_reconcile", { task_key: held.taskKey });
   assert.equal(rediscovered.authorization.authorizationId, authorization_id);
   await f.publicCli(["worker-cancel", "--authorization", authorization_id]);
   const closed = await f.closed(held);
   assert.notEqual(closed.status, "completed");
-  const replay = await f.publicCli(["worker-start", "--task-key", held.taskKey]);
+  const replay = await afterExit(t, () => f.publicCli(["worker-start", "--task-key", held.taskKey]));
   assert.equal(replay.status, closed.status);
   assert.equal(replay.ownerExitObserved, true);
   assert.equal(lease().singleUseConsumed, true);
@@ -1432,7 +1461,7 @@ test(
     const stderrBefore = fs.readFileSync(spoolFile);
     for (let attempt = 0; attempt < 2; attempt++) {
       for (const name of ["head_bounded_worker_job_status", "head_bounded_worker_job_reconcile", "head_bounded_worker_start"]) {
-        const state = await f.publicMcp(name, name === "head_bounded_worker_start" ? { task_key: held.taskKey } : { authorization_id });
+        const state = await afterExit(t, () => f.publicMcp(name, name === "head_bounded_worker_start" ? { task_key: held.taskKey } : { authorization_id }));
         assert.equal(state.status, "unknown");
         assert.equal(state.result, null);
         assert.equal(state.replayAllowed, false);
@@ -1445,8 +1474,12 @@ test(
     assert.deepEqual(fs.readFileSync(spoolFile), stderrBefore);
     assert.deepEqual(fs.readFileSync(path.join(f.root, f.layout.directory, "runtime/execution-leases", authorization_id, "consumption.json")), consumption);
     assert.equal(lease().singleUseConsumed, true);
-    assertJobCompleted(f, f.prepared[0], await f.publicMcp("head_bounded_worker_job_status", { authorization_id: f.prepared[0].authorizationId }));
-    assert.ok((await f.publicMcp("head_bounded_worker_job_patch", { authorization_id: f.prepared[0].authorizationId })).candidate);
+    assertJobCompleted(
+      f,
+      f.prepared[0],
+      await afterExit(t, () => f.publicMcp("head_bounded_worker_job_status", { authorization_id: f.prepared[0].authorizationId })),
+    );
+    assert.ok((await f.publicPatch(f.prepared[0].authorizationId)).candidate);
     assert.deepEqual(f.pointers(), before);
   },
 );
@@ -1539,19 +1572,23 @@ test(
       assert.throws(() => process.kill(claim.pid, 0), { code: "ESRCH" });
       for (let attempt = 0; attempt < 2; attempt++) {
         for (const name of ["head_bounded_worker_job_status", "head_bounded_worker_job_reconcile", "head_bounded_worker_start"]) {
-          const state = await f.publicMcp(name, name === "head_bounded_worker_start" ? { task_key: held.taskKey } : { authorization_id });
+          const state = await afterExit(t, () => f.publicMcp(name, name === "head_bounded_worker_start" ? { task_key: held.taskKey } : { authorization_id }));
           assertJobCompleted(f, held, state);
           assert.equal(state.ownerExitObserved, true);
           assert.equal(state.replayAllowed, false);
         }
-        assertJobCompleted(f, held, await f.publicCli(["worker-start", "--task-key", held.taskKey]));
-        assert.ok((await f.publicMcp("head_bounded_worker_job_patch", { authorization_id })).candidate);
+        assertJobCompleted(f, held, await afterExit(t, () => f.publicCli(["worker-start", "--task-key", held.taskKey])));
+        assert.ok((await f.publicPatch(authorization_id)).candidate);
       }
       assert.deepEqual(
         frozenFiles.map((file) => fs.readFileSync(file)),
         frozen,
       );
-      assertJobCompleted(f, f.prepared[0], await f.publicMcp("head_bounded_worker_job_status", { authorization_id: f.prepared[0].authorizationId }));
+      assertJobCompleted(
+        f,
+        f.prepared[0],
+        await afterExit(t, () => f.publicMcp("head_bounded_worker_job_status", { authorization_id: f.prepared[0].authorizationId })),
+      );
       assert.deepEqual(f.pointers(), before);
       onProcess({ type: "terminal-owner-crash-exited", pid: claim.pid, ownerToken: claim.ownerToken, cwd: f.root, ports: [], cleanupVerified: true });
     } finally {
@@ -1665,12 +1702,12 @@ test("public frontend loss after native terminal commit preserves exact result a
   for (const member of f.prepared) {
     const authorization_id = member.authorizationId;
     for (const name of ["head_bounded_worker_job_status", "head_bounded_worker_job_reconcile", "head_bounded_worker_start"]) {
-      const state = await f.publicMcp(name, name === "head_bounded_worker_start" ? { task_key: member.taskKey } : { authorization_id });
+      const state = await afterExit(t, () => f.publicMcp(name, name === "head_bounded_worker_start" ? { task_key: member.taskKey } : { authorization_id }));
       assertJobCompleted(f, member, state);
       assert.equal(state.ownerExitObserved, true);
       assert.equal(state.replayAllowed, false);
     }
-    assert.ok((await f.publicMcp("head_bounded_worker_job_patch", { authorization_id })).candidate);
+    assert.ok((await f.publicPatch(authorization_id)).candidate);
   }
   assert.deepEqual(
     files.map((file) => fs.readFileSync(file)),
@@ -1690,7 +1727,7 @@ test("public integration reconciles interrupted receipt publication and preserve
     before = f.pointers();
   await Promise.all(f.prepared.map((member) => f.publicCli(["worker-start", "--task-key", member.taskKey])));
   for (const member of f.prepared) await f.completed(member);
-  const prepared = await f.publicMcp("head_worker_integration", {
+  const prepared = await f.afterPatch("head_worker_integration", {
     action: "prepare",
     authorization_ids: f.prepared.map((member) => member.authorizationId),
     max_bytes: 4 * 1024 * 1024,
@@ -1832,7 +1869,7 @@ async function completedIntegration(t) {
   const f = await twoRunMembers(t);
   await Promise.all(f.prepared.map((member) => f.publicCli(["worker-start", "--task-key", member.taskKey])));
   for (const member of f.prepared) await f.completed(member);
-  const prepared = await f.publicMcp("head_worker_integration", {
+  const prepared = await f.afterPatch("head_worker_integration", {
     action: "prepare",
     authorization_ids: f.prepared.map((member) => member.authorizationId),
     max_bytes: 4 * 1024 * 1024,
@@ -1884,7 +1921,7 @@ test("public integration actual process crash after durable attempt stays unknow
   );
   assert.ok(rejected.error || rejected.result?.isError, "Unknown effect cannot be packaged as a completed whole result");
   assert.equal(fs.existsSync(path.join(f.root, f.layout.directory, "lineage/result-packets")), false);
-  for (const member of f.prepared) assert.ok((await f.publicMcp("head_bounded_worker_job_patch", { authorization_id: member.authorizationId })).candidate);
+  for (const member of f.prepared) assert.ok((await f.publicPatch(member.authorizationId)).candidate);
   assert.deepEqual(f.pointers(), before);
 });
 
