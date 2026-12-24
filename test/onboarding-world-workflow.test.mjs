@@ -236,12 +236,12 @@ test("missing World guidance executes a rebuild and converges without reapproval
     assert.equal(status.nextAction.entrypoint.worldOperation, "rebuild");
     assert.match(status.nextAction.summary, /Until then lode_project_graph answers from the Project's records .* and finds nothing about code/);
     assert(!(await search(root, "deliver")).includes("src/delivery.mjs"));
-    assert.equal(status.nextAction.entrypoint.cli, "node <plugin-root>/scripts/lode.mjs world-index <project>");
+    assert.equal(status.nextAction.entrypoint.cli, "lode-agent world-index <project>");
     assert.equal((await inspectConversationalOnboarding({ root })).nextAction, "refresh_or_reconcile_world");
     assert.deepEqual(bytes(root), beforeRead);
     const { cli, mcpTool, mcpArguments } = status.nextAction.entrypoint;
     // Either way named by status does it: the command, or the tool in a conversation.
-    if (missing === "directory") await runCommand([cli.split(" ")[2], root]);
+    if (missing === "directory") await runCommand([cli.split(" ")[1], root]);
     else {
       const call = { name: mcpTool, arguments: { ...mcpArguments, project_root: root } };
       const { result, error } = await dispatch({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "lode_tools_call", arguments: call } });

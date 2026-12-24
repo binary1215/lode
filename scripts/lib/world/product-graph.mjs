@@ -6,6 +6,7 @@
 // Product Model and does not read, write or reinterpret product-model.json.
 // The family is not a World input.
 import { markTextFromStructure } from "./product-graph-answer.mjs";
+import { cliCommand } from "../lode-artifact-composition.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import { sha256Hex } from "../core/digest.mjs";
@@ -1659,9 +1660,11 @@ const PRODUCT_GRAPH_SOURCE_READ_BYTES = 1024 * 1024;
 const bounded = (items) => `${items.slice(0, BOUNDED_LIST).join(", ")}${items.length > BOUNDED_LIST ? ` 외 ${items.length - BOUNDED_LIST}개` : ""}`;
 
 function buildCommandOf(inputs) {
-  if (!inputs) return "product-graph-build <source-root> --documents <folder> --rules <entry-rules.json> --out <folder>";
-  if (inputs.mode === "project") return `product-graph-build ${inputs.projectRoot}`;
-  return `product-graph-build ${inputs.sourceRoot ?? "<source-root>"} --documents ${inputs.documentsDirectory ?? "<folder>"} --rules ${inputs.rulesFile ?? "<entry-rules.json>"} --out ${inputs.outputDirectory}`;
+  if (!inputs) return cliCommand("product-graph-build <source-root> --documents <folder> --rules <entry-rules.json> --out <folder>");
+  if (inputs.mode === "project") return cliCommand(`product-graph-build ${inputs.projectRoot}`);
+  return cliCommand(
+    `product-graph-build ${inputs.sourceRoot ?? "<source-root>"} --documents ${inputs.documentsDirectory ?? "<folder>"} --rules ${inputs.rulesFile ?? "<entry-rules.json>"} --out ${inputs.outputDirectory}`,
+  );
 }
 
 // A source file's text as it is now, read inside the source root, or null.

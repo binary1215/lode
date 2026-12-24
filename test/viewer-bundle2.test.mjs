@@ -1121,7 +1121,7 @@ test("R2-1: a build in a shape no version wrote answers a question it cannot ser
   const gaps = await runCommand(["product-graph-query", ".", "gaps", "--build", damaged]);
   assert.equal(gaps.code, "PRODUCT_GRAPH_BUILD_UNREADABLE");
   assert(gaps.text.includes(damaged), "names the build folder");
-  assert.match(gaps.text, /다시 만들려면: product-graph-build /);
+  assert.match(gaps.text, /다시 만들려면: lode-agent product-graph-build /);
   assert.doesNotMatch(gaps.text, /TypeError|Cannot read|undefined|\bat /);
   for (const request of [
     { question: "overview" },
@@ -1150,7 +1150,7 @@ test("C3: --share names no local path in the product graph section, however the 
     const section = JSON.stringify(snap.productGraph).toLowerCase();
     for (const spelling of [f.root, f.root.replaceAll("\\", "/"), f.root.replaceAll("\\", "\\\\"), relative, relative.replaceAll("\\", "\\\\")])
       assert(!section.includes(spelling.toLowerCase()), `${root}: ${spelling}`);
-    assert.equal(snap.productGraph.buildCommand, "product-graph-build <project>");
+    assert.equal(snap.productGraph.buildCommand, "lode-agent product-graph-build <project>");
   }
 });
 

@@ -33,6 +33,12 @@ export function artifactCompositionForIdentity(identity) {
   return value;
 }
 export const ARTIFACT_COMPOSITION = artifactCompositionForIdentity(ARTIFACT_IDENTITY);
+
+// A command line in a hint, spelled as in the help and the documents. The
+// launcher exists only after scripts/install.sh or install.ps1; the help and
+// docs/README.md ("Running the command line") say what to run without it.
+export const cliCommand = (command) => `${ARTIFACT_COMPOSITION.identity}-agent ${command}`;
+
 export function publicToolName(name) {
   const operation = resolveOperation(name);
   if (operation) return ARTIFACT_COMPOSITION.identity === "lode" ? operation.canonicalName : operation.legacyName;

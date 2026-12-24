@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import { cliCommand } from "../lode-artifact-composition.mjs";
 import os from "node:os";
 import path from "node:path";
 import { readGraphProject, safeGraphFile } from "./discovery-index.mjs";
@@ -38,12 +39,12 @@ function initialViewOf({ view, query, anchorIds, paths, layer }) {
 // and the source files the build read to tell whether the build is still the
 // source as it is now (6.3).
 function productGraphSection(owner, share) {
-  if (!owner.project) return { status: "not-built", reason: "PROJECT_GRAPH_NOT_INITIALIZED", buildCommand: "product-graph-build <project>" };
+  if (!owner.project) return { status: "not-built", reason: "PROJECT_GRAPH_NOT_INITIALIZED", buildCommand: cliCommand("product-graph-build <project>") };
   const root = owner.projectRoot;
   // A shared copy names no local path: the command is written with a
   // placeholder, not by searching for the root in a string (a root spelled in
   // another case or given as a relative path would slip through that).
-  const command = (value) => (share ? "product-graph-build <project>" : value);
+  const command = (value) => (share ? cliCommand("product-graph-build <project>") : value);
   try {
     const read = readProductGraphBuild({ root });
     if (read.status !== "built") return { status: read.status, reason: read.reason, buildCommand: command(read.buildCommand) };
@@ -58,7 +59,7 @@ function productGraphSection(owner, share) {
       check: read.check,
     };
   } catch (error) {
-    return { status: "unreadable", reason: reason(error), buildCommand: command(`product-graph-build ${root}`) };
+    return { status: "unreadable", reason: reason(error), buildCommand: command(cliCommand(`product-graph-build ${root}`)) };
   }
 }
 

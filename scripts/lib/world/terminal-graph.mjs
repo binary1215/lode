@@ -1,6 +1,7 @@
 // Presentation only: consumes the already selected graph/A explanation. No
 // readers, traversal, state, model calls, color or effect controls belong here.
 import { organizeSelectedWorkBodies, workBodyTuples } from "../session/session-work-body-organization.mjs";
+import { cliCommand } from "../lode-artifact-composition.mjs";
 import { USER_DECISION_LABELS } from "../storage/user-decision-record.mjs";
 import { isDecisionNode, decisionTextEntries } from "./project-graph-user-decisions.mjs";
 export function terminalColumns(value) {
@@ -266,7 +267,7 @@ export function formatTerminalGraph(value, { columns, diagnostics = false } = {}
       const world = value.basis?.worldModelId;
       block(
         `Read [${i + 1}] details (replace <project> with this Project folder)`,
-        `lode-agent graph-query "<project>" --anchors "${node.nodeId}" --depth 0 --details${/^world-model-[a-f0-9]{24}$/u.test(world || "") ? ` --world-model "${world}"` : ""}`,
+        `${cliCommand('graph-query "<project>"')} --anchors "${node.nodeId}" --depth 0 --details${/^world-model-[a-f0-9]{24}$/u.test(world || "") ? ` --world-model "${world}"` : ""}`,
       );
     } else if (node.nodeId) block("Exact anchor for graph-query --anchors (quote for your shell)", node.nodeId);
   }

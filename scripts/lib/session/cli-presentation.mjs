@@ -1,5 +1,5 @@
 import { resolveOperation } from "../core/lode-operation-contract.mjs";
-import { publicHintText } from "../lode-artifact-composition.mjs";
+import { cliCommand, publicHintText } from "../lode-artifact-composition.mjs";
 import { runtimeAdditionText } from "../core/refusal-text.mjs";
 import { organizeSelectedWorkBodies, workBodyTuples } from "./session-work-body-organization.mjs";
 import { isDeepStrictEqual } from "node:util";
@@ -1881,7 +1881,7 @@ export function formatProjectDirectionRead(value) {
   return `${[
     `Common Project direction ${value.directionId} (previous: ${value.previousDirectionId ?? "none"}).`,
     ...directionLines(value),
-    `To change it: project-direction-update <project> --input <file> --expected-direction ${value.directionId}.`,
+    `To change it: ${cliCommand("project-direction-update <project>")} --input <file> --expected-direction ${value.directionId}.`,
     "Full record: --json",
   ].join("\n")}\n`;
 }
@@ -2048,7 +2048,7 @@ function formatWorldSummary(command, value) {
     for (const [key, count] of Object.entries(leftOut.changedPaths)) fact(`Recorded refresh source ${key}`, count);
     lines.push(
       PRINTABLE_ID.test(leftOut.refreshReceiptId)
-        ? `The changed paths are too many for this answer. Read them: lode-agent world-refresh-read "<project>" --receipt "${leftOut.refreshReceiptId}" --json`
+        ? `The changed paths are too many for this answer. Read them: ${cliCommand('world-refresh-read "<project>"')} --receipt "${leftOut.refreshReceiptId}" --json`
         : "The changed paths are too many for this answer. Read them with world-refresh-read and the receipt named in --json.",
     );
   }
@@ -2096,7 +2096,7 @@ function formatWorldSummary(command, value) {
   if (["refreshed", "unchanged"].includes(value?.receipt?.status) && (postRefresh?.status === "failed" || postRefresh?.status?.startsWith("blocked-")))
     lines.push("World refresh remains recorded; this document outcome does not roll it back. Independent work continues.");
   if (/^document-change-candidate-set-[a-f0-9]{24}$/u.test(postOutcome?.candidateSetId || ""))
-    lines.push(`Read document candidates: lode-agent world-docs-candidates "<project>" --candidate-set "${postOutcome.candidateSetId}" --json`);
+    lines.push(`Read document candidates: ${cliCommand('world-docs-candidates "<project>"')} --candidate-set "${postOutcome.candidateSetId}" --json`);
   fact("Evidence gap", value?.reasonCode);
   fact("Saved result", value?.receiptFile || value?.file || value?.projection?.projectionLocation || projection.projectionLocation);
   fact("Saved post-refresh result", postRefresh?.receiptFile);

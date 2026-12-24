@@ -15,6 +15,7 @@
 // listed here keep their original MCP/CLI dispatch branches.
 // test/dispatch-recordings.test.mjs pins the call each surface makes.
 import path from "node:path";
+import { cliCommand } from "../lode-artifact-composition.mjs";
 import fs from "node:fs";
 import { resolveOperation } from "../core/lode-operation-contract.mjs";
 import { DEFAULT_CONTEXT_BUDGET } from "./context-budget.mjs";
@@ -6643,7 +6644,7 @@ export async function explainUnownedProjectRoot(error, root, { storage = "explai
   if (hint) return Object.assign(new Error(projectNotResumedText(real, hint)), { code: hint.reasonCode, cause: error });
   return Object.assign(
     new Error(
-      `No Lode Project is initialized in ${real}. Initialize one there (CLI init <project>, MCP lode_project_initialize_or_resume) only when Lode use was requested, or name the folder that holds the Project. Nothing was changed.`,
+      `No Lode Project is initialized in ${real}. Initialize one there (${cliCommand("init <project>")}, MCP lode_project_initialize_or_resume) only when Lode use was requested, or name the folder that holds the Project. Nothing was changed.`,
     ),
     { code: "NOT_INITIALIZED", cause: error },
   );
@@ -6655,7 +6656,7 @@ export function projectNotResumedText(root, hint) {
   const state = hint.reasonCode === "PROJECT_RELOCATION_PENDING" ? "its move to this folder is pending" : "it has not been resumed at this folder";
   return (
     `This folder holds the existing Lode Project${id}${previous} but ${state}. ` +
-    "Resume it here first (CLI resume <project>, MCP lode_project_initialize_or_resume); do not initialize a replacement. Nothing was changed."
+    `Resume it here first (${cliCommand("resume <project>")}, MCP lode_project_initialize_or_resume); do not initialize a replacement. Nothing was changed.`
   );
 }
 

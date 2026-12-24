@@ -109,7 +109,7 @@ test("a folder that was never initialized, or does not exist, gets a sentence in
     const error = await refusal(() => runCommand(argv));
     assert.equal(error.code, "NOT_INITIALIZED", argv[0]);
     assert.ok(error.message.includes(empty));
-    assert.match(error.message, /CLI init <project>/);
+    assert.match(error.message, /lode-agent init <project>/);
     assert.doesNotMatch(error.message, /ENOENT|\.head/);
   }
   const missing = path.join(base, "MISSING");
