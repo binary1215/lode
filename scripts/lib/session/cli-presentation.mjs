@@ -4,7 +4,7 @@ import { runtimeAdditionText } from "../core/refusal-text.mjs";
 import { organizeSelectedWorkBodies, workBodyTuples } from "./session-work-body-organization.mjs";
 import { isDeepStrictEqual } from "node:util";
 import { formatTerminalGraph, inertTerminalText, terminalBlock } from "../world/terminal-graph.mjs";
-import { formatCodexHookTrust } from "../distribution/codex-hook-trust.mjs";
+import { formatCodexHookTrust, formatCodexHookTrustNotice } from "../distribution/codex-hook-trust.mjs";
 
 const PRODUCT_LABELS = {
   unavailable: "unavailable until Core initialization",
@@ -206,10 +206,13 @@ export function formatProjectStatus(value, { doctor = false } = {}) {
   const productDecision = product?.state === "review_required" ? "Product candidates need review; ordinary work remains available" : "none for ordinary work";
   const integrityAttention = core?.state === "drifted" || (recovery?.lodeActionRequired ?? recovery?.headActionRequired);
   const notices = integrationNotices(value);
+  const trustNotice = formatCodexHookTrustNotice(value.codexHookTrust);
+  // The views that return early; the full one prints the trust text with its steps.
+  const shortNotices = trustNotice ? [...notices, trustNotice] : notices;
   if (!doctor && !integrityAttention && value.currentProjectDirectionAvailability?.status === "unavailable") {
     return [
       "Lode Session context remains available; current common direction is unavailable. Continue independent work; only direction-dependent effects or publication need Lode follow-up.",
-      ...notices,
+      ...shortNotices,
       ...folder,
       "",
     ].join("\n");
@@ -219,7 +222,7 @@ export function formatProjectStatus(value, { doctor = false } = {}) {
   if (!doctor && value.presentation?.mode === "quiet") {
     return [
       core?.state === "ready" ? "Lode is ready — continue the task." : "Lode is not initialized; ordinary work remains available.",
-      ...notices,
+      ...shortNotices,
       ...folder,
       "",
     ].join("\n");
@@ -227,7 +230,7 @@ export function formatProjectStatus(value, { doctor = false } = {}) {
   if (!doctor && value.presentation?.mode === "notice") {
     return [
       `Lode is ready — ordinary work continues; ${value.attention?.items?.length || 0} optional item(s) are available when relevant.`,
-      ...notices,
+      ...shortNotices,
       ...folder,
       "",
     ].join("\n");

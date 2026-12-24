@@ -60,6 +60,23 @@ test("absent, disabled, untrusted, and recorded Codex hook configs produce actio
   assert.doesNotMatch(formatProjectStatus({ ...value, codexHookTrust: recorded }, { doctor: false }), /\/hooks/);
 });
 
+test("every short status view says that no trust record is there, as doctor and --json do", (t) => {
+  const absent = inspectCodexHookTrust({ projectRoot, pluginRoot, environment: home(t) });
+  const views = {
+    quiet: { presentation: { mode: "quiet" } },
+    notice: { presentation: { mode: "notice" }, attention: { items: [{ owner: "Lode", summary: "Optional." }] } },
+    "direction unavailable": { presentation: { mode: "quiet" }, currentProjectDirectionAvailability: { status: "unavailable" } },
+  };
+  for (const [name, view] of Object.entries(views)) {
+    const value = { readiness: { core: { state: "ready" } }, nextAction: { id: "work_directly", summary: "Continue." }, ...view };
+    const text = formatProjectStatus({ ...value, codexHookTrust: absent });
+    assert.equal(text.match(/^Codex hook trust: not recorded\. Lode hooks will not run until you review them\. .*\/hooks/gm)?.length, 1, name);
+    assert(text.length < 700, `${name} stays short`);
+    for (const codexHookTrust of [undefined, { ...absent, status: "recorded" }])
+      assert.doesNotMatch(formatProjectStatus({ ...value, codexHookTrust }), /hook trust/i, name);
+  }
+});
+
 test("trust records never combine another hook, comments, or another state entry", (t) => {
   const exact = path.join(pluginRoot, "hooks", "codex.json").replaceAll("\\", "/");
   const cases = [

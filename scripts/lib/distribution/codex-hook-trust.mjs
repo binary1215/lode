@@ -149,15 +149,24 @@ export function inspectCodexHookTrust({ projectRoot = null, pluginRoot, environm
   };
 }
 
-export function formatCodexHookTrust(report) {
-  if (!report) return null;
-  const headline =
+function headlineOf(report) {
+  return (
     {
       recorded: "Codex hook trust: a trust record names the installed Lode hook file.",
       "review-required": "Codex hook trust: not recorded. Lode hooks will not run until you review them.",
       disabled: "Codex hook trust: hooks or plugin hooks are disabled in the Codex user config.",
       "project-untrusted": "Codex hook trust: this project is marked untrusted, so its project hooks do not load.",
       unknown: "Codex hook trust: the exact installed hook trust is unverified.",
-    }[report.status] || "Codex hook trust: not confirmed.";
-  return `${headline} ${report.guidance}`;
+    }[report.status] || "Codex hook trust: not confirmed."
+  );
+}
+
+export function formatCodexHookTrust(report) {
+  return report ? `${headlineOf(report)} ${report.guidance}` : null;
+}
+
+// One line for the short status view, or null when a trust record is there.
+// The steps stay in `doctor`, so an everyday read does not repeat them.
+export function formatCodexHookTrustNotice(report) {
+  return !report || report.status === "recorded" ? null : `${headlineOf(report)} Open /hooks in Codex to review them; doctor lists the steps.`;
 }
