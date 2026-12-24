@@ -1082,8 +1082,11 @@ No checkpoint, approval or original task effect was created or replayed.\n`;
   }
   text += `Work documents: ${inertTerminalText(documents.status)}. This reports publication, not task completion or approval.\n`;
   if (documents.status === "published") {
-    for (const destination of documents.destinations || [])
-      if (destination.start) text += `Start (${inertTerminalText(destination.id)}): ${inertTerminalText(destination.start)}\n`;
+    for (const { id, result, views = [] } of documents.destinations || []) {
+      // A page address, or the file's path inside the vault.
+      const url = result?.url ?? views.find((view) => view.audience === "human")?.url;
+      if (url) text += `Published (${recordedText(id)}): ${compactText(inertTerminalText(url), 1000)}\n`;
+    }
     return text;
   }
   text += "The original work save remains successful. Do not replay its task effects.\n";
