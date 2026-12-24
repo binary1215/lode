@@ -197,7 +197,7 @@ for (const [name, content] of [
   });
 }
 
-test("a lower model version is refused only when it would drop stored Policies", async (t) => {
+test("a lower model version or a missing Policy list is refused only when it would drop stored Policies", async (t) => {
   const { schemaVersion, ...content } = model("Deliver a message."),
     stored = {
       schemaVersion: 2,
@@ -214,10 +214,14 @@ test("a lower model version is refused only when it would drop stored Policies",
     },
     next = { ...stored, capabilities: content.capabilities },
     { policies, ...withoutPolicies } = next;
+  const lowerVersion = /DOCUMENT_CHANGE_PRODUCT_MODEL_VERSION_LOSS/,
+    noList = /DOCUMENT_CHANGE_POLICY_REMOVAL_NOT_EXPLICIT/;
   for (const [name, product, resulting, refused] of [
-    ["lower version with a stored Policy", stored, { ...withoutPolicies, schemaVersion }, true],
-    ["lower version with nothing to lose", { ...stored, policies: [] }, { ...withoutPolicies, schemaVersion }, false],
-    ["the stored version without the Policy", stored, { ...next, policies: [] }, false],
+    ["lower version with a stored Policy", stored, { ...withoutPolicies, schemaVersion }, lowerVersion],
+    ["lower version with nothing to lose", { ...stored, policies: [] }, { ...withoutPolicies, schemaVersion }, null],
+    ["the stored version with an empty list", stored, { ...next, policies: [] }, null],
+    ["the stored version without a list", stored, withoutPolicies, noList],
+    ["the stored version without a list and with nothing to lose", { ...stored, policies: [] }, withoutPolicies, null],
   ]) {
     const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "lode-document-version-")));
     t.after(() => fs.rmSync(root, { recursive: true, force: true }));
@@ -245,25 +249,115 @@ test("a lower model version is refused only when it would drop stored Policies",
     const before = files(),
       answer = review(resulting);
     if (refused) {
-      const selected = review(resulting, { disposition: "accept-selection", acceptedCandidateIds: [candidates[0].candidateId] });
+      const answers = [answer, review(resulting, { disposition: "accept-selection", acceptedCandidateIds: [candidates[0].candidateId] })];
+      if (refused === noList) answers.push(review({ ...resulting, policies: null }));
       assert.deepEqual(files(), before, "a refusal writes, changes and removes no file");
-      for (const { status, text } of [answer, selected]) {
+      for (const { status, text } of answers) {
         assert.notEqual(status, 0, name);
-        assert.match(text, /DOCUMENT_CHANGE_PRODUCT_MODEL_VERSION_LOSS/);
-        assert.match(text, /remove 12 stored Policies: rule-01, .*, rule-10 and 2 more\..*Hand in a Product Model of schemaVersion 2/);
+        assert.match(text, refused);
+        assert.match(text, /remove 12 stored Policies: rule-01, .*, rule-10 and 2 more\. Nothing was written\. Hand in (a|the) Product Model/);
+        assert.match(text, refused === noList ? /with the list: .*removes all/ : /of schemaVersion 2: .*on purpose/);
       }
       assert.equal((await inspectDocumentChangeReviewStatus({ root, candidateSetId })).status, "awaiting-review");
     }
-    const applied = refused ? review(next) : answer;
+    const kept = refused === noList ? policies.slice(0, 1) : policies,
+      applied = refused ? review({ ...next, policies: kept }) : answer;
     assert.equal(applied.json.status, "applied", name + applied.text);
     const { model: result } = readProductModelCanon({ projectRoot: root, storage: inspectProject(root).storage });
     assert.equal(result.capabilities[0].description, "Deliver a message.");
     assert.deepEqual(
       [result.schemaVersion, result.policies?.map((policy) => policy.key)],
-      refused ? [2, stored.policies.map((policy) => policy.key)] : [resulting.schemaVersion, resulting.policies],
+      refused
+        ? [2, kept.map((policy) => policy.key)]
+        : [resulting.schemaVersion, resulting.schemaVersion === 1 ? undefined : (resulting.policies ?? []).map((policy) => policy.key)],
       name,
     );
   }
+});
+
+// A model without the list is stored like one with an empty list, so the record of a waiting
+// review does not show which of the two was handed in. The same review handed in again does.
+test("a waiting review that leaves no Policy is applied only after the empty list is given again", async (t) => {
+  const { root, layout, changes, canon, next, request } = await waitingVersionLoss(t, { lowerReview: false }),
+    { policies, ...unlisted } = next,
+    input = `${root}-review.json`,
+    review = (resultingProductModel) => {
+      fs.writeFileSync(input, JSON.stringify({ ...request, root: undefined, apply: true, resultingProductModel }));
+      return cli("world-docs-review", root, "--input", input, "--json");
+    },
+    reviews = () => fs.readdirSync(path.join(changes, "review-decisions")),
+    status = async () => (await inspectDocumentChangeReviewStatus({ root, candidateSetId: request.candidateSetId })).status;
+  const { reviewDecisionId } = (await reviewDocumentChanges({ ...request, resultingProductModel: { ...unlisted, policies: [] } })).reviewDecision,
+    apply = () => cli("world-docs-apply", root, "--review", reviewDecisionId, "--json"),
+    before = contents(layout);
+  for (const [refused, cause] of [
+    [apply(), /Applying this review would .* Its record does not show whether .* was left out or emptied on purpose\./],
+    [review(unlisted), /The resulting Product Model has no .* list; accepting it would /],
+  ]) {
+    assert.notEqual(refused.status, 0);
+    assert.match(refused.text, /DOCUMENT_CHANGE_POLICY_REMOVAL_NOT_EXPLICIT/);
+    assert.match(refused.text, cause);
+    assert.match(
+      refused.text,
+      /remove 1 stored Policy: rule-01\. Nothing was written\. This review stays unapplied\..* through world-docs-review with \\"policies\\": \[\] and \\"apply\\": true; .*world-docs-review-read shows\. To keep any, change/,
+    );
+    assert.deepEqual(contents(layout), before, "a refusal writes, changes and removes no file");
+    assert.equal(await status(), "reviewed-awaiting-application");
+  }
+
+  const applied = review({ ...unlisted, policies: [] });
+  assert.equal(applied.json?.status, "applied", applied.text);
+  assert.equal(applied.json.reviewDecision.reviewDecisionId, reviewDecisionId, "the waiting review itself is applied");
+  assert.deepEqual(reviews(), [`${reviewDecisionId}.json`], "no second review");
+  assert.equal(await status(), "applied");
+  assert.deepEqual(JSON.parse(fs.readFileSync(canon, "utf8")).policies, []);
+  for (const later of [review(unlisted), apply()]) assert.equal(later.json?.status, "already-applied", "nothing is left to lose");
+  await assertWorldBuilds(root);
+});
+
+// The list was given, but the call stopped before it wrote the model: the record does not show that.
+test("a review with an empty list whose application stopped is handed in again", async (t) => {
+  const { root, changes, canon, next, request } = await waitingVersionLoss(t, { lowerReview: false }),
+    given = { ...request, apply: true, resultingProductModel: { ...next, policies: [] } };
+  fs.writeFileSync(path.join(root, "added.mjs"), "export const added = true;\n");
+  await assert.rejects(reviewDocumentChanges(given), { code: "DOCUMENT_CHANGE_WORLD_MODEL_STALE" });
+  await buildWorldModel({ root });
+  const [reviewDecisionId] = fs.readdirSync(path.join(changes, "review-decisions")).map((name) => path.basename(name, ".json"));
+  await assert.rejects(applyDocumentChangeReview({ root, reviewDecisionId }), { code: "DOCUMENT_CHANGE_POLICY_REMOVAL_NOT_EXPLICIT" });
+  assert.equal(JSON.parse(fs.readFileSync(canon, "utf8")).policies.length, 1, "the Policy is still there");
+  const applied = await reviewDocumentChanges(given);
+  assert.deepEqual([applied.status, applied.reviewDecision.reviewDecisionId], ["applied", reviewDecisionId]);
+});
+
+// Lode always writes the key; a record made by another program may lack it.
+test("a stored version 2 model without the policies key is refused like one with an empty list, and can be confirmed", async (t) => {
+  const { root, changes, next, request } = await waitingVersionLoss(t, { lowerReview: false }),
+    unlisted = { ...request, resultingProductModel: { ...next, policies: [] } },
+    { reviewDecision, productModelRevision } = await reviewDocumentChanges(unlisted),
+    { revisionHash, ...revision } = productModelRevision;
+  const { policies, ...document } = revision.document;
+  assert.deepEqual(policies, []);
+  revision.document = document;
+  fs.writeFileSync(
+    path.join(changes, "product-model-revisions", `${revision.productModelId}.json`),
+    JSON.stringify({ ...revision, revisionHash: digest(documentChangeReviewCanonicalJson(revision)) }),
+  );
+  await assert.rejects(applyDocumentChangeReview({ root, reviewDecisionId: reviewDecision.reviewDecisionId }), {
+    code: "DOCUMENT_CHANGE_POLICY_REMOVAL_NOT_EXPLICIT",
+  });
+  assert.equal((await reviewDocumentChanges({ ...unlisted, apply: true })).status, "applied");
+});
+
+test("a waiting review with a shorter Policy list is applied as recorded", async (t) => {
+  const { root, canon, next, request } = await waitingVersionLoss(t, { lowerReview: false, rules: 2 }),
+    kept = next.policies.slice(1);
+  const { reviewDecisionId } = (await reviewDocumentChanges({ ...request, resultingProductModel: { ...next, policies: kept } })).reviewDecision,
+    applied = cli("world-docs-apply", root, "--review", reviewDecisionId, "--json");
+  assert.equal(applied.json?.status, "applied", applied.text);
+  assert.deepEqual(
+    JSON.parse(fs.readFileSync(canon, "utf8")).policies.map((policy) => policy.key),
+    ["rule-02"],
+  );
 });
 
 const digest = (value) => crypto.createHash("sha256").update(value).digest("hex");
@@ -277,7 +371,7 @@ const contents = (folder) =>
 
 // A Lode before the check recorded this review with `apply: false`: the user accepted a version 1
 // model over a stored one with a Policy. Today's writer refuses it, so its two records are re-signed.
-async function waitingVersionLoss(t) {
+async function waitingVersionLoss(t, { lowerReview = true, rules = 1 } = {}) {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "lode-document-waiting-")));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   t.after(() => fs.rmSync(`${root}-review.json`, { force: true }));
@@ -288,7 +382,13 @@ async function waitingVersionLoss(t) {
     canon = path.join(layout, "context", "product-model.json"),
     page = path.join(layout, "generated", "knowledge", "index.md"),
     lower = { ...model("Deliver a message."), features: [{ key: "send", name: "Send", capabilityKeys: ["delivery"] }] },
-    policies = [{ key: "rule-01", name: "Rule", statement: "Receipts are kept.", appliesTo: [{ kind: "Feature", key: "send" }], governedBy: [] }],
+    policies = Array.from({ length: rules }, (_, index) => ({
+      key: `rule-0${index + 1}`,
+      name: "Rule",
+      statement: "Receipts are kept.",
+      appliesTo: [{ kind: "Feature", key: "send" }],
+      governedBy: [],
+    })),
     next = { ...lower, schemaVersion: 2, policies };
   fs.writeFileSync(canon, `${JSON.stringify({ ...next, capabilities: model("Deliver.").capabilities }, null, 2)}\n`);
   const world = await buildWorldModel({ root });
@@ -296,6 +396,7 @@ async function waitingVersionLoss(t) {
   fs.appendFileSync(page, "\nDeliver a message.\n");
   const { candidateSetId } = (await captureWorldMarkdownChanges({ root, persist: true })).candidateSet,
     request = { root, candidateSetId, disposition: "accept-all", rationale: "Adopt.", apply: false };
+  if (!lowerReview) return { root, layout, changes, canon, next, request };
   const before = contents(layout);
   await assert.rejects(reviewDocumentChanges({ ...request, resultingProductModel: lower }), { code: "DOCUMENT_CHANGE_PRODUCT_MODEL_VERSION_LOSS" });
   assert.deepEqual(contents(layout), before, "such a review is no longer recorded");
