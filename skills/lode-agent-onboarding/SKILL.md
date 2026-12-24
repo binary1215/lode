@@ -57,6 +57,9 @@ tool calls remain available to hosts that expose them.
    - `verify_graph_projection`: graph projection is not current.
    - `build_document_projection`: generated documents are not current.
    - `ready`: report readiness and Unknowns.
+   - `inspect_product_governance`: a Product record failed verification
+     (`integrity_attention`); read `reasonCode`, report the exact condition and
+     continue ordinary work.
    - `inspect_state`: none of the above applies; read `lode_onboarding` (`status`).
 
 Installation or initialization must not contact GraphDB. The optional remote
