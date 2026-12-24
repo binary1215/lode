@@ -254,6 +254,31 @@ function readyProject(root) {
   return inspected;
 }
 
+function assertChangeLink(projectRoot, deployment) {
+  if (!deployment.changeSetId) return;
+  const { changeSet } = readChangeSet({ root: projectRoot, changeSetId: deployment.changeSetId });
+  const { vcsEvidence } = readVcsEvidence({ root: projectRoot, vcsEvidenceId: deployment.vcsEvidenceId });
+  if (vcsEvidence.changeSetId !== changeSet.changeSetId || !vcsEvidence.commitObservations.some((item) => item.objectId === deployment.commit))
+    fail("Release ChangeSet/VCS evidence does not contain the deployed commit.", "RELEASE_VCS_EVIDENCE_MISMATCH");
+}
+
+// An earlier Lode stored a result before it checked the link. Whether that event was wrong or its
+// ChangeSet's file is missing here cannot be told, so the record stays and the refusal names it.
+function unusableStoredResult(projectRoot, directories, projection, stored) {
+  try {
+    assertChangeLink(projectRoot, stored);
+    return "";
+  } catch (error) {
+    const files = [
+      `${directories.deploymentResults}/${stored.deploymentResultObservationId}.json`,
+      ...projection.releases
+        .filter((item) => item.deploymentResultObservationId === stored.deploymentResultObservationId)
+        .map((item) => `${directories.releases}/${item.releaseObservationId}.json`),
+    ];
+    return ` The stored result names ${stored.changeSetId} and ${stored.vcsEvidenceId}, which cannot be used here (${error.code || "unreadable"}). If this event corrects it, remove ${files.join(" and ")}, then send the event again. Nothing was written.`;
+  }
+}
+
 export async function observeReleaseState({ root = ".", input = null, adapter = null } = {}) {
   const inspected = readyProject(root);
   const storage = inspected.storage;
@@ -266,8 +291,10 @@ export async function observeReleaseState({ root = ".", input = null, adapter = 
     const selected = assertDeploymentResultAdapter(adapter || new StructuredDeploymentResultAdapter({ input }));
     const normalized = await selected.readResult({ projectRoot: inspected.project.projectRoot, projectId: inspected.project.projectId });
     const verifiedInput = normalizeDeploymentInput(normalized);
+    // Every check of the call stands before its first write.
+    assertChangeLink(inspected.project.projectRoot, verifiedInput);
     const { buildWorldModel } = await import("../world/world-model.mjs");
-    const before = await buildWorldModel({ root: inspected.project.projectRoot, persist: true, writerLease, storage });
+    const before = await buildWorldModel({ root: inspected.project.projectRoot, persist: false, writerLease, storage });
     const history = before.snapshot.gitDecisionHistory;
     if (history.status !== "available") fail("Verified Git history is unavailable for release observation.", "RELEASE_GIT_HISTORY_UNAVAILABLE");
     const commit = history.commits.find((item) => item.commit === verifiedInput.commit);
@@ -277,7 +304,6 @@ export async function observeReleaseState({ root = ".", input = null, adapter = 
     const branchStates = references.map((reference) =>
       branchState(inspected.project.projectId, reference, before.snapshot.git.referencesDigest, commitObservation, storage),
     );
-    for (const branch of branchStates) persistImmutable(inspected.project.projectRoot, directories.branchStates, branch.branchStateObservationId, branch);
     const deployment = deploymentResult(inspected.project.projectId, verifiedInput, storage);
     const currentProjection = loadReleaseObservationProjection({
       projectRoot: inspected.project.projectRoot,
@@ -288,17 +314,17 @@ export async function observeReleaseState({ root = ".", input = null, adapter = 
       (item) =>
         item.sourceEventKeyDigest === deployment.sourceEventKeyDigest && item.deploymentResultObservationId !== deployment.deploymentResultObservationId,
     );
-    if (conflicting) fail("Deployment source event was replayed with divergent content.", "DIVERGENT_DEPLOYMENT_RESULT_REPLAY");
+    if (conflicting)
+      fail(
+        "Deployment source event was replayed with divergent content." +
+          unusableStoredResult(inspected.project.projectRoot, directories, currentProjection, conflicting),
+        "DIVERGENT_DEPLOYMENT_RESULT_REPLAY",
+      );
+    for (const branch of branchStates) persistImmutable(inspected.project.projectRoot, directories.branchStates, branch.branchStateObservationId, branch);
     persistImmutable(inspected.project.projectRoot, directories.deploymentResults, deployment.deploymentResultObservationId, deployment);
     let release = null;
     let releaseStatus = deployment.status === "succeeded" && deployment.approved ? "awaiting_matching_product_ref" : "not_release_eligible";
     if (deployment.status === "succeeded" && deployment.approved && branchStates.length) {
-      if (deployment.changeSetId) {
-        const changeSet = readChangeSet({ root: inspected.project.projectRoot, changeSetId: deployment.changeSetId, storage }).changeSet;
-        const vcsEvidence = readVcsEvidence({ root: inspected.project.projectRoot, vcsEvidenceId: deployment.vcsEvidenceId, storage }).vcsEvidence;
-        if (vcsEvidence.changeSetId !== changeSet.changeSetId || !vcsEvidence.commitObservations.some((item) => item.objectId === deployment.commit))
-          fail("Release ChangeSet/VCS evidence does not contain the deployed commit.", "RELEASE_VCS_EVIDENCE_MISMATCH");
-      }
       release = releaseObservation(inspected.project.projectId, deployment, branchStates, storage);
       persistImmutable(inspected.project.projectRoot, directories.releases, release.releaseObservationId, release);
       releaseStatus = "release_observed";

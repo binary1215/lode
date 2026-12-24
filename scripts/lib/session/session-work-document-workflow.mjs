@@ -2,7 +2,7 @@ import { recordSessionWorkEvidence } from "./session-work-context.mjs";
 import { workDocumentStore } from "../world/work-document-store.mjs";
 import { prepareWorkDocuments, publishWorkDocuments, readWorkDocumentSelections } from "../world/work-document-publication.mjs";
 import { workDocumentHash } from "../world/work-document-source.mjs";
-import { prepareProjectDocuments, publishProjectDocuments } from "../world/project-document-publication.mjs";
+import { chosenByList, prepareAutomaticProjectDocuments, publishProjectDocuments } from "../world/project-document-publication.mjs";
 
 function authoredSelection(selection, record) {
   const allowed = ["title", "evidenceIds", "related", "diffs", "excerpts", "graphAnchors", "featureKeys"];
@@ -23,6 +23,24 @@ function authoredSelection(selection, record) {
 const rich = (selection) =>
   selection && (selection.evidenceIds.length > 1 || ["related", "diffs", "excerpts", "graphAnchors"].some((key) => selection[key]?.length));
 const exact = (a, b) => a?.evidenceId === b?.evidenceId && a?.evidenceDigest === b?.evidenceDigest;
+
+// The automatic connections that did not publish this record, each with the to-dos
+// that were not chosen for it. Another connection may have published it, also to the
+// same place. A task-only connection takes one to-do.
+const notPublishedBy = (targets, todos) =>
+  targets
+    .filter(
+      (target) =>
+        target.automatic && !(target.projectDocuments ? chosenByList(target.todoIds, todos) : todos.length === 1 && target.todoIds.includes(todos[0].todoId)),
+    )
+    .map((target) => {
+      const notChosenTodoIds = todos.map((todo) => todo.todoId).filter((id) => !target.todoIds.includes(id));
+      return {
+        targetId: target.id,
+        reason: !todos.length ? "record-names-no-todo" : notChosenTodoIds.length ? "todos-not-chosen-for-this-connection" : "record-names-several-todos",
+        notChosenTodoIds,
+      };
+    });
 
 // Preserve the synchronous create-only P3 writer. Only public async composition
 // attaches optional effects, after that original has been saved successfully.
@@ -113,10 +131,20 @@ export async function recordSessionWorkAndProjectDocuments({ root, input, docume
     };
   }
   const record = result.evidence;
-  let store, projectTargets;
+  const todos = record.content.todos || [];
+  let store, projectTargets, left;
   try {
     store = workDocumentStore({ root, sessionId: record.sessionId });
-    projectTargets = (store.read("configuration.json")?.targets || []).filter((target) => target.automatic && target.projectDocuments === true);
+    const automatic = (store.read("configuration.json")?.targets || []).filter((target) => target.automatic),
+      ofProject = automatic.filter((target) => target.projectDocuments === true);
+    projectTargets = ofProject.filter((target) => chosenByList(target.todoIds, todos));
+    const missed = notPublishedBy(automatic, todos);
+    // Task-only connections alone keep their own answer.
+    left = ofProject.length && missed.length ? { notPublishedBy: missed } : {};
+    // "Prepare it by hand" answers a task-only connection. A Project connection
+    // did not need that: its list left the record out.
+    if (ofProject.length && ofProject.length === automatic.length && documentProjection.status === "manual-exact-document-available")
+      documentProjection = { status: "outside-automatic-scope", externalEffects: 0 };
   } catch (error) {
     return {
       ...result,
@@ -169,14 +197,17 @@ export async function recordSessionWorkAndProjectDocuments({ root, input, docume
           targetIds: projectTargets.map((target) => target.id),
           adapters,
         });
-        const prepared = await prepareProjectDocuments({
-          root,
-          sessionId: record.sessionId,
-          workEvidence: [
-            { sessionId: record.sessionId, evidenceId: record.evidenceId, evidenceDigest: record.evidenceDigest, featureKeys: selected.featureKeys || [] },
-          ],
-          readings: [{ sessionId: record.sessionId, projectionId: pair.projectionId }],
-        });
+        const prepared = await prepareAutomaticProjectDocuments(
+          {
+            root,
+            sessionId: record.sessionId,
+            workEvidence: [
+              { sessionId: record.sessionId, evidenceId: record.evidenceId, evidenceDigest: record.evidenceDigest, featureKeys: selected.featureKeys || [] },
+            ],
+            readings: [{ sessionId: record.sessionId, projectionId: pair.projectionId }],
+          },
+          projectTargets.map((target) => target.id),
+        );
         projectDocuments = await publishProjectDocuments({
           root,
           sessionId: record.sessionId,
@@ -203,10 +234,15 @@ export async function recordSessionWorkAndProjectDocuments({ root, input, docume
         executionReplayAllowed: false,
       };
     }
+    // "Outside the scope" never sits beside a result that was published. A task-only
+    // connection that got nothing is named in notPublishedBy instead.
+    const taskDocuments = ["outside-automatic-scope", "manual-exact-document-available"].includes(documentProjection.status)
+      ? {}
+      : { taskDocuments: documentProjection };
     return {
       ...result,
-      documentProjection: { status: projectDocuments.status, taskDocuments: documentProjection, projectDocuments, ordinaryWorkBlocked: false },
+      documentProjection: { status: projectDocuments.status, ...taskDocuments, ...left, projectDocuments, ordinaryWorkBlocked: false },
     };
   }
-  return { ...result, documentProjection };
+  return { ...result, documentProjection: { ...documentProjection, ...left } };
 }

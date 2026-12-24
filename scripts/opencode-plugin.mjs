@@ -6,12 +6,13 @@ import { createNativeObservationStore, nativeId, projectNativeObservations, appe
 import { createSessionHostAdapter } from "./lib/session/session-host-adapter.mjs";
 import { startDecisionRequests } from "./lib/session/decision-request-start.mjs";
 import { startSessionId, startupProjection, MAX_CONTEXT_CHARACTERS } from "./lib/session/session-host-context-projection.mjs";
+import { plainStart, startNotices } from "./lib/session/start-lines.mjs";
 import { callerMemoryText, memoryPart } from "./lib/session/memory-start-delivery.mjs";
 import { resolveOperation } from "./lib/core/lode-operation-contract.mjs";
 import { effectiveToolCall } from "./lib/core/operation-groups.mjs";
 import { assessSubagentStateWrite, subagentWriteGuardEnabled } from "./lib/session/subagent-write-guard.mjs";
 import { resolveProjectStorage, assertProjectStorageUnchanged } from "./lib/storage/project-storage-format.mjs";
-import { recordedRootSpelling, rootSpellingRetryPending, withOnDiskSpellingRetry } from "./lib/storage/project-root-spelling.mjs";
+import { recordedRootSpelling, rootSpellingRetryPending, sameFolder, withOnDiskSpellingRetry } from "./lib/storage/project-root-spelling.mjs";
 import { safeGraphFile } from "./lib/world/discovery-index.mjs";
 import { ARTIFACT_COMPOSITION } from "./lib/lode-artifact-composition.mjs";
 import {
@@ -29,7 +30,7 @@ const sanitize = (name) => name.replace(/[^a-zA-Z0-9_-]/gu, "_");
 const packagedServer = fileURLToPath(new URL("./mcp-server.mjs", import.meta.url));
 const portableOpenCodeScript = "{env:LODE_PLUGIN_ROOT}/scripts/mcp-server.mjs";
 const real = (p) => fs.realpathSync(path.resolve(p));
-const samePath = (a, b) => real(a) === real(b);
+const samePath = (a, b) => sameFolder(real(a), real(b));
 function ownsPortableLaunch(directory, name, command) {
   const storage = resolveProjectStorage(directory);
   if (!storage) return false;
@@ -284,7 +285,12 @@ export default {
             // sub-agent and gets none.
             const memory = session.parentID ? "" : memoryPart(callerMemoryText({ root: lodeRoot(), adapter, environment }));
             const decisionRequests = startDecisionRequests({ root: lodeRoot(), sessionId: startSessionId(entry) });
-            text = startupProjection(entry, lodeRoot(), "opencode", undefined, { reservedCharacters: memory.length, decisionRequests }) + memory;
+            const notices = startNotices(entry);
+            const projection = startupProjection(entry, lodeRoot(), "opencode", undefined, {
+              reservedCharacters: memory.length + notices.length,
+              decisionRequests,
+            });
+            text = notices + plainStart({ root: lodeRoot(), entry, projection, adapter }) + memory;
             if (text.length > MAX_CONTEXT_CHARACTERS.opencode) throw new Error("Context exceeds its delivery bound.");
             prepared = prepareUserPromptReference({
               root: lodeRoot(),

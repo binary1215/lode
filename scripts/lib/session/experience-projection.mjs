@@ -113,7 +113,11 @@ export function buildAttentionProjection(experience, storage = undefined) {
         owner,
         severity: "integrity",
         actionability: "when-product-governance-is-in-scope",
-        summary: `Inspect optional Product evidence (${product.reasonCode}); ordinary Core work remains available.`,
+        // This code's name points at a migrator that does not take the state either.
+        summary:
+          product.reasonCode === "ONBOARDING_LEGACY_STATE_REQUIRES_MIGRATOR"
+            ? "Product onboarding is recorded in state protocol 0.1.0, for which no migration exists. Product and World work stays unavailable here; ordinary Core work remains available."
+            : `Inspect optional Product evidence (${product.reasonCode}); ordinary Core work remains available.`,
         blockedOperations: ["product-governance-dependent-work"],
       }),
     );
@@ -132,7 +136,8 @@ export function buildAttentionProjection(experience, storage = undefined) {
       item({
         id: "plugin-integration-update",
         owner,
-        summary: "Converge the project integration, then restart the Host to load the configured package.",
+        summary:
+          "The Project records another version or folder of Lode than the one that answers. After a plugin update, resume the Project, then restart the Host. Where each Host has its own copy of Lode, nothing needs to be done.",
         blockedOperations: ["new-plugin-capabilities"],
       }),
     );

@@ -290,6 +290,9 @@ for (const hasCheckpoint of [false, true])
     assert.equal(entry.runtime.state, "project-integration-outdated");
     assert.equal(entry.runtime.restartRequired, true);
     assert.deepEqual(entry.blockedOperations, ["new-plugin-capabilities"]);
-    assert.match(formatCliResult("conversation-enter", entry), /Lode follow-up: Converge the project integration, then restart the Host/u);
+    assert.match(
+      formatCliResult("conversation-enter", entry),
+      /Lode follow-up: The Project records another version or folder of Lode than the one that answers\. After a plugin update, resume the Project/u,
+    );
     assert.equal(entry.projectStatus.readiness.recovery.headActionRequired, false);
   });

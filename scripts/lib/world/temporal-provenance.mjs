@@ -1,5 +1,5 @@
 import { RELATION_IDENTITY_VERSION, temporalRelationIdentity } from "./temporal-relation-identity.mjs";
-import { familyFormatForOriginal, formatForVerifiedOwner } from "../storage/project-storage-format.mjs";
+import { familyFormatForOriginal, formatForVerifiedOwner, relativeProjectArtifact } from "../storage/project-storage-format.mjs";
 import { onboardingCandidateProducerReviewDecisionId, verifyOnboardingGraphProjectionInput } from "../session/onboarding-projection.mjs";
 import { verifyFeatureMappingProjectionInput } from "./feature-mapping-projection.mjs";
 import { verifyChangeSetProjectionInput } from "./change-set-projection.mjs";
@@ -17,11 +17,12 @@ export const TEMPORAL_PROVENANCE_VERSION = "0.15.0";
 export const TEMPORAL_TRAVERSAL_VERSION = "0.3.0";
 
 // Internal request ownership, not a caller-supplied verification verdict. Only
-// a deeply immutable copy made here can reuse its first successful validation.
+// a deeply immutable copy made here, or a document its reader has just parsed and
+// gives up here, can reuse its first successful validation.
 // External objects (including frozen lookalikes) always take the full verifier.
 const temporalVerificationScopes = new WeakMap();
 const ownedTemporalGraphs = new WeakMap();
-function freezeOwnedJsonGraph(graph) {
+export function freezeOwnedJsonGraph(graph) {
   const objects = new Set(),
     pending = [graph];
   while (pending.length) {
@@ -49,15 +50,16 @@ export function createTemporalVerificationScope() {
   temporalVerificationScopes.set(scope, state);
   return scope;
 }
-export function ownWorldSnapshotForTemporalScope(scope, snapshot) {
+export function ownWorldSnapshotForTemporalScope(scope, snapshot, { detached = false } = {}) {
   const state = temporalVerificationScopes.get(scope);
   if (!state) fail("Temporal verification scope is not owned by this reader.", "INVALID_TEMPORAL_VERIFICATION_SCOPE");
   if (!state.active) fail("Temporal verification scope is closed.", "TEMPORAL_VERIFICATION_SCOPE_CLOSED");
   // Detach all retained-store aliases before validation or an await. Never
-  // freeze the adapter's original, nor its public ordinary-read results.
+  // freeze the adapter's original, nor its public ordinary-read results. `detached`:
+  // the caller has just parsed it from stored bytes, so no alias exists.
   let owned;
   try {
-    owned = structuredClone(snapshot);
+    owned = detached ? snapshot : structuredClone(snapshot);
   } catch (error) {
     // Some accepted custom stores carry unused function-valued extensions.
     // Do not turn a copying optimization into a stricter input contract: keep
@@ -3105,6 +3107,11 @@ function appendReleaseObservationProjection({ projectId, sourceSnapshotId, proje
     ]);
     for (const branchId of release.branchStateObservationIds)
       add("OBSERVED_ON", release.releaseObservationId, branchId, [release.releaseObservationId, branchId]);
+    if (release.changeSetId && nodeById.get(release.changeSetId)?.kind !== "ChangeSet")
+      fail(
+        `Release observation ${relativeProjectArtifact(storage, "release-observations", "releases")}/${release.releaseObservationId}.json names ${release.changeSetId}, which is not a ChangeSet of this Project. Put that ChangeSet's file back, or take the release file out, then build the World again.`,
+        "TEMPORAL_DANGLING_ENDPOINT",
+      );
     if (release.changeSetId)
       add("DEPLOYS", release.releaseObservationId, release.changeSetId, [release.releaseObservationId, release.changeSetId, release.vcsEvidenceId]);
   }

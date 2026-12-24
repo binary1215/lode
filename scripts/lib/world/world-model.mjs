@@ -67,6 +67,8 @@ import {
   verifyExternalRuntimeState,
 } from "../runtime/runtime-state.mjs";
 import { createWorldModelStoreAdapter, WORLD_MODEL_STORAGE_CONTRACT } from "./world-model-store.mjs";
+import { untouchedSince } from "./snapshot-storage-codec.mjs";
+import { ownGraph, readVerifiedWorld, storedAsRead } from "./verified-worlds.mjs";
 import {
   createGraphProjectionAdapter,
   GRAPH_PROJECTION_ADAPTER_VERSION,
@@ -94,6 +96,8 @@ import { sha256Hex as digest } from "../core/digest.mjs";
 import { failWith } from "../core/errors.mjs";
 
 export const WORLD_MODEL_VERSION = "0.19.0";
+// How often a refresh compares the World before with its stored files before it gives up.
+const PREVIOUS_WORLD_COMPARISONS = 3;
 export const WORLD_MODEL_STORE = WORLD_MODEL_STORAGE_CONTRACT;
 export const WORLD_MODEL_STATUS_PROJECTION_VERSION = "0.1.0";
 export const WORLD_MODEL_STATUS_PROJECTION_MAX_BYTES = 512 * 1024;
@@ -1089,7 +1093,7 @@ export function buildWorldTraversalEligibility(snapshot, domainFreshness) {
   };
 }
 
-export async function readWorldModel({ root = ".", storeAdapter = null } = {}) {
+export async function readWorldModel({ root = ".", storeAdapter = null, verifiedWorlds = null } = {}) {
   const inspected = readyProject(root);
   const storage = inspected.storage;
   const projectRoot = inspected.project.projectRoot;
@@ -1098,9 +1102,9 @@ export async function readWorldModel({ root = ".", storeAdapter = null } = {}) {
   if (!pointerEntry) fail("Repository World Model has not been built.", "WORLD_MODEL_NOT_BUILT");
   const pointer = pointerEntry.document;
   verifyWorldModelPointerOriginal(pointer, inspected.project.projectId);
-  const snapshotEntry = await adapter.readSnapshot(pointer.worldModelId);
-  if (!snapshotEntry) fail("World Model snapshot is missing.", "WORLD_MODEL_SNAPSHOT_MISSING");
-  const snapshot = verifyWorldModelSnapshotOriginal({ document: snapshotEntry.document, worldModelId: pointer.worldModelId, storage });
+  const read = await readVerifiedWorld({ verifiedWorlds, adapter, storage, worldModelId: pointer.worldModelId, verify: verifyWorldModelSnapshotOriginal });
+  if (!read) fail("World Model snapshot is missing.", "WORLD_MODEL_SNAPSHOT_MISSING");
+  const { entry: snapshotEntry, snapshot } = read;
   if (snapshot.projectId !== inspected.project.projectId || !projectOwnsRecordedSnapshot(storage, snapshot, snapshotEntry))
     fail("World snapshot belongs to another Project/root.", "WORLD_MODEL_IDENTITY_MISMATCH");
   if (snapshot.worldModelHash !== pointer.worldModelHash) fail("World Model pointer hash does not match its snapshot.", "WORLD_MODEL_POINTER_MISMATCH");
@@ -1116,13 +1120,13 @@ export async function readWorldModel({ root = ".", storeAdapter = null } = {}) {
   };
 }
 
-export async function readWorldModelSnapshot({ root = ".", worldModelId, storeAdapter = null } = {}) {
+export async function readWorldModelSnapshot({ root = ".", worldModelId, storeAdapter = null, verifiedWorlds = null } = {}) {
   const inspected = readyProject(root);
   const storage = inspected.storage;
   if (!/^world-model-[a-f0-9]{24}$/.test(worldModelId || "")) fail("World Model snapshot id is invalid.", "INVALID_WORLD_MODEL_ID");
   const adapter = createWorldModelStoreAdapter({ storage, projectRoot: inspected.project.projectRoot, adapter: storeAdapter });
-  const snapshotEntry = await adapter.readSnapshot(worldModelId);
-  if (!snapshotEntry) {
+  const read = await readVerifiedWorld({ verifiedWorlds, adapter, storage, worldModelId, verify: verifyWorldModelSnapshotOriginal });
+  if (!read) {
     // Not stored. A verified retention release record that names it says when
     // retention released it; otherwise it is missing.
     const { retentionReleaseOf, releasedMessage } = await import("./snapshot-retention-releases.mjs");
@@ -1135,7 +1139,7 @@ export async function readWorldModelSnapshot({ root = ".", worldModelId, storeAd
       });
     fail(`World Model snapshot is missing: ${worldModelId}`, "WORLD_MODEL_SNAPSHOT_MISSING");
   }
-  const snapshot = verifyWorldModelSnapshotOriginal({ document: snapshotEntry.document, worldModelId, storage });
+  const { entry: snapshotEntry, snapshot } = read;
   if (snapshot.projectId !== inspected.project.projectId || !projectOwnsRecordedSnapshot(storage, snapshot, snapshotEntry))
     fail("World snapshot belongs to another Project/root.", "WORLD_MODEL_IDENTITY_MISMATCH");
   return {
@@ -1217,8 +1221,8 @@ export async function findWorldModelSnapshot({ root = ".", graphSnapshotId = "",
   return { status: "verified", matches };
 }
 
-export async function inspectWorldModel({ root = ".", storeAdapter = null, runtimeStateAdapter = null } = {}) {
-  const stored = await readWorldModel({ root, storeAdapter });
+export async function inspectWorldModel({ root = ".", storeAdapter = null, runtimeStateAdapter = null, verifiedWorlds = null } = {}) {
+  const stored = await readWorldModel({ root, storeAdapter, verifiedWorlds });
   const inspected = readyProject(root);
   const storage = inspected.storage;
   const sourceScopeState = readRepositorySourceScope({ storage, projectRoot: inspected.project.projectRoot });
@@ -1568,10 +1572,15 @@ async function buildWorldModelLocked({
   repositoryScanExecution = null,
   expectedWorldModelId = "",
   expectedCurrentWorldModelId = "",
+  // Set by a refresh: the World before must be stored, undamaged, until the pointers move.
+  // An explicit rebuild and the application of a document review go on without a missing one.
+  requirePreviousWorld = false,
   writerLease = null,
   // A string: the stamp the caller took before its own reads (a refresh scans
   // before it builds). false: write no generation. Otherwise taken here.
   refreshInputStampBeforeRead = null,
+  // The Worlds the refresh that owns the writer lease has verified.
+  verifiedWorlds = null,
 } = {}) {
   if (filterRevisionParentsToCurrentEntities && persist) {
     fail("Current-entity revision-parent filtering is available only for non-persisted refresh previews.", "REVISION_PARENT_FILTER_PREVIEW_ONLY");
@@ -1631,7 +1640,7 @@ async function buildWorldModelLocked({
   let previousWorldReadCode = "";
   if (logicalLineageState == null) {
     try {
-      previousWorldSnapshot = (await readWorldModel({ root: project.projectRoot, storeAdapter: worldStoreAdapter })).snapshot;
+      previousWorldSnapshot = (await readWorldModel({ root: project.projectRoot, storeAdapter: worldStoreAdapter, verifiedWorlds })).snapshot;
       previousTemporalGraph = previousWorldSnapshot.temporalProvenanceGraph;
     } catch (error) {
       if (!new Set(["WORLD_MODEL_NOT_BUILT", "WORLD_MODEL_SNAPSHOT_MISSING"]).has(error.code)) throw error;
@@ -1725,7 +1734,11 @@ async function buildWorldModelLocked({
       projectId: project.projectId,
       currentProductModelId: productCanon.model.productModelId,
     });
-  const changeSetProjection = changeSetProjectionInput || loadChangeSetProjection({ storage, projectRoot: project.projectRoot, projectId: project.projectId });
+  const misnamedChangeSetRecords = [];
+  const changeSetProjection =
+    changeSetProjectionInput ||
+    loadChangeSetProjection({ storage, projectRoot: project.projectRoot, projectId: project.projectId, misnamed: misnamedChangeSetRecords });
+  const changeSetRecords = misnamedChangeSetRecords.length ? { changeSetRecords: { misnamed: misnamedChangeSetRecords } } : {};
   const documentChangeProjection =
     documentChangeProjectionInput || loadDocumentChangeProjection({ storage, projectRoot: project.projectRoot, projectId: project.projectId });
   if (
@@ -1844,6 +1857,7 @@ async function buildWorldModelLocked({
   temporalProvenanceGraph = stabilizeTemporalRelationIdentities(temporalProvenanceGraph, {
     relationAnalysisBasis: relationBasisFor({ analysisBasis: codeAnalysisBasis(semanticGraph), rules: snapshotRules, repositoryScan: { sourceScope } }),
   });
+  temporalProvenanceGraph = ownGraph(verifiedWorlds, worldStoreAdapter, temporalProvenanceGraph);
   verifyTemporalProvenanceGraph(temporalProvenanceGraph);
   const sourceDigest = sourceDigestFor(
     scan.files,
@@ -2084,6 +2098,7 @@ async function buildWorldModelLocked({
         compute: selectedRepositoryScanExecution.diagnostics,
         sourceRelationEvidence: sourceRelationResult.diagnostics,
         codeAnalysis: { reused: codeAnalysisReused, inputBasis: codeAnalysisInputBasis },
+        ...changeSetRecords,
       },
     };
 
@@ -2100,14 +2115,14 @@ async function buildWorldModelLocked({
   }
   if (currentPointerEntry) {
     try {
-      const current = await readWorldModel({ root: project.projectRoot, storeAdapter: adapter });
+      const current = await readWorldModel({ root: project.projectRoot, storeAdapter: adapter, verifiedWorlds });
       previous = current.snapshot;
       previousPointer = current.pointer;
     } catch (error) {
       // Only an explicitly requested rebuild may replace this missing P4 view.
       // readWorldModel already verified the pointer's Project/type/hash identity;
       // no prior snapshot content or canonical authority is inferred from it.
-      if (error.code !== "WORLD_MODEL_SNAPSHOT_MISSING") throw error;
+      if (error.code !== "WORLD_MODEL_SNAPSHOT_MISSING" || requirePreviousWorld) throw error;
     }
   }
   const existingSnapshot = await adapter.readSnapshot(worldModelId);
@@ -2199,14 +2214,22 @@ async function buildWorldModelLocked({
   let publishedGraph;
   let graphPointerAttempted = false,
     worldPointerAttempted = false;
-  try {
+  const assertInitialPointer = () => {
+    if (canonicalJson(adapter.readPointer()?.document || null) !== initialPointerBasis)
+      fail("World Model current pointer changed during preparation.", "REFRESH_POINTER_CONFLICT");
+  };
+  // Moves the pointers, or gives false, with none moved, when one of these files of the
+  // previous World was touched after it was compared.
+  const publish = (previousFiles) =>
     withProjectMutation({ root: project.projectRoot, storage, scope: "session-recovery" }, () => {
       const currentOwner = readyProject(project.projectRoot);
       if (currentOwner.project.projectId !== project.projectId) fail("World publication Project identity changed.", "WORLD_MODEL_IDENTITY_MISMATCH");
       assertCanonBasis(project.projectRoot, storage, productCanonBasis);
-      if (canonicalJson(adapter.readPointer()?.document || null) !== initialPointerBasis) {
-        fail("World Model current pointer changed during preparation.", "REFRESH_POINTER_CONFLICT");
-      }
+      assertInitialPointer();
+      if (!untouchedSince(previousFiles)) return false;
+      // A build that does not compare the World before looks at the files the pointer names
+      // here; its own look when it is written comes after the Graph pointer has moved.
+      if (!requirePreviousWorld) adapter.verifyPointerTargets?.(pointer);
       graphPointerAttempted = true;
       publishedGraph = publishPreparedGraphProjection(preparedGraph);
       assertCanonBasis(project.projectRoot, storage, productCanonBasis);
@@ -2218,7 +2241,25 @@ async function buildWorldModelLocked({
         fail("World Model store adapter changed the pointer during persistence.", "WORLD_MODEL_STORE_WRITE_MISMATCH");
       }
       assertCanonBasis(project.projectRoot, storage, productCanonBasis);
+      return true;
     });
+  try {
+    // The files are digested before the lock that others wait for, and only their sizes and
+    // times are looked at under it. When they differ, the same World is read by its id, whatever
+    // the pointer names by then: damaged or gone it is refused, in the last round as well. One
+    // that is stored in other bytes and still verifies is compared again with those.
+    for (let round = 1; ; round += 1) {
+      const previousFiles = requirePreviousWorld ? storedAsRead(storage, previous) : [];
+      if (previousFiles && publish(previousFiles)) break;
+      assertInitialPointer();
+      previous = (await readWorldModelSnapshot({ root: project.projectRoot, worldModelId: previous.worldModelId, storeAdapter: adapter, verifiedWorlds }))
+        .snapshot;
+      if (round === PREVIOUS_WORLD_COMPARISONS)
+        fail(
+          `The stored files of the World before (${previous.worldModelId}) changed at each of ${round} comparisons; no pointer was moved. Refresh again once nothing else writes to them, touches them or links to them.`,
+          "SNAPSHOT_STORAGE_DRIFT",
+        );
+    }
   } catch (error) {
     if (graphPointerAttempted) {
       error.worldPublication = {
@@ -2282,6 +2323,7 @@ async function buildWorldModelLocked({
       runtimeState: externalRuntimeResult.diagnostics,
       sourceRelationEvidence: sourceRelationResult.diagnostics,
       codeAnalysis: { reused: codeAnalysisReused, inputBasis: codeAnalysisInputBasis },
+      ...changeSetRecords,
     },
   };
 }
