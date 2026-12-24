@@ -15,12 +15,14 @@ import {
 } from "../scripts/lib/world/document-change-review.mjs";
 import { normalizeProductModelDocument, productModelDocument, readProductModelCanon } from "../scripts/lib/world/product-model.mjs";
 import { artifactAuthorityBoundary } from "../scripts/lib/core/authority-plane-contract.mjs";
+import { printedCommand } from "./helpers/printed-command.mjs";
 
 // Capturing edits of the same published Markdown more than once is ordinary use. A page that did not
 // change between two captures gets the same candidate id in both sets. Every later step works on the
 // latest set; earlier unreviewed sets stay as they are.
 
 const pluginRoot = path.resolve(import.meta.dirname, "..");
+const asJson = (text) => JSON.stringify(text).slice(1, -1);
 const model = (description) => ({
   schemaVersion: 1,
   featureGroups: [],
@@ -299,8 +301,14 @@ test("a waiting review that leaves no Policy is applied only after the empty lis
     assert.match(refused.text, cause);
     assert.match(
       refused.text,
-      /remove 1 stored Policy: rule-01\. Nothing was written\. This review stays unapplied\..* through world-docs-review with \\"policies\\": \[\] and \\"apply\\": true; .*world-docs-review-read shows\. To keep any, change/,
+      /remove 1 stored Policy: rule-01\. Nothing was written\. This review stays unapplied\..* with \\"policies\\": \[\] and \\"apply\\": true; .* shows\. To keep any, change/,
     );
+    for (const command of [
+      "world-docs-review <project> --input <review.json>",
+      `world-docs-review-read <project> --review ${reviewDecisionId}`,
+      "world-docs-capture <project>",
+    ])
+      assert.ok(refused.text.includes(asJson(printedCommand(command))), command + refused.text);
     assert.deepEqual(contents(layout), before, "a refusal writes, changes and removes no file");
     assert.equal(await status(), "reviewed-awaiting-application");
   }
@@ -433,8 +441,9 @@ test("a waiting review of an earlier Lode that would drop Policies is refused, a
     assert.match(refused.text, /DOCUMENT_CHANGE_PRODUCT_MODEL_VERSION_LOSS/);
     assert.match(
       refused.text,
-      /remove 1 stored Policy: rule-01\..*Change one of the edited pages again, run world-docs-capture and review the new candidate set/,
+      /remove 1 stored Policy: rule-01\..*Change one of the edited pages again, run .* and review the new candidate set with a Product Model of schemaVersion 2/,
     );
+    assert.ok(refused.text.includes(asJson(printedCommand("world-docs-capture <project>"))), refused.text);
   }
   assert.deepEqual(contents(layout), before, "a refusal writes, changes and removes no file");
 

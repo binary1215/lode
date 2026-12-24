@@ -31,6 +31,7 @@ import {
   verifyDocumentChangeProductModelRevision,
 } from "./product-model-revision-verification.mjs";
 import { sha256Hex as digest } from "../core/digest.mjs";
+import { runnableCommand } from "../core/cli-launcher.mjs";
 import { failWith } from "../core/errors.mjs";
 import { escapesRoot } from "../core/path-safety.mjs";
 export { DOCUMENT_CHANGE_REVIEW_VERSION, documentChangeReviewCanonicalJson, verifyDocumentChangeProductModelRevision };
@@ -541,7 +542,10 @@ async function applyReviewLocked({
   // handed in without a Policy list. Once the model is written the loss has
   // happened, and the interrupted application must finish.
   if (!canonApplied && review.promotionAuthority)
-    assertNoPolicyLostUnseen(currentCanon.model, reviewed.resultingProductModelRevision.document, { given: givenProductModel, waiting: true });
+    assertNoPolicyLostUnseen(currentCanon.model, reviewed.resultingProductModelRevision.document, {
+      given: givenProductModel,
+      waiting: review.reviewDecisionId,
+    });
   // A durable reject leaves Canon unchanged. Canon equality cannot distinguish
   // not-started from partially published; the resume primitive checks every
   // file against the reviewed preimage and immutable target instead.
@@ -796,13 +800,14 @@ export async function applyDocumentChangeReview({
 // a list without them, an empty one too, removes them on purpose. Normalized, a
 // missing list reads as an empty one, so only the model as it was handed in
 // (`given`) can tell; a stored review cannot, and then the reviewer is asked again.
-function assertNoPolicyLostUnseen(stored, next, { given = null, waiting = false } = {}) {
+// `waiting` is the id of a recorded review that is being applied.
+function assertNoPolicyLostUnseen(stored, next, { given = null, waiting = null } = {}) {
   const lower = next.schemaVersion < stored.schemaVersion;
   if (!stored.policies?.length || (!lower && (next.policies?.length || given?.policies != null))) return;
   const keys = stored.policies.map((policy) => policy.key),
     named = keys.slice(0, 10).join(", ") + (keys.length > 10 ? ` and ${keys.length - 10} more` : ""),
     loss = `would remove ${keys.length} stored ${keys.length === 1 ? "Policy" : "Policies"}: ${named}. Nothing was written.`,
-    again = "change one of the edited pages again, run world-docs-capture and review the new candidate set with";
+    again = `change one of the edited pages again, run ${runnableCommand("world-docs-capture <project>")} and review the new candidate set with`;
   if (lower)
     fail(
       `The resulting Product Model has schemaVersion ${next.schemaVersion}, which cannot hold Policies; accepting it ${loss} ` +
@@ -815,7 +820,7 @@ function assertNoPolicyLostUnseen(stored, next, { given = null, waiting = false 
   fail(
     cause +
       (waiting
-        ? ` This review stays unapplied.${unclear} To remove every Policy, hand in the same review again through world-docs-review with "policies": [] and "apply": true; everything else must match the recorded review, which world-docs-review-read shows. To keep any, ${again} a Product Model that lists them.`
+        ? ` This review stays unapplied.${unclear} To remove every Policy, hand in the same review again through ${runnableCommand("world-docs-review <project> --input <review.json>")} with "policies": [] and "apply": true; everything else must match the recorded review, which ${runnableCommand(`world-docs-review-read <project> --review ${waiting}`)} shows. To keep any, ${again} a Product Model that lists them.`
         : ' Hand in the Product Model with the list: with these policies to keep them, or without them to remove them on purpose ("policies": [] removes all).'),
     "DOCUMENT_CHANGE_POLICY_REMOVAL_NOT_EXPLICIT",
   );
