@@ -110,3 +110,42 @@ test("a name before a bracket is found with whatever may stand between", () => {
   const names = (text) => [...definedMemberNames(text, text, "typescript")];
   assert.deepEqual(names("type T = { a: (x) => void; b?: (x) => void; c ? : (x) => void; d(x): void; e<T>: (x) => void; 1: (x) => void };"), ["a", "b", "c"]);
 });
+
+// Time by size, for what no step count can bound. run takes the text of n lines.
+// Relative only: four times the lines in under twelve times the time, both in
+// this process and less what one line takes; the lines are raised until they
+// take 100 ms. It fails when each of three rounds says so. It does not show a
+// square hidden under a larger linear part, nor one still under 100 ms at 64
+// times the first number of lines.
+function assertGrowsWithSize(name, line, count, run) {
+  let texts = 0;
+  const spent = (size) => {
+    // Each run its own text: what is kept from the one before must not help.
+    const text = Array.from({ length: size }, (_, index) => line(index)).join("\n") + "\n".repeat((texts += 1));
+    const start = performance.now();
+    run(text);
+    return performance.now() - start;
+  };
+  const rounds = [];
+  while (rounds.length < 3) {
+    spent(1);
+    const one = spent(1);
+    let size = count;
+    let small = spent(size) - one;
+    while (small < 100 && size < count * 64) small = spent((size *= 2)) - one;
+    if (small < 100) return;
+    const large = spent(size * 4) - one;
+    if (large < 12 * small) return;
+    rounds.push(`${size} lines ${small.toFixed(0)} ms, ${size * 4} lines ${large.toFixed(0)} ms`);
+  }
+  assert.fail(`${name}: ${rounds.join("; ")}`);
+}
+
+test("the time to look for a path in a long string grows no faster than the string", (t) => {
+  assertGrowsWithSize(
+    "a string",
+    () => "x".repeat(100),
+    100,
+    (text) => build(t, { "a.js": `export const s = "${text.replaceAll("\n", "")}";\n` }),
+  );
+});
