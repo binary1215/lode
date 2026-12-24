@@ -16,6 +16,8 @@ import {
   registerConversationPresence,
   registerHookPresence,
   listProjectConversations,
+  openCodeListCallerMark,
+  registerOpenCodePresence,
   sendProjectConversation,
   writeOpenCodeCallerTicket,
   prepareHookInjection,
@@ -26,6 +28,7 @@ import { deliverClaudeInbox } from "../scripts/lib/session/conversation-messagin
 import { deliverOpenCodePrompt } from "../scripts/lib/session/conversation-messaging-opencode.mjs";
 import { inspectCopiedProjectFiles } from "../scripts/lib/storage/project-copy-evidence.mjs";
 import { withLocalMutation } from "../scripts/lib/storage/project-mutation-lock.mjs";
+import plugin from "../scripts/opencode-plugin.mjs";
 import { supervisorFixtureRoot } from "./helpers/native-fixtures.mjs";
 
 const pluginRoot = path.resolve(import.meta.dirname, "..");
@@ -86,6 +89,205 @@ test("direct and typed read-only list never create mailbox, keys, registration o
   assert.deepEqual(inventory(f.root), before);
   assert.deepEqual(inventory(f.home), home);
   assert.equal(fs.existsSync(f.mailbox), false);
+});
+
+// Every file and folder below the fixture, with content and write time: a folder
+// made, or a file written again with the same bytes, shows too.
+function everything(base) {
+  return fs
+    .readdirSync(base, { recursive: true })
+    .map((name) => {
+      const file = path.join(base, name),
+        stat = fs.lstatSync(file, { bigint: true });
+      return [name, stat.isFile() ? hash(fs.readFileSync(file)) : "folder", String(stat.mtimeNs)].join(" ");
+    })
+    .sort();
+}
+async function openCode(f, sessions) {
+  const prompts = [];
+  const client = {
+    session: {
+      get: async ({ path: { id } }) => ({ data: { id, projectID: "host-project", directory: f.root, ...sessions[id] } }),
+      prompt: async (input) => {
+        prompts.push(input);
+        return { data: { info: { id: "msg_" + prompts.length } } };
+      },
+    },
+  };
+  const hooks = await plugin.server({ client, project: { id: "host-project" }, directory: f.root }, { environment: f.environment });
+  const call = async (sessionID, name, args, routed = false) => {
+    const output = { args: routed ? { name, arguments: args } : args };
+    const tool = routed ? "lode_tools_read" : name;
+    await hooks["tool.execute.before"]({ tool, sessionID, callID: "call-" + sessionID }, output);
+    const response = await dispatch(
+      { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: tool, arguments: output.args } },
+      { hostEnvironment: f.environment },
+    );
+    return { args, response, value: response.result?.structuredContent };
+  };
+  const join = (id) =>
+    registerOpenCodePresence({ root: f.root, session: { id, directory: f.root, ...sessions[id] }, client, environment: f.environment });
+  const event = (sessionID, type = "session.status", status = "busy") => {
+    const properties = type === "session.status" ? { sessionID, status: { type: status } } : { sessionID };
+    return hooks.event({ event: { id: "evt_" + crypto.randomUUID(), type, properties } });
+  };
+  return { hooks, call, join, event, prompts };
+}
+
+test("a list asked from OpenCode writes nothing, in a new Project and with registered conversations", async (t) => {
+  const f = fixture(t);
+  const host = await openCode(f, { ses_one: {}, ses_two: {}, ses_child: { parentID: "ses_one" } });
+  t.after(() => host.hooks.dispose());
+  let before = everything(f.base);
+  for (const routed of [false, true]) {
+    const { args, response, value } = await host.call("ses_one", "lode_conversation_list", { project_root: f.root }, routed);
+    assert.equal(response.error, undefined);
+    assert.equal(args.host_ticket, undefined, "without a Host key there is nothing to sign with");
+    assert.equal(value.self, null);
+    assert.match(value.callerNotice, /cannot tell which conversation asks/);
+    assert.deepEqual(value.conversations, []);
+  }
+  assert.deepEqual(everything(f.base), before);
+
+  for (const id of ["ses_one", "ses_two", "ses_child"]) assert.ok(host.join(id));
+  before = everything(f.base);
+  for (const [id, subagent] of [
+    ["ses_one", false],
+    ["ses_child", true],
+  ])
+    for (const routed of [false, true]) {
+      const { args, value } = await host.call(id, "lode_conversation_list", { project_root: f.root }, routed);
+      assert.match(args.host_ticket, /^[a-f0-9]{32}$/);
+      assert.deepEqual(value.self, { address: "opencode:" + id, runtime: "opencode", subagent });
+      assert.equal(value.callerNotice, undefined);
+      assert.deepEqual(
+        value.conversations.map((row) => row.address),
+        ["opencode:ses_child", "opencode:ses_one", "opencode:ses_two"].filter((address) => address !== "opencode:" + id),
+      );
+    }
+  const unregistered = await host.call("ses_late", "lode_conversation_list", { project_root: f.root });
+  assert.equal(unregistered.value.self, null);
+  assert.equal(unregistered.value.conversations.length, 3);
+  assert.deepEqual(everything(f.base), before);
+
+  // A send still registers its sender and stores the ticket it uses once.
+  const sent = await host.call("ses_late", "lode_conversation_send", { project_root: f.root, to: "opencode:ses_two", body: "hello" });
+  assert.equal(sent.value.state, "queued");
+  assert.equal(sent.value.from, "opencode:ses_late");
+  assert.equal(fs.readdirSync(path.join(f.mailbox, "tickets-consumed")).length, 1);
+});
+
+test("an OpenCode session event registers its conversation outside the Project, before any mailbox exists", async (t) => {
+  const f = fixture(t);
+  const host = await openCode(f, { ses_one: {}, ses_two: {}, ses_child: { parentID: "ses_one" } });
+  t.after(() => host.hooks.dispose());
+  let clock = 0;
+  t.mock.method(performance, "now", () => clock);
+  const project = everything(f.root);
+  const registry = () =>
+    everything(f.home)
+      .filter((line) => line.includes("presence") && line.includes(".json "))
+      .sort();
+  await host.event("ses_one", "session.created");
+  await host.event("ses_two");
+  await host.event("ses_child");
+  assert.equal(registry().length, 3);
+
+  // The three see each other, the child as a subagent, and so does Claude Code.
+  const listed = (value) => value.conversations.map((row) => row.address);
+  const one = await host.call("ses_one", "lode_conversation_list", { project_root: f.root });
+  assert.equal(one.value.self.address, "opencode:ses_one");
+  assert.deepEqual(listed(one.value), ["opencode:ses_child", "opencode:ses_two"]);
+  assert.equal(one.value.conversations[0].subagent, true);
+  const claude = listProjectConversations({ root: f.root, environment: f.environment, caller: who("claude", "asker") });
+  assert.deepEqual(listed(claude), ["opencode:ses_child", "opencode:ses_one", "opencode:ses_two"]);
+
+  // More events within a minute write nothing; after it the registration is refreshed.
+  const first = registry();
+  clock = 59_999;
+  await host.event("ses_one", "session.status", "idle");
+  await host.event("ses_one", "session.idle");
+  assert.deepEqual(registry(), first);
+  clock = 60_000;
+  await host.event("ses_one");
+  assert.equal(registry().filter((line) => !first.includes(line)).length, 1);
+  assert.deepEqual(everything(f.root), project, "nothing is written into the Project");
+
+  // The first message of the Project reaches an idle conversation at its next event.
+  const sent = await f.send({ to: "opencode:ses_two" });
+  assert.equal(sent.state, "queued");
+  assert.equal(host.prompts.length, 0);
+  await host.event("ses_two");
+  for (let i = 0; i < 200 && !host.prompts.length; i++) await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.equal(host.prompts.length, 1);
+  assert.equal(host.prompts[0].path.id, "ses_two");
+});
+
+test("an OpenCode session event in a folder without a Lode Project writes nothing", async (t) => {
+  const f = fixture(t);
+  fs.rmSync(path.join(f.root, ".lode"), { recursive: true });
+  const host = await openCode(f, {});
+  t.after(() => host.hooks.dispose());
+  const before = everything(f.base);
+  await host.event("ses_one", "session.created");
+  await host.event("ses_one");
+  assert.deepEqual(everything(f.base), before);
+});
+
+test("a list mark names its caller for a short time only, in its own Project, and cannot send", async (t) => {
+  const f = fixture(t),
+    at = Date.parse("2026-12-24T00:00:00.000Z");
+  const session = { id: "ses_one", directory: f.root };
+  assert.ok(registerOpenCodePresence({ root: f.root, session, client: {}, environment: f.environment, now: () => at }));
+  f.register(who("codex", "receiver"));
+  const mark = openCodeListCallerMark({ root: f.root, session, environment: f.environment, now: () => at });
+  const self = (hostTicket, extra = {}) => listProjectConversations({ root: f.root, environment: f.environment, hostTicket, now: () => at, ...extra }).self;
+  assert.equal(self(mark)?.address, "opencode:ses_one");
+  assert.equal(self(mark, { now: () => at + 59_000 })?.address, "opencode:ses_one");
+  assert.equal(self(mark, { now: () => at + 60_000 }), null);
+  assert.equal(self((mark[0] === "0" ? "1" : "0") + mark.slice(1)), null);
+  assert.equal(self("not a mark"), null);
+  const other = fixture(t);
+  assert.ok(registerOpenCodePresence({ root: other.root, session: { id: "ses_one", directory: other.root }, client: {}, environment: other.environment }));
+  assert.equal(listProjectConversations({ root: other.root, environment: other.environment, hostTicket: mark, now: () => at }).self, null);
+  await assert.rejects(f.send({ caller: null, hostTicket: mark, now: () => at }), { code: "CONVERSATION_CALLER_UNAVAILABLE" });
+  // The Host names a Claude Code or Codex caller itself; a mark never replaces it.
+  assert.equal(self(mark, { caller: who("claude", "asker") })?.address, "claude:asker");
+});
+
+test("a list answers without a caller when the mark is not one or the Host key cannot be read", async (t) => {
+  const f = fixture(t);
+  const session = { id: "ses_one", directory: f.root };
+  assert.ok(registerOpenCodePresence({ root: f.root, session, client: {}, environment: f.environment }));
+  const mark = openCodeListCallerMark({ root: f.root, session, environment: f.environment });
+  // The MCP caller chooses the argument's type; an array turns into a valid-looking string.
+  for (const value of [[mark], [[mark]], 1, true, {}, [], mark.toUpperCase(), mark + "\n"]) {
+    const response = await dispatch(
+      { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "lode_conversation_list", arguments: { project_root: f.root, host_ticket: value } } },
+      { hostEnvironment: f.environment },
+    );
+    assert.equal(response.error, undefined);
+    assert.equal(response.result.structuredContent.self, null);
+    assert.deepEqual(
+      response.result.structuredContent.conversations.map((row) => row.address),
+      ["opencode:ses_one"],
+    );
+  }
+
+  const list = () => listProjectConversations({ root: f.root, environment: f.environment, hostTicket: mark });
+  assert.equal(list().self?.address, "opencode:ses_one");
+  const key = path.join(conversationHostDirectory(f.environment, f.root), "key");
+  const open = fs.openSync;
+  t.mock.method(fs, "openSync", (file, ...rest) => {
+    if (file === key) throw Object.assign(new Error("synthetic refusal"), { code: "EACCES" });
+    return open(file, ...rest);
+  });
+  assert.equal(list().self, null);
+  assert.match(list().callerNotice, /cannot tell which conversation asks/);
+  t.mock.restoreAll();
+  fs.writeFileSync(key, Buffer.alloc(64, 0xff));
+  assert.equal(list().self, null);
+  assert.deepEqual(fs.readFileSync(key), Buffer.alloc(64, 0xff));
 });
 
 test("generic sender heartbeat preserves each verified rich channel and registration generation", async (t) => {

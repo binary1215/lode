@@ -17,6 +17,7 @@ import {
   listProjectConversations,
   listQuarantinedConversationItems,
   prepareHookInjection,
+  openCodeListCallerMark,
   registerConversationPresence,
   registerOpenCodePresence,
   sendProjectConversation,
@@ -1193,10 +1194,10 @@ test("malformed Host key is preserved and a fresh key is shared across operation
     deliver: async () => ({ outcome: "sent", evidence: "test-channel" }),
   });
   assert.equal(sent.from, "opencode:ses_ticket_child");
-  const listArgs = { project_root: root, to: null, body: null, reply_to: null };
-  const listTicket = writeOpenCodeCallerTicket({ root, session: child, args: listArgs, environment, now: Date.now });
+  const listMark = openCodeListCallerMark({ root, session: child, environment, now: Date.now });
+  assert.equal(listProjectConversations({ root, environment: mismatched, hostTicket: listMark, now: Date.now }).self?.address, "opencode:ses_ticket_child");
   const otherHome = { ...environment, HOME: path.join(home, "elsewhere"), USERPROFILE: path.join(home, "elsewhere") };
-  const missingSelf = listProjectConversations({ root, environment: otherHome, hostTicket: listTicket, now: Date.now });
+  const missingSelf = listProjectConversations({ root, environment: otherHome, hostTicket: listMark, now: Date.now });
   assert.equal(missingSelf.self, null);
 });
 
@@ -2293,4 +2294,17 @@ test("a host ticket is consumed at most once across competing sends", async (t) 
   );
   assert.equal(results.filter((r) => r.status === "fulfilled").length, 1);
   assert.equal(results.find((r) => r.status === "rejected").reason.code, "CONVERSATION_TICKET_CONSUMED_OUTCOME_UNKNOWN");
+  // An array that reads as the used ticket is that ticket, not another one.
+  await assert.rejects(
+    sendProjectConversation({
+      root,
+      environment,
+      to: args.to,
+      body: args.body,
+      hostTicket: [ticket],
+      now: fixedNow,
+      deliver: async () => ({ outcome: "unavailable" }),
+    }),
+    { code: "CONVERSATION_TICKET_CONSUMED_OUTCOME_UNKNOWN" },
+  );
 });
