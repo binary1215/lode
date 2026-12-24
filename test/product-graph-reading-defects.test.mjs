@@ -339,6 +339,25 @@ test("a column is what stands between the commas of the columns themselves", (t)
   both("CREATE TABLE a (serial# INT, line# INT, z INT, PRIMARY KEY (serial#, line#));", ["a(line serial z)"]);
   both(lines("CREATE TABLE a (x INT DEFAULT #{v}, y INT,", " z INT);"), ["a(x y z)"]);
   both("CREATE TABLE a (x INT DEFAULT 5 # 3, y INT);", ["a(x y)"]);
+  // Nor where it is an operator or a part of a name, over lines too.
+  for (const [columns, expected] of [
+    ["x INT DEFAULT 5 # 3, y INT,\n  z INT", "x y z"],
+    ["x INT DEFAULT 5 # 3,\n  y INT,\n  z INT", "x y z"],
+    [`j JSONB DEFAULT '{"a":1}'::jsonb #- '{a}', y INT,\n  z INT`, "j y z"],
+    ["x INT DEFAULT seq#.NEXTVAL, y INT,\n  z INT", "x y z"],
+    ["x INT REFERENCES #t (id), y INT,\n  z INT", "x y z"],
+    ["x INT DEFAULT 5 # 3, y\n  INT, z INT", "x y z"],
+    ["x INT REFERENCES #t, y [s].[T],\n  z INT", "x y z"],
+    ["x INT CHECK (x # 1 > 0), y INT,\n  z INT", "x y z"],
+    ["high INT DEFAULT 1,\n  low INT DEFAULT (high) # 3,\n  id INT,\n  mask INT DEFAULT ~5 # 1,\n  note TEXT", "high id low mask note"],
+  ])
+    for (const end of [");", ") DISTRIBUTED BY (x);", ") DISTRIBUTED BY (x); CREATE TABLE b (k INT -- one)\n);"])
+      both(`CREATE TABLE a (${columns}${end}`, [`a(${expected})`, ...(end.includes("b (") ? ["b(k)"] : [])]);
+  // On one line with the next table, a commented-out one between them.
+  both("CREATE TABLE a (x INT DEFAULT 5 # 3, y INT /* CREATE TABLE q (k INT); */) DISTRIBUTED BY (x); CREATE TABLE b (k INT -- one)\n);", ["a(x y)", "b(k)"]);
+  // A comment all the same, where nothing in it reads as a column.
+  both(lines("CREATE TABLE a (", "  x INT DEFAULT 0 # off, on", "  , y INT DEFAULT 'a' # one, two", "  # three, four", ");"), ["a(x y)"]);
+  both(lines("CREATE TABLE a (", "  x INT NOT NULL # was w INT, v INT", "  , y INT, # was u INT, t INT", "  z INT", ");"), ["a(x y z)"]);
   // Lists of values, one in another too.
   both("CREATE TABLE a (m INT[][] DEFAULT ARRAY[[lo, hi]], tags TEXT[], y INT);", ["a(m tags y)"]);
   both("CREATE TABLE a (m BOOL[][] DEFAULT ARRAY[[true,false],[false,true]], tags TEXT[], y INT);", ["a(m tags y)"]);
@@ -347,6 +366,18 @@ test("a column is what stands between the commas of the columns themselves", (t)
   // Places of a template, and a mark that ends statements: no strings.
   both("CREATE TABLE a (x INT DEFAULT $min$, y INT DEFAULT $max$, z INT DEFAULT $min$, w INT);", ["a(w x y z)"]);
   both(lines("CREATE TABLE a (x INT DEFAULT $min$, -- user's first", " y INT DEFAULT $min$, z INT);"), ["a(x y z)"]);
+  // In brackets, with something behind them, and as a part of a name.
+  for (const [columns, expected] of [
+    ["x VARCHAR($n$), y VARCHAR($n$), z INT", "x y z"],
+    ["x INT CHECK (x > $min$), y INT CHECK (y > $min$), z INT", "x y z"],
+    ["x INT DEFAULT $min$::int, y INT DEFAULT $min$::int, z INT", "x y z"],
+    ["x INT DEFAULT $m$||'x', y INT CHECK (y IN ($m$, 2)), z INT DEFAULT -$m$", "x y z"],
+    ["x INT REFERENCES $p$t DEFAULT ($p$ + 1), y INT REFERENCES $p$u, z INT", "x y z"],
+    ["x VARCHAR($n$), y TEXT DEFAULT $q$it's$q$, z VARCHAR($n$), w INT", "w x y z"],
+    // A string all the same.
+    ["x TEXT DEFAULT $q$a, b$q$, y TEXT DEFAULT $q$-- c, d$q$, z TEXT DEFAULT $q$/* e$q$, w INT", "w x y z"],
+  ])
+    both(`CREATE TABLE a (${columns});`, [`a(${expected})`]);
   both(
     lines(
       "DELIMITER $$",
@@ -658,6 +689,21 @@ test("a brace in a comment does not end a JavaScript import list", (t) => {
   assert.deepEqual(calls("  a, // the first }", "  b,"), both);
   assert.deepEqual(calls("  a, // it's { /* one", "  b, // } */"), both);
   assert.deepEqual(calls("  a, /* }", "  } // */", "  b,"), both);
+  // Names that start as the word does are items; the word itself starts a statement.
+  const names = (...list) => imports(lines("import {", ...list, "} from './m.js';"));
+  const imports = (text) =>
+    extractSemanticSourceFacts(text, "javascript")
+      .bindings.map((binding) => `${binding.local}<-${binding.imported}`)
+      .sort();
+  assert.deepEqual(names("  import$ as x,", "  y,"), ["x<-import$", "y<-y"]);
+  assert.deepEqual(names("  import$,", "  importAll,", "  import_x,", "  y,"), ["import$<-import$", "importAll<-importAll", "import_x<-import_x", "y<-y"]);
+  assert.deepEqual(names("  import as x,", "  import /* the } word */ as z,", "  import // it", "    as w,", "  y,"), [
+    "w<-import",
+    "x<-import",
+    "y<-y",
+    "z<-import",
+  ]);
+  assert.deepEqual(imports(lines("// import {", "//   a,", "// } from './l.js';", "import {", "  b,", "  c,", "} from './m.js';")).slice(-2), ["b<-b", "c<-c"]);
 });
 
 // ---------- functions held by a class field or a key ----------
@@ -840,7 +886,8 @@ test("the time to read a Python import list that does not close grows no faster 
   // Read in more than one way, each such line took ten times as long as the one
   // before: one line against four shows it, and more would never end.
   const text = (count) => lines('"""', "from mylib import (Thing,", "    Other, ...", ...Array(count).fill("# note note"), '"""', "import os");
-  assert.deepEqual(imported(text(2)), ["mylib", "os"]);
+  assert.deepEqual(imported(text(1)), ["mylib", "os"]);
+  assert.deepEqual(imported(text(2)), imported(text(1)));
   const spent = (count, times, most = Infinity) => {
     const read = text(count);
     const start = performance.now();
@@ -853,7 +900,8 @@ test("the time to read a Python import list that does not close grows no faster 
     let small = spent(1, times);
     while (small < 100) small = spent(1, (times *= 2));
     const large = spent(4, times, 12 * small);
-    if (large < 12 * small) return;
+    // Only now a longer one: where the time grows so, this would never end.
+    if (large < 12 * small) return void assert.deepEqual(imported(text(7)), ["mylib", "os"]);
     rounds.push(`${times} times 1 line ${small.toFixed(0)} ms, 4 lines over ${large.toFixed(0)} ms`);
   }
   assert.fail(rounds.join("; "));
@@ -864,7 +912,8 @@ test("the time to look for a path in a long string grows no faster than the stri
     "a string",
     () => "x".repeat(100),
     100,
-    (text) => build(t, { "a.js": `export const s = "${text.replaceAll("\n", "")}";\n` }),
+    // The line ends as another character: their number makes each text its own.
+    (text) => build(t, { "a.js": `export const s = "${text.replaceAll("\n", "y")}";\n` }),
   );
 });
 
@@ -887,6 +936,9 @@ for (const [name, line] of [
 for (const [name, line] of [
   ["lists that do not close", () => "import {"],
   ["comments in them that do not close", () => "import { /***"],
+  ["lists that do not close, behind another statement", () => "x; import {"],
+  ["lists that do not close, in comments", () => "// import {"],
+  ["lists that do not close, with comments", () => "x; import { a /* b */"],
 ])
   test(`the time to read JavaScript imports grows no faster than the file: ${name}`, () => {
     assertGrowsWithSize(name, line, 1000, (text) => extractSemanticSourceFacts(text, "typescript"));
@@ -899,6 +951,15 @@ for (const [name, line] of [
 ])
   test(`the time to tell Python imports from uses grows no faster than the file: ${name}`, (t) => {
     assertGrowsWithSize(name, line, 1000, (text) => build(t, { "u.py": text }));
+  });
+
+for (const [name, use] of [
+  ["called", "return inner();"],
+  ["used as a value", "return [inner, inner, inner, inner];"],
+])
+  test(`the time to tell the methods' own functions of one name apart grows no faster than the methods: ${name}`, (t) => {
+    const method = (index) => `${index ? "" : "const i = 1; export class C {\n"}  m${index}() { const inner = () => i; ${use} }`;
+    assertGrowsWithSize(name, method, 100, (text) => build(t, { "a.js": `${text}\n}\n` }));
   });
 
 test("a class field typed by a template is read whatever stands in the file's templates", (t) => {
@@ -955,6 +1016,8 @@ for (const [name, line, joined] of [
   ["comments behind brackets that never close", () => "-- CREATE TABLE t (x"],
   ["commented-out tables in open columns", () => "CREATE TABLE t (x -- CREATE TABLE q (y);"],
   ["bracket names that do not close, on one line", () => "CREATE TABLE t (x INT, [", " "],
+  ["tables in comments, with nothing behind", () => "-- it's]); ]'\\ CREATE TABLE t ( )"],
+  ["signs that can be operators, on one line", (index) => `${index ? "" : "CREATE TABLE t ("}x INT DEFAULT 5 # 3, y INT DEFAULT $n$ # (1),`, " "],
 ])
   test(`the time to read tables grows no faster than the text: ${name}`, (t) => {
     assertGrowsWithSize(name, line, joined ? 1000 : 3000, (text) => build(t, { "t.sql": joined ? text.replaceAll("\n", joined) : text }));
