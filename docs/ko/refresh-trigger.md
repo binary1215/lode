@@ -152,6 +152,8 @@ node scripts/lode.mjs world-refresh-trigger-read <project> --delivery refresh-tr
 
 감시자는 중지 신호를 받거나 파일 감시자 자체에 오류가 났을 때만 끝납니다. 아직 기다리는 변경은 멈추기 전에 전달하며, 전달할 수 없으면 명령이 그 이유와 함께 실패합니다.
 
+Windows는 변경이 한꺼번에 많이 생기면 이름 없이 알리며, 새로 고침이 `.lode`에 쓰는 파일만으로도 그렇게 됩니다. 그래서 이름 없는 신호는 감시하는 파일의 이름, 크기, 시각 또는 파일 id가 마지막 새로 고침을 시작하기 전과 다를 때만 새로 고침을 시작합니다.
+
 이벤트 수집 명령은 `sourceKind`, `events` 및 선택적 `maxEvents`만 받습니다. 명령, 환경 값, 자격 증명, 엔드포인트, GraphDB 레코드, Product Canon 변경 또는 정확한 변경 경로 단언은 받지 않습니다.
 
 ## 읽기 전용 MCP

@@ -744,6 +744,42 @@ export async function processRefreshTriggerBatch(options = {}) {
   return await processRefreshTriggerBatchInternal(options);
 }
 
+// The files outside the ignored folders by name, size, times and inode, none read.
+function watchedTreeStamp({ root, managedRootFiles, storage }) {
+  const rows = [],
+    folders = [""];
+  while (folders.length) {
+    const folder = folders.pop();
+    for (const entry of fs.readdirSync(path.join(root, folder), { withFileTypes: true })) {
+      const relative = folder ? `${folder}/${entry.name}` : entry.name;
+      if (ignoredPath(relative, managedRootFiles, storage)) continue;
+      if (entry.isDirectory()) folders.push(relative);
+      const stat = fs.lstatSync(path.join(root, relative), { bigint: true });
+      rows.push(entry.isDirectory() ? [relative] : [relative, String(stat.size), String(stat.mtimeNs), String(stat.ctimeNs), String(stat.ino)]);
+    }
+  }
+  return digest(JSON.stringify(rows.sort((left, right) => compareText(left[0], right[0]))));
+}
+
+// Windows reports a change without a name when too many come at once, and what a refresh writes
+// under the storage folder is enough for that. Such a signal alone starts a refresh only when a
+// watched file differs from what it was before the last one began; otherwise each refresh would
+// start the next.
+function deliverWatchedBatch(input) {
+  let stamp = null;
+  try {
+    stamp = watchedTreeStamp(this);
+  } catch {
+    /* a file went away meanwhile: refresh, and compare nothing with this moment */
+  }
+  const named = input.events.some(
+    (event) => event.kind !== "project-signal" && !ignoredPath(normalizeRelativePath(event.path), this.managedRootFiles, this.storage),
+  );
+  if (!named && !input.overflowRescanRequired && stamp && stamp === this.lastWatchedTreeStamp) return null;
+  this.lastWatchedTreeStamp = stamp;
+  return processRefreshTriggerBatch(input);
+}
+
 export class DebouncedRefreshTriggerQueue {
   constructor({
     root = ".",
@@ -862,6 +898,7 @@ export class DebouncedRefreshTriggerQueue {
     this.tail = operation.catch(() => {});
     operation.then(
       (result) => {
+        if (!result) return;
         this.totalDeliveredBatches += 1;
         try {
           this.onDelivery(result);
@@ -921,7 +958,16 @@ export function createFileSystemRefreshWatcher({
   armAttemptLimit: armAttemptLimitOption = 50,
   armIntervalMs: armIntervalMsOption = 40,
 } = {}) {
-  const queue = new DebouncedRefreshTriggerQueue({ root, sourceKind: "filesystem", debounceMs, maxEvents, documentProjectionAdapter, onDelivery, onError });
+  const queue = new DebouncedRefreshTriggerQueue({
+    root,
+    sourceKind: "filesystem",
+    debounceMs,
+    maxEvents,
+    deliverBatch: deliverWatchedBatch,
+    documentProjectionAdapter,
+    onDelivery,
+    onError,
+  });
   const reportError = (error, detail) => {
     try {
       onError(error, detail);

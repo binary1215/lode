@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
+import { EventEmitter } from "node:events";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 
 import { initializeProject, inspectProject } from "../scripts/lib/head-core.mjs";
-import { DebouncedRefreshTriggerQueue, runFileSystemRefreshWatcher } from "../scripts/lib/world/refresh-trigger.mjs";
+import { createFileSystemRefreshWatcher, DebouncedRefreshTriggerQueue, runFileSystemRefreshWatcher } from "../scripts/lib/world/refresh-trigger.mjs";
 import { withRefreshWriterLease } from "../scripts/lib/world/refresh-writer-lease.mjs";
 import { buildWorldModel, inspectWorldModel } from "../scripts/lib/world/world-model.mjs";
 
@@ -97,6 +98,43 @@ test("the watcher goes on after a busy writer and after a refresh that failed", 
   assert.ok(summary.deliveryCount >= 2);
   assert.ok(summary.queue.totalBusyRetries >= 2);
   assert.deepEqual([...new Set(summary.errors.map((error) => error.code))], ["WORLD_MODEL_NOT_BUILT"]);
+});
+
+test("a change reported without a name starts a refresh only when a watched file differs", async (t) => {
+  const { root } = projectWithSource(t);
+  await buildWorldModel({ root, persist: true });
+  const watch = fs.watch;
+  let report;
+  fs.watch = (_folder, _options, listener) => {
+    report = listener;
+    return Object.assign(new EventEmitter(), { close() {} });
+  };
+  let watcher;
+  try {
+    watcher = createFileSystemRefreshWatcher({ root, debounceMs: 60_000, armAttemptLimit: 0 });
+  } finally {
+    fs.watch = watch;
+  }
+  t.after(() => watcher.close({ flush: false }));
+  const source = path.join(root, "src", "watched.mjs");
+  const after = async (...events) => {
+    for (const event of events) await report("change", event);
+    return (await watcher.queue.flush())?.status ?? "nothing done";
+  };
+  fs.writeFileSync(source, "export const watched = 2;\n");
+  assert.equal(await after("src/watched.mjs"), "refreshed");
+  // What the refresh wrote itself, named or not.
+  assert.equal(await after(null), "nothing done");
+  assert.equal(await after(".lode/world-model/current.json", null), "nothing done");
+  fs.writeFileSync(source, "export const watched = 3;\n");
+  assert.equal(await after(null), "refreshed");
+  fs.writeFileSync(path.join(root, "src", "added.mjs"), "export const added = 1;\n");
+  assert.equal(await after(null), "refreshed");
+  fs.rmSync(path.join(root, "src", "added.mjs"));
+  assert.equal(await after(null), "refreshed");
+  assert.equal(await after(null), "nothing done");
+  assert.equal(await after("src/watched.mjs"), "unchanged", "a named change is always looked at");
+  assert.equal(watcher.status().totalDeliveredBatches, 5);
 });
 
 test("the watcher ends when the file watcher itself breaks", async (t) => {

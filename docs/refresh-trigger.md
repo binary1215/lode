@@ -150,6 +150,8 @@ A refresh that fails does not end the watcher. It writes one line to standard er
 
 Only a stop signal or an error of the file watcher itself ends it. Changes that still wait are delivered before it stops; when they cannot be, the command fails with the reason.
 
+Windows reports a change without a name when too many come at once, and the files a refresh writes under `.lode` are enough for that. A signal without a name therefore starts a refresh only when a watched file differs in name, size, times or file id from what it was before the last refresh began.
+
 The event-ingestion command accepts only `sourceKind`, `events`, and optional `maxEvents`. It does not accept commands, environment values, credentials, endpoints, GraphDB records, Product Canon mutations, or exact changed-path assertions.
 
 ## Read-only MCP
