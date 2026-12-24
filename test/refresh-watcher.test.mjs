@@ -402,6 +402,18 @@ test("the watcher ends once when the Project folder is gone", async (t) => {
   }
 });
 
+test("a watcher that is still starting writes nothing where a moved Project folder was", async (t) => {
+  const { root } = projectWithSource(t);
+  const moved = `${root}-moved`;
+  t.after(() => fs.rmSync(moved, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
+  // Nothing reports the start file, so it would be written again and again.
+  const { made: watcher } = reportedWatcher(() => createFileSystemRefreshWatcher({ root, debounceMs: 60_000, armIntervalMs: 50 }));
+  t.after(() => watcher.close({ flush: false }));
+  fs.renameSync(root, moved);
+  assert.deepEqual(await watcher.ready, { status: "not-armed" });
+  assert.equal(fs.existsSync(root), false);
+});
+
 test("the watcher ends at the next change under a moved Project folder, and leaves the folder put in its place alone", async (t) => {
   for (const replaced of [false, true]) {
     const { root } = projectWithSource(t);
