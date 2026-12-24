@@ -1,7 +1,7 @@
 import { resolveOperation } from "../core/lode-operation-contract.mjs";
 import { cliCommand, publicHintText } from "../lode-artifact-composition.mjs";
 import { runtimeAdditionText } from "../core/refusal-text.mjs";
-import { organizeSelectedWorkBodies, workBodyTuples } from "./session-work-body-organization.mjs";
+import { organizeSelectedWorkBodies, SESSION_TODO_EXPANSION, workBodyTuples } from "./session-work-body-organization.mjs";
 import { isDeepStrictEqual } from "node:util";
 import { formatTerminalGraph, inertTerminalText, terminalBlock } from "../world/terminal-graph.mjs";
 import { formatCodexHookTrust } from "../distribution/codex-hook-trust.mjs";
@@ -74,7 +74,7 @@ function integrationNotices(value) {
       lines.push(
         `World/Graph reader (${display(layer.layer)}): ${display(layer.state)}; ${display(layer.reasonCode)}.${
           layer.reasonCode === "STORAGE_VERSION_MISMATCH"
-            ? " Version mismatch, not corrupted storage. Recovery: upgrade Lode, or run world-index on a reader that can read this layout."
+            ? ` Version mismatch, not corrupted storage. Recovery: upgrade Lode, or run ${cliCommand("world-index <project>")} with a Lode that can read this layout.`
             : ""
         } ${layer.message ? display(layer.message) + " " : ""}Core work continues; inspect only needed projection data with a compatible reader. Details: --json.`,
       );
@@ -921,8 +921,7 @@ function quietEmptyTodo(value, work) {
     },
     nextAfterTodoId: null,
     nextScanAfterEvidenceId: null,
-    expansion:
-      "Use session-work-read todo_id for an exact item, after_todo_id for more open items, or scan_todos with after_evidence_id for bounded original pages when index coverage is unknown. Pages do not establish unseen successors are absent.",
+    expansion: SESSION_TODO_EXPANSION,
     scope:
       "Explicit Lode-recorded P3 task revisions, not live activity, user approval or P2 direction. Current constraints/cancellations take precedence. Indexed absence is not completeness.",
   });
@@ -1785,7 +1784,9 @@ export function formatEarlierDecision({ requestId, answer, withdrawn }) {
       ...decisionQuote(short ? said.slice(0, EARLIER_WORDS).replace(/[\uD800-\uDBFF]$/, "") : said),
     );
   }
-  lines.push(`Read it whole with lode_user_decision_list and request_id ${requestId}, on the command line decision list --request.`);
+  lines.push(
+    `Read it whole with lode_user_decision_list and request_id ${requestId}, on the command line ${cliCommand("decision list <project>")} --request ${requestId}.`,
+  );
   return lines.join("\n");
 }
 function formatUserDecision(value) {
@@ -1876,7 +1877,7 @@ function directionLines(direction) {
 
 export function formatProjectDirectionRead(value) {
   if (value == null)
-    return "No common Project direction is recorded (not an approved empty direction).\nRecord the user's direction with project-direction-update; the first one needs no --expected-direction.\n";
+    return `No common Project direction is recorded (not an approved empty direction).\nRecord the user's direction with ${cliCommand("project-direction-update <project>")} --input <file>; the first one needs no --expected-direction.\n`;
   if (!originalObject(value) || typeof value.directionId !== "string") return `${JSON.stringify(value, null, 2)}\n`;
   return `${[
     `Common Project direction ${value.directionId} (previous: ${value.previousDirectionId ?? "none"}).`,
@@ -2049,7 +2050,7 @@ function formatWorldSummary(command, value) {
     lines.push(
       PRINTABLE_ID.test(leftOut.refreshReceiptId)
         ? `The changed paths are too many for this answer. Read them: ${cliCommand('world-refresh-read "<project>"')} --receipt "${leftOut.refreshReceiptId}" --json`
-        : "The changed paths are too many for this answer. Read them with world-refresh-read and the receipt named in --json.",
+        : `The changed paths are too many for this answer. Read them with ${cliCommand("world-refresh-read <project>")} and the receipt named in --json.`,
     );
   }
   const flags = Object.entries(value?.changes || {})
@@ -2106,7 +2107,7 @@ function formatWorldSummary(command, value) {
   const mutating = ["world-index", "world-refresh", "world-docs-build", "world-docs-capture"].includes(command);
   if (mutating)
     lines.push(
-      "Raw output is available with --json on the original command; do not repeat a mutation solely to inspect details. Read-only checks: world-status / world-docs-status --json.",
+      `Raw output is available with --json on the original command; do not repeat a mutation solely to inspect details. Read-only checks: ${cliCommand("world-status <project>")} and ${cliCommand("world-docs-status <project>")}, with --json.`,
     );
   else {
     const id = command === "world-docs-candidates" ? candidate?.candidateSetId : command === "world-refresh-read" ? value?.receipt?.refreshReceiptId : null;
@@ -2114,7 +2115,7 @@ function formatWorldSummary(command, value) {
     lines.push(
       id && !argument
         ? "Full original result: add --json to the original command with its exact arguments."
-        : `${leftOut ? "The other details" : "Full original result"}: lode-agent ${command} "<project>"${argument} --json`,
+        : `${leftOut ? "The other details" : "Full original result"}: ${cliCommand(`${command} "<project>"`)}${argument} --json`,
     );
   }
   return `${lines.join("\n")}\n`;

@@ -2,7 +2,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { ARTIFACT_COMPOSITION } from "./lib/lode-artifact-composition.mjs";
+import { ARTIFACT_COMPOSITION, cliCommand } from "./lib/lode-artifact-composition.mjs";
 import { legacyReasonCodeFields } from "./lib/core/errors.mjs";
 import { callRegistered, explainUnownedProjectRoot, unownedRootModeForCommand, registeredCommand } from "./lib/session/operation-registry.mjs";
 import { removedCommandError } from "./lib/core/removed-names.mjs";
@@ -83,7 +83,7 @@ export function usage({ all = false, surface = "ordinary" } = {}) {
     `${cliDisplay} session-create <project> [--purpose <text>] [--new-session <session-id>]  # session-id format: session-<36 hex digits and hyphens>, e.g. session-12345678-1234-1234-1234-123456789abc; omit to generate one`,
     `${cliDisplay} session-list <project> [--session <id>] [--max-sessions <1..64>] [--after-session <cursor>] [--conversation-candidates <json-file>]  # read-only preview and optional stored mappings; preserves selection`,
     `${cliDisplay} project-direction-read <project>`,
-    `${cliDisplay} project-direction-update <project> --input <current-user-direction.json> [--expected-direction <id>]  # JSON keys: goal (text), constraints[], decisions[], cancelledActions[]; an update of an existing direction names its current id (project-direction-read); e.g. {"goal":"Ship the login fix","constraints":["No schema change"],"decisions":[],"cancelledActions":[]}`,
+    `${cliDisplay} project-direction-update <project> --input <direction.json> [--expected-direction <id>]  # JSON keys: goal (text), constraints[], decisions[], cancelledActions[]; an update of an existing direction names its current id (project-direction-read); e.g. {"goal":"Ship the login fix","constraints":["No schema change"],"decisions":[],"cancelledActions":[]}`,
     `${cliDisplay} runtime-adapters <project>`,
     `${cliDisplay} runtime-invocation-authorize <project> --input <authorization.json>`,
     `${cliDisplay} runtime-invocation-read <project> --authorization <execution-authorization-id>`,
@@ -146,11 +146,11 @@ export function usage({ all = false, surface = "ordinary" } = {}) {
     `${cliDisplay} change-set-vcs-attach <project> --input <vcs-evidence.json>`,
     `${cliDisplay} change-set-vcs-read <project> --vcs-evidence <vcs-evidence-id>`,
     `${cliDisplay} conformance-prepare <project> [--limit <1-64>] [--projection <projection-id> --cursor <kind:key>]`,
-    `${cliDisplay} conformance-propose <project> --input <provider-head-proposal.json>`,
+    `${cliDisplay} conformance-propose <project> --input <proposal.json>`,
     `${cliDisplay} conformance-queue <project> [--canon-kind <kind> --canon-key <key>] [--status <state>] [--risk-hint <level>] [--limit <1-64>] [--projection <projection-id> --cursor <finding-id>]`,
     `${cliDisplay} conformance-read <project> --finding <conformance-finding-id>`,
     `${cliDisplay} conformance-disposition <project> --input <user-confirmed-disposition.json>`,
-    `${cliDisplay} conformance-resolution-propose <project> --input <provider-head-resolution.json>`,
+    `${cliDisplay} conformance-resolution-propose <project> --input <resolution.json>`,
     `${cliDisplay} product-policy-propose <project> --input <policy-candidate.json>`,
     `${cliDisplay} product-policy-review <project> --input <review.json>`,
     `${cliDisplay} product-policy-status <project> --candidate <policy-candidate-id>`,
@@ -219,7 +219,7 @@ export function usage({ all = false, surface = "ordinary" } = {}) {
     `${cliDisplay} checkpoint <project> --summary <text> [--next <text>]`,
     `${cliDisplay} checkpoint-basis <project>`,
     `${cliDisplay} checkpoint-diagnose <project>`,
-    `${cliDisplay} checkpoint-sync <project> --input <direction.json>  # JSON keys: expectedRecoveryBasisId (recovery-basis-<24 hex>, from checkpoint-basis), purpose, currentPosition, nextExpectedResult (required text); optional approvedDecisions[], openReviewIds[], workEvidence`,
+    `${cliDisplay} checkpoint-sync <project> --input <checkpoint.json>  # JSON keys: expectedRecoveryBasisId (recovery-basis-<24 hex>, from checkpoint-basis), purpose, currentPosition, nextExpectedResult (required text); optional approvedDecisions[], openReviewIds[], workEvidence`,
     `${cliDisplay} session-work-record <project> --input <selected-work-evidence.json> [--document-selection <Lode-selection.json>]  # JSON keys (at least one meaningful): summary, judgments[{assessment,reason,alternatives[]}], observedWork[], pending[], unknowns[], suggestedFollowUp[], references[{path,digest,kind}], todos[{todoId,task,status,origin,nextAction}], workTopics[], workLink, executionObservation, occurrenceKey; e.g. {"summary":"Fixed the login timeout","pending":["Add a regression test"]}`,
     `${cliDisplay} work-document-prepare <project> --input <Lode-selected-exact-evidence.json>`,
     `${cliDisplay} work-document-configure <project> --input <user-selected-destinations.json>`,
@@ -247,7 +247,7 @@ export function usage({ all = false, surface = "ordinary" } = {}) {
     `${cliDisplay} compact-status <project>`,
     `${cliDisplay} compact-abort <project> --input <abort.json>`,
     `${cliDisplay} conversation-enter <project>`,
-    `${cliDisplay} compaction-lifecycle-step <project> [--input <direction.json>]`,
+    `${cliDisplay} compaction-lifecycle-step <project> [--input <checkpoint.json>]`,
     `${cliDisplay} lineage-plan <project> --input <whole-plan.json>`,
     `${cliDisplay} lineage-next-plan <project> --input <next-whole-plan.json>`,
     `${cliDisplay} lineage-contract <project> --input <execution-contract.json>`,
@@ -280,7 +280,7 @@ export function usage({ all = false, surface = "ordinary" } = {}) {
     surface: surface === "managed-maintenance" ? surface : all ? "ordinary-complete" : "light-default",
     commands:
       surface === "managed-maintenance"
-        ? allCommands.map((line) => line.replace(cliDisplay + " ", cliDisplay + " managed-maintenance "))
+        ? allCommands.map((line) => line.replace(cliDisplay + " ", cliDisplay + " managed "))
         : all
           ? allCommands.filter((line) => !isManagedMutation(line.split(" ")[1]))
           : defaultCommands,
@@ -428,13 +428,13 @@ async function runSpelledCommand(
 ) {
   const entry = commandEntry(argv);
   if (entry.argv[0] === "memory")
-    throw Object.assign(new Error("memory needs list, add or remove, then the project folder: memory list <project>. Nothing was run."), {
+    throw Object.assign(new Error(`memory needs list, add or remove, then the project folder: ${cliCommand("memory list <project>")}. Nothing was run.`), {
       code: "CLI_MEMORY_COMMAND_INCOMPLETE",
     });
   if (entry.argv[0] === "decision")
     throw Object.assign(
       new Error(
-        "decision needs list, raise, presented, answered, coordinator-answered, withdrawn or waiting-work, then the project folder: decision list <project>. Nothing was run.",
+        `decision needs list, raise, presented, answered, coordinator-answered, withdrawn or waiting-work, then the project folder: ${cliCommand("decision list <project>")}. Nothing was run.`,
       ),
       { code: "CLI_DECISION_COMMAND_INCOMPLETE" },
     );

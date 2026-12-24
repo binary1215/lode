@@ -163,7 +163,7 @@ test("PROJECT_RUNTIME_MISMATCH has one wording: recorded set, requested set and 
   const f = await project(t);
   const error = await refusal(() => runCommand(["init", f.root, "--runtime", "codex"]));
   assert.equal(error.code, "PROJECT_RUNTIME_MISMATCH");
-  for (const fact of ["runtimes claude", "named codex", "--runtime claude", "resume --add-runtime <host>", "no step that removes one"])
+  for (const fact of ["runtimes claude", "named codex", "--runtime claude", "lode-agent resume <project> --add-runtime <host>", "no step that removes one"])
     assert.ok(error.message.includes(fact), fact);
   // The copied-Project check gives the same sentence.
   const copy = copied(f);

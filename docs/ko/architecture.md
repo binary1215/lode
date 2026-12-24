@@ -11,7 +11,7 @@
   -> skills/lode-agent-core       human/agent operating contract
   -> .mcp.json                    MCP server: reads and changes, each operation checked by Core
   -> scripts/lode.mjs             command line for the same Core
-       -> scripts/lib/session/lode-core   project canon and projections
+       -> scripts/lib/session/lode-core   project records and projections
        -> scripts/lib/session/session-routing independent logical Session routing
        -> scripts/lib/session/project-direction common current user direction
        -> scripts/lib/world/project-graph bounded graph-first discovery
@@ -177,9 +177,9 @@ Canonical sources -> Snapshot -> Lode EvidenceNeeds -> verified packing/budget -
        +--------------------------------------------------------+
 ```
 
-World Model과 Capsules는 구체화된 뷰입니다. 증거와 Project Canon으로부터 재구축할 수 있어야 합니다. `Snapshot`, `Evidence`, `Claim`, `Decision`, `Unknown` 및 `ContextCapsule`은 의미 경계이며, 스토리지 기술은 교체 가능한 상태로 유지됩니다.
+World Model과 Capsules는 구체화된 뷰입니다. 증거와 Project의 기록으로부터 재구축할 수 있어야 합니다. `Snapshot`, `Evidence`, `Claim`, `Decision`, `Unknown` 및 `ContextCapsule`은 의미 경계이며, 스토리지 기술은 교체 가능한 상태로 유지됩니다.
 
-Compiler를 사용할 수 없는 상황은 어댑터 수준의 fail-open 조건입니다. ID 드리프트, Canon 드리프트, 유효하지 않은 지식 또는 Capsule 다이제스트 불일치는 Core의 fail-closed 조건입니다.
+Compiler를 사용할 수 없는 상황은 어댑터 수준의 fail-open 조건입니다. ID 드리프트, Lode가 관리하는 파일의 드리프트, 유효하지 않은 지식 또는 Capsule 다이제스트 불일치는 Core의 fail-closed 조건입니다.
 
 ## Execution Lineage plane
 
@@ -218,7 +218,7 @@ ResultPacket 누락은 구별됩니다. 프로젝트 준비도와 대화 진입�
 계약을 재사용하고, pointer가 없는 fast path는 저비용 일반 작업 사실로 남습니다. CLI와
 typed MCP는 요청 시 전체 진단을 노출합니다.
 
-Lode는 Run을 검증된 계약에 바인딩하고, 완료를 ResultPacket으로 변환하며, 결정론적인 최소 Fresh Lode 검토 프로젝션을 구성하고, 수동 Lode ReviewDecision에 그 정확한 프로젝션을 요구합니다. `revise`와 `expand`는 다른 Run에 앞서 ReviewDecision에 연결된 다음 WholePlanSnapshot을 요구합니다. 후보 지식과 Lode 권고에는 계속 권한이 없습니다. 정확한 선택적 WorkspaceHost 연결은 P2 복원 후에만 활성화됩니다. 일반 공급자 resume/stream, 더 광범위한 런타임 제어 및 권한이 부여된 지식 승격 표면은 구현되어 있지 않습니다.
+Lode는 Run을 검증된 계약에 바인딩하고, 완료를 ResultPacket으로 변환하며, 결정론적인 최소 Fresh Lode 검토 프로젝션을 구성하고, 수동 Lode ReviewDecision에 그 정확한 프로젝션을 요구합니다. `revise`와 `expand`는 다른 Run에 앞서 ReviewDecision에 연결된 다음 WholePlanSnapshot을 요구합니다. 후보 지식과 Lode 권고에는 계속 권한이 없습니다. 정확한 선택적 WorkspaceHost 연결은 P2 복원 후에만 활성화됩니다. 일반 공급자 resume/stream, 더 광범위한 런타임 제어 및 권한이 부여된 지식 승격 표면은 구현되어 있지 않습니다. [대화 메시지](conversation-messaging.md) 기능은 등록된 Codex thread를 재개할 수 있지만, 메시지를 전달할 때만 그렇게 합니다.
 
 ## Repository World Model plane
 
@@ -226,7 +226,7 @@ World Model은 지원되는 저장소 파일, 휴리스틱 심볼, 종속성, im
 
 `WorldModelStoreAdapter`는 World Model 영속성을 의미적 스냅샷 ID와 분리합니다. 스냅샷에는 불변의 재구축 가능한 스토리지 계약만 포함되며, 포인터는 활성 어댑터 descriptor를 기록합니다. 로컬 JSON 어댑터가 활성화되어 있고, 메모리 내 적합성 테스트는 동일한 정식 입력이 다른 어댑터를 통해서도 동일한 World Model ID를 생성함을 입증합니다.
 
-`IncrementalRefreshRequest`와 `IncrementalRefreshReceipt`는 명시적 인덱싱 이후의 관찰 상태 새로 고침을 확립합니다. 새로 고침은 대상이 되는 모든 파일을 다시 발견하고 바이트 해시하며, 다이제스트가 동일한 파일에 대해서만 검증된 분석을 재사용하고, 전체 참조 경로와 동일한 `RepositoryScanResult`를 생성해야 합니다. 실제 변경이 있으면 검증된 현재 SourceSnapshot을 자동으로 부모로 삼고, 변경되지 않은 revision ID를 보존하며, 변경된 revision의 부모를 이전의 현재 revision으로 지정하고, 그래프 구체화를 검증한 뒤, 미리보기 ID가 확정된 후에만 World Model 포인터를 전진시킵니다. 활성 Runs는 정확한 Capsule과 계약을 유지합니다. 영수증은 드리프트와 필요한 명시적 Lode 선택을 기록합니다. Product Canon과 검토된 관계는 변경되지 않습니다. [`incremental-refresh.md`](incremental-refresh.md)를 참조하세요.
+`IncrementalRefreshRequest`와 `IncrementalRefreshReceipt`는 명시적 인덱싱 이후의 관찰 상태 새로 고침을 확립합니다. 새로 고침은 대상이 되는 모든 파일을 찾아보고, 크기·시각·파일 ID가 마지막으로 검증한 읽기와 다른 파일을 읽어 바이트 해시하며, 다이제스트가 동일한 파일에 대해서만 검증된 분석을 재사용하고, 전체 참조 경로와 동일한 `RepositoryScanResult`를 생성해야 합니다. 실제 변경이 있으면 검증된 현재 SourceSnapshot을 자동으로 부모로 삼고, 변경되지 않은 revision ID를 보존하며, 변경된 revision의 부모를 이전의 현재 revision으로 지정하고, 그래프 구체화를 검증한 뒤, 미리보기 ID가 확정된 후에만 World Model 포인터를 전진시킵니다. 활성 Runs는 정확한 Capsule과 계약을 유지합니다. 영수증은 드리프트와 필요한 명시적 Lode 선택을 기록합니다. Product Canon과 검토된 관계는 변경되지 않습니다. [`incremental-refresh.md`](incremental-refresh.md)를 참조하세요.
 
 `RefreshTriggerBatch`와 `RefreshTriggerDeliveryReceipt`는 다음 수집 계층을 추가합니다. 포그라운드 재귀 파일시스템 watcher와 엄격한 CI event-file 어댑터가 하나의 범위가 한정된 debounce queue에 입력을 제공합니다. 경로는 권한 없는 힌트로 남으며, 모든 전달은 동일한 전체 새로 고침 스캔을 호출합니다. 수락된 이벤트는 정식으로 정렬되고, 중복 및 제외/오버플로 관찰은 집계되며, `.lode` 이벤트는 자체 트리거를 일으키지 않습니다. 프로젝트 범위의 배타적 writer lease는 기존 포인터 비교 전에 수동, 파일시스템 및 CI 새로 고침을 직렬화합니다. 트리거 아티팩트에는 지시, 승격 또는 Canon 변경 권한이 없습니다. [`refresh-trigger.md`](refresh-trigger.md)를 참조하세요.
 

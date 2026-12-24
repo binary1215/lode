@@ -173,8 +173,9 @@ At a meaningful completion boundary:
 3. **Refresh an existing World when follow-up work needs it.** Call
    `lode_world` (`refresh`), or CLI `world-refresh`; `running` means it is not
    done yet. Then use bounded `lode_world` (`query`) or `world-query` for the
-   affected relations. The refresh reads and hashes every eligible source file
-   and reuses unchanged analysis; it is not a changed-files-only read. Inspect
+   affected relations. The refresh looks up every eligible source file, not only
+   files you name. It reads and hashes each one whose size, times or file id
+   differ from the last verified read, and reuses unchanged analysis. Inspect
    freshness, scope, added, changed and removed paths, relation evidence and
    unresolved imports or calls. A rename can appear as remove and add; report it
    that way rather than claiming a verified rename lineage. `lode_world`

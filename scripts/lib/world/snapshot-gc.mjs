@@ -28,6 +28,7 @@ import {
   resolveSnapshotRetentionPolicy,
 } from "./snapshot-retention-policy.mjs";
 import { judgeMissingReference, planRetentionReleases, readRetentionReleases, writeRetentionRelease } from "./snapshot-retention-releases.mjs";
+import { cliCommand } from "../lode-artifact-composition.mjs";
 
 // References from history to snapshots an earlier windowed apply released: a
 // count, the dates, and the first few, so a reader sees "released by retention
@@ -350,7 +351,7 @@ export function inspectSnapshotGarbageCollection({ root = ".", apply = false, re
   }
   const typedBackendDeferred = deferredBackends.length > 0 && issues.every((item) => item.reasonCode === "TYPED_BACKEND_OBSERVATION_REQUIRED");
   const nextAction = typedBackendDeferred
-    ? "Dry-run did not open snapshot-objects.git or snapshot-bundles, so it cannot certify deletions from those backends. Run storage-gc --apply. That reads them. gc_applied with applyPerformed false means the typed closure kept every referenced snapshot."
+    ? `Dry-run did not open snapshot-objects.git or snapshot-bundles, so it cannot certify deletions from those backends. Run ${cliCommand("storage-gc <project> --apply")}. That reads them. gc_applied with applyPerformed false means the typed closure kept every referenced snapshot.`
     : null;
   // D5: when the dry run already knows apply would refuse (issues other than
   // the unopened typed backends), it names nothing as reclaimable.

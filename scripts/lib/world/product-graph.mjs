@@ -862,10 +862,10 @@ function compute({ extraction, loaded, includeEstimates }) {
       unlocks,
       next: unapproved
         ? loaded.approvalsRead
-          ? "사용자에게 지금 내용을 보여 주고, 검사가 보여 주는 digest로 승인을 기록한다 (product-graph-approve)"
+          ? `사용자에게 지금 내용을 보여 주고, 검사가 보여 주는 digest로 승인을 기록한다 (${cliCommand("product-graph-approve <project>")})`
           : "독립 실행은 승인 기록을 읽지 않는다. 추정 문서까지 쓰려면 --include-estimates로 검사한다"
         : loaded.approvalsRead
-          ? `${file}를 쓰고 → 검사(product-graph-check) → 사용자가 읽은 뒤 승인(product-graph-approve)`
+          ? `${file}를 쓰고 → 검사(${cliCommand("product-graph-check <project>")}) → 사용자가 읽은 뒤 승인(${cliCommand("product-graph-approve <project>")})`
           : `${file}를 쓰고 → --include-estimates로 검사한다 (승인은 Lode 프로젝트에서만 센다)`,
     });
   }
@@ -1559,7 +1559,7 @@ function compareToBaseline({ inputs, graph, computed, takeIfMissing, readFiles }
           status: "other-reader",
           entries: new Map(),
           reason: "기준이 지금과 다른 방식으로 코드를 읽어 잡혔다",
-          action: "product-graph-baseline으로 기준을 다시 잡으면 이전 본문이 보관된다",
+          action: `${cliCommand("product-graph-baseline <project>")} 명령으로 기준을 다시 잡으면 이전 본문이 보관된다`,
         };
     }
     return {
@@ -1585,7 +1585,9 @@ function compareToBaseline({ inputs, graph, computed, takeIfMissing, readFiles }
       state: { status: "taken-now", setAt: taken.setAt, message: "기준 없음 — 이번 빌드를 기준으로 삼았다" },
     };
   }
-  const reason = read.missing ? "기준 파일이 없다 — 첫 빌드가 이 빌드를 기준으로 삼는다" : `${read.reason} — product-graph-baseline으로 다시 잡을 수 있다`;
+  const reason = read.missing
+    ? "기준 파일이 없다 — 첫 빌드가 이 빌드를 기준으로 삼는다"
+    : `${read.reason} — ${cliCommand("product-graph-baseline <project>")} 명령으로 다시 잡을 수 있다`;
   return { changes: noBaseline(reason), state: { status: "none", reason } };
 }
 

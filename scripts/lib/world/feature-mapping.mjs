@@ -20,6 +20,7 @@ import { withProjectMutationAsync } from "../storage/project-mutation-lock.mjs";
 import { failWith } from "../core/errors.mjs";
 import { atomicWriteText as atomicWrite } from "../core/fs-atomic.mjs";
 import { escapesRoot } from "../core/path-safety.mjs";
+import { cliCommand } from "../lode-artifact-composition.mjs";
 
 const MAX_CANDIDATES = 500;
 const MAX_EVIDENCE = 750;
@@ -987,7 +988,7 @@ export async function inspectFeatureMapping({ root = "." } = {}) {
       status: "not_started",
       projectId: inspected.project.projectId,
       sessionId: inspected.state.sessionId,
-      nextAction: "Have fresh Lode inspect the current graph, then run feature-mapping-start with a semantic proposal.",
+      nextAction: `Have fresh Lode inspect the current graph, then run ${cliCommand("feature-mapping-start <project>")} with a semantic proposal.`,
     };
   }
   const state = verifyState(

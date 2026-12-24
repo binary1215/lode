@@ -17,6 +17,7 @@ import { finishRun, getPendingReviewContext } from "./run-lineage.mjs";
 import { withProjectMutation } from "../storage/project-mutation-lock.mjs";
 import { isWorkerPatchProposalMode } from "../worker/worker-patch-proposal.mjs";
 import { readRuntimeInvocationRecord, runtimeInvocationRecordDirectory, writeRuntimeInvocationArtifactExclusive } from "./runtime-invocation-record.mjs";
+import { cliCommand } from "../lode-artifact-composition.mjs";
 const FRESH_REVIEW_FIELD = "freshLodeReviewRequired";
 
 export const RUNTIME_RUN_RESULT_APPLICATION_VERSION = "0.1.0";
@@ -126,7 +127,7 @@ function canonicalRunResultFields(record) {
   const { authorization, receipt, draft } = record;
   if (authorization.protocolVersion === "0.7.0" && isWorkerPatchProposalMode(authorization.workerInput?.executionBoundary?.mode)) {
     fail(
-      "A read-only patch proposal is not an applied Run result; use worker-integrate for Lode application and whole-result verification.",
+      `A read-only patch proposal is not an applied Run result; use ${cliCommand("managed worker-integrate <project>")} for Lode application and whole-result verification.`,
       "RUNTIME_PATCH_PROPOSAL_INTEGRATION_REQUIRED",
     );
   }
