@@ -16,7 +16,7 @@ import { formatForVerifiedOwner, familyFormatForOriginal } from "../storage/proj
 import { sha256Hex as digest } from "../core/digest.mjs";
 import { canonicalJson, canonicalValue as canonical } from "../core/canonical-json.mjs";
 import { failWith } from "../core/errors.mjs";
-import { cliCommand } from "../lode-artifact-composition.mjs";
+import { runnableCommand } from "../core/cli-launcher.mjs";
 
 export const COMPACTION_RECOVERY_VERSION = "0.3.0";
 export const RECOVERY_CHECKPOINT_SYNC_VERSION = "0.1.0";
@@ -752,7 +752,7 @@ export function syncRecoveryCheckpoint(options = {}) {
   // Host holds a basis may omit the id; everyone else names where to get it.
   if (typeof options.expectedRecoveryBasisId !== "string" || !options.expectedRecoveryBasisId.trim())
     fail(
-      `Expected recovery basis id is required: read it with lode_checkpoint_basis (${cliCommand("checkpoint-basis <project>")}), or take it from the last created sync, and pass it as expected_recovery_basis_id (CLI input key expectedRecoveryBasisId). ` +
+      `Expected recovery basis id is required: read it with lode_checkpoint_basis (${runnableCommand("checkpoint-basis <project>")}), or take it from the last created sync, and pass it as expected_recovery_basis_id (CLI input key expectedRecoveryBasisId). ` +
         "Only a Host-verified caller may omit it, after its Host saw lode_checkpoint_basis or a created sync; a conflict or deferral needs a fresh basis read.",
       "INVALID_COMPACTION_INPUT",
     );

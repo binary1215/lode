@@ -430,8 +430,13 @@ function safeDirectory(projectRoot, relative) {
   return directory;
 }
 
-function readArtifacts(projectRoot, relative, label, limit, storage) {
-  const directory = safeDirectory(projectRoot, relativeProjectArtifact(storage, ...relative.split("/").slice(1)));
+// A ChangeSet record is stored under its own id. A file copied or renamed to another name still
+// verifies by its content, but it is not the record of that name.
+export const storedUnderOwnIdentity = (file, recordId) => path.basename(file) === `${recordId}.json`;
+
+function readArtifacts(projectRoot, relative, { label, limit, idField, misnamed }, storage) {
+  const folder = relativeProjectArtifact(storage, ...relative.split("/").slice(1));
+  const directory = safeDirectory(projectRoot, folder);
   if (!fs.existsSync(directory)) return [];
   const files = fs
     .readdirSync(directory, { withFileTypes: true })
@@ -445,11 +450,15 @@ function readArtifacts(projectRoot, relative, label, limit, storage) {
     const size = fs.statSync(file).size;
     if (size > LIMITS.maxArtifactBytes || (bytes += size) > LIMITS.maxTotalBytes)
       fail(`${label} artifacts exceed their byte bound.`, "CHANGE_SET_PROJECTION_LIMIT");
+    let document;
     try {
-      documents.push(JSON.parse(fs.readFileSync(file, "utf8")));
+      document = JSON.parse(fs.readFileSync(file, "utf8"));
     } catch (error) {
       fail(`${label} artifact is invalid JSON: ${error.message}`, "INVALID_CHANGE_SET_ARTIFACT");
     }
+    documents.push(document);
+    const recordId = document?.[idField];
+    if (!storedUnderOwnIdentity(file, recordId)) misnamed.push({ path: `${folder}/${path.basename(file)}`, recordId });
   }
   return documents;
 }
@@ -551,27 +560,39 @@ export function loadChangeSetProjection({
   additionalCandidateSets = [],
   additionalReviewDecisions = [],
   additionalVcsEvidence = [],
+  // Receives { path, recordId } for each file whose name is not the id of the record in it.
+  misnamed = [],
 } = {}) {
   const changeSets = merge(
-    readArtifacts(projectRoot, CHANGE_SET_DIRECTORY, "ChangeSet", LIMITS.maxChangeSets, storage),
+    readArtifacts(projectRoot, CHANGE_SET_DIRECTORY, { label: "ChangeSet", limit: LIMITS.maxChangeSets, idField: "changeSetId", misnamed }, storage),
     additionalChangeSets,
     "changeSetId",
     "ChangeSet",
   );
   const candidateSets = merge(
-    readArtifacts(projectRoot, CHANGE_IMPACT_CANDIDATE_DIRECTORY, "Change impact candidate set", LIMITS.maxCandidateSets, storage),
+    readArtifacts(
+      projectRoot,
+      CHANGE_IMPACT_CANDIDATE_DIRECTORY,
+      { label: "Change impact candidate set", limit: LIMITS.maxCandidateSets, idField: "candidateSetId", misnamed },
+      storage,
+    ),
     additionalCandidateSets,
     "candidateSetId",
     "Change impact candidate set",
   );
   const reviewDecisions = merge(
-    readArtifacts(projectRoot, CHANGE_IMPACT_REVIEW_DIRECTORY, "Change impact ReviewDecision", LIMITS.maxReviewDecisions, storage),
+    readArtifacts(
+      projectRoot,
+      CHANGE_IMPACT_REVIEW_DIRECTORY,
+      { label: "Change impact ReviewDecision", limit: LIMITS.maxReviewDecisions, idField: "reviewDecisionId", misnamed },
+      storage,
+    ),
     additionalReviewDecisions,
     "reviewDecisionId",
     "Change impact ReviewDecision",
   );
   const vcsEvidence = merge(
-    readArtifacts(projectRoot, VCS_EVIDENCE_DIRECTORY, "VCS evidence", LIMITS.maxVcsEvidence, storage),
+    readArtifacts(projectRoot, VCS_EVIDENCE_DIRECTORY, { label: "VCS evidence", limit: LIMITS.maxVcsEvidence, idField: "vcsEvidenceId", misnamed }, storage),
     additionalVcsEvidence,
     "vcsEvidenceId",
     "VCS evidence",

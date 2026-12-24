@@ -21,10 +21,12 @@ import { ConformanceTriggerRegistry } from "../scripts/lib/runtime/conformance-t
 import { dispatch as dispatchMcp, operationCatalogTools as mcpTools } from "../scripts/mcp-server.mjs";
 import { ingestStructuredObservation } from "../scripts/lib/world/observation-adapter.mjs";
 import { runCommand } from "../scripts/head.mjs";
+import { queryProjectGraph } from "../scripts/lib/world/project-graph.mjs";
 import { formatReviewOutcome, formatConformanceFinding, formatConformanceQueue } from "../scripts/lib/session/cli-presentation.mjs";
 import {
   conformanceCanonicalJson,
   createConformanceDispositionReceipt,
+  CONFORMANCE_DISPOSITIONS,
   CONFORMANCE_MAINTENANCE_AUTHORITY,
 } from "../scripts/lib/runtime/conformance-contract.mjs";
 
@@ -416,6 +418,61 @@ test("keeps dispositions non-authoritative and closes only an explicitly accepte
   assert.equal(closed.disposition.mutatesCanon, false);
   assert.equal((await inspectConformanceQueue({ root })).findings[0].status, "closed-resolved");
 });
+
+for (const disposition of CONFORMANCE_DISPOSITIONS) {
+  test(`the project graph keeps the Finding beside its disposition: ${disposition}`, async (t) => {
+    const { root } = fixture();
+    t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+    fs.writeFileSync(path.join(root, "source.mjs"), "export const value = 1;\n");
+    const prepared = await prepareConformanceAssessment({ root });
+    const { findingId } = (await proposeConformanceFindings(proposal(root, prepared, "source.mjs"))).findings[0];
+    const nodes = async (id) =>
+      (await queryProjectGraph({ root, anchorIds: [id], depth: 1 })).nodes
+        .filter((node) => node.kind.startsWith("Conformance"))
+        .map((node) => [node.kind, node.nodeId]);
+    assert.deepEqual(await nodes(findingId), [["ConformanceFindingCandidate", findingId]]);
+
+    let resolutionId = null;
+    if (disposition === "accept-resolution") {
+      const resolution = await proposeConformanceResolution({
+        root,
+        findingId,
+        baseline: (await prepareConformanceAssessment({ root })).baseline,
+        evidenceAnchors: [sourceAnchor(root, "source.mjs")],
+        assessment: "appears-resolved",
+        rationale: "Reassessed the exact current source.",
+      });
+      resolutionId = resolution.resolution.resolutionId;
+    }
+    const recorded = await recordConformanceDisposition({
+      root,
+      findingId,
+      disposition,
+      rationale: "Recorded for the graph.",
+      resolutionId,
+      confirmUserDisposition: true,
+    });
+    const { dispositionId } = recorded.disposition;
+    for (const anchor of [findingId, dispositionId]) {
+      const after = await nodes(anchor);
+      assert.ok(
+        after.some(([kind, id]) => kind === "ConformanceFindingCandidate" && id === findingId),
+        JSON.stringify(after),
+      );
+      assert.ok(
+        after.some(([kind, id]) => kind === "ConformanceDispositionReceipt" && id === dispositionId),
+        JSON.stringify(after),
+      );
+    }
+    const edges = (await queryProjectGraph({ root, anchorIds: [findingId], depth: 1 })).edges.filter(
+      (edge) => edge.type === "RELATES_TO_FINDING" && edge.from === dispositionId,
+    );
+    assert.deepEqual(
+      edges.map((edge) => edge.to),
+      [findingId],
+    );
+  });
+}
 
 test("pages beyond the sixty-fourth finding and resynchronizes stale read-only cursors", async (t) => {
   const { root, layout } = fixture({ constraints: 65 });

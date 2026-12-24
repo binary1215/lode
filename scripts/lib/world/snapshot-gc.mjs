@@ -28,7 +28,7 @@ import {
   resolveSnapshotRetentionPolicy,
 } from "./snapshot-retention-policy.mjs";
 import { judgeMissingReference, planRetentionReleases, readRetentionReleases, writeRetentionRelease } from "./snapshot-retention-releases.mjs";
-import { cliCommand } from "../lode-artifact-composition.mjs";
+import { runnableCommand } from "../core/cli-launcher.mjs";
 
 // References from history to snapshots an earlier windowed apply released: a
 // count, the dates, and the first few, so a reader sees "released by retention
@@ -351,7 +351,7 @@ export function inspectSnapshotGarbageCollection({ root = ".", apply = false, re
   }
   const typedBackendDeferred = deferredBackends.length > 0 && issues.every((item) => item.reasonCode === "TYPED_BACKEND_OBSERVATION_REQUIRED");
   const nextAction = typedBackendDeferred
-    ? `Dry-run did not open snapshot-objects.git or snapshot-bundles, so it cannot certify deletions from those backends. Run ${cliCommand("storage-gc <project> --apply")}. That reads them. gc_applied with applyPerformed false means the typed closure kept every referenced snapshot.`
+    ? `Dry-run did not open snapshot-objects.git or snapshot-bundles, so it cannot certify deletions from those backends. Run ${runnableCommand("storage-gc <project> --apply")}. That reads them. gc_applied with applyPerformed false means the typed closure kept every referenced snapshot.`
     : null;
   // D5: when the dry run already knows apply would refuse (issues other than
   // the unopened typed backends), it names nothing as reclaimable.
@@ -445,8 +445,16 @@ export function inspectSnapshotGarbageCollection({ root = ".", apply = false, re
 // Explicit asynchronous effect, separate from the unchanged zero-write
 // inspection. A diagnostic string scan is never its deletion certificate.
 // maxReleaseEntries: entries per release record (tests use a small value to see
-// an apply write several records).
-export async function applySnapshotGarbageCollection({ root = ".", signal, onProcess, retention = null, maxReleaseEntries = undefined } = {}) {
+// an apply write several records). driveAnswerWaitMs: how long Windows may take to name
+// the kind of drive (a test uses a short one).
+export async function applySnapshotGarbageCollection({
+  root = ".",
+  signal,
+  onProcess,
+  retention = null,
+  maxReleaseEntries = undefined,
+  driveAnswerWaitMs = undefined,
+} = {}) {
   // Inventory and reclaim are not one deadline. A single clock made a large
   // store abort before any unreachable byte was deleted. Each plain Git
   // command keeps its own bound; the supervised pack step has no clock of its
@@ -519,9 +527,10 @@ export async function applySnapshotGarbageCollection({ root = ".", signal, onPro
   if (attempt.status !== "active") return { ...result, status: attempt.status === "yielded" ? "gc_yielded" : "gc_preserved", code: attempt.reasonCode };
   let closure;
   try {
-    result.filesystem = await qualifySnapshotFileSystem({ root: owner.projectRoot, signal, onProcess, deadline: Date.now() + 3_000 });
+    result.filesystem = await qualifySnapshotFileSystem({ root: owner.projectRoot, signal, onProcess, waitMs: driveAnswerWaitMs });
     if (result.filesystem.status !== "qualified-local") {
       result.code = signal?.aborted ? "SNAPSHOT_GC_CANCELLED" : result.filesystem.reasonCode;
+      if (!signal?.aborted && result.filesystem.message) result.message = result.filesystem.message;
       return result;
     }
     closure = await buildSnapshotDeletionClosure({

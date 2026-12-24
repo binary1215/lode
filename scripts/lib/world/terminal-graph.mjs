@@ -2,6 +2,7 @@
 // readers, traversal, state, model calls, color or effect controls belong here.
 import { organizeSelectedWorkBodies, workBodyTuples } from "../session/session-work-body-organization.mjs";
 import { cliCommand } from "../lode-artifact-composition.mjs";
+import { launcherNote } from "../core/cli-launcher.mjs";
 import { USER_DECISION_LABELS } from "../storage/user-decision-record.mjs";
 import { isDecisionNode, decisionTextEntries } from "./project-graph-user-decisions.mjs";
 export function terminalColumns(value) {
@@ -151,6 +152,7 @@ export function formatTerminalGraph(value, { columns, diagnostics = false } = {}
     row(`  Members: ${group.recordIndices.map((i) => `[${i + 1}]`).join(", ")}; bodies appear once below.`);
   }
   // Index every returned record, without merging by title/path/layer or inventing a tree.
+  let note = launcherNote();
   for (const [i, node] of value.nodes.entries()) {
     row("");
     row(`[${i + 1}] ${inline(node?.kind || "Unrecognized record")} ${inline(node?.name || node?.title || node?.path || "")}`);
@@ -263,6 +265,8 @@ export function formatTerminalGraph(value, { columns, diagnostics = false } = {}
     if (typeof originalPath === "string" && !/^\.(?:head|lode)\//u.test(originalPath)) block("Original reference", originalPath);
     // Reuse the existing exact-anchor command, never turn an ordinal into an
     // identity or print untrusted strings as executable shell syntax.
+    if (note && node.nodeId) out.push(note);
+    if (node.nodeId) note = null;
     if (typeof node.nodeId === "string" && /^[A-Za-z0-9][A-Za-z0-9._:-]*$/u.test(node.nodeId)) {
       const world = value.basis?.worldModelId;
       block(

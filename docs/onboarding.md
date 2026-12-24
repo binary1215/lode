@@ -20,11 +20,11 @@ Initialization now creates:
 The Lode Session identity is independent from Claude Code, Codex, OpenCode, and all other provider conversation IDs. Older initialized projects report `migration_required` through read-only inspection. The next mutating onboarding command creates the missing Session record, local storage selection, and state pointer while preserving the existing Session ID and Product Model identity.
 
 State-pointer protocol `0.2.0` names the most recent decision as
-`latestReviewDecisionId`. Current Core no longer interprets state protocol
-`0.1.0`; projects that still use it require the separately pinned legacy
-migrator or a separately reviewed recovery path. A successor candidate separately names the `revise` decision
-that produced it as `producerReviewDecisionId`; the producer and latest review
-are intentionally different after that successor is accepted or rejected.
+`latestReviewDecisionId`. Current Core does not read state protocol `0.1.0`, and the
+standalone migrator does not accept it either: a project that still uses it needs a
+separately reviewed recovery path. A successor candidate separately names the `revise`
+decision that produced it as `producerReviewDecisionId`; the producer and latest
+review are intentionally different after that successor is accepted or rejected.
 
 The state machine is:
 
@@ -61,6 +61,11 @@ the candidate protocol it found, the one it reads (`0.4.0`), and
 migrator; that document describes the separate migration. A candidate set of a
 newer protocol is refused with both versions and the note that a newer Lode
 reads it; a missing or malformed version is reported as an invalid field.
+
+An onboarding record in state protocol `0.1.0` has no migration: the plugin
+reads `0.2.0`, and the standalone migrator takes only `0.2.0` too. Lode leaves
+the record and the Product Model as they are. Product and World work stays unavailable there,
+`status` reports Product as needing attention, and other work goes on.
 
 Normal status, World, Context, Session recovery, and new current onboarding work
 continue without the helper. If product meaning should change, the provider
@@ -222,7 +227,7 @@ them or rewrite selection digests as part of a package update.
 
 After the first current GraphSnapshot exists, inject both referenced environment variables outside the conversation and restart the host so the plugin process inherits them. The normal conversation path calls `lode_projection` (`graphdb_connection_preflight`) first. That exact-child check performs no network request and returns only the configured reference names and their presence booleans; it never returns credential, endpoint, or database values. Once both references are present, the Skill calls `lode_projection` (`graphdb_database_status`), obtains explicit user confirmation, calls `lode_projection` (`graphdb_database_initialize`), obtains a separate remote-write confirmation, and calls `lode_projection` (`graphdb_projection_activate`). These typed MCP operations accept confirmation and exact-target reset evidence but never credential values. The equivalent recovery/automation CLI is `world-graph-remote-database-status`, `world-graph-remote-database-initialize`, and `world-graph-remote-activate`.
 
-Unrelated existing schema is compatible and preserved. Reset is available only for a proven conflict with a Lode-reserved type and requires `reset_incompatible: true` plus the exact selected database through MCP, or `--reset-incompatible true --confirm-database <exact-selected-name>` through CLI. Activation uploads a verified resumable GraphSnapshot delta, proves complete reconstruction and bounded traversal equality against the local adapter, then advances the remote pointer by exact-predecessor compare-and-swap and persists separate content-addressed activation and sync receipts. `world-graph-remote-status`, `lode_projection` (`graphdb_projection_status`), and `lode_projection` (`graphdb_database_status`) report operational state without exposing credential or target values. A failed initialization or activation leaves the complete local graph mirror as the recovery path and cannot promote Product Canon.
+Unrelated existing schema is compatible and preserved. Reset is available only for a proven conflict with a Lode-reserved type and requires `reset_incompatible: true` plus the exact selected database through MCP, or `--reset-incompatible true --confirm-database <exact-selected-name>` through CLI. Activation uploads a verified resumable GraphSnapshot delta, proves complete reconstruction and bounded traversal equality against the local adapter, then advances the remote pointer by exact-predecessor compare-and-swap and persists separate content-addressed activation and sync receipts. `world-graph-remote-status` and `lode_projection` (`graphdb_projection_status`) show the selected endpoint, database name and secret reference names; `lode_projection` (`graphdb_database_status`) shows none of the three. Lode never puts the password into an answer, plain or in the encoded form in which it sends user name and password. The database status also shows what the database server reports about Lode's reserved types; where the server repeats either of the two there, `[credential]` stands in its place. Two limits: a password shorter than four characters is replaced only where it is the whole reported value, and a password that is exactly one of Lode's own schema words, such as `STRING`, is not replaced. The user name is not hidden. A failed initialization or activation leaves the complete local graph mirror as the recovery path and cannot promote Product Canon.
 
 ## Batch review
 
@@ -412,7 +417,7 @@ It covers existing code, a new-project brief, empty evidence, revision followed 
 
 ## Explicitly deferred
 
-- an executed live prepared-query evaluation, compare-and-swap publication, and non-ArcadeDB transports;
+- an executed live prepared-query evaluation and non-ArcadeDB transports;
 - dedicated imported-backlog connectors beyond an explicit structured brief;
 - general relationship promotion beyond the separate Feature/code/test mapping review scope;
 - automatic semantic promotion, document synchronization, and merge/conflict resolution.

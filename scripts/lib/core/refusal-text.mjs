@@ -3,7 +3,7 @@
 // what to do next. Only the modules on the init, resume, status and
 // conversation-entry paths use this table (first-use bundle, beta.137).
 import { fail } from "./errors.mjs";
-import { cliCommand } from "../lode-artifact-composition.mjs";
+import { runnableCommand } from "./cli-launcher.mjs";
 
 const RUNTIMES = ["claude", "codex", "opencode"];
 
@@ -14,7 +14,7 @@ export function runtimeMismatchText(recorded, requested) {
   return (
     `This Project was set up for the runtimes ${known(recorded)}; the request named ${known(requested)}. ` +
     `Repeat with the recorded set (CLI --runtime ${flag}, MCP runtimes) or leave the runtimes out. ` +
-    `To add a Host to this Project, resume it with that one Host (${cliCommand("resume <project> --add-runtime <host>")}, MCP add_runtime). Lode has no step that removes one.`
+    `To add a Host to this Project, resume it with that one Host (${runnableCommand("resume <project> --add-runtime <host>")}, MCP add_runtime). Lode has no step that removes one.`
   );
 }
 

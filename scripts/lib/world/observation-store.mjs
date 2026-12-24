@@ -295,6 +295,7 @@ export function registerObservationType({ root = ".", descriptor } = {}) {
 }
 
 function recordCollectedObservationInternal({ root = ".", descriptor, input, adapterDescriptor, sourceScopeDigest } = {}) {
+  if (!input || typeof input !== "object" || Array.isArray(input)) fail("Observation input must be an object.", "INVALID_OBSERVATION_INPUT");
   const inspected = assertObservationProjectReady(root);
   const registered = registerObservationType({ root: inspected.project.projectRoot, descriptor }).descriptor;
   const record = createObservationRecord(
