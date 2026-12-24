@@ -2,97 +2,112 @@
 
 [한국어 문서](ko/README.md)
 
-This index covers the public, current documentation shipped with the plugin.
-Historical design records are labeled as such inside their documents. Development-only
-work logs are intentionally excluded from the distribution and are not runtime authority.
+## You just installed Lode
 
-## Start here
+Read these, in this order. The first is enough to start working.
 
-| I want to… | Start with |
-| --- | --- |
-| Install for my client | [Install](../README.md#install) |
-| Start my actual task | [First request](../README.md#first-request) |
-| Continue remaining work | [Recovery](../README.md#recovery), [saved work](session-work-context.md) |
-| Review reasons and before/after changes | [Recorded context and diff](context-lineage.md) |
-| Automate a workflow | [Core commands](#command-reference), [Context examples](context-compiler.md#context-examples), [optional Product setup](onboarding.md#product-cli-examples) |
+1. [Your first request](../README.md#first-request): put your real task in it.
+2. [Glossary](glossary.md): what Project, Session and Checkpoint mean when Lode says them.
+3. [What a conversation saves and gets back](session-work-context.md): what carries over to
+   the next conversation, and what your client supports.
+4. [Graph Explorer](graph-explorer.md): look at what Lode knows about your project.
 
-## Architecture and Product reference
+Not installed yet? See [Install](../README.md#install). To pick up work after a lost or
+compacted conversation, see [Recovery](../README.md#recovery). For scripts and CI, see
+[Running the command line](#running-the-command-line).
+
+## Using Lode
+
+For the person whose project it is.
+
+- [User decision requests: questions Lode leaves for you](user-decision-requests.md)
+- [What a conversation saves and gets back, by Host](session-work-context.md)
+- [Move or copy a Project](project-portability.md)
+- [Work documents in Notion and Obsidian](work-document-projection.md)
+- [Why is this code here: recorded reasons and before/after](context-lineage.md)
+- [Look at the graph in a browser](graph-explorer.md)
+- [Using the product graph](product-graph-usage.md)
+- [Set up reviewed product meaning (Product onboarding)](onboarding.md)
+- [Second opinions and parallel work](role-coordination.md)
+- [Messages between conversations of one Project](conversation-messaging.md)
+- [Prepare selected context for a task](context-compiler.md)
+- [Where work files are saved](artifact-storage.md)
+
+## Installing and operating
+
+For the person who installs, updates and cleans up.
+
+- [Codex marketplace](codex-marketplace.md)
+- [Claude Code marketplace](claude-marketplace.md)
+- [Stored snapshots: formats, size and cleanup](snapshot-storage.md)
+- [Old onboarding records: the separate migrator](onboarding-migrator.md)
+
+Command examples for one task: [prepare context](context-compiler.md#context-examples),
+[Product setup](onboarding.md#product-cli-examples).
+
+## Looking something up
 
 - [Glossary](glossary.md)
-- [Architecture decision](architecture.md)
-- [Provider-neutral Lode constitution](lode-constitution.md)
-- [Authority planes and the Graph/record boundary](authority-plane-contract.md)
-- [Project onboarding](onboarding.md)
-- [Standalone legacy onboarding migrator boundary](onboarding-migrator.md)
-- [Product Model canon](product-model.md)
-- [Product Operating Loop](product-operating-loop.md)
-- [Product graph (제품 그래프)](product-graph.md)
-- [Using the product graph](product-graph-usage.md)
-- [Release observation](release-observation.md)
-- [Delivery state observation](delivery-observation.md)
+- [MCP tools and deprecated names](mcp-surface.md)
+- [Product graph: node types, connections and rules](product-graph.md)
 
-## Context, world, and retrieval
+## Changing Lode
 
-- [Graph-first discovery and independent Sessions](graph-discovery.md)
-- [Local read-only Graph Explorer](graph-explorer.md)
-- [Recorded code context and before/after comparison](context-lineage.md)
-- [Lode Context Compiler design](context-compiler.md)
-- [Repository World Model semantic alpha](world-model.md)
-- [Snapshot encoding, storage inspection and preservation](snapshot-storage.md)
-- [Temporal provenance GraphSnapshot alpha](temporal-provenance.md)
-- [Review-gated Feature mapping](feature-mapping.md)
-- [Incremental observed-state refresh](incremental-refresh.md)
-- [Debounced refresh triggers](refresh-trigger.md)
-- [Post-refresh Markdown projection policy](post-refresh-projection.md)
+For people who change Lode's code: the contracts it keeps.
 
-## Execution, recovery, and coordination
+### Foundations
 
-- [Recovery meaning, Session selection and World domains](recovery-state-separation.md)
-- [Work artifact storage guide](artifact-storage.md)
+- [Architecture](architecture.md)
+- [Constitution](lode-constitution.md)
+- [Authority planes](authority-plane-contract.md)
+- [Verification evidence and its limits](verification-evidence.md)
 
-- [Execution Lineage contract and Run lifecycle](execution-lineage.md)
-- [Provider-neutral ChangeSet and reviewed impact](change-sets.md)
-- [Non-blocking Conformance reconciliation](conformance-reconciliation.md)
-- [Project portability](project-portability.md)
+### Sessions, recovery and execution
+
+- [Recovery, Session selection and World state](recovery-state-separation.md)
 - [Compaction recovery](compaction-recovery.md)
-- [Session restore and reviewed-result integration](session-recovery.md)
-- [Session work context and Host continuity](session-work-context.md)
-- [Same-project conversation messaging](conversation-messaging.md)
-- [Ordinary Host delegation and optional attachment](role-coordination.md)
-- [User decision requests](user-decision-requests.md)
-- [Provider-neutral bounded worker launch waves](bounded-worker-wave.md)
-- [Worker context and Lode integration](worker-context-integration.md)
-- [Optional provider-neutral worker admission](worker-admission.md)
-- [External runtime state evidence](runtime-state.md)
+- [Session restore and reviewed results](session-recovery.md)
+- [Execution lineage and Runs](execution-lineage.md)
+- [Worker admission](worker-admission.md)
+- [Bounded worker waves](bounded-worker-wave.md)
+- [Worker context and integration](worker-context-integration.md)
+- [Runtime adapters](runtime-adapters.md)
+- [Runtime state evidence](runtime-state.md)
+- [Compute adapter](compute-adapter.md)
 
-## Adapters and projections
+### World and graph
 
-- [Runtime adapter contracts](runtime-adapters.md)
-- [Common Observation contract and adapters](observation-adapters.md)
-- [ComputeAdapter and WorkerProtocol baseline](compute-adapter.md)
-- [GraphProjectionAdapter contract](graph-projection-adapter.md)
-- [DocumentProjectionAdapter and deterministic Markdown projection](document-projection-adapter.md)
-- [Work documents in Notion and Obsidian](work-document-projection.md)
-- [Document change review and application](document-change-review.md)
-- [Philosophy-preserving fast path](performance-fast-path-design.md)
+- [Graph discovery and independent Sessions](graph-discovery.md)
+- [World Model](world-model.md)
+- [Incremental refresh](incremental-refresh.md)
+- [Refresh triggers](refresh-trigger.md)
+- [Markdown after a refresh](post-refresh-projection.md)
+- [Temporal provenance](temporal-provenance.md)
+- [Graph projection adapter](graph-projection-adapter.md)
 
-## Distribution and verification
+### Product, observations and documents
 
-- [Verification evidence and limits](verification-evidence.md)
+- [Product Model](product-model.md)
+- [Product Operating Loop](product-operating-loop.md)
+- [Feature mapping](feature-mapping.md)
+- [ChangeSets and reviewed impact](change-sets.md)
+- [Conformance reconciliation](conformance-reconciliation.md)
+- [Observations and their adapters](observation-adapters.md)
+- [Delivery observation](delivery-observation.md)
+- [Release observation](release-observation.md)
+- [Document projection adapter](document-projection-adapter.md)
+- [Document change review](document-change-review.md)
 
-- [Codex marketplace distribution](codex-marketplace.md)
-- [Claude Code marketplace distribution](claude-marketplace.md)
-- [Rule surface audit](rule-surface-audit.md)
-- [Original HEAD Core comparison](original-head-core-comparison.md)
+## Records
+
+Measurements, comparisons and designs of a stated date or version. They do not override the
+documents above.
+
+- [Comparison with the original HEAD Core](original-head-core-comparison.md)
 - [Reason code audit](reason-code-audit.md)
-- [MCP tool surface and deprecated names](mcp-surface.md)
-
-## Historical design evidence
-
-These documents explain prior design comparisons or audits. They do not override the
-current executable contracts above.
-
-- [Lode-Agent GraphDB Brief v4 summary and design review](Lode_GraphDB_Brief_v4.md)
+- [Rule surface audit](rule-surface-audit.md)
+- [Fast path design](performance-fast-path-design.md)
+- [GraphDB brief v4](Lode_GraphDB_Brief_v4.md)
 
 <a id="command-reference"></a>
 
@@ -102,16 +117,33 @@ The normal path starts with [your task in the README](../README.md#first-request
 surface when a script, CI job, offline recovery procedure, or host integration
 needs the same deterministic Core behavior without a guided conversation.
 
-The CLI entry point is `node <plugin-root>/scripts/lode.mjs`, where `<plugin-root>` is the
-installed plugin folder. When `scripts/install.sh` or `scripts/install.ps1` created the
-`lode-agent` launcher, `lode-agent <command>` runs the same program; marketplace installs
-have no launcher. Examples below use the entry point that every install has.
+<a id="running-the-command-line"></a>
+
+### Running the command line
+
+Every example in these documents is written `lode-agent <command>`. How you run it
+depends on how Lode was installed:
+
+| Installed with | Run |
+| --- | --- |
+| `scripts/install.ps1` or `scripts/install.sh` | `lode-agent <command>` as written; the installer created that launcher |
+| the Codex or Claude Code marketplace | `node "<plugin-root>/scripts/lode.mjs" <command>`; there is no launcher |
+| nothing, from a source checkout | `node scripts/lode.mjs <command>` in that folder |
+
+`<plugin-root>` is the installed plugin folder. Ask for Lode's status in a conversation:
+the answer names it (`pluginFolder`). A marketplace update can put the plugin in another
+folder, so ask again after an update. Lode's own messages use the same spelling, and
+`lode-agent help` lists the everyday commands, `lode-agent help-all` all of them.
+Commands for managed runs are written `lode-agent managed <command>`. In the older HEAD
+package the names are `head-agent` and `scripts/head.mjs`.
+
+### Set up a Project and read its status
 
 The default path initializes only the provider-neutral Lode constitution and its
 fixed Project/Session recovery anchors:
 
 ```powershell
-node <plugin-root>/scripts/lode.mjs init C:\path\to\project --runtime claude,codex,opencode
+lode-agent init C:\path\to\project --runtime claude,codex,opencode
 ```
 
 It returns `core_ready`, preserving identities and updating the lightweight
@@ -120,14 +152,14 @@ construction and document governance remain optional. The same bounded status is
 at any time:
 
 ```powershell
-node <plugin-root>/scripts/lode.mjs status C:\path\to\project
+lode-agent status C:\path\to\project
 ```
 
 Successful human-readable status starts with one line ("Lode is ready — continue the
 task."), adds one line for each notice that applies, such as root instruction files
 that were not written or a managed file that differs, and then names the folder of the
 plugin that answered; it is usually two to seven lines. That folder is the
-`<plugin-root>` of the examples here. When the Project records another folder,
+`<plugin-root>` of [Running the command line](#running-the-command-line). When the Project records another folder,
 status opens the longer view, names that folder in one more line and says under
 `Attention` what to do; `--json` holds both in `pluginFolder`. That is so after a plugin
 update until you resume the Project. It also stays so for one of two Hosts that each
@@ -152,7 +184,7 @@ not a hidden project mode.
 Project with that Host:
 
 ```powershell
-node <plugin-root>/scripts/lode.mjs resume C:\path\to\project --add-runtime claude
+lode-agent resume C:\path\to\project --add-runtime claude
 ```
 
 In a conversation, ask for it; the tool `lode_project_initialize_or_resume` takes the

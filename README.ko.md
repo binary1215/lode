@@ -51,8 +51,6 @@ Project, Session, Checkpoint, Canon 같은 용어는 [용어집](docs/ko/glossar
 [일반 사용법](#일반-사용자는-어떻게-사용하나요) ·
 [설치](#설치) ·
 [고급 사용](#cli-자동화와-고급-설정) ·
-[핵심 모델](#핵심-모델) ·
-[그래프](#그래프와-기록) ·
 [기능 현황](#기능-현황) ·
 [문서](#문서)
 
@@ -95,7 +93,7 @@ Git은 바뀐 내용을 보여줍니다. Lode는 의도한 결과, 허용 범위
 
 ### 제품 의도를 코드와 테스트에 연결합니다
 
-검토한 제품 개념에서 파일·심볼·테스트까지 따라가고, 제안된 변경 영향을 살펴볼 수 있습니다. 추론한 의미는 사용자가 수용하기 전까지 후보로 남습니다. [Feature mapping](docs/ko/feature-mapping.md)을 참고하세요.
+검토한 제품 개념에서 파일·심볼·테스트까지 따라가고, 제안된 변경 영향을 살펴볼 수 있습니다. 추론한 의미는 사용자가 수용하기 전까지 후보로 남습니다. [Feature mapping](docs/ko/feature-mapping.md)을 참고하세요. 사용자가 하는 일과 시스템의 반응을 적고 둘이 만나지 않는 곳을 보려면 [제품 그래프 쓰는 법](docs/ko/product-graph-usage.md)을 참고하세요.
 
 ### 그 밖의 장점
 
@@ -155,8 +153,8 @@ codex plugin add lode-agent-core@lode-agent-plugin
 Codex는 Lode hook을 신뢰하기 전에는 실행하지 않습니다. CLI에서는 `/hooks`를,
 데스크톱 앱에서는 Review hooks 또는 Settings > Hooks를 여세요. 프로젝트도
 신뢰해야 프로젝트 로컬 `.codex` 층이 로드됩니다.
-`node <plugin-root>/scripts/lode.mjs doctor <project>`가 그 신뢰 기록 여부를 알려 줍니다
-(마켓플레이스 설치에는 `lode` 실행 파일이 없습니다).
+`lode-agent doctor <project>`가 그 신뢰 기록 여부를 알려 줍니다. 마켓플레이스로 설치했다면
+[명령줄 실행 방법](docs/ko/README.md#running-the-command-line)대로 실행하세요.
 
 플러그인을 설치해도 프로젝트 초기화, GraphDB 접속, 모델 선택이나 Product
 Canon 승인이 자동으로 이뤄지지는 않습니다. 해당 작업은 Core의 정해진 경계를
@@ -410,96 +408,41 @@ JSON을 쓰거나 GraphDB를 조작하거나 토큰 단계를 고르거나 MCP �
 
 ## 문서
 
-| 필요한 일 | 읽을 곳 |
-| --- | --- |
-| 작업 시작 또는 설치 | [첫 요청](#first-request), [설치](#설치) |
-| 저장한 작업 이어가기 | [복구](#recovery), [Host 지원](docs/ko/session-work-context.md) |
-| 맥락이나 변경 이유 확인 | [Context Compiler](docs/ko/context-compiler.md), [Graph Explorer](docs/ko/graph-explorer.md) |
-| 자동화 또는 연동 | [CLI](#cli-자동화와-고급-설정), [런타임 어댑터](docs/ko/runtime-adapters.md) |
+첫 요청을 해 본 뒤에는 이 순서로 읽으세요.
+
+1. [용어집](docs/ko/glossary.md): Lode가 쓰는 말입니다.
+2. [대화가 저장하고 돌려받는 것](docs/ko/session-work-context.md): 무엇이 이어지는지, 내
+   클라이언트가 무엇을 지원하는지 알려 줍니다.
+3. [Graph Explorer](docs/ko/graph-explorer.md): Lode가 프로젝트에 관해 아는 것을 봅니다.
+4. [제품 그래프 쓰는 법](docs/ko/product-graph-usage.md): 사용자가 하는 일과 시스템이 하는 일을
+   맞대어 보고 싶을 때 읽습니다. 노드 종류와 규칙은 [제품 그래프](docs/ko/product-graph.md)에
+   있습니다.
+
+나머지는 [문서 색인](docs/ko/README.md)([영문](docs/README.md))에 있습니다. Lode 쓰기, 운영하기,
+찾아보기, 코드 고치기처럼 하려는 일에 따라 나누었습니다. 공개 영문 문서에는 모두 한국어판이
+있고, 코드, 명령 이름, 프로토콜 식별자, 필드 이름은 두 언어에서 같습니다.
 
 변경 기여와 민감한 문제 신고는 [기여 안내](CONTRIBUTING.ko.md)와
 [보안 안내](SECURITY.ko.md)를 참고하세요. 이 문서들은 배포·게시 권한을 부여하지 않습니다.
 
-[전체 영문 문서 색인](docs/README.md)과 [전체 한국어 문서 색인](docs/ko/README.md)을
-제공합니다. 모든 공개 영문 하위 시스템 문서에는 한국어 대응본이 있으며, 코드,
-명령 이름, 프로토콜 식별자, 아티팩트 필드 이름은 두 언어에서 동일하게 유지합니다.
-
-<details>
-<summary>하위 시스템 안내</summary>
-
-- [복구·Session 선택·World 최신성](docs/ko/recovery-state-separation.md): 저장된 방향, Session 경로와 파생 World 상태의 구분
-- [아키텍처](docs/ko/architecture.md): 공급자 중립적 구성
-- [권한 평면](docs/ko/authority-plane-contract.md): 실행 가능한 Graph/record 및
-  권한 비증폭 계약
-- [온보딩](docs/ko/onboarding.md): Lode semantic proposal, Core 검증과 명시적 검토
-- [Context Compiler](docs/ko/context-compiler.md): 재현 가능한 작업 컨텍스트
-- [작업 산출물 저장](docs/ko/artifact-storage.md): 추가 절차 없이 근거를 저장하고 찾는 방법
-- [실행 계보](docs/ko/execution-lineage.md): 계획, 계약, 결과, 검토, 복구
-- [World Model](docs/ko/world-model.md): 소스 증거와 그래프 구성
-- [런타임 어댑터](docs/ko/runtime-adapters.md): 기능, 호출, 프로세스 소유권
-- [성능 fast path](docs/ko/performance-fast-path-design.md): 의미 또는 권한을
-  생략하지 않는 최적화
-
-추가 참고 문서:
-
-- [Product Model](docs/ko/product-model.md)
-- [Product Operating Loop](docs/ko/product-operating-loop.md)
-- [Release observation](docs/ko/release-observation.md)
-- [공통 Observation 계약](docs/ko/observation-adapters.md)
-- [전달 상태 관측](docs/ko/delivery-observation.md)
-- [비차단 Conformance 재정](docs/ko/conformance-reconciliation.md)
-- [증분 갱신](docs/ko/incremental-refresh.md)
-- [컨텍스트 압축 복구](docs/ko/compaction-recovery.md)
-- [Session 복구](docs/ko/session-recovery.md)
-- [일반 Host 위임과 선택적 연결](docs/ko/role-coordination.md)
-- [사용자 결정 요청](docs/ko/user-decision-requests.md)
-- [그래프 프로젝션 어댑터](docs/ko/graph-projection-adapter.md)
-- [문서 프로젝션 어댑터](docs/ko/document-projection-adapter.md)
-- [Notion·Obsidian 작업 문서](docs/ko/work-document-projection.md)
-- [Codex 마켓플레이스 배포](docs/ko/codex-marketplace.md)
-- [Claude Code 마켓플레이스 배포](docs/ko/claude-marketplace.md)
-
-실제 동작은 런타임 계약, 대상 프로젝트의 사용자 소유 Canon, 현재 Session/Run
-복구 상태와 명시적 ReviewDecision을 따릅니다. 저장소 개발 이력, 벤치마크
-픽스처와 유지관리자 마일스톤은 플러그인 개발의 근거이며, 사용하는 프로젝트의
-지시로 적용하지 않습니다.
-
-</details>
+실제 동작은 런타임 계약, 대상 프로젝트의 사용자 소유 Canon, 현재 Session/Run 복구 상태와
+명시적 ReviewDecision을 따릅니다. 플러그인 자체의 개발 이력, 벤치마크 픽스처와 마일스톤은
+Lode를 쓰는 프로젝트의 지시가 아닙니다.
 
 ## CLI, 자동화와 고급 설정
 
-<a id="대화형-context-준비와-미리보기"></a>
-<a id="대화-우선-경로"></a>
-<a id="선택적-product-프로필-cli-경로"></a>
-<a id="소스-범위"></a>
+| 하려는 일 | 읽을 곳 |
+| --- | --- |
+| 스크립트와 CI에서 명령 쓰기 | [명령 참조](docs/ko/README.md#command-reference) |
+| 작업에 쓸 맥락 준비 | [Context 예제](docs/ko/context-compiler.md#context-examples) |
+| 선택적 Product 설정 | [온보딩 예제](docs/ko/onboarding.md#product-cli-examples) |
+| 선택적 ArcadeDB | [GraphDB 설정](docs/ko/architecture.md#optional-graphdb-reference) |
 
-자동화에는 [Core 명령 참조](docs/ko/README.md#command-reference)를 참고하세요.
-
-작업 맥락 예제는 [Context 준비](docs/ko/context-compiler.md#context-examples), 선택적 Product 설정은 [온보딩 예제](docs/ko/onboarding.md#product-cli-examples)를 참고하세요.
-
-## 핵심 모델
-
-<a id="아키텍처-개요"></a>
-<a id="lode가-의미를-판단하고-compiler가-선택-맥락을-제공하는-컨텍스트"></a>
-<a id="실행과-복구"></a>
-<a id="제품-학습"></a>
-
-[권한·맥락·복구 계약](docs/ko/architecture.md#detailed-core-model)를 참고하세요.
-
-## 그래프와 기록
-
-<a id="그래프와-기록의-경계"></a>
-<a id="그래프-질의"></a>
-
-[기록된 맥락·스냅샷·그래프 조회](docs/ko/context-lineage.md#graph-and-record-examples)를 참고하세요.
-
-## 런타임과 역할 통신
-
-[워커·어댑터·런타임 연결](docs/ko/architecture.md#runtime-coordination-reference)를 참고하세요.
-
-## 선택적 GraphDB
-
-[선택적 ArcadeDB 설정](docs/ko/architecture.md#optional-graphdb-reference)를 참고하세요.
+Lode의 내부 구조: [권한·맥락·복구](docs/ko/architecture.md#detailed-core-model),
+[스냅샷과 그래프 조회](docs/ko/context-lineage.md#graph-and-record-examples),
+[워커와 런타임 연결](docs/ko/architecture.md#runtime-coordination-reference),
+[설계 원칙](docs/ko/architecture.md#design-principles-reference),
+[소스에서 릴리스를 검증하는 방법](docs/ko/verification-evidence.md#source-verification).
 
 ## 설치 수명주기
 
@@ -555,14 +498,6 @@ Lode는 정확히 승인된 `provider/model`과 일시적인 권한·개인정�
 엔드포인트를 다시 쓰지 않습니다.
 
 </details>
-
-## 설계 원칙
-
-[설계 원칙](docs/ko/architecture.md#design-principles-reference)를 참고하세요.
-
-## 소스에서 검증
-
-[소스 검증과 근거의 한계](docs/ko/verification-evidence.md#source-verification)를 참고하세요.
 
 ## 상태와 라이선스
 

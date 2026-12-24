@@ -133,7 +133,7 @@ out here; Lode's are in the rule surface audit.
 - **Recent conversation.** After `/clear` or compaction, the original put the last
   five exchanges back into the conversation (read in 0.9.7, not checked again) and
   now also delivers its memory. Lode restores recorded direction and a bounded
-  reference to the user's last prompt, and delivers its memory.
+  reference to at most three of the user's last prompts, and delivers its memory.
 - **First run.** The original asked the user once and then wrote project settings,
   including the default-fork setting for Claude Code (read in 0.9.7, not checked
   again). Lode initializes without writing root instruction files unless asked.

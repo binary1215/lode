@@ -109,6 +109,9 @@ character total is higher than the 44,905 recorded then because
 | Listed catalog (reached through `lode_tools_discover`; 19 are also in the default list) | 50 |
 | All operations, including deprecated names | 143 |
 
+These are the counts of 0.3.0-beta.118. The same script on 0.3.0-beta.147 gives
+23, 58, 54 and 156.
+
 The default `tools/list` result is 29,201 characters of JSON (29,201 UTF-8
 bytes; all ASCII). A Host that defers tool schemas may send less of it to the
 model; the script measures what the server returns.
@@ -233,9 +236,10 @@ preventing duplicate integration. Otherwise work stays direct.
 ### Optional capabilities
 
 General provider-session resume and streaming, broader process-host control,
-automatic merge and conflict resolution of dependent work, Obsidian or Notion
-publication, and OpenAI plugin-directory publication remain optional and
-unbuilt. Optional exact Lode attachment, bounded worker ownership and wait,
+automatic merge and conflict resolution of dependent work, publication of the
+graph's Markdown view to Obsidian or Notion, and OpenAI plugin-directory
+publication remain optional and unbuilt. Work and Project documents do have
+[publication to both](work-document-projection.md). Optional exact Lode attachment, bounded worker ownership and wait,
 same-Project conversation messaging (`lode_conversation_list`,
 `lode_conversation_send`) and exact-owned one-shot interrupt and close are
 active but scoped. None of them is a prerequisite for installation, onboarding,

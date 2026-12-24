@@ -362,6 +362,6 @@ scoped inspection, reassessment or cleanup itself, without a user form,
 approval step, automatic retry or new direction.
 
 The adapter architecture (AgentRuntimeAdapter, PlatformAdapter,
-WorkspaceHostAdapter) and its deferred capabilities are described in
+WorkspaceHostAdapter) and what it does not do are described in
 [runtime adapters](../../../docs/runtime-adapters.md) and
 [architecture](../../../docs/architecture.md).

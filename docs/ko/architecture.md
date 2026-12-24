@@ -9,8 +9,8 @@
 ```text
 .codex-plugin/plugin.json
   -> skills/lode-agent-core       human/agent operating contract
-  -> .mcp.json                    read-only inspection surface
-  -> scripts/lode.mjs             explicit mutation entrypoint
+  -> .mcp.json                    MCP server: reads and changes, each operation checked by Core
+  -> scripts/lode.mjs             command line for the same Core
        -> scripts/lib/session/lode-core   project canon and projections
        -> scripts/lib/session/session-routing independent logical Session routing
        -> scripts/lib/session/project-direction common current user direction
@@ -68,7 +68,7 @@ Claude Code, Codex 및 OpenCode는 동일한 `.lode/` 권한의 프로젝션입�
 범위가 한정된 프로젝트 상태, 통합 Attention, 패키지 버전 및 표시 투영을 한 번에
 반환합니다. 이 P4 스타일 view는 저장 큐나 gate를 추가하지 않습니다.
 `userDecisionRequired`는 보호되는 사용자 결정에만 사용하고,
-`headActionRequired`는 내부 후속 조치를 Lode에 배정하며, 각 항목은 영향을 받는
+`headActionRequired`는 내부 후속 조치를 Lode에 배정하며(필드 이름은 Lode를 HEAD라고 부르던 때의 것입니다), 각 항목은 영향을 받는
 작업을 명시합니다. 일반 작업은 기본적으로 계속할 수 있습니다.
 대기 중인 선택적 Product 작업은 `when-product-governance-is-in-scope`로 표시하며,
 그 존재만으로 대화 진입을 즉시 필요한 사용자 결정으로 바꿀 수 없습니다.
@@ -129,7 +129,7 @@ cache를 보장하지 않습니다.
 
 ## 이전 런타임을 내장하지 않는 이유
 
-기존 구현은 프로젝트 권한을 실행 중인 Herdr 창과 OpenCode 세션에 바인딩하고, POSIX 서비스를 설치하며, Unix 중심의 경로와 프로세스 가정을 사용합니다. 그 런타임을 Codex 플러그인에 복사하면 크로스 플랫폼 지원을 거짓으로 내세우고 정리 및 펜싱 불변 조건을 약화하게 됩니다.
+기존 구현은 프로젝트 권한을 터미널 도구 Herdr의 실행 중인 창과 OpenCode 세션에 바인딩하고, POSIX 서비스를 설치하며, Unix 중심의 경로와 프로세스 가정을 사용합니다. 그 런타임을 Codex 플러그인에 복사하면 크로스 플랫폼 지원을 거짓으로 내세우고 정리 및 펜싱 불변 조건을 약화하게 됩니다.
 
 런타임 계층은 `PlatformAdapter`, `AgentRuntimeAdapter`, `WorkspaceHostAdapter`
 경계를 유지합니다. capability 관찰은 실행 권한을 부여하지 않습니다.
@@ -146,7 +146,7 @@ provider resume/stream과 Host별 pane/socket/TUI 변환은 Core 밖에 둡니�
 
 ## 파일 소유권
 
-`.lode/`는 플러그인이 관리하는 Canon입니다. 루트 `CLAUDE.md`, `.mcp.json`, `AGENTS.md`, `opencode.json`은 독립적으로 소유되는 프로젝션입니다. 없는 파일만 생성할 수 있고 기존 프로젝트 소유 파일은 보존하며 대안은 `.lode/generated/`에 둡니다. 검증된 Claude 플러그인 MCP 연결은 중복 프로젝트 설정을 만들지 않습니다. 패키지 클라이언트는 `node`, 프로젝트 상대 `scripts/mcp-server.mjs` 또는 placeholder(`${CLAUDE_PLUGIN_ROOT}`, `${PLUGIN_ROOT}`, `{env:LODE_PLUGIN_ROOT}`)를 사용합니다. 선택한 standalone 프로젝트의 `.mcp.json`은 검증된 설치 launcher 또는 정확한 로컬 진입점을 사용합니다. 이식용 템플릿은 별도 출력이며 로컬 연결이 작동한다는 증거가 아닙니다. 절대 Node 바이너리는 넣지 않습니다. [런타임 실행 경로](runtime-adapters.md#시작-안내와-claude-파일-소유권)를 참고하세요.
+`.lode/`에는 Lode가 관리하는 기록이 있습니다. 루트 `CLAUDE.md`, `.mcp.json`, `AGENTS.md`, `opencode.json`은 독립적으로 소유되는 프로젝션입니다. 없는 파일만 생성할 수 있고 기존 프로젝트 소유 파일은 보존하며 대안은 `.lode/generated/`에 둡니다. 검증된 Claude 플러그인 MCP 연결은 중복 프로젝트 설정을 만들지 않습니다. 패키지 클라이언트는 `node`, 프로젝트 상대 `scripts/mcp-server.mjs` 또는 placeholder(`${CLAUDE_PLUGIN_ROOT}`, `${PLUGIN_ROOT}`, `{env:LODE_PLUGIN_ROOT}`)를 사용합니다. 선택한 standalone 프로젝트의 `.mcp.json`은 검증된 설치 launcher 또는 정확한 로컬 진입점을 사용합니다. 이식용 템플릿은 별도 출력이며 로컬 연결이 작동한다는 증거가 아닙니다. 절대 Node 바이너리는 넣지 않습니다. [런타임 실행 경로](runtime-adapters.md#시작-안내와-claude-파일-소유권)를 참고하세요.
 
 관리되는 매니페스트는 SHA-256 다이제스트를 기록합니다. 관리 대상의 드리프트가 감지되면 정식 변경이 중단됩니다.
 
@@ -199,7 +199,7 @@ WholePlanSnapshot
 이제 아티팩트 전용 Session 복원은 정확한 콘텐츠 주소 지정 `SessionRunCheckpoint`, 불변 Session 포인터 및 검증된 Run/plan/contract/Capsule 리니지로부터 현재 소비자 입력을 재구성합니다. 반환되는 `SessionRestoreProjection`은 비영속 P4이며 공급자 세션 ID, 트랜스크립트, 요약, resume 또는 stream을 사용하지 않습니다. Fresh Lode ReviewDecision이 수락된 후 별도의 일회성 작업은 검토된 Run을 복구 필드가 명시적인 Lode/사용자 입력인 P2 체크포인트에 바인딩할 수 있습니다. ResultPacket과 과거 P3 통합 영수증은 그 방향을 작성하거나 대체할 수 없습니다.
 새 통합은 별도 request/receipt 파일 없이 checkpoint 자체에 정확한 수락 계보를 기록합니다. [`session-recovery.md`](session-recovery.md)를 참조하세요.
 
-공급자 중립적인 실행 wave 가시성은 기존 HF-009 디스패치 위에 구성된 별도의 P3/P4/P5 조합입니다. `BoundedWorkerWave`는 권한 부여를 생성하거나 확대할 수 없습니다. 명시적 seal에는 모든 독립적 임대 소비가 필요합니다. status/results는 P4 뷰로, wait는 P5로 유지됩니다. 구성원별 authorization·lease·result evidence는 독립적으로 보존합니다. 여러 worker가 참여한 Run은 Lode가 통합 결과를 평가해 하나의 전체 Run ResultPacket을 게시하고, 그 전체 결과에 대해 Fresh Lode 검토·명시적 ReviewDecision·HF-010 체크포인트 통합을 거칩니다. 구성원마다 이 전이를 별도로 수행하지 않으며 wave 완료 자체는 어떤 전이도 실행하지 않습니다. [`bounded-worker-wave.md`](bounded-worker-wave.md)를 참조하세요.
+공급자 중립적인 실행 wave 가시성은 기존 worker 디스패치 위에 구성된 별도의 P3/P4/P5 조합입니다. `BoundedWorkerWave`는 권한 부여를 생성하거나 확대할 수 없습니다. 명시적 seal에는 모든 독립적 임대 소비가 필요합니다. status/results는 P4 뷰로, wait는 P5로 유지됩니다. 구성원별 authorization·lease·result evidence는 독립적으로 보존합니다. 여러 worker가 참여한 Run은 Lode가 통합 결과를 평가해 하나의 전체 Run ResultPacket을 게시하고, 그 전체 결과에 대해 Fresh Lode 검토·명시적 ReviewDecision·명시적 체크포인트 통합을 거칩니다. 구성원마다 이 전이를 별도로 수행하지 않으며 wave 완료 자체는 어떤 전이도 실행하지 않습니다. [`bounded-worker-wave.md`](bounded-worker-wave.md)를 참조하세요.
 
 Checkpoint 최신성은 정확한 현재 P2 identity와 Run/compaction 전이 상태를 포괄하는
 비지속 읽기 전용 basis를 사용합니다. Provider Lode가 자연어 방향을 도출하고, Core는
@@ -218,7 +218,7 @@ ResultPacket 누락은 구별됩니다. 프로젝트 준비도와 대화 진입�
 계약을 재사용하고, pointer가 없는 fast path는 저비용 일반 작업 사실로 남습니다. CLI와
 typed MCP는 요청 시 전체 진단을 노출합니다.
 
-버전 0.3 alpha는 Runs를 검증된 계약에 바인딩하고, 완료를 ResultPacket으로 변환하며, 결정론적인 최소 Fresh Lode 검토 프로젝션을 구성하고, 수동 Lode ReviewDecision에 그 정확한 프로젝션을 요구합니다. `revise`와 `expand`는 다른 Run에 앞서 ReviewDecision에 연결된 다음 WholePlanSnapshot을 요구합니다. 후보 지식과 Lode 권고에는 계속 권한이 없습니다. 정확한 선택적 WorkspaceHost 연결은 P2 복원 후에만 활성화됩니다. 일반 공급자 resume/stream, 더 광범위한 런타임 제어 및 권한이 부여된 지식 승격 표면은 계속 연기됩니다.
+Lode는 Run을 검증된 계약에 바인딩하고, 완료를 ResultPacket으로 변환하며, 결정론적인 최소 Fresh Lode 검토 프로젝션을 구성하고, 수동 Lode ReviewDecision에 그 정확한 프로젝션을 요구합니다. `revise`와 `expand`는 다른 Run에 앞서 ReviewDecision에 연결된 다음 WholePlanSnapshot을 요구합니다. 후보 지식과 Lode 권고에는 계속 권한이 없습니다. 정확한 선택적 WorkspaceHost 연결은 P2 복원 후에만 활성화됩니다. 일반 공급자 resume/stream, 더 광범위한 런타임 제어 및 권한이 부여된 지식 승격 표면은 구현되어 있지 않습니다.
 
 ## Repository World Model plane
 
@@ -234,7 +234,7 @@ World Model은 지원되는 저장소 파일, 휴리스틱 심볼, 종속성, im
 
 준비된 순회의 성능 증거는 두 plane을 분리된 상태로 유지합니다. 정식 UTF-8 payload component 크기는 재현 가능하고 콘텐츠에서 파생된 비용 증거를 구성합니다. 경과 시간, 캐시 상태, 전송 호출 및 정규화된 관찰 응답 크기는 운영 진단일 뿐입니다. 실제 benchmark는 이미 검증된 activation만 사용할 수 있고 변경 메서드를 노출하지 않으므로, GraphDB 측정은 포인터를 전진시키거나 스키마를 생성하거나 권한을 변경할 수 없습니다.
 
-`DocumentProjectionAdapter`는 검증된 그래프 이후의 별도 사람용 뷰 경계입니다. 결정론적 Markdown 참조 renderer는 콘텐츠에서 파생된 `DocumentProjection` 아티팩트와 `.lode/generated/knowledge` 아래의 교체 가능한 게시 뷰를 내보냅니다. 로컬 및 메모리 내 어댑터는 동일한 문서 콘텐츠와 프로젝션 ID를 보존해야 합니다. 명시적 생성은 계속 사용할 수 있습니다. 별도의 safe-default-manual `PostRefreshProjectionPolicy`는 검증된 새로 고침 이후 편집되지 않은 뷰에 대해서만 자동 게시를 활성화할 수 있으며, 불변 영수증은 policy, refresh, graph, projection 및 candidate 증거를 바인딩합니다. 게시된 드리프트는 절대 덮어쓰지 않습니다. 현재 편집 내용은 Canon, 지시 또는 승격 권한이 없는 불변 `DocumentChangeCandidateSet`이 됩니다. 범위가 지정된 명시적 검토는 사용자가 제공한 완전한 Product Model이 있을 때만 후보를 수락하고, 검증된 자식 GraphSnapshot을 재구축하여 Markdown을 조정할 수 있으며, 또는 Canon을 변경하지 않고 후보를 거부할 수 있습니다. 후보 집합, 검토, Product Model revisions 및 적용 영수증은 권한을 획득하지 않은 채 이후 감사 GraphSnapshots에 프로젝션됩니다. Obsidian과 Notion은 계속 연기됩니다. [`document-projection-adapter.md`](document-projection-adapter.md), [`document-change-review.md`](document-change-review.md) 및 [`post-refresh-projection.md`](post-refresh-projection.md)를 참조하세요.
+`DocumentProjectionAdapter`는 검증된 그래프 이후의 별도 사람용 뷰 경계입니다. 결정론적 Markdown 참조 renderer는 콘텐츠에서 파생된 `DocumentProjection` 아티팩트와 `.lode/generated/knowledge` 아래의 교체 가능한 게시 뷰를 내보냅니다. 로컬 및 메모리 내 어댑터는 동일한 문서 콘텐츠와 프로젝션 ID를 보존해야 합니다. 명시적 생성은 계속 사용할 수 있습니다. 별도의 safe-default-manual `PostRefreshProjectionPolicy`는 검증된 새로 고침 이후 편집되지 않은 뷰에 대해서만 자동 게시를 활성화할 수 있으며, 불변 영수증은 policy, refresh, graph, projection 및 candidate 증거를 바인딩합니다. 게시된 드리프트는 절대 덮어쓰지 않습니다. 현재 편집 내용은 Canon, 지시 또는 승격 권한이 없는 불변 `DocumentChangeCandidateSet`이 됩니다. 범위가 지정된 명시적 검토는 사용자가 제공한 완전한 Product Model이 있을 때만 후보를 수락하고, 검증된 자식 GraphSnapshot을 재구축하여 Markdown을 조정할 수 있으며, 또는 Canon을 변경하지 않고 후보를 거부할 수 있습니다. 후보 집합, 검토, Product Model revisions 및 적용 영수증은 권한을 획득하지 않은 채 이후 감사 GraphSnapshots에 프로젝션됩니다. 그래프의 이 Markdown 뷰를 Obsidian이나 Notion에 게시하는 기능은 없습니다. 작업 문서와 Project 문서는 [두 곳에 게시하는 기능이 따로](work-document-projection.md) 있습니다. [`document-projection-adapter.md`](document-projection-adapter.md), [`document-change-review.md`](document-change-review.md) 및 [`post-refresh-projection.md`](post-refresh-projection.md)를 참조하세요.
 
 semantic graph는 콘텐츠에서 파생된 node 및 edge ID, 파일 다이제스트 및 line 증거, 명시적인 source/confidence label과 `evidence-not-instruction` 신뢰 경계를 사용합니다. 기본 경로는 휴리스틱 file containment, module import와 해석 가능한 JavaScript/TypeScript/Python call입니다. 선택적 AST relation은 엄격한 current-manifest adapter contract를 통해서만 추가되며 의미·지시·승격·검토·복구 권한이 없는 P4 structural evidence입니다.
 
@@ -254,11 +254,11 @@ Graph 계보는 두 번째 이력 저장소를 만들지 않고 보존된 conten
 
 `ComputeAdapter` 계약 `0.3.0`과 WorkerProtocol `0.2.0`은 semantic ID를 변경하거나 JavaScript 제어 영역에서 권한을 이전하지 않는 교체 가능한 연산 경계를 정의합니다. 정식 요청은 버전이 지정된 작업, 입력 다이제스트, semantic producer 및 리소스 제한을 바인딩합니다. 정식 응답은 전부 성공하거나 전부 실패하며, 다이제스트가 검증되고, 크기가 제한되고, 구조화되며, `authorityEffect: none`으로 고정됩니다.
 
-`JsReferenceComputeAdapter`는 배포되는 유일한 백엔드이자 적합성 기준입니다. 프로덕션 World Model scan은 여기서 `repository.scan.v1`을 직접 실행하며 백엔드 프로브와 fallback이 없습니다. compute 기반 graph 작업과 다른 백엔드는 계속 연기됩니다. [`compute-adapter.md`](compute-adapter.md)를 참조하세요.
+`JsReferenceComputeAdapter`는 배포되는 유일한 백엔드이자 적합성 기준입니다. 프로덕션 World Model scan은 여기서 `repository.scan.v1`을 직접 실행하며 백엔드 프로브와 fallback이 없습니다. compute 기반 graph 작업과 다른 백엔드는 구현되어 있지 않습니다. [`compute-adapter.md`](compute-adapter.md)를 참조하세요.
 
 `GitHistoryAdapter`는 재구축 가능하고 콘텐츠 주소가 지정된 commit 증거를 별도로 제공합니다. 기본 비동기 Git CLI 어댑터는 프로세스를 실행할 수 없을 때 명시적인 coverage 정보와 함께 fail-open할 수 있습니다. byte-preserving host-export 어댑터는 제한된 런타임에서 동일한 semantic input을 제공합니다. 현재 refs는 도달 가능성을 검증하며, commit message는 지시나 승격된 결정이 아니라 증거로 남습니다.
 
-`RuntimeStateAdapter`는 엄격한 특정 시점의 외부 런타임 관찰을 제공합니다. source descriptor는 semantic ID가 아니라 pointer metadata이며, 정규화된 관찰은 콘텐츠 주소가 지정되고 최신성 게이트를 거칩니다. 어댑터는 읽기 전용이며 지시 권한이나 런타임 제어 권한을 부여하지 않습니다. 별도의 `PlatformAdapter`, `AgentRuntimeAdapter` 및 `WorkspaceHostAdapter` 참조가 공급자/플랫폼/호스트 구성을 명시적으로 만듭니다. 현재 호스트 탐색, 범위가 한정된 고정 버전/help 증거 및 `RuntimeProjectBinding`은 권한 부여 없이 capability를 확립합니다. 그 다음 호출 권한 부여 계층은 정확한 활성 Lode 리니지에서 실행 기능이 없는 단일 호출 경계를 도출합니다. 영속적인 at-most-once lease는 supervisor 시작 전에 이를 소비하고, 완료, timeout, 취소 또는 호출자 실패 후에도 재실행할 수 없게 유지합니다. event/receipt/draft 스키마, 네이티브 Job Object/process-group 픽스처 및 실제 Codex/OpenCode Session/Run 증거는 제어 영역과 프로세스 트리 정리 형태를 입증합니다. 선택적 exact-endpoint attachment는 비권위적 Host 기능이며 일반 task는 Host-native coordination을 사용합니다. P2-first 방식의 정확한 선택적 연결 및 소유권이 정확한 일회성 interrupt/close가 활성화됩니다. 공급자 hydration, 일반 resume/stream 및 더 광범위한 프로세스 제어는 계속 연기됩니다. AST 수준으로 정확한 그래프와 구조화된 Git 결정 추론도 계속 연기됩니다. [`runtime-state.md`](runtime-state.md)와 [`runtime-adapters.md`](runtime-adapters.md)를 참조하세요.
+`RuntimeStateAdapter`는 엄격한 특정 시점의 외부 런타임 관찰을 제공합니다. source descriptor는 semantic ID가 아니라 pointer metadata이며, 정규화된 관찰은 콘텐츠 주소가 지정되고 최신성 게이트를 거칩니다. 어댑터는 읽기 전용이며 지시 권한이나 런타임 제어 권한을 부여하지 않습니다. 별도의 `PlatformAdapter`, `AgentRuntimeAdapter` 및 `WorkspaceHostAdapter` 참조가 공급자/플랫폼/호스트 구성을 명시적으로 만듭니다. 현재 호스트 탐색, 범위가 한정된 고정 버전/help 증거 및 `RuntimeProjectBinding`은 권한 부여 없이 capability를 확립합니다. 그 다음 호출 권한 부여 계층은 정확한 활성 Lode 리니지에서 실행 기능이 없는 단일 호출 경계를 도출합니다. 영속적인 at-most-once lease는 supervisor 시작 전에 이를 소비하고, 완료, timeout, 취소 또는 호출자 실패 후에도 재실행할 수 없게 유지합니다. event/receipt/draft 스키마, 네이티브 Job Object/process-group 픽스처 및 실제 Codex/OpenCode Session/Run 증거는 제어 영역과 프로세스 트리 정리 형태를 입증합니다. 선택적 exact-endpoint attachment는 비권위적 Host 기능이며 일반 task는 Host-native coordination을 사용합니다. P2-first 방식의 정확한 선택적 연결 및 소유권이 정확한 일회성 interrupt/close가 활성화됩니다. 공급자 hydration, 일반 resume/stream, 더 광범위한 프로세스 제어, AST 수준으로 정확한 그래프와 구조화된 Git 결정 추론은 구현되어 있지 않습니다. [`runtime-state.md`](runtime-state.md)와 [`runtime-adapters.md`](runtime-adapters.md)를 참조하세요.
 
 <a id="detailed-core-model"></a>
 

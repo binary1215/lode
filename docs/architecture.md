@@ -7,8 +7,8 @@ The plugin is organized as thin provider distributions around a provider-neutral
 ```text
 .codex-plugin/plugin.json
   -> skills/lode-agent-core       human/agent operating contract
-  -> .mcp.json                    read-only inspection surface
-  -> scripts/lode.mjs             explicit mutation entrypoint
+  -> .mcp.json                    MCP server: reads and changes, each operation checked by Core
+  -> scripts/lode.mjs             command line for the same Core
        -> scripts/lib/session/lode-core   project canon and projections
        -> scripts/lib/session/session-routing independent logical Session routing
        -> scripts/lib/session/project-direction common current user direction
@@ -98,7 +98,7 @@ Conversation entry composes that same verification through read-only
 package-version, and presentation projections in the same call. These P4-style
 views add no stored queue or gate: `userDecisionRequired` is reserved for a
 protected user decision, `headActionRequired` assigns internal follow-up to
-Lode, and each item lists the affected operation while ordinary work remains
+Lode (the field keeps the name from when Lode was called HEAD), and each item lists the affected operation while ordinary work remains
 available by default. Pending optional Product work is marked
 `when-product-governance-is-in-scope`; its existence alone cannot turn entry
 into an immediate user decision. A separate optional P5
@@ -165,7 +165,7 @@ Storage selection defaults to the complete local path. A GraphDB endpoint, datab
 
 ## Why the old runtime is not embedded
 
-The original implementation binds project authority to a live Herdr pane and OpenCode session, installs POSIX services, and uses Unix-oriented paths and process assumptions. Copying that runtime into a Codex plugin would falsely advertise cross-platform support and weaken its cleanup/fencing invariants.
+The original implementation binds project authority to a live pane of Herdr, its terminal tool, and an OpenCode session, installs POSIX services, and uses Unix-oriented paths and process assumptions. Copying that runtime into a Codex plugin would falsely advertise cross-platform support and weaken its cleanup/fencing invariants.
 
 The runtime layer keeps `PlatformAdapter`, `AgentRuntimeAdapter` and
 `WorkspaceHostAdapter` boundaries. Capability observation never grants execution
@@ -184,7 +184,7 @@ See [runtime adapters](runtime-adapters.md).
 
 ## File ownership
 
-`.lode/` is plugin-managed canon. Root `CLAUDE.md`, `.mcp.json`, `AGENTS.md`, and `opencode.json` remain independently owned projections: absent files may be generated, existing project-owned files stay intact and alternatives remain under `.lode/generated/`. A verified Claude plugin MCP connection avoids a duplicate project configuration. Packaged clients use `node`, project-relative `scripts/mcp-server.mjs` or placeholders (`${CLAUDE_PLUGIN_ROOT}`, `${PLUGIN_ROOT}`, `{env:LODE_PLUGIN_ROOT}`). Selected standalone Project `.mcp.json` uses the verified installed launcher or exact local fallback. A portable template is a separate export and does not prove a working local connection. These paths do not embed an absolute Node binary. See [runtime launch paths](runtime-adapters.md#startup-guidance-and-claude-file-ownership).
+`.lode/` holds the records Lode manages. Root `CLAUDE.md`, `.mcp.json`, `AGENTS.md`, and `opencode.json` remain independently owned projections: absent files may be generated, existing project-owned files stay intact and alternatives remain under `.lode/generated/`. A verified Claude plugin MCP connection avoids a duplicate project configuration. Packaged clients use `node`, project-relative `scripts/mcp-server.mjs` or placeholders (`${CLAUDE_PLUGIN_ROOT}`, `${PLUGIN_ROOT}`, `{env:LODE_PLUGIN_ROOT}`). Selected standalone Project `.mcp.json` uses the verified installed launcher or exact local fallback. A portable template is a separate export and does not prove a working local connection. These paths do not embed an absolute Node binary. See [runtime launch paths](runtime-adapters.md#startup-guidance-and-claude-file-ownership).
 
 The managed manifest records SHA-256 digests. Canonical mutation stops when managed drift is detected.
 
@@ -249,12 +249,12 @@ without separate request or receipt files. See
 [`session-recovery.md`](session-recovery.md).
 
 Provider-neutral launch-wave visibility is a separate P3/P4/P5 composition over
-existing HF-009 dispatches. A `BoundedWorkerWave` cannot create or widen an
+existing worker dispatches. A `BoundedWorkerWave` cannot create or widen an
 authorization; an explicit seal requires every independent lease consumption;
 status/results remain P4 views and wait remains P5. Members retain individual
 authorization, lease and result evidence. For a multi-worker Run, Lode assesses
 the combined result and publishes one whole Run ResultPacket; Fresh Lode review,
-an explicit ReviewDecision and explicit HF-010 checkpoint integration follow
+an explicit ReviewDecision and explicit checkpoint integration follow
 for that whole result, not independently for every member. Wave completion
 performs none of those transitions. See
 [`bounded-worker-wave.md`](bounded-worker-wave.md).
@@ -279,7 +279,7 @@ conversation entry reuse this contract when recovery has a current pointer; the
 no-pointer fast path stays a cheap ordinary-work fact. CLI and typed MCP expose
 the full diagnosis on demand.
 
-Version 0.3 alpha binds Runs to verified contracts, converts completion into a ResultPacket, builds a deterministic minimum Fresh Lode review projection, and requires that exact projection for the manual Lode ReviewDecision. `revise` and `expand` require a ReviewDecision-linked next WholePlanSnapshot before another Run. Candidate knowledge and Lode recommendations remain authority-free. Exact optional WorkspaceHost attachment is active only after P2 restore; general provider resume/stream, broader runtime controls, and authorized knowledge-promotion surfaces remain deferred.
+Lode binds Runs to verified contracts, converts completion into a ResultPacket, builds a deterministic minimum Fresh Lode review projection, and requires that exact projection for the manual Lode ReviewDecision. `revise` and `expand` require a ReviewDecision-linked next WholePlanSnapshot before another Run. Candidate knowledge and Lode recommendations remain authority-free. Exact optional WorkspaceHost attachment is active only after P2 restore; general provider resume/stream, broader runtime controls, and authorized knowledge-promotion surfaces are not implemented.
 
 ## Repository World Model plane
 
@@ -295,7 +295,7 @@ The World Model materializes supported repository files, heuristic symbols, depe
 
 Prepared-traversal performance evidence keeps two planes separate. Canonical UTF-8 payload-component sizes form reproducible, content-derived cost evidence; elapsed time, cache state, transport calls, and normalized observed response sizes are operational diagnostics only. The live benchmark can use only an already verified activation and exposes no mutation method, so measuring GraphDB cannot advance pointers, create schemas, or alter authority.
 
-`DocumentProjectionAdapter` is the separate human-view boundary after the verified graph. The deterministic Markdown reference renderer emits content-derived `DocumentProjection` artifacts and a replaceable published view under `.lode/generated/knowledge`; local and in-memory adapters must preserve identical document content and projection identity. Explicit generation remains available. A separate safe-default-manual `PostRefreshProjectionPolicy` may enable automatic publication only for an unedited view after verified refresh, while immutable receipts bind policy, refresh, graph, projection, and candidate evidence. Published drift is never overwritten: current edits become an immutable `DocumentChangeCandidateSet` with no canon, instruction, or promotion authority. A scoped explicit review may accept candidates only with a complete user-supplied Product Model, rebuild a verified child GraphSnapshot, and reconcile Markdown, or reject them without canon mutation. Candidate sets, reviews, Product Model revisions, and application receipts are projected into later audit GraphSnapshots without acquiring authority; Obsidian and Notion remain deferred. See [`document-projection-adapter.md`](document-projection-adapter.md), [`document-change-review.md`](document-change-review.md), and [`post-refresh-projection.md`](post-refresh-projection.md).
+`DocumentProjectionAdapter` is the separate human-view boundary after the verified graph. The deterministic Markdown reference renderer emits content-derived `DocumentProjection` artifacts and a replaceable published view under `.lode/generated/knowledge`; local and in-memory adapters must preserve identical document content and projection identity. Explicit generation remains available. A separate safe-default-manual `PostRefreshProjectionPolicy` may enable automatic publication only for an unedited view after verified refresh, while immutable receipts bind policy, refresh, graph, projection, and candidate evidence. Published drift is never overwritten: current edits become an immutable `DocumentChangeCandidateSet` with no canon, instruction, or promotion authority. A scoped explicit review may accept candidates only with a complete user-supplied Product Model, rebuild a verified child GraphSnapshot, and reconcile Markdown, or reject them without canon mutation. Candidate sets, reviews, Product Model revisions, and application receipts are projected into later audit GraphSnapshots without acquiring authority. Publishing this Markdown view of the graph to Obsidian or Notion is not implemented; work and Project documents have [their own publication to both](work-document-projection.md). See [`document-projection-adapter.md`](document-projection-adapter.md), [`document-change-review.md`](document-change-review.md), and [`post-refresh-projection.md`](post-refresh-projection.md).
 
 The semantic graph uses content-derived node and edge identities, file digest and line evidence, explicit source/confidence labels, and `evidence-not-instruction` trust boundaries. Default coverage remains heuristic file containment, module imports, and resolvable JavaScript/TypeScript/Python calls. Optional AST relations are accepted only through a strict current-manifest adapter contract and remain P4 structural evidence without semantic, instruction, promotion, review, or recovery authority.
 
@@ -315,11 +315,11 @@ Non-blocking Conformance reconciliation lets provider Lode compare exact approve
 
 `ComputeAdapter` contract `0.3.0` and WorkerProtocol `0.2.0` define a replaceable computation boundary without changing semantic identities or transferring authority from the JavaScript control plane. Canonical requests bind a versioned operation, input digest, semantic producer, and resource limits. Canonical responses are all-or-nothing, digest-verified, size-bounded, structured, and fixed to `authorityEffect: none`.
 
-`JsReferenceComputeAdapter` is the only shipped backend and the conformance oracle. Production World Model scans run `repository.scan.v1` in it directly, with no backend probe and no fallback. Compute-backed graph operations and other backends remain deferred. See [`compute-adapter.md`](compute-adapter.md).
+`JsReferenceComputeAdapter` is the only shipped backend and the conformance oracle. Production World Model scans run `repository.scan.v1` in it directly, with no backend probe and no fallback. Compute-backed graph operations and other backends are not implemented. See [`compute-adapter.md`](compute-adapter.md).
 
 `GitHistoryAdapter` separately supplies rebuildable, content-addressed commit evidence. The default asynchronous Git CLI adapter may fail open with explicit coverage when process launch is unavailable; a byte-preserving host-export adapter provides the same semantic input in constrained runtimes. Current refs validate reachability, and commit messages remain evidence rather than instructions or promoted decisions.
 
-`RuntimeStateAdapter` supplies strict point-in-time external runtime observations. Its source descriptor is pointer metadata rather than semantic identity; normalized observations are content-addressed and freshness-gated. The adapter is read-only and grants neither instruction nor runtime control authority. Separate `PlatformAdapter`, `AgentRuntimeAdapter`, and `WorkspaceHostAdapter` references make provider/platform/host composition explicit. Current-host discovery, bounded fixed version/help evidence, and `RuntimeProjectBinding` establish capability without authorization. The invocation-authorization layer then derives a non-executing single-call boundary from the exact active Lode lineage; a durable at-most-once lease consumes it before the supervisor starts and keeps it non-replayable after completion, timeout, cancellation, or caller failure. Event/receipt/draft schemas, native Job Object/process-group fixtures, and live Codex/OpenCode Session/Run evidence prove the control-plane and tree-cleanup shape. Optional exact-endpoint attachment is a non-authoritative Host capability; ordinary tasks use Host-native coordination. P2-first exact optional attachment and exact-owned one-shot interrupt/close are active. Provider hydration, general resume/stream, and broader process control remain deferred. AST-accurate graphs and structured Git decision inference also remain deferred. See [`runtime-state.md`](runtime-state.md) and [`runtime-adapters.md`](runtime-adapters.md).
+`RuntimeStateAdapter` supplies strict point-in-time external runtime observations. Its source descriptor is pointer metadata rather than semantic identity; normalized observations are content-addressed and freshness-gated. The adapter is read-only and grants neither instruction nor runtime control authority. Separate `PlatformAdapter`, `AgentRuntimeAdapter`, and `WorkspaceHostAdapter` references make provider/platform/host composition explicit. Current-host discovery, bounded fixed version/help evidence, and `RuntimeProjectBinding` establish capability without authorization. The invocation-authorization layer then derives a non-executing single-call boundary from the exact active Lode lineage; a durable at-most-once lease consumes it before the supervisor starts and keeps it non-replayable after completion, timeout, cancellation, or caller failure. Event/receipt/draft schemas, native Job Object/process-group fixtures, and live Codex/OpenCode Session/Run evidence prove the control-plane and tree-cleanup shape. Optional exact-endpoint attachment is a non-authoritative Host capability; ordinary tasks use Host-native coordination. P2-first exact optional attachment and exact-owned one-shot interrupt/close are active. Provider hydration, general resume/stream, broader process control, AST-accurate graphs and structured Git decision inference are not implemented. See [`runtime-state.md`](runtime-state.md) and [`runtime-adapters.md`](runtime-adapters.md).
 
 <a id="detailed-core-model"></a>
 

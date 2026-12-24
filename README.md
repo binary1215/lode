@@ -51,8 +51,6 @@ Terms such as Project, Session, Checkpoint and Canon are defined in the [glossar
 [How to use it](#how-to-use-it) ·
 [Install](#install) ·
 [Advanced use](#cli-automation-and-advanced-setup) ·
-[Core model](#core-model) ·
-[Graph](#graph-and-records) ·
 [Capabilities](#capability-status) ·
 [Docs](#documentation)
 
@@ -94,7 +92,7 @@ Inspect recorded reasons and cited source differences in the [recorded context v
 
 ### Connect product intent to code and tests
 
-Trace reviewed product concepts to files, symbols and tests, then inspect suggested change impacts. Inferred meaning stays a candidate until the user accepts it. See [Feature mapping](docs/feature-mapping.md).
+Trace reviewed product concepts to files, symbols and tests, then inspect suggested change impacts. Inferred meaning stays a candidate until the user accepts it. See [Feature mapping](docs/feature-mapping.md). To write down what users do and what the system does in response, and see where the two do not meet, see [Using the product graph](docs/product-graph-usage.md).
 
 ### Additional benefits
 
@@ -155,8 +153,9 @@ MCP server are loaded, then use [the first-request example](#first-request)
 with your own task. Codex still will not run Lode hooks until you trust them:
 open `/hooks` in the CLI, or Review hooks / Settings > Hooks in the desktop app.
 Trust the project as well, or project-local `.codex` layers stay unloaded.
-`node <plugin-root>/scripts/lode.mjs doctor <project>` reports whether that trust record
-is present (a marketplace install has no `lode` launcher).
+`lode-agent doctor <project>` reports whether that trust record is present; after a
+marketplace install, run it as shown in
+[Running the command line](docs/README.md#running-the-command-line).
 
 Installing the plugin does not initialize a project, contact GraphDB, choose
 a model or approve Product Canon. Those operations still use the typed Core
@@ -420,100 +419,43 @@ verification rather than inferring capability from this summary.
 
 ## Documentation
 
-| When you need to… | Read |
-| --- | --- |
-| Start work or install | [First request](#first-request), [Install](#install) |
-| Continue saved work | [Recovery](#recovery), [Host support](docs/session-work-context.md) |
-| Inspect context or recorded reasons | [Context Compiler](docs/context-compiler.md), [Graph Explorer](docs/graph-explorer.md) |
-| Automate or integrate | [CLI](#cli-automation-and-advanced-setup), [Runtime adapters](docs/runtime-adapters.md) |
+After your first request, read these in this order:
+
+1. [Glossary](docs/glossary.md): the words Lode uses.
+2. [What a conversation saves and gets back](docs/session-work-context.md): what carries over,
+   and what your client supports.
+3. [Graph Explorer](docs/graph-explorer.md): look at what Lode knows about your project.
+4. [Using the product graph](docs/product-graph-usage.md): if you want to check what users do
+   against what the system does. Its node types and rules are in
+   [Product graph](docs/product-graph.md).
+
+Everything else is in the [documentation index](docs/README.md)
+([Korean](docs/ko/README.md)), sorted by what you want to do: use Lode, operate it, look
+something up, or change its code. Every public English document has a Korean counterpart;
+code, command names, protocol identifiers and field names are the same in both.
 
 For changes and sensitive findings, see [Contributing](CONTRIBUTING.md) and
 [Security](SECURITY.md). Neither document grants deployment or publishing permission.
 
-Browse the [complete English documentation index](docs/README.md) or the
-[complete Korean documentation index](docs/ko/README.md). Every public English
-subsystem document has a Korean counterpart; code, command names, protocol
-identifiers, and artifact field names remain unchanged across languages.
-
-<details>
-<summary>Subsystem guides</summary>
-
-- [Recovery, Session selection and World freshness](docs/recovery-state-separation.md): distinguish saved direction from Session routing and derived World state;
-- [Architecture](docs/architecture.md): the provider-neutral composition;
-- [Authority planes](docs/authority-plane-contract.md): the executable
-  Graph/record and non-amplification contract;
-- [Onboarding](docs/onboarding.md): Lode semantic proposals, Core verification, and explicit review;
-- [Context Compiler](docs/context-compiler.md): reproducible task context;
-- [Work artifact storage](docs/artifact-storage.md): where to save evidence without extra ceremony.
-- [Execution Lineage](docs/execution-lineage.md): plans, contracts, results,
-  review, and recovery;
-- [World Model](docs/world-model.md): source evidence and graph construction;
-- [Runtime adapters](docs/runtime-adapters.md): capability, invocation, and
-  process ownership;
-- [Performance fast path](docs/performance-fast-path-design.md): optimization
-  without semantic or authority shortcuts.
-
-Additional references:
-
-- [Product Model](docs/product-model.md)
-- [Product Operating Loop](docs/product-operating-loop.md)
-- [Release observation](docs/release-observation.md)
-- [Common Observation contract](docs/observation-adapters.md)
-- [Delivery state observation](docs/delivery-observation.md)
-- [Non-blocking Conformance reconciliation](docs/conformance-reconciliation.md)
-- [Incremental refresh](docs/incremental-refresh.md)
-- [Compaction recovery](docs/compaction-recovery.md)
-- [Session recovery](docs/session-recovery.md)
-- [Ordinary Host delegation and optional attachment](docs/role-coordination.md)
-- [User decision requests](docs/user-decision-requests.md)
-- [Graph projection adapter](docs/graph-projection-adapter.md)
-- [Document projection adapter](docs/document-projection-adapter.md)
-- [Work documents in Notion and Obsidian](docs/work-document-projection.md)
-- [Codex marketplace distribution](docs/codex-marketplace.md)
-- [Claude Code marketplace distribution](docs/claude-marketplace.md)
-
-Installed behavior is governed by these runtime contracts, the target project's
-user-owned Canon, current Session/Run recovery state, and explicit
-ReviewDecisions. Repository-development history, benchmark fixtures, and
-maintainer milestones are evidence about the plugin; they are not instructions
-for a project using it.
-
-</details>
+Installed behavior is governed by the runtime contracts, the target project's user-owned
+Canon, the current Session/Run recovery state and explicit ReviewDecisions. The plugin's own
+development history, benchmark fixtures and milestones are not instructions for a project
+that uses it.
 
 ## CLI, automation, and advanced setup
 
-<a id="conversational-context-preparation-and-preview"></a>
-<a id="conversation-first-path"></a>
-<a id="optional-product-profile-cli-path"></a>
-<a id="source-scope"></a>
+| For | Read |
+| --- | --- |
+| Commands in scripts and CI | [Command reference](docs/README.md#command-reference) |
+| Preparing context for a task | [Context examples](docs/context-compiler.md#context-examples) |
+| Optional Product setup | [Onboarding examples](docs/onboarding.md#product-cli-examples) |
+| Optional ArcadeDB | [GraphDB configuration](docs/architecture.md#optional-graphdb-reference) |
 
-Use the [Core command reference](docs/README.md#command-reference).
-
-For task-context examples, see [Context preparation](docs/context-compiler.md#context-examples). Optional Product setup is in [onboarding examples](docs/onboarding.md#product-cli-examples).
-
-## Core model
-
-<a id="architecture-at-a-glance"></a>
-<a id="lode-judgment-with-reproducible-selected-context"></a>
-<a id="execution-and-recovery"></a>
-<a id="product-learning"></a>
-
-Read about [authority, context and recovery](docs/architecture.md#detailed-core-model).
-
-## Graph and records
-
-<a id="graph-versus-record"></a>
-<a id="query-the-graph"></a>
-
-Explore [recorded context, snapshots and graph queries](docs/context-lineage.md#graph-and-record-examples).
-
-## Runtime and coordination
-
-See [workers, adapters and runtime attachment](docs/architecture.md#runtime-coordination-reference).
-
-## Optional GraphDB
-
-See [optional ArcadeDB configuration](docs/architecture.md#optional-graphdb-reference).
+How Lode works inside: [authority, context and recovery](docs/architecture.md#detailed-core-model),
+[snapshots and graph queries](docs/context-lineage.md#graph-and-record-examples),
+[workers and runtime attachment](docs/architecture.md#runtime-coordination-reference),
+[design principles](docs/architecture.md#design-principles-reference) and
+[how a release is verified from source](docs/verification-evidence.md#source-verification).
 
 ## Installation lifecycle
 
@@ -569,14 +511,6 @@ ephemeral permission/privacy overlay; it does not install provider presets,
 copy credentials, or rewrite endpoints.
 
 </details>
-
-## Design principles
-
-Read the [design principles](docs/architecture.md#design-principles-reference).
-
-## Verify from source
-
-See [source verification and evidence limits](docs/verification-evidence.md#source-verification).
 
 ## Status and licensing
 

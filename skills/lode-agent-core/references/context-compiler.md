@@ -139,4 +139,4 @@ The executor may request narrow expansion through `query_product_graph`, `query_
 
 ## Current coverage
 
-Compiler version `0.22.0` preserves every current repository file as an eligible candidate when World is current. Exact Lode paths, Product keys and graph anchors guide bounded selection; lexical matches are fallback navigation. New Capsules record source-linked selections, omissions and uncertainty, not inclusion-proof state. Historical Capsule bytes and identity remain readable. Scope, freshness, relation bounds and Project identity stay explicit; no metadata carrier proves that a source body was read.
+The compiler keeps every current repository file as an eligible candidate when World is current. Exact Lode paths, Product keys and graph anchors guide bounded selection; lexical matches are fallback navigation. New Capsules record source-linked selections, omissions and uncertainty, not inclusion-proof state. Historical Capsule bytes and identity remain readable. Scope, freshness, relation bounds and Project identity stay explicit; no metadata carrier proves that a source body was read.

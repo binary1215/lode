@@ -2,96 +2,111 @@
 
 [English documentation](../README.md)
 
-이 색인은 플러그인과 함께 배포되는 공개 문서의 한국어판을 안내합니다.
-과거 설계 기록은 각 문서 안에서 별도로 표시합니다. 개발 전용 작업 기록은
-배포 대상이 아니며 런타임 권한도 갖지 않습니다.
+## Lode를 막 설치했다면
 
-## 먼저 읽을 문서
+아래 순서로 읽으세요. 첫 번째만 읽어도 바로 시작할 수 있습니다.
 
-| 하려는 일 | 먼저 볼 곳 |
-| --- | --- |
-| 내 클라이언트에 설치 | [설치](../../README.ko.md#설치) |
-| 실제 작업 시작 | [첫 요청](../../README.ko.md#first-request) |
-| 남은 작업에서 재개 | [복구](../../README.ko.md#recovery), [저장된 작업](session-work-context.md) |
-| 이유와 변경 전후 확인 | [기록된 맥락과 diff](context-lineage.md) |
-| 작업 흐름 자동화 | [Core 명령](#command-reference), [Context 예제](context-compiler.md#context-examples), [선택적 Product 설정](onboarding.md#product-cli-examples) |
+1. [첫 요청](../../README.ko.md#first-request): 실제로 할 일을 그대로 적습니다.
+2. [용어집](glossary.md): Lode가 말하는 Project, Session, Checkpoint의 뜻입니다.
+3. [대화가 저장하고 돌려받는 것](session-work-context.md): 다음 대화로 무엇이 이어지는지,
+   내 클라이언트가 무엇을 지원하는지 알려 줍니다.
+4. [Graph Explorer](graph-explorer.md): Lode가 프로젝트에 관해 아는 것을 봅니다.
 
-## 아키텍처와 Product 참조
+아직 설치하지 않았다면 [설치](../../README.ko.md#설치)를 보세요. 대화가 사라지거나 압축된 뒤
+작업을 이어 가려면 [복구](../../README.ko.md#recovery)를 보세요. 스크립트나 CI에서 쓰려면
+[명령줄 실행 방법](#running-the-command-line)을 보세요.
+
+## Lode 사용하기
+
+프로젝트를 맡은 사람이 읽는 문서입니다.
+
+- [사용자 결정 요청: Lode가 남겨 둔 질문](user-decision-requests.md)
+- [대화가 저장하고 돌려받는 것, Host별](session-work-context.md)
+- [Project 옮기기와 복사](project-portability.md)
+- [Notion·Obsidian 작업 문서](work-document-projection.md)
+- [이 코드가 왜 있는가: 기록된 이유와 변경 전후](context-lineage.md)
+- [브라우저에서 그래프 보기](graph-explorer.md)
+- [제품 그래프 쓰는 법](product-graph-usage.md)
+- [검토된 제품 의미 준비하기(Product 온보딩)](onboarding.md)
+- [독립 검토와 병렬 작업](role-coordination.md)
+- [같은 Project의 대화끼리 주고받는 메시지](conversation-messaging.md)
+- [작업에 쓸 맥락 골라 묶기](context-compiler.md)
+- [작업 파일을 저장하는 곳](artifact-storage.md)
+
+## 설치와 운영
+
+설치하고 업데이트하고 정리하는 사람이 읽는 문서입니다.
+
+- [Codex 마켓플레이스](codex-marketplace.md)
+- [Claude Code 마켓플레이스](claude-marketplace.md)
+- [저장된 스냅샷: 형식, 크기, 정리](snapshot-storage.md)
+- [이전 온보딩 기록: 별도 migrator](onboarding-migrator.md)
+
+작업별 명령 예시: [맥락 준비](context-compiler.md#context-examples),
+[Product 설정](onboarding.md#product-cli-examples).
+
+## 찾아보기
 
 - [용어집](glossary.md)
-- [아키텍처 결정](architecture.md)
-- [공급자 중립 Lode 헌법](lode-constitution.md)
-- [권한 평면과 Graph/기록 경계](authority-plane-contract.md)
-- [프로젝트 온보딩](onboarding.md)
-- [독립 실행 legacy 온보딩 migrator 경계](onboarding-migrator.md)
-- [Product Model 정본](product-model.md)
-- [Product Operating Loop](product-operating-loop.md)
-- [제품 그래프](product-graph.md)
-- [제품 그래프 쓰는 법](product-graph-usage.md)
-- [Release observation](release-observation.md)
-- [전달 상태 관측](delivery-observation.md)
+- [MCP 도구와 폐기 예정 이름](mcp-surface.md)
+- [제품 그래프: 노드 종류, 연결, 규칙](product-graph.md)
 
-## 컨텍스트, 월드 모델, 검색
+## Lode를 고칠 때
 
-- [그래프 우선 탐색과 독립 Session](graph-discovery.md)
-- [로컬 읽기 전용 Graph Explorer](graph-explorer.md)
-- [기록된 코드 맥락과 전후 비교](context-lineage.md)
-- [Lode Context Compiler 설계](context-compiler.md)
-- [저장소 World Model 의미론](world-model.md)
-- [스냅샷 인코딩·저장 진단과 보존](snapshot-storage.md)
-- [시간 출처 GraphSnapshot](temporal-provenance.md)
-- [검토 게이트 Feature 매핑](feature-mapping.md)
-- [관찰 상태 증분 갱신](incremental-refresh.md)
-- [디바운스 갱신 트리거](refresh-trigger.md)
-- [갱신 후 Markdown 프로젝션 정책](post-refresh-projection.md)
+Lode의 코드를 고치는 사람이 읽는, 코드가 지키는 계약입니다.
 
-## 실행, 복구, 역할 조정
+### 기초
 
-- [복구 의미·Session 선택·World 도메인](recovery-state-separation.md)
-- [작업 산출물 저장 가이드](artifact-storage.md)
-- [Execution Lineage 계약과 Run 수명주기](execution-lineage.md)
-- [공급자 중립 ChangeSet과 검토된 영향](change-sets.md)
-- [비차단 Conformance 재정](conformance-reconciliation.md)
-- [Project 이관](project-portability.md)
-- [대화 압축 복구](compaction-recovery.md)
-- [Session 복원과 검토 결과 통합](session-recovery.md)
-- [Session 작업 맥락과 Host 연속성](session-work-context.md)
-- [같은 프로젝트 대화 메시지](conversation-messaging.md)
-- [일반 Host 위임과 선택적 연결](role-coordination.md)
-- [사용자 결정 요청](user-decision-requests.md)
-- [공급자 중립 bounded worker launch wave](bounded-worker-wave.md)
-- [Worker 컨텍스트와 Lode 통합](worker-context-integration.md)
-- [선택적 provider-neutral Worker Admission](worker-admission.md)
-- [외부 런타임 상태 증거](runtime-state.md)
-
-## 어댑터와 프로젝션
-
-- [런타임 어댑터 계약](runtime-adapters.md)
-- [공통 Observation 계약과 어댑터](observation-adapters.md)
-- [ComputeAdapter와 WorkerProtocol 기준](compute-adapter.md)
-- [GraphProjectionAdapter 계약](graph-projection-adapter.md)
-- [DocumentProjectionAdapter와 결정적 Markdown 프로젝션](document-projection-adapter.md)
-- [Notion·Obsidian 작업 문서](work-document-projection.md)
-- [문서 변경 검토와 적용](document-change-review.md)
-- [철학을 보존하는 fast path](performance-fast-path-design.md)
-
-## 배포와 검증
-
+- [아키텍처](architecture.md)
+- [헌법](lode-constitution.md)
+- [권한 평면](authority-plane-contract.md)
 - [검증 증거와 한계](verification-evidence.md)
 
-- [Codex 마켓플레이스 배포](codex-marketplace.md)
-- [Claude Code 마켓플레이스 배포](claude-marketplace.md)
-- [규칙 표면 감사](rule-surface-audit.md)
+### Session, 복구, 실행
+
+- [복구, Session 선택, World 상태](recovery-state-separation.md)
+- [대화 압축 복구](compaction-recovery.md)
+- [Session 복원과 검토된 결과](session-recovery.md)
+- [실행 계보와 Run](execution-lineage.md)
+- [Worker Admission](worker-admission.md)
+- [제한된 worker wave](bounded-worker-wave.md)
+- [Worker 맥락과 통합](worker-context-integration.md)
+- [런타임 어댑터](runtime-adapters.md)
+- [런타임 상태 증거](runtime-state.md)
+- [Compute 어댑터](compute-adapter.md)
+
+### World와 그래프
+
+- [그래프 탐색과 독립 Session](graph-discovery.md)
+- [World Model](world-model.md)
+- [증분 갱신](incremental-refresh.md)
+- [갱신 트리거](refresh-trigger.md)
+- [갱신 뒤의 Markdown](post-refresh-projection.md)
+- [시간 출처](temporal-provenance.md)
+- [그래프 프로젝션 어댑터](graph-projection-adapter.md)
+
+### 제품, 관찰, 문서
+
+- [Product Model](product-model.md)
+- [Product Operating Loop](product-operating-loop.md)
+- [Feature 매핑](feature-mapping.md)
+- [ChangeSet과 검토된 영향](change-sets.md)
+- [Conformance 재정](conformance-reconciliation.md)
+- [Observation과 어댑터](observation-adapters.md)
+- [전달 관측](delivery-observation.md)
+- [릴리스 관측](release-observation.md)
+- [문서 프로젝션 어댑터](document-projection-adapter.md)
+- [문서 변경 검토](document-change-review.md)
+
+## 기록
+
+적힌 날짜나 버전의 측정, 비교, 설계입니다. 위의 문서보다 우선하지 않습니다.
+
 - [원본 HEAD Core 비교](original-head-core-comparison.md)
 - [거절 코드 감사](reason-code-audit.md)
-- [MCP 도구 표면과 폐기 예정 이름](mcp-surface.md)
-
-## 과거 설계 증거
-
-다음 문서는 이전 설계 비교나 감사를 설명합니다. 위의 현재 실행 가능 계약보다
-우선하지 않습니다.
-
-- [Lode-Agent GraphDB Brief v4 요약 및 설계 검토](Lode_GraphDB_Brief_v4.md)
+- [규칙 표면 감사](rule-surface-audit.md)
+- [fast path 설계](performance-fast-path-design.md)
+- [GraphDB Brief v4](Lode_GraphDB_Brief_v4.md)
 
 <a id="command-reference"></a>
 
@@ -100,16 +115,33 @@
 일반 사용자는 [README의 첫 요청](../../README.ko.md#first-request)처럼 자기 작업을 말하면 됩니다. CLI는 스크립트, CI, 오프라인 복구나
 Host 연동에서 안내 대화 없이 같은 결정론적 Core 동작을 실행할 때 사용합니다.
 
-CLI 진입점은 `node <plugin-root>/scripts/lode.mjs`이며 `<plugin-root>`는 설치된 플러그인
-폴더입니다. `scripts/install.sh` 또는 `scripts/install.ps1`이 `lode-agent` 런처를 만든 경우
-`lode-agent <command>`도 같은 프로그램을 실행합니다. 마켓플레이스 설치에는 런처가 없습니다.
-아래 예시는 모든 설치에 있는 진입점을 사용합니다.
+<a id="running-the-command-line"></a>
+
+### 명령줄 실행 방법
+
+문서의 모든 예시는 `lode-agent <command>`로 적습니다. 실제로 실행하는 방법은 Lode를 어떻게
+설치했는지에 따라 다릅니다.
+
+| 설치 방법 | 실행 |
+| --- | --- |
+| `scripts/install.ps1` 또는 `scripts/install.sh` | 적힌 대로 `lode-agent <command>`. 설치 스크립트가 이 런처를 만듭니다 |
+| Codex나 Claude Code 마켓플레이스 | `node "<plugin-root>/scripts/lode.mjs" <command>`. 런처가 없습니다 |
+| 설치하지 않고 받은 소스 폴더 | 그 폴더에서 `node scripts/lode.mjs <command>` |
+
+`<plugin-root>`는 설치된 플러그인 폴더입니다. 대화에서 Lode의 상태를 물으면 답에 이 폴더가
+나옵니다(`pluginFolder`). 마켓플레이스 업데이트로 플러그인 폴더가 바뀔 수 있으니 업데이트한
+뒤에는 다시 확인하세요. Lode가 보여 주는 안내도 같은 표기를 씁니다. 자주 쓰는 명령은
+`lode-agent help`, 전체 명령은 `lode-agent help-all`로 볼 수 있습니다. 관리형 실행 명령은
+`lode-agent managed <command>`로 적습니다. 이전 HEAD 패키지에서는 이름이 `head-agent`와
+`scripts/head.mjs`입니다.
+
+### Project를 준비하고 상태 보기
 
 기본 경로는 공급자 중립 Lode 헌법과 고정 Project/Session 복구 앵커만
 초기화합니다.
 
 ```powershell
-node <plugin-root>/scripts/lode.mjs init C:\path\to\project --runtime claude,codex,opencode
+lode-agent init C:\path\to\project --runtime claude,codex,opencode
 ```
 
 이 경로는 ID를 보존하고 가능한 기존 관측 자료의 경량 색인을 갱신하면서
@@ -118,12 +150,12 @@ node <plugin-root>/scripts/lode.mjs init C:\path\to\project --runtime claude,cod
 수 있습니다.
 
 ```powershell
-node <plugin-root>/scripts/lode.mjs status C:\path\to\project
+lode-agent status C:\path\to\project
 ```
 
 정상 상태는 한 줄("Lode is ready — continue the task.")로 시작하고, 해당하는 알림마다
 한 줄씩 더한 뒤, 답한 플러그인의 폴더를 보여 줍니다. 쓰지 않은 루트 지시 파일이나 달라진 관리
-파일 같은 알림이라 보통 두 줄에서 일곱 줄입니다. 이 폴더가 여기 예시의 `<plugin-root>`입니다.
+파일 같은 알림이라 보통 두 줄에서 일곱 줄입니다. 이 폴더가 [명령줄 실행 방법](#running-the-command-line)의 `<plugin-root>`입니다.
 Project에 다른 폴더가 기록되어 있으면 상태를 더 자세히 보여 주면서 한 줄을 더해 그 폴더를 알리고,
 할 일을 `Attention` 아래에 적습니다. `--json`에서는 두 폴더가 `pluginFolder`에 있습니다.
 플러그인을 업데이트한 뒤 Project를 resume하기 전까지 그렇습니다. 두 Host가 플러그인 복사본을
@@ -145,7 +177,7 @@ worker는 `requires-session-or-run-authorization`으로 표시됩니다. 일반 
 Project를 resume합니다.
 
 ```powershell
-node <plugin-root>/scripts/lode.mjs resume C:\path\to\project --add-runtime claude
+lode-agent resume C:\path\to\project --add-runtime claude
 ```
 
 대화에서는 추가해 달라고 말하면 됩니다. 도구 `lode_project_initialize_or_resume`에

@@ -103,6 +103,9 @@ runtime-composition, project-discovery)는 합계 46,348자, 금지 표현 22개
 | 목록 카탈로그(`lode_tools_discover`로 도달, 19개는 기본 목록에도 있음) | 50 |
 | 사용 중단 이름을 포함한 모든 operation | 143 |
 
+이 수는 0.3.0-beta.118의 것입니다. 같은 스크립트를 0.3.0-beta.147에서 돌리면 차례대로 23, 58,
+54, 156입니다.
+
 기본 `tools/list` 결과는 JSON 29,201자입니다(UTF-8 29,201바이트, 모두 ASCII).
 도구 스키마를 미루는 Host는 모델에게 이보다 적게 보낼 수 있습니다. 스크립트는
 서버가 돌려주는 것을 잽니다.
@@ -219,8 +222,9 @@ apply, prepare-result, publish-result입니다. Run을 여는 호출과 이후 �
 ### 선택 기능
 
 일반 제공자 세션 재개와 스트리밍, 더 넓은 프로세스 호스트 제어, 의존 작업의 자동
-병합과 충돌 해결, Obsidian이나 Notion 게시, OpenAI 플러그인 디렉터리 게시는 선택
-사항이며 만들지 않았습니다. 선택적 정확한 Lode 연결, 제한된 worker 소유와 대기,
+병합과 충돌 해결, 그래프의 Markdown 뷰를 Obsidian이나 Notion에 게시하는 기능, OpenAI
+플러그인 디렉터리 게시는 선택 사항이며 만들지 않았습니다. 작업 문서와 Project 문서는
+[두 곳에 게시할 수 있습니다](work-document-projection.md). 선택적 정확한 Lode 연결, 제한된 worker 소유와 대기,
 같은 Project 대화 메시징(`lode_conversation_list`, `lode_conversation_send`),
 정확히 소유한 일회성 중단과 종료는 동작하지만 범위가 정해져 있습니다. 이들 중
 어느 것도 설치, 온보딩, 그래프 복구, Context, Session, Run, 제공자 교체, Git이나
