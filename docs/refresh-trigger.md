@@ -143,7 +143,7 @@ node scripts/lode.mjs world-refresh-trigger-read <project> --delivery refresh-tr
 
 `world-refresh-watch` intentionally runs in the foreground. `SIGINT` or `SIGTERM` closes the filesystem watcher, flushes a pending real project batch, waits for the serialized delivery, releases the writer lease, and returns a bounded shutdown summary. Service installation and background daemon ownership remain deferred.
 
-A refresh that fails does not end the watcher. It writes one line to standard error at once, because the summary comes only at the end, and goes on. If any refresh failed, the command's exit code is 1 when it ends:
+A refresh that fails does not end the watcher. It writes one line to standard error at once, because the summary comes only at the end, and goes on. If any refresh failed, the command's exit code is 1 when it ends. Failures come in two kinds:
 
 - another process is writing the World: the changes are kept and tried again every second, or after the debounce time where that is longer, until they are delivered. This is named once, and only the queue's busy count in the summary records it;
 - any other failure: it is not tried again by itself. The next change in the Project starts a refresh, which looks at every file and so finds the earlier changes too. The summary lists the failure and ends as `stopped-with-errors`.
