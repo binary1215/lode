@@ -214,14 +214,79 @@ test("an OpenCode session event registers its conversation outside the Project, 
   assert.equal(registry().filter((line) => !first.includes(line)).length, 1);
   assert.deepEqual(everything(f.root), project, "nothing is written into the Project");
 
-  // The first message of the Project reaches an idle conversation at its next event.
-  const sent = await f.send({ to: "opencode:ses_two" });
-  assert.equal(sent.state, "queued");
-  assert.equal(host.prompts.length, 0);
+});
+
+test("the first message of a Project reaches an idle OpenCode conversation at the next look for the inbox", async (t) => {
+  const f = fixture(t);
+  const watches = [];
+  t.mock.method(fs, "watch", (folder, options, listener) => {
+    const watch = Object.assign(new EventEmitter(), { folder, listener, unref() {}, close() {} });
+    watches.push(watch);
+    return watch;
+  });
+  const looks = [];
+  t.mock.method(globalThis, "setInterval", (run, delay) => {
+    const look = { run, delay, ended: false, unreffed: false, unref: () => (look.unreffed = true) };
+    looks.push(look);
+    return look;
+  });
+  t.mock.method(globalThis, "clearInterval", (look) => {
+    if (look) look.ended = true;
+  });
+  const store = path.join(f.root, ".lode"),
+    messaging = path.join(store, "messaging"),
+    inbox = path.join(messaging, "inbox");
+  const host = await openCode(f, { ses_one: {}, ses_two: {} });
+  t.after(() => host.hooks.dispose());
+  assert.equal(looks.length, 0, "nobody is registered, so nobody can be written to");
+  await host.event("ses_one", "session.created");
   await host.event("ses_two");
+  assert.deepEqual(
+    looks.map(({ delay, unreffed, ended }) => [delay, unreffed, ended]),
+    [[5000, true, false]],
+  );
+  const project = everything(f.root);
+  looks[0].run();
+  assert.deepEqual(everything(f.root), project, "a look writes nothing");
+  assert.equal(watches.length, 0);
+
+  // No OpenCode event from here on.
+  assert.equal((await f.send({ to: "opencode:ses_two" })).state, "queued");
+  assert.equal(host.prompts.length, 0);
+  looks[0].run();
   for (let i = 0; i < 200 && !host.prompts.length; i++) await new Promise((resolve) => setTimeout(resolve, 50));
-  assert.equal(host.prompts.length, 1);
-  assert.equal(host.prompts[0].path.id, "ses_two");
+  assert.deepEqual(
+    host.prompts.map((prompt) => prompt.path.id),
+    ["ses_two"],
+  );
+  assert.equal(looks[0].ended, true);
+  assert.deepEqual(
+    watches.map((watch) => watch.folder),
+    [inbox],
+  );
+
+  // The folder goes: the plugin looks again, and the next message arrives too.
+  fs.rmSync(messaging, { recursive: true });
+  watches[0].listener("rename", inbox);
+  assert.equal(looks.length, 2);
+  assert.equal((await f.send({ to: "opencode:ses_one" })).state, "queued");
+  looks[1].run();
+  for (let i = 0; i < 200 && host.prompts.length < 2; i++) await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.equal(host.prompts[1].path.id, "ses_one");
+  assert.equal(looks[1].ended, true);
+
+  // It ends with the Lode store, and with the plugin.
+  fs.rmSync(messaging, { recursive: true });
+  watches[1].listener("rename", inbox);
+  fs.renameSync(store, store + "-gone");
+  looks[2].run();
+  assert.equal(looks[2].ended, true);
+  fs.renameSync(store + "-gone", store);
+  watches[1].emit("error", new Error("synthetic"));
+  assert.equal(looks.length, 4);
+  assert.equal(looks[3].ended, false);
+  await host.hooks.dispose();
+  assert.equal(looks[3].ended, true);
 });
 
 test("the OpenCode inbox watch ends when its folder is gone or it reports an error, and a later event opens a new one", async (t) => {

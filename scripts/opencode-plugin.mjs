@@ -92,6 +92,8 @@ async function bounded(call) {
     clearTimeout(timer);
   }
 }
+const INBOX_LOOK_MS = 5000;
+
 export default {
   id: "head-agent-native-observations",
   async server({ client, project, directory }, { environment = process.env } = {}) {
@@ -141,7 +143,8 @@ export default {
     }
     let contextSupported = true,
       deliveries = new WeakMap(),
-      watcher = null;
+      watcher = null,
+      inboxLook = null;
     const activeSessionIds = new Set();
     const store = createNativeObservationStore({ environment });
     // The folder itself, not only its name: a new folder may have the same name.
@@ -173,12 +176,19 @@ export default {
         const opened = fs.watch(inbox, { recursive: true }, () => {
           if (watcher !== opened) return;
           // On Windows a watch whose folder was deleted reports events without
-          // end and no error. A later registration opens a new watch.
-          if (folderId(inbox) !== watched) return closeWatch(opened);
+          // end and no error.
+          if (folderId(inbox) !== watched) {
+            closeWatch(opened);
+            lookForInbox();
+            return;
+          }
           deliverQueuedOpenCode({ root: lodeRoot(), client, directory, environment, skipSessionIds: [...activeSessionIds] }).catch(() => {});
         });
         watcher = opened;
-        opened.on("error", () => closeWatch(opened));
+        opened.on("error", () => {
+          closeWatch(opened);
+          lookForInbox();
+        });
         opened.unref?.();
         // Mail queued before this watcher existed raises no file event: scan once.
         deliverQueuedOpenCode({ root: lodeRoot(), client, directory, environment, skipSessionIds: [...activeSessionIds] }).catch(() => {});
@@ -186,13 +196,44 @@ export default {
         closeWatch(watcher);
       }
     }
+    function endInboxLook() {
+      clearInterval(inboxLook);
+      inboxLook = null;
+    }
+    // The first message creates the inbox, and an idle conversation has no event
+    // that would find it. So once a conversation is registered one timer looks
+    // for the folder until there is something to watch. It creates nothing, and a
+    // look is one or two file checks.
+    function lookForInbox() {
+      if (inboxLook || watcher || disposed) return;
+      try {
+        const storage = resolveProjectStorage(lodeRoot());
+        if (!storage) return;
+        const store = path.join(storage.projectRoot, storage.directory),
+          inbox = path.join(store, "messaging", "inbox");
+        inboxLook = setInterval(() => {
+          if (watcher || !fs.existsSync(store)) return endInboxLook();
+          if (!fs.existsSync(inbox)) return;
+          endInboxLook();
+          watchInbox();
+        }, INBOX_LOOK_MS);
+        inboxLook.unref?.();
+      } catch {
+        /* The next registration tries again. */
+      }
+    }
+    function register(session, options = {}) {
+      const registered = registerOpenCodePresence({ root: lodeRoot(), session, client, environment, ...options });
+      watchInbox();
+      if (registered) lookForInbox();
+      return registered;
+    }
     // The plugin runs inside the Host, so registering never waits for a lock.
-    const registerNow = (session) => registerOpenCodePresence({ root: lodeRoot(), session, client, environment, lockTimeoutMs: 0 });
+    const registerNow = (session) => register(session, { lockTimeoutMs: 0 });
     function registerIfMailbox(session) {
       const storage = resolveProjectStorage(lodeRoot());
       if (!storage || !fs.existsSync(path.join(storage.projectRoot, storage.directory, "messaging"))) return false;
       registerNow(session);
-      watchInbox();
       return true;
     }
     // A session event registers the conversation in the Host-private registry, as
@@ -470,7 +511,7 @@ export default {
             const session = await exactSession(input.sessionID);
             // A list is a read: it registers nothing and stores no ticket.
             const send = inner === "lode_conversation_send";
-            if (session && send) registerOpenCodePresence({ root: lodeRoot(), session, client, environment });
+            if (session && send) register(session);
             const ticket =
               session &&
               (send
@@ -576,6 +617,7 @@ export default {
       },
       async dispose() {
         disposed = true;
+        endInboxLook();
         closeWatch(watcher);
         aliases.clear();
         serverPrefixes = [];

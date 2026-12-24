@@ -315,8 +315,8 @@ function channelLive(record, environment, now, platform) {
 }
 
 // OpenCode's watcher needs an inbox folder. Before the Project's first message
-// there is none, so nothing watches yet, whatever the channel says: that message
-// waits for the conversation's next event or request.
+// there is none; the plugin looks for it every 5 seconds, so that message is
+// neither picked up at once nor left until the next prompt.
 function listedLive(project, live) {
   if (live.delivery !== "async") return live;
   try {
@@ -324,7 +324,7 @@ function listedLive(project, live) {
   } catch {
     return live; /* An unreadable mailbox does not fail the list. */
   }
-  return { ...live, delivery: "next-prompt", evidence: "opencode-no-inbox-yet" };
+  return { ...live, delivery: "within-seconds", evidence: "opencode-inbox-look" };
 }
 
 // The logical Session a listed conversation has selected, from the stored Host
@@ -1969,7 +1969,7 @@ export function listProjectConversations({
       opencode: {
         delivery: "queue",
         limitation:
-          "OpenCode delivers through its project queue: the prompt watcher, a scan when the watcher starts, and the recipient's idle event, on Linux, macOS, and Windows.",
+          "OpenCode delivers through its project queue: the prompt watcher, a scan when the watcher starts, and the recipient's idle event, on Linux, macOS, and Windows. Before the Project's first message there is no inbox to watch; the plugin looks for it every 5 seconds.",
       },
     },
   };

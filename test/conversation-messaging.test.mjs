@@ -340,14 +340,14 @@ test("three clients are listed with addresses and current reachability inside is
   assert.equal(listed.desktop.opencode.delivery, "queue");
   assert.deepEqual(listed.conversations.map((row) => [row.address, row.runtime, row.reachable, row.delivery]).sort(), [
     ["codex:codex-live", "codex", true, "next-prompt"],
-    ["opencode:ses_live", "opencode", true, "next-prompt"],
+    ["opencode:ses_live", "opencode", true, "within-seconds"],
   ]);
-  // OpenCode's watcher starts only when there is an inbox to watch.
+  // Without an inbox nothing can be watched; the plugin looks for it every few seconds.
   const openCodeRow = () => {
     const row = listProjectConversations({ root, caller: claude, environment, now: fixedNow }).conversations.find((item) => item.runtime === "opencode");
     return [row.delivery, row.evidence];
   };
-  assert.deepEqual(openCodeRow(), ["next-prompt", "opencode-no-inbox-yet"]);
+  assert.deepEqual(openCodeRow(), ["within-seconds", "opencode-inbox-look"]);
   fs.mkdirSync(path.join(root, ".lode", "messaging", "inbox"), { recursive: true });
   assert.deepEqual(openCodeRow(), ["async", "opencode-plugin-watch"]);
   assert.equal(
