@@ -1567,7 +1567,11 @@ test("public frontend loss after native terminal commit preserves exact result a
 
 test("a rejected held frontend closes immediately without leaving a process or new job", { skip }, async (t) => {
   const f = await fixture(t);
-  await assert.rejects(keepFrontendOpen(f, call("head_nonexistent_fixture_operation", { project_root: f.root })));
+  // Only the refusal itself: a frontend that could not be closed rejects here too.
+  await assert.rejects(keepFrontendOpen(f, call("head_nonexistent_fixture_operation", { project_root: f.root })), (error) => {
+    assert.deepEqual(error.actual, { code: -32000, message: "Unknown tool: head_nonexistent_fixture_operation" }, error.message);
+    return true;
+  });
   assert.equal(fs.existsSync(path.join(f.operational, "worker-jobs")), false);
 });
 
