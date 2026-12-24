@@ -3062,6 +3062,41 @@ class MockArcadeDbTransport {
   }
 }
 
+test("a graph activation waits for its own pointer swap, and a lost swap is a conflict whenever its answer comes", async (t) => {
+  const root = temporaryProject();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  fs.writeFileSync(path.join(root, "service.mjs"), "export function serve() { return true; }\n");
+  initializeProject({ root, pluginRoot, runtimes: ["codex"] });
+  const storage = inspectProject(root).storage;
+  const { projectId } = (
+    await startOnboarding({
+      root,
+      mode: "existing",
+      storage: {
+        mode: "graphdb",
+        endpoint: "https://graph.example.test",
+        database: "head_agent",
+        secretReferenceNames: { username: "HEAD_GRAPHDB_USERNAME", password: "HEAD_GRAPHDB_PASSWORD" },
+      },
+    })
+  ).storageSelection;
+  const activate = (answer) => {
+    const transport = new MockArcadeDbTransport({ storage });
+    const swap = transport.writePointerCompareAndSwap.bind(transport);
+    transport.writePointerCompareAndSwap = (...args) => answer(() => swap(...args));
+    return { transport, result: activateArcadeDbGraphProjection({ root, transport }) };
+  };
+  const late = () => new Promise((resolve) => setTimeout(resolve, 100));
+  for (const lost of [() => false, async () => false, () => late().then(() => false)]) {
+    const { transport, result } = activate(lost);
+    await assert.rejects(result, { code: "ARCADEDB_ACTIVATION_STAGE_ATOMIC_POINTER_TRANSITION:ARCADEDB_INCREMENTAL_SYNC_POINTER_CONFLICT" });
+    assert.equal(transport.readPointer(projectId), null);
+  }
+  const { transport, result } = activate((swap) => late().then(swap));
+  assert.equal((await result).status, "verified-active");
+  assert.notEqual(transport.readPointer(projectId), null);
+});
+
 test("activates an ArcadeDB projection only after adapter-neutral conformance and keeps local recovery", async (t) => {
   const root = temporaryProject();
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
