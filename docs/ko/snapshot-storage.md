@@ -100,7 +100,7 @@ GC만 OS 파일시스템을 확인합니다. Windows는 숨김·기한 제한 Dr
 
 초기화와 명시적 재개는 선택된 `.lode/.gitignore` 또는 기존 `.head/.gitignore`가 없으면 새로 생성합니다. 이전 생성 파일은 전체 내용이 알려진 원문과 LF 또는 CRLF까지 정확히 일치할 때만 갱신합니다. 추가 주석·규칙 순서 변경·사용자 편집이 있으면 보존하며, marker만으로 소유권을 판단하지 않습니다. 링크되었거나 변경 중인 파일은 보존하고 게시 직전 관측한 정책 바이트를 다시 확인합니다. 비협조 외부 편집기에 대한 파일시스템 compare-and-swap을 보장하지는 않습니다.
 
-정확한 파일 규칙은 루트 예외와 따로 비교합니다. `/snapshot-bundles/`와 `/world-model/snapshots/` 같은 디렉터리 규칙은 루트 `.gitignore`에 `!.gitkeep`, `!docs/`, `!snapshots` 같은 예외가 있어도 그대로 기록합니다. Git은 `.lode/.gitignore`가 제외한 디렉터리의 자식을 다시 포함하지 않으므로, 그 규칙을 빼는 것이 스냅샷을 노출합니다. 정확한 파일 예외는 그 파일 규칙만 건너뛸 수 있습니다. 모든 규칙을 멈추는 예외는 `!.lode/**` 하나입니다. 폴더 전체를 추적하겠다는 뜻이므로 Lode는 ignore 파일을 쓰지 않고 `USER_IGNORE_RULES_TAKE_PRECEDENCE`를 알립니다. 결과에는 포함·제외된 규칙을 표시합니다. 선택적 ignore 실패는 준비도나 일반 작업을 막지 않습니다. 사용자의 루트 `.gitignore`는 수정하지 않습니다.
+정확한 파일 규칙은 루트 예외와 따로 비교합니다. `/snapshot-bundles/`와 `/world-model/snapshots/` 같은 디렉터리 규칙은 루트 `.gitignore`에 `!.gitkeep`, `!docs/`, `!snapshots` 같은 예외가 있어도 그대로 기록합니다. Git은 `.lode/.gitignore`가 제외한 디렉터리의 자식을 다시 포함하지 않으므로, 그 규칙을 빼는 것이 스냅샷을 노출합니다. 정확한 파일 예외는 그 파일 규칙만 건너뛸 수 있습니다. 모든 규칙을 멈추는 예외는 `!.lode/**` 또는 `!/.lode/**`뿐입니다(Project가 아직 `.head` 폴더를 쓰면 그 이름). 폴더 전체를 추적하겠다는 뜻이므로 Lode는 ignore 파일을 쓰지 않고 `USER_IGNORE_RULES_TAKE_PRECEDENCE`를 알립니다. 결과에는 포함·제외된 규칙을 표시합니다. 선택적 ignore 실패는 준비도나 일반 작업을 막지 않습니다. 사용자의 루트 `.gitignore`는 수정하지 않습니다.
 
 | 저장 루트 내부 상대 패턴 | 재생성·폐기 가능한 이유 |
 | --- | --- |

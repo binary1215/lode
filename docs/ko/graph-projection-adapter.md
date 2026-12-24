@@ -166,5 +166,5 @@ activation 후에는 `world-index`와 `world-refresh`가 새 graph를 ArcadeDB�
 - database 연결을 미리 열어 두고 재사용하지 않으며, 시간을 두고 요청을 다시 보내지도 않습니다.
 - batch는 하나씩 차례로 보내고, 측정 결과에 따라 크기를 조절하지 않습니다.
 - 오래된 database schema를 새 형식으로 옮기지 않습니다. 호환되지 않는 database를 다루는 방법은 위의 database 명령 설명에 있습니다.
-- graph의 Markdown 보기를 Obsidian이나 Notion에 게시하는 기능은 없습니다. 작업 문서와 Project 문서는 두 곳에 게시하는 별도 기능이 있습니다. [작업 문서](work-document-projection.md)를 참고하세요.
+- graph의 Markdown 보기와 Obsidian·Notion에 관해서는 [문서 projection](document-projection-adapter.md)을 참고하세요.
 - graph를 만들거나 순회하는 작업을 별도의 compute backend에 맡기지 않습니다. [ComputeAdapter](compute-adapter.md)를 참고하세요.

@@ -34,7 +34,7 @@ manual request or verified RefreshTriggerBatch
   -> persist an immutable PostRefreshProjectionReceipt
 ```
 
-The filesystem and CI adapters never provide the changed-file truth. They supply bounded evidence that causes this complete discovery and hashing pipeline to run. The refresh core itself never publishes documents; a separate safe-default-manual policy may regenerate deterministic Markdown after refresh succeeds. See [`refresh-trigger.md`](refresh-trigger.md) and [`post-refresh-projection.md`](post-refresh-projection.md).
+The filesystem and CI adapters never provide the changed-file truth. They supply bounded evidence that causes the pipeline above to run: it looks up every eligible file, and reads and hashes each one that no longer matches the last verified read. The refresh core itself never publishes documents; a separate safe-default-manual policy may regenerate deterministic Markdown after refresh succeeds. See [`refresh-trigger.md`](refresh-trigger.md) and [`post-refresh-projection.md`](post-refresh-projection.md).
 
 ## Authority boundary
 
@@ -55,7 +55,7 @@ Refresh cannot:
 - replace the ContextCapsule pinned to an active Run;
 - use document publication as Canon, promotion, instruction, or active-Run mutation authority.
 
-An explicit post-refresh operational policy may publish Markdown only after the World Model transition verifies. Edited or unmanaged views are preserved, current edits are captured as non-authoritative candidates against the base graph, and projection failures do not roll the verified World Model pointer back. The policy does not publish to Obsidian or Notion; work and Project documents have their own publication to both, see [work documents](work-document-projection.md).
+An explicit post-refresh operational policy may publish Markdown only after the World Model transition verifies. Edited or unmanaged views are preserved, current edits are captured as non-authoritative candidates against the base graph, and projection failures do not roll the verified World Model pointer back. The policy writes into the Project folder only; for Obsidian and Notion, see [document projection](document-projection-adapter.md).
 
 The graph remains a rebuildable projection. Git and GraphDB are optional and are not needed for refresh identity, ancestry, or recovery.
 

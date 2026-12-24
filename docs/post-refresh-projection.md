@@ -92,7 +92,7 @@ Git and GraphDB are not consulted by this protocol. The local Markdown adapter i
 
 ## What Lode does not do
 
-- Publishing the Markdown view of the graph to Obsidian or Notion is not implemented; work and Project documents have their own publication to both, see [work documents](work-document-projection.md).
+- The Markdown view is written into the Project folder and nowhere else. For Obsidian and Notion, see [document projection](document-projection-adapter.md).
 - Edits of the generated Markdown are not synchronized back and conflicts are not resolved automatically; see [document change review](document-change-review.md).
 
 Background services and CI webhooks are covered in [refresh triggers](refresh-trigger.md).

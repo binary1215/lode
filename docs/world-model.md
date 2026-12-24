@@ -83,11 +83,11 @@ lode-agent world-runtime <project> --runtime codex --state active --kind session
 lode-agent change-set-status <project>
 ```
 
-`world-index` invokes the validated `repository.scan.v1` operation and materializes a deterministic snapshot. Repeating it without repository changes returns the same World Model ID. The optional `.lode/context/repository-source-scope.json` selection supplies normalized include/exclude roots, remains evidence-only, and participates in scan and World Model identity. `world-status` first performs complete eligible-file discovery and byte hashing. When path, digest, byte length, classification, language, and scope match the verified snapshot, it reuses stored semantic analysis and does not rebuild the temporal graph merely to prove freshness. When files have changed, it analyzes those files again before it reports what is stale; it repeats the complete scan only when they changed and the snapshot came from another scanner version.
+`world-index` invokes the validated `repository.scan.v1` operation and materializes a deterministic snapshot. Repeating it without repository changes returns the same World Model ID. The optional `.lode/context/repository-source-scope.json` selection supplies normalized include/exclude roots, remains evidence-only, and participates in scan and World Model identity. `world-status` first performs complete eligible-file discovery and byte hashing. When path, digest, byte length, classification, language, and scope match the verified snapshot, it reuses stored semantic analysis and does not rebuild the temporal graph merely to prove freshness. When files have changed, it analyzes those files again before it reports what is stale. It repeats the complete scan in two cases: the snapshot came from another scanner version and the files or the source scope changed, or the earlier results it reuses changed while it was looking.
 
 `world-refresh` is the explicit incremental path after a verified base index. It looks up every eligible file, but does not read a file whose size, times and file id match the last verified read. It reuses symbol/dependency/semantic analysis for a file only when its path, digest, byte length, classification, language, and analysis protocol match the verified prior snapshot. The resulting `RepositoryScanResult` remains identical to a complete reference scan. No-change refresh keeps the current snapshot identity; a changed refresh automatically links the prior SourceSnapshot, reuses unchanged revision identities, parents changed revisions to their prior revisions, verifies graph materialization, and records immutable request/receipt evidence. An exact `--expect-changed` set fails before pointer advancement when observed paths differ. See [`incremental-refresh.md`](incremental-refresh.md).
 
-`world-refresh-events` ingests one strict CI batch; `world-refresh-watch` is the only filesystem CLI adapter and runs recursively in the foreground until `SIGINT` or `SIGTERM`. Both use a bounded deterministic debounce/coalescing contract and a project-scoped exclusive writer lease. Event paths do not limit the scan and may disagree with the actual changed files; the scan of all eligible files decides what changed, never the events. Read-only trigger status and delivery inspection verify the linked incremental request/receipt without starting a watcher. See [`refresh-trigger.md`](refresh-trigger.md).
+`world-refresh-events` ingests one strict CI batch; `world-refresh-watch` is the only filesystem CLI adapter and runs recursively in the foreground until `SIGINT`, `SIGTERM` or its first error. Both use a bounded deterministic debounce/coalescing contract and a project-scoped exclusive writer lease. Event paths do not limit the scan and may disagree with the actual changed files; the scan of all eligible files decides what changed, never the events. Read-only trigger status and delivery inspection verify the linked incremental request/receipt without starting a watcher. See [`refresh-trigger.md`](refresh-trigger.md).
 
 Repository file changes, product Git refs, semantic Lode lifecycle state, and indexer protocol versions all participate in the source digest. Product Git refs are exactly local branches, remote-tracking refs, and tags. Host-operational refs such as `refs/codex/turn-diffs/**` are excluded whether loose or packed; they are P5 conversation bookkeeping rather than product evidence. The currently checked-out HEAD remains observed even when it points at an excluded namespace because checkout state changes working-tree semantics. Volatile timestamps, ref-storage layout, and physical store identity are excluded.
 
@@ -135,7 +135,7 @@ The log file adapter rejects missing files, symlinks, non-files, and oversized i
 
 The adapter descriptor and physical source path live only in the World Model pointer so freshness checks can re-read the export without changing semantic identity. Normalized observation content determines `runtimeStateId`. A changed export makes the World Model stale and excludes runtime candidates until rebuild. See [`runtime-state.md`](runtime-state.md) for the schema and exact boundary.
 
-## Active coverage
+## Coverage
 
 - supported text files up to 512 KiB;
 - deterministic path and content digests;
@@ -194,8 +194,6 @@ The World Model does not:
 - promote candidate knowledge into the Project's curated knowledge;
 - infer parents other than the previous snapshot, merge snapshots, or resolve conflicts between them.
 
-Publishing the Markdown view of the graph to Obsidian or Notion is not implemented; work and Project documents have their own publication to both. See [work documents](work-document-projection.md).
-
-The limits of neighboring parts are in their own documents: [refresh triggers](refresh-trigger.md), [ChangeSets](change-sets.md), [graph projection](graph-projection-adapter.md) and [compute adapters](compute-adapter.md).
+The limits of neighboring parts are in their own documents: [refresh triggers](refresh-trigger.md), [ChangeSets](change-sets.md), [graph projection](graph-projection-adapter.md), [the Markdown view](document-projection-adapter.md) and [compute adapters](compute-adapter.md).
 
 Another store must implement the versioned adapter contract and preserve the same content-addressed snapshot, digest verification, freshness, coverage, and rebuildability semantics. A remote graph store may accelerate traversal but cannot become the sole authority or alter semantic identity.

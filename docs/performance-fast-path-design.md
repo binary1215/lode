@@ -28,7 +28,7 @@ final acceptance boundary.
 - no provider-, host-, database-, repository-, or fixture-specific behavior;
 - no background service, persistent worker, or hidden long-lived daemon;
 - no source-byte freshness decision based only on path metadata or watcher
-  events;
+  events, except the one a refresh makes now (see Component D);
 - no top-k prefilter that changes the complete Context candidate list,
   exclusions, scores, or ordering;
 - no benchmark, latency, cache, PID, endpoint, credential, or physical adapter
@@ -127,7 +127,9 @@ The scope:
 
 `--fresh` bypasses reuse. A process-global assertion that a project is current is
 forbidden. Cross-request cache work requires a separate proof that preserves the
-same byte-level freshness and is outside this design.
+same byte-level freshness and is outside this design. The file cache that a refresh
+keeps between requests was added later and is not part of it; Component D says what it
+skips.
 
 ## Component D: single-pass repository inspection
 
@@ -243,6 +245,6 @@ decide, what is true, how recovery works, or what constitutes completion.
 
 ## Adopted scope and measurement limits
 
-Selected-owner flat shared parts, separate snapshot membership, bounded private-Git batches and request-owned verification reuse are implemented. Snapshot membership can still scale with the whole graph. Earlier synthetic storage timings preceded final corrections and are not a remeasurement of the final release. Some small or repeated operations were slower. P2b and the Rust prototype were not adopted. Explicit GC predates the coverage-index change.
+Selected-owner flat shared parts, separate snapshot membership, bounded private-Git batches and request-owned verification reuse are implemented. Snapshot membership can still scale with the whole graph. Earlier synthetic storage timings preceded final corrections and are not a remeasurement of the final release. Some small or repeated operations were slower. A prototype in Rust was not adopted. Explicit GC predates the coverage-index change.
 
 The coverage index preserves output and callback order; it does not improve semantic retrieval by itself. See [verification evidence](verification-evidence.md#coverage-computation-comparison) and [storage compatibility](snapshot-storage.md).

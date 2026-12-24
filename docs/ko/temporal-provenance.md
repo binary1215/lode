@@ -133,4 +133,4 @@ active deterministic Markdown renderer는 indexing 후 `DocumentProjectionAdapte
 - 새로 고침은 출발점이 된 World를 부모로 기록합니다. 그 밖의 부모는 추측하지 않으므로 직접 지정해야 합니다.
 - 명시적 review 없이 candidate를 승격하지 않으며, 현재 상태를 가리키는 pointer를 Canon으로 취급하지 않습니다.
 - 문서 변경을 review하고 적용할 때 문장에서 제품 의미를 추론하지 않습니다.
-- ArcadeDB 이외의 graph database와 graph의 Obsidian·Notion 게시는 [graph projection adapter](graph-projection-adapter.md#lode가-하지-않는-것)를 참고하세요.
+- ArcadeDB 이외의 graph database는 [graph projection adapter](graph-projection-adapter.md#lode가-하지-않는-것)를, Obsidian과 Notion은 [문서 projection](document-projection-adapter.md)을 참고하세요.

@@ -174,5 +174,5 @@ is unchanged.
 - It keeps no pool of connections to the database, and it does not retry a request after a delay.
 - It sends batches one after another and does not adjust their size to measurements.
 - It does not migrate an older database schema. See the database commands above for what to do with an incompatible one.
-- Publishing the Markdown view of the graph to Obsidian or Notion is not implemented; work and Project documents have their own publication to both. See [work documents](work-document-projection.md).
+- For the Markdown view of the graph, and for Obsidian and Notion, see [document projection](document-projection-adapter.md).
 - It does not hand graph building or traversal to a compute backend. See [ComputeAdapter](compute-adapter.md).

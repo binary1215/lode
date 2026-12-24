@@ -94,7 +94,7 @@ MCP는 갱신 후 정책을 변경하거나, 문서 변경 후보를 검토하�
 
 ## Lode가 하지 않는 것
 
-- 그래프의 Markdown 뷰를 Obsidian이나 Notion에 게시하는 기능은 구현되어 있지 않습니다. 작업 문서와 프로젝트 문서에는 두 곳 모두에 게시하는 별도의 기능이 있습니다. [작업 문서](work-document-projection.md)를 참조하십시오.
+- Markdown 뷰는 프로젝트 폴더에만 씁니다. Obsidian과 Notion에 관해서는 [문서 프로젝션](document-projection-adapter.md)을 참조하십시오.
 - 생성된 Markdown의 편집 내용을 거꾸로 동기화하거나 충돌을 자동으로 해결하지 않습니다. [문서 변경 검토](document-change-review.md)를 참조하십시오.
 
 백그라운드 서비스와 CI webhook은 [갱신 트리거](refresh-trigger.md)에서 다룹니다.

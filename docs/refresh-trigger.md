@@ -141,7 +141,7 @@ lode-agent world-refresh-trigger-status <project>
 lode-agent world-refresh-trigger-read <project> --delivery refresh-trigger-delivery-<24-hex>
 ```
 
-`world-refresh-watch` intentionally runs in the foreground. `SIGINT` or `SIGTERM` closes the filesystem watcher, flushes a pending real project batch, waits for the serialized delivery, releases the writer lease, and returns a bounded shutdown summary. It is not a background service.
+`world-refresh-watch` intentionally runs in the foreground. `SIGINT` or `SIGTERM` closes the filesystem watcher, flushes a pending real project batch, waits for the serialized delivery, releases the writer lease, and returns a bounded shutdown summary. It is not a background service. The first error of any kind also ends it, a busy writer included: it tries once more to deliver the changes that still wait, and stops. Start it again to go on watching.
 
 The event-ingestion command accepts only `sourceKind`, `events`, and optional `maxEvents`. It does not accept commands, environment values, credentials, endpoints, GraphDB records, Product Canon mutations, or exact changed-path assertions.
 
@@ -181,7 +181,7 @@ The trigger path fails closed on:
 - World Model preview drift, pointer conflict, or graph materialization failure;
 - stale or tampered linked snapshots.
 
-A trigger batch may remain as immutable evidence if downstream refresh fails, but no delivery pointer is advanced. A writer-busy failure is boundedly requeued; all other refresh failures require correction or a new explicit trigger. A downstream document-projection failure is instead recorded in a linked delivery and does not invalidate or roll back the successful observed-state refresh.
+A trigger batch may remain as immutable evidence if downstream refresh fails, but no delivery pointer is advanced. After a writer-busy failure the queue keeps the batch for another try; all other refresh failures require correction or a new explicit trigger. `world-refresh-watch` makes that try once, as it ends. A downstream document-projection failure is instead recorded in a linked delivery and does not invalidate or roll back the successful observed-state refresh.
 
 ## What Lode does not do
 

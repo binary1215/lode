@@ -132,4 +132,4 @@ The active deterministic Markdown renderer consumes this verified graph through 
 - A refresh records the World it started from as the parent. Lode does not guess any other parent; it has to be supplied.
 - It promotes no candidate without an explicit review, and it does not treat a pointer to the current state as Canon.
 - Reviewing and applying a document change never infers product meaning from prose.
-- For graph databases other than ArcadeDB, and for publishing the graph to Obsidian or Notion, see [the graph projection adapter](graph-projection-adapter.md#what-lode-does-not-do).
+- For graph databases other than ArcadeDB, see [the graph projection adapter](graph-projection-adapter.md#what-lode-does-not-do). For Obsidian and Notion, see [document projection](document-projection-adapter.md).

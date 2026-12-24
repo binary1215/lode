@@ -36,7 +36,7 @@ manual request or verified RefreshTriggerBatch
   -> persist an immutable PostRefreshProjectionReceipt
 ```
 
-파일시스템 및 CI adapter는 변경된 파일의 진실을 제공하지 않습니다. 이들은 전체 검색 및 hashing 파이프라인을 실행하게 하는 범위가 한정된 증거를 제공합니다. 새로 고침 core 자체는 문서를 게시하지 않습니다. 별도의 안전한 기본 수동 정책이 새로 고침 성공 후 결정론적 Markdown을 다시 생성할 수 있습니다. [`refresh-trigger.md`](refresh-trigger.md)와 [`post-refresh-projection.md`](post-refresh-projection.md)를 참조하세요.
+파일시스템 및 CI adapter는 변경된 파일의 진실을 제공하지 않습니다. 이들은 위의 파이프라인을 실행하게 하는 범위가 한정된 증거를 제공합니다. 이 파이프라인은 대상 파일을 모두 찾아보고, 마지막으로 검증한 읽기와 더 이상 같지 않은 파일을 읽어 hashing합니다. 새로 고침 core 자체는 문서를 게시하지 않습니다. 별도의 안전한 기본 수동 정책이 새로 고침 성공 후 결정론적 Markdown을 다시 생성할 수 있습니다. [`refresh-trigger.md`](refresh-trigger.md)와 [`post-refresh-projection.md`](post-refresh-projection.md)를 참조하세요.
 
 ## 권한 경계
 
@@ -57,7 +57,7 @@ manual request or verified RefreshTriggerBatch
 - 활성 Run에 고정된 ContextCapsule 교체;
 - document publication을 Canon, promotion, instruction 또는 active-Run mutation authority로 사용.
 
-명시적인 새로 고침 후 운영 정책은 World Model 전환 검증이 끝난 뒤에만 Markdown을 게시할 수 있습니다. 편집되었거나 관리되지 않는 view는 보존되고, 현재 편집 내용은 base graph에 대한 비권위적 candidate로 캡처되며, projection 실패는 검증된 World Model pointer를 롤백하지 않습니다. 이 정책은 Obsidian이나 Notion에 게시하지 않습니다. 작업 문서와 프로젝트 문서에는 두 곳 모두에 게시하는 별도의 기능이 있습니다. [작업 문서](work-document-projection.md)를 참조하세요.
+명시적인 새로 고침 후 운영 정책은 World Model 전환 검증이 끝난 뒤에만 Markdown을 게시할 수 있습니다. 편집되었거나 관리되지 않는 view는 보존되고, 현재 편집 내용은 base graph에 대한 비권위적 candidate로 캡처되며, projection 실패는 검증된 World Model pointer를 롤백하지 않습니다. 이 정책은 프로젝트 폴더에만 씁니다. Obsidian과 Notion에 관해서는 [문서 projection](document-projection-adapter.md)을 참조하세요.
 
 graph는 계속 재구축 가능한 projection입니다. Git과 GraphDB는 선택 사항이며 새로 고침 identity, ancestry 또는 recovery에 필요하지 않습니다.
 
