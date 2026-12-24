@@ -304,9 +304,11 @@ export function buildOnboardingState(input = {}, storage) {
   });
 }
 
+const RETIRED_STATE = `Onboarding is recorded here in state protocol ${ONBOARDING_PROTOCOL_VERSION}, and no migration exists for it: this Lode reads ${ONBOARDING_STATE_PROTOCOL_VERSION}, and the standalone migrator in docs/onboarding-migrator.md takes only ${ONBOARDING_STATE_PROTOCOL_VERSION} too. Lode leaves the record and the Product Model as they are; Product and World work stays unavailable in this Project, and other work goes on.`;
+
 export function onboardingStateLatestReviewDecisionId(document = {}) {
   if (Object.hasOwn(document, "reviewDecisionId")) {
-    fail("Retired onboarding state requires the standalone legacy migrator.", "ONBOARDING_LEGACY_STATE_REQUIRES_MIGRATOR");
+    fail(RETIRED_STATE, "ONBOARDING_LEGACY_STATE_REQUIRES_MIGRATOR");
   }
   return document.latestReviewDecisionId ?? null;
 }
@@ -328,12 +330,9 @@ export function verifyOnboardingState(document, { projectId = "", sessionId = ""
   }
   const format = familyFormatForOriginal("lode-agent-core-onboarding", document, storage);
   const stateVersion = format ? document.protocol.version : "";
-  if (stateVersion !== ONBOARDING_STATE_PROTOCOL_VERSION) {
-    fail(
-      "Unsupported onboarding state requires an explicit standalone migration or recovery operation.",
-      stateVersion === ONBOARDING_PROTOCOL_VERSION ? "ONBOARDING_LEGACY_STATE_REQUIRES_MIGRATOR" : "INVALID_ONBOARDING_STATE",
-    );
-  }
+  if (stateVersion === ONBOARDING_PROTOCOL_VERSION) fail(RETIRED_STATE, "ONBOARDING_LEGACY_STATE_REQUIRES_MIGRATOR");
+  if (stateVersion !== ONBOARDING_STATE_PROTOCOL_VERSION)
+    fail(`Onboarding state is not in the protocol this Lode reads (${ONBOARDING_STATE_PROTOCOL_VERSION}).`, "INVALID_ONBOARDING_STATE");
   const stateInput = {
     projectId: document.projectId,
     sessionId: document.sessionId,

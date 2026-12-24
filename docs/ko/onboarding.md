@@ -76,6 +76,11 @@ protocol, 현재 읽는 protocol(`0.4.0`), [`onboarding-migrator.md`](onboarding
 설명합니다. 더 새로운 protocol의 candidate set은 두 버전과 함께 더 새로운 Lode가 읽는다는
 안내로 거절되고, 버전이 없거나 형식이 틀리면 잘못된 필드로 보고됩니다.
 
+상태 protocol `0.1.0`으로 기록된 온보딩에는 migration이 없습니다. 플러그인은 `0.2.0`을
+읽고, 독립 실행 migrator도 `0.2.0`만 받습니다. Lode는 그런 Project에서 아무것도 바꾸지
+않습니다. 그곳에서는 Product와 World 작업을 쓸 수 없고 `status`는 Product에 확인이
+필요하다고 알리며, 다른 작업은 계속할 수 있습니다.
+
 helper를 제거한 뒤에도 정상 status, World, Context, Session recovery와 새 current
 온보딩은 계속 동작합니다. 제품 의미를 변경하려면 provider Lode가
 `lode_onboarding` (`semantic_refresh`) 또는 `onboarding-semantic-refresh`로 fresh current
@@ -475,7 +480,7 @@ legacy migration, 읽기 전용 status MCP, 그리고 Git, GraphDB 또는 Go bin
 
 ## 명시적으로 연기됨
 
-- 실행된 live prepared-query evaluation, compare-and-swap publication 및 non-ArcadeDB transport
+- 실행된 live prepared-query evaluation 및 non-ArcadeDB transport
 - 명시적 structured brief 범위를 넘어서는 dedicated imported-backlog connector
 - 별도의 Feature/code/test mapping review scope를 넘어서는 general relationship promotion
 - automatic semantic promotion, document synchronization 및 merge/conflict resolution

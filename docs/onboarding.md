@@ -62,6 +62,11 @@ migrator; that document describes the separate migration. A candidate set of a
 newer protocol is refused with both versions and the note that a newer Lode
 reads it; a missing or malformed version is reported as an invalid field.
 
+An onboarding record in state protocol `0.1.0` has no migration: the plugin
+reads `0.2.0`, and the standalone migrator takes only `0.2.0` too. Lode changes
+nothing in such a Project. Product and World work stays unavailable there,
+`status` reports Product as needing attention, and other work goes on.
+
 Normal status, World, Context, Session recovery, and new current onboarding work
 continue without the helper. If product meaning should change, the provider
 Lode authors a fresh current semantic proposal with
@@ -412,7 +417,7 @@ It covers existing code, a new-project brief, empty evidence, revision followed 
 
 ## Explicitly deferred
 
-- an executed live prepared-query evaluation, compare-and-swap publication, and non-ArcadeDB transports;
+- an executed live prepared-query evaluation and non-ArcadeDB transports;
 - dedicated imported-backlog connectors beyond an explicit structured brief;
 - general relationship promotion beyond the separate Feature/code/test mapping review scope;
 - automatic semantic promotion, document synchronization, and merge/conflict resolution.
