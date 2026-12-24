@@ -143,6 +143,13 @@ node scripts/lode.mjs world-refresh-trigger-read <project> --delivery refresh-tr
 
 `world-refresh-watch` intentionally runs in the foreground. `SIGINT` or `SIGTERM` closes the filesystem watcher, flushes a pending real project batch, waits for the serialized delivery, releases the writer lease, and returns a bounded shutdown summary. Service installation and background daemon ownership remain deferred.
 
+A refresh that fails does not end the watcher. It writes one line to standard error at once, because the summary comes only at the end, and goes on:
+
+- another process is writing the World: the changes are kept and tried again about every second until they are delivered. This is named once, and only the queue's busy count in the summary records it;
+- any other failure: it is not tried again by itself. The next change in the Project starts a refresh, which looks at every file and so finds the earlier changes too. The summary lists the failure and ends as `stopped-with-errors`.
+
+Only a stop signal or an error of the file watcher itself ends it. Changes that still wait are delivered before it stops; when they cannot be, the command fails with the reason.
+
 The event-ingestion command accepts only `sourceKind`, `events`, and optional `maxEvents`. It does not accept commands, environment values, credentials, endpoints, GraphDB records, Product Canon mutations, or exact changed-path assertions.
 
 ## Read-only MCP

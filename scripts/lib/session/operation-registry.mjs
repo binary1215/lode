@@ -6158,8 +6158,15 @@ export const OPERATIONS = Object.freeze([
       handle: async (context) => {
         const { root, options } = context;
         const { runFileSystemRefreshWatcher } = await import("../world/refresh-trigger.mjs");
+        const { inertTerminalText } = await import("../world/terminal-graph.mjs");
+        const wording = {
+          "writer-busy": () => "World refresh waits: another process is writing this Project's World. The changes are kept and tried again.",
+          "refresh-failed": ({ code, message }) => `World refresh failed (${code}): ${message} Still watching: the next change in the Project starts it again.`,
+          "watcher-ended": ({ code, message }) => `The file watcher broke (${code}): ${message} Watching ends; start the command again.`,
+        };
         return await runFileSystemRefreshWatcher({
           root,
+          onNotice: (notice) => process.stderr.write(`${inertTerminalText(wording[notice.kind](notice))}\n`),
           debounceMs: options["debounce-ms"] == null ? undefined : Number(options["debounce-ms"]),
           maxEvents: options["max-events"] == null ? undefined : Number(options["max-events"]),
         });

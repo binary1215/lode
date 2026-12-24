@@ -826,19 +826,17 @@ export class DebouncedRefreshTriggerQueue {
     this.buffer = [];
     this.overflowEventCount = 0;
     this.overflowRescanRequired = false;
-    const delivery = this.tail
-      .catch(() => {})
-      .then(() =>
-        this.deliverBatch({
-          root: this.root,
-          sourceKind: this.sourceKind,
-          events,
-          maxEvents: this.maxEvents,
-          overflowEventCount,
-          overflowRescanRequired,
-          documentProjectionAdapter: this.documentProjectionAdapter,
-        }),
-      );
+    const delivery = this.tail.then(() =>
+      this.deliverBatch({
+        root: this.root,
+        sourceKind: this.sourceKind,
+        events,
+        maxEvents: this.maxEvents,
+        overflowEventCount,
+        overflowRescanRequired,
+        documentProjectionAdapter: this.documentProjectionAdapter,
+      }),
+    );
     const operation = delivery.then(
       (result) => {
         this.consecutiveBusyRetries = 0;
@@ -859,7 +857,9 @@ export class DebouncedRefreshTriggerQueue {
         throw error;
       },
     );
-    this.tail = operation;
+    // A failure belongs to who asked for this flush (schedule() reports its own); the next
+    // delivery and close() only wait for the turn to end.
+    this.tail = operation.catch(() => {});
     operation.then(
       (result) => {
         this.totalDeliveredBatches += 1;
@@ -879,6 +879,8 @@ export class DebouncedRefreshTriggerQueue {
   async close({ flush = true } = {}) {
     if (this.closed) return this.status();
     try {
+      // First the delivery under way: when it finds the writer busy, its changes come back here.
+      await this.tail;
       if (flush) await this.flush();
       await this.tail;
     } finally {
@@ -920,11 +922,12 @@ export function createFileSystemRefreshWatcher({
   armIntervalMs: armIntervalMsOption = 40,
 } = {}) {
   const queue = new DebouncedRefreshTriggerQueue({ root, sourceKind: "filesystem", debounceMs, maxEvents, documentProjectionAdapter, onDelivery, onError });
-  const reportError = (error) => {
+  const reportError = (error, detail) => {
     try {
-      onError(error);
+      onError(error, detail);
     } catch {}
   };
+  const projectSignal = { kind: "project-signal", operation: "unknown", path: null, evidenceId: null };
   // macOS FSEvents drops writes that happen before the stream is listening and does not replay them.
   // A private file under the selected storage directory is rewritten until that stream reports it,
   // or until the attempt bound says the watcher is not armed. Callers that must not lose the first
@@ -985,17 +988,19 @@ export function createFileSystemRefreshWatcher({
       try {
         await queue.enqueue(
           filename == null
-            ? { kind: "project-signal", operation: "unknown", path: null, evidenceId: null }
+            ? projectSignal
             : { kind: "path-hint", operation: eventType === "rename" ? "rename" : "change", path: String(filename), evidenceId: null },
         );
       } catch (error) {
         reportError(error);
+        // The hint could not be used, the change is there all the same.
+        if (error?.code !== "REFRESH_TRIGGER_QUEUE_CLOSED") queue.enqueue(projectSignal);
       }
     });
   } catch (error) {
     fail(`Filesystem refresh watcher could not start: ${error.message}`, "REFRESH_WATCHER_START_FAILED");
   }
-  watcher.on("error", reportError);
+  watcher.on("error", (error) => reportError(error, { watcherFailed: true }));
   writeArm();
   if (!armSettled) {
     armTimer = setInterval(writeArm, armIntervalMs);
@@ -1017,7 +1022,11 @@ export function createFileSystemRefreshWatcher({
   };
 }
 
-export async function runFileSystemRefreshWatcher(options = {}) {
+// Watches until it is told to stop or the file watcher itself breaks. A refresh that fails does not
+// end it: the changes a busy writer turned away are tried again, and after any other failure the next
+// change starts a refresh that looks at every file. `onNotice` hears of each at once, because the
+// summary comes only at the end.
+export async function runFileSystemRefreshWatcher({ onNotice = () => {}, ...options } = {}) {
   const deliveries = [];
   const errors = [];
   let deliveryCount = 0;
@@ -1037,10 +1046,17 @@ export async function runFileSystemRefreshWatcher(options = {}) {
         status: result.status,
       });
     },
-    onError: (error) => {
-      errorCount += 1;
-      recordBounded(errors, { code: error.code || "REFRESH_WATCHER_ERROR", message: error.message });
-      if (finishWatcher) void finishWatcher("WATCHER_ERROR");
+    onError: (error, { watcherFailed = false } = {}) => {
+      const reported = { code: error.code || "REFRESH_WATCHER_ERROR", message: error.message };
+      const busy = !watcherFailed && error.code === "REFRESH_WRITER_BUSY";
+      if (!busy) {
+        errorCount += 1;
+        recordBounded(errors, reported);
+      }
+      if (watcherFailed) void finishWatcher?.("WATCHER_ERROR");
+      // A writer that stays busy is asked again every second and named once.
+      if (!busy || handle.queue.consecutiveBusyRetries === 1)
+        onNotice({ kind: watcherFailed ? "watcher-ended" : busy ? "writer-busy" : "refresh-failed", ...reported });
     },
   });
   return new Promise((resolve, reject) => {

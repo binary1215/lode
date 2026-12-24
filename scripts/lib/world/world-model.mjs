@@ -1672,9 +1672,9 @@ async function buildWorldModelLocked({
     managedRootProjectionsExcluded: managedRootFiles,
     sourceScope,
   };
-  // The existing incremental scanner still reads and hashes every current file.
-  // An explicit compute adapter keeps its execution choice. Unknown or changed
-  // scan settings use the existing full path, not mtime/size-based reuse.
+  // The incremental scanner looks up every current file and reads each one whose size,
+  // times and file id do not match its last verified read. An explicit compute adapter
+  // keeps its execution choice, and unknown or changed scan settings take the full scan.
   const reusableScan =
     !computeAdapter &&
     previousWorldSnapshot?.repositoryScan &&
