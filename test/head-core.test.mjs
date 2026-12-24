@@ -1,6 +1,6 @@
 import { readFixtureSnapshot, writeFixtureSnapshot } from "./helpers/snapshot-storage-fixture.mjs";
 import assert from "node:assert/strict";
-import { arcadeDbGraphReservedSchemaFor } from "../scripts/lib/world/graph-projection-adapter.mjs";
+import { arcadeDbGraphReservedSchemaFor, graphProjectionCanonicalJson } from "../scripts/lib/world/graph-projection-adapter.mjs";
 import { inspectArcadeDbDatabaseCompatibility } from "../scripts/lib/world/arcadedb-database-lifecycle.mjs";
 import { arcadeDbRequiredKeysFor } from "../scripts/lib/world/arcadedb-schema-contract.mjs";
 import crypto from "node:crypto";
@@ -3096,6 +3096,141 @@ test("a graph activation waits for its own pointer swap, and a lost swap is a co
   const { transport, result } = activate((swap) => late().then(swap));
   assert.equal((await result).status, "verified-active");
   assert.notEqual(transport.readPointer(projectId), null);
+});
+
+// A Project with an activated database, its World built once after the activation.
+async function activatedArcadeDbProject(t) {
+  const root = temporaryProject();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  fs.mkdirSync(path.join(root, "src"), { recursive: true });
+  const source = path.join(root, "src", "service.mjs");
+  const write = (value) => fs.writeFileSync(source, `export const value = ${value};\n`);
+  write(1);
+  initializeProject({ root, pluginRoot, runtimes: ["codex"] });
+  const storage = inspectProject(root).storage;
+  const { storageSelection } = await startOnboarding({
+    root,
+    mode: "existing",
+    storage: {
+      mode: "graphdb",
+      endpoint: "https://graph.example.test",
+      database: "head_agent",
+      secretReferenceNames: { username: "HEAD_GRAPHDB_USERNAME", password: "HEAD_GRAPHDB_PASSWORD" },
+    },
+  });
+  const transport = new MockArcadeDbTransport({ storage });
+  const activate = () => activateArcadeDbGraphProjection({ root, transport });
+  assert.equal((await activate()).status, "verified-active");
+  const files = ["graph-projection", "world-model"].map((folder) => path.join(root, storage.directory, folder, "current.json"));
+  return {
+    root,
+    write,
+    activate,
+    record: () => transport.pointers.get(storageSelection.projectId),
+    setRecord: (text) => transport.pointers.set(storageSelection.projectId, text),
+    pointerFiles: () => files.map((file) => fs.readFileSync(file, "utf8")),
+    writePointerFiles: (texts) => files.forEach((file, index) => fs.writeFileSync(file, texts[index])),
+    // The status of a build, or the code it fails with.
+    build: async () => {
+      const graphProjectionAdapter = createActivatedArcadeDbGraphProjectionAdapter({ projectRoot: root, storage, transport });
+      try {
+        return (await buildWorldModel({ root, graphProjectionAdapter })).status;
+      } catch (error) {
+        return error.code;
+      }
+    },
+    status: async () => (await inspectArcadeDbGraphProjectionStatus({ root, transport })).status,
+  };
+}
+// The same pointer with other content, its id and hash made anew.
+function resealedGraphPointer(text, change) {
+  const { pointerId, pointerHash, ...content } = JSON.parse(text);
+  const next = { ...content, ...change(content) };
+  const hash = crypto.createHash("sha256").update(graphProjectionCanonicalJson(next)).digest("hex");
+  return graphProjectionCanonicalJson({ ...next, pointerId: `graph-projection-pointer-${hash.slice(0, 24)}`, pointerHash: hash });
+}
+
+test("a World build moves the database pointer to a graph that is stored there already", async (t) => {
+  const project = await activatedArcadeDbProject(t);
+  const inStep = () => assert.equal(project.record(), graphProjectionCanonicalJson(JSON.parse(project.pointerFiles()[0])), "database and local pointer agree");
+  await t.test("after an activation, without a source change", async () => {
+    for (const round of ["first", "second"]) {
+      assert.equal(await project.build(), "unchanged", `${round} build`);
+      inStep();
+    }
+  });
+  await t.test("when another Lode version wrote the pointers, without a source change", async () => {
+    const older = (text) =>
+      resealedGraphPointer(text, ({ readerRequirements }) => ({ readerRequirements: { ...readerRequirements, writer: "0.3.0-beta.140" } }));
+    const [graph, world] = project.pointerFiles(),
+      worldPointer = JSON.parse(world);
+    worldPointer.readerRequirements.writer = "0.3.0-beta.140";
+    worldPointer.sourceAdapters.graphProjection.pointerId = JSON.parse(older(graph)).pointerId;
+    project.writePointerFiles([older(graph), JSON.stringify(worldPointer)]);
+    project.setRecord(older(project.record()));
+    assert.equal(await project.build(), "unchanged");
+    inStep();
+    assert.notEqual(JSON.parse(project.record()).readerRequirements.writer, "0.3.0-beta.140");
+  });
+  await t.test("when a source file goes back to an earlier content", async () => {
+    const first = JSON.parse(project.record()).graphSnapshotId;
+    project.write(2);
+    assert.equal(await project.build(), "indexed");
+    assert.notEqual(JSON.parse(project.record()).graphSnapshotId, first);
+    project.write(1);
+    assert.equal(await project.build(), "indexed");
+    assert.equal(JSON.parse(project.record()).graphSnapshotId, first, "the database names the earlier graph again");
+    inStep();
+    assert.equal(await project.status(), "verified-active-current");
+    assert.equal(await project.build(), "unchanged");
+    assert.equal((await project.activate()).status, "verified-active");
+    assert.equal(await project.build(), "unchanged", "an activation in between changes nothing");
+    inStep();
+  });
+});
+
+test("a World build without a new graph leaves a database pointer that asks for another Lode", async (t) => {
+  const project = await activatedArcadeDbProject(t);
+  project.write(2);
+  assert.equal(await project.build(), "indexed");
+  const good = project.record();
+  for (const [name, change] of [
+    ["later minimum reader", { minimumReader: "9.9.9" }],
+    ["minimum reader that is no version", { minimumReader: "soon" }],
+    ["unknown layout", { layout: "later-layout" }],
+    ["declaration of another version", { version: 2 }],
+    ["declaration without its composition", { composition: null }],
+  ]) {
+    const foreign = resealedGraphPointer(good, ({ readerRequirements }) => ({ readerRequirements: { ...readerRequirements, ...change } }));
+    project.setRecord(foreign);
+    assert.equal(await project.build(), "ARCADEDB_INCREMENTAL_SYNC_REQUIRED", name);
+    assert.equal(project.record(), foreign, `${name}: the record is untouched`);
+    // The same when the build goes back to another graph that is stored already.
+    project.write(1);
+    assert.equal(await project.build(), "ARCADEDB_INCREMENTAL_SYNC_REQUIRED", name);
+    assert.equal(project.record(), foreign, `${name}: the record is untouched`);
+    project.write(2);
+  }
+});
+
+test("a World build refuses a damaged database pointer before it moves a local one", async (t) => {
+  const project = await activatedArcadeDbProject(t);
+  project.write(2);
+  assert.equal(await project.build(), "indexed");
+  const good = project.record(),
+    before = project.pointerFiles();
+  for (const [name, damaged, code] of [
+    ["digest", graphProjectionCanonicalJson({ ...JSON.parse(good), pointerHash: "0".repeat(64) }), "GRAPH_PROJECTION_POINTER_DIGEST_MISMATCH"],
+    ["protocol", resealedGraphPointer(good, ({ protocol }) => ({ protocol: { ...protocol, version: "0.2.0" } })), "INVALID_GRAPH_PROJECTION_POINTER"],
+    ["JSON", "{", "ARCADEDB_INVALID_RESPONSE"],
+  ]) {
+    project.setRecord(damaged);
+    assert.equal(await project.build(), code, name);
+    assert.deepEqual(project.pointerFiles(), before, `${name}: both local pointer files keep their bytes`);
+    assert.equal(project.record(), damaged, `${name}: the record is untouched`);
+  }
+  project.setRecord(good);
+  assert.equal(await project.build(), "unchanged");
 });
 
 test("activates an ArcadeDB projection only after adapter-neutral conformance and keeps local recovery", async (t) => {
