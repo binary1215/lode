@@ -82,8 +82,8 @@ inboundEdits: document-change-candidates-only
 Markdown 생성은 계속 명시적으로 사용할 수 있습니다.
 
 ```text
-node scripts/lode.mjs world-docs-build <project>
-node scripts/lode.mjs world-docs-status <project>
+lode-agent world-docs-build <project>
+lode-agent world-docs-status <project>
 ```
 
 `world-docs-build`에는 다이제스트 검증된 현재 World Model이 필요합니다. `world-docs-status`는 World Model 최신성, GraphSnapshot 바인딩, 불변 프로젝션 검증 및 게시 뷰 드리프트를 각각 보고합니다. 주요 상태는 다음과 같습니다.
@@ -104,8 +104,8 @@ node scripts/lode.mjs world-docs-status <project>
 게시된 Markdown이 불변 기준과 다르면 재생성은 `DOCUMENT_PROJECTION_UNREVIEWED_DRIFT`로 실패합니다. 사용자는 차이를 명시적으로 캡처할 수 있습니다.
 
 ```text
-node scripts/lode.mjs world-docs-capture <project>
-node scripts/lode.mjs world-docs-candidates <project> --candidate-set <document-change-candidate-set-id>
+lode-agent world-docs-capture <project>
+lode-agent world-docs-candidates <project> --candidate-set <document-change-candidate-set-id>
 ```
 
 캡처는 `.lode/document-changes/candidate-sets/` 아래에 불변이며 콘텐츠로부터 파생된 `DocumentChangeCandidateSet`을 생성합니다. 추가, 수정 또는 제거된 각 경로는 정확한 기준/제안 콘텐츠와 다이제스트, 소스 프로젝션, GraphSnapshot 및 거짓 지시/승격 플래그를 기록합니다. 캡처 자체는 Product Canon, 그래프, 소스 코드 또는 실행 아티팩트를 변경하지 않습니다. 별도의 범위 지정 ReviewDecision은 세트를 거부하거나 완전하고 명시적인 Product Model과 함께 있을 때만 수락할 수 있습니다. [`document-change-review.md`](document-change-review.md)를 참조하십시오. 형식화된 MCP는 `lode_projection` (`markdown_projection_build`)를 통해 결정론적 Markdown 프로젝션을 명시적으로 빌드할 수 있으며, 읽기 전용 MCP 도구는 프로젝션, 후보, 검토 및 적용 상태를 검사합니다. 그래도 MCP는 인바운드 편집을 캡처하거나, 문서 변경 후보를 검토하거나, 문서 의사결정을 적용할 수 없습니다.

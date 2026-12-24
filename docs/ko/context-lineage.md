@@ -11,7 +11,7 @@ Lode에 “이 코드는 왜 이렇게 되어 있어?”, “이 요청 기록�
 같은 내용을 typed MCP, 읽기 쉬운 CLI 출력, Graph Explorer에서 확인합니다.
 
 ```powershell
-node scripts/lode.mjs graph-query "<project-directory>" --paths src/action.mjs --details
+lode-agent graph-query "<project-directory>" --paths src/action.mjs --details
 node scripts/graph-explorer.mjs --root "<project-directory>" --query src/action.mjs
 ```
 

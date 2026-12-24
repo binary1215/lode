@@ -109,8 +109,8 @@ source scope를 넓히거나, GraphDB credential을 저장할 수 없습니다. 
 온보딩 시작 또는 재개를 구성합니다.
 
 ```powershell
-node scripts/lode.mjs init C:\path\to\project --runtime claude,codex,opencode --input .\onboarding.json --profile product
-node scripts/lode.mjs resume C:\path\to\project --runtime claude,codex,opencode --profile product
+lode-agent init C:\path\to\project --runtime claude,codex,opencode --input .\onboarding.json --profile product
+lode-agent resume C:\path\to\project --runtime claude,codex,opencode --profile product
 ```
 
 첫 번째 명령은 프로젝트 범위 Lode Session을 정확히 하나 생성하고 온보딩을
@@ -132,8 +132,8 @@ authority artifact를 만들지 않고 반환됩니다. plugin upgrade 후에는
 `awaiting-evidence` 또는 `rejected` 온보딩 단계를 명시적으로 다시 시작할 수 있습니다.
 
 ```powershell
-node scripts/lode.mjs onboarding-start C:\path\to\project
-node scripts/lode.mjs onboarding-status C:\path\to\project
+lode-agent onboarding-start C:\path\to\project
+lode-agent onboarding-status C:\path\to\project
 ```
 
 기존 프로젝트는 코드와 문서를 먼저 index합니다. user brief나 fresh Lode semantic
@@ -208,7 +208,7 @@ Root는 glob이 아니라 정규화된 path이며, 선택은 instruction 또는 
 ```
 
 ```powershell
-node scripts/lode.mjs init C:\path\to\project --input .\onboarding-start.json --profile product
+lode-agent init C:\path\to\project --input .\onboarding-start.json --profile product
 ```
 
 Product Canon에 이미 승인된 entity가 있는 프로젝트는 candidate bootstrap을 건너뛰지만,
@@ -334,8 +334,8 @@ latest ReviewDecision을 기록하며, 두 identity가 일치할 필요는 없�
 참고)로 합니다.
 
 ```powershell
-node scripts/lode.mjs onboarding-review C:\path\to\project --input .\onboarding-review.json
-node scripts/lode.mjs onboarding-review-read C:\path\to\project --review onboarding-review-decision-<24-hex>
+lode-agent onboarding-review C:\path\to\project --input .\onboarding-review.json
+lode-agent onboarding-review-read C:\path\to\project --review onboarding-review-decision-<24-hex>
 ```
 
 ## 승격과 복구

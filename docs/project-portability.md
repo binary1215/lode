@@ -44,9 +44,9 @@ The agent supplies arguments; the user does not write JSON or collect IDs.
 Advanced CLI equivalents, from the plugin directory:
 
 ```sh
-node scripts/lode.mjs project-export "<project>" --destination "<new-bundle-folder>" --session "<selected-logical-session>"
-node scripts/lode.mjs project-bundle-inspect "<bundle-folder>"
-node scripts/lode.mjs project-import "<target-project>" --bundle "<bundle-folder>"
+lode-agent project-export "<project>" --destination "<new-bundle-folder>" --session "<selected-logical-session>"
+lode-agent project-bundle-inspect "<bundle-folder>"
+lode-agent project-import "<target-project>" --bundle "<bundle-folder>"
 ```
 
 Typed equivalents are `lode_project_bundle` (`export`/`read`/`import`). The bundle contains exact common direction
@@ -250,7 +250,7 @@ request.” The file can be read without a Project, database, provider, checkpoi
 or new setup. The existing inspection command also accepts its explicit path:
 
 ```sh
-node scripts/lode.mjs project-bundle-inspect "<HANDOFF.md>"
+lode-agent project-bundle-inspect "<HANDOFF.md>"
 ```
 
 The existing `lode_project_bundle` (`read`) accepts `handoff_file` instead of

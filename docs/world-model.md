@@ -49,37 +49,37 @@ still occur; no new immutable snapshot is not a claim of zero filesystem writes.
 Canon, pointer, digest and permission failures remain errors.
 
 ```text
-node scripts/lode.mjs world-index <project>
-node scripts/lode.mjs source-scope-set <project> --input <source-scope.json>
-node scripts/lode.mjs source-scope-status <project>
-node scripts/lode.mjs world-index <project> --git-log <host-exported-log-file>
-node scripts/lode.mjs world-index <project> --runtime-state <host-exported-json-file>
-node scripts/lode.mjs world-index <project> --parent-snapshot <source-snapshot-id,source-snapshot-id>
-node scripts/lode.mjs world-index <project> --revision-parents <logical-entity-to-parent-revisions.json>
-node scripts/lode.mjs world-refresh <project>
-node scripts/lode.mjs world-refresh <project> --expect-changed <path,path>
-node scripts/lode.mjs world-refresh-status <project>
-node scripts/lode.mjs world-refresh-read <project> --receipt <incremental-refresh-receipt-id>
-node scripts/lode.mjs world-refresh-events <project> --input <refresh-events.json>
-node scripts/lode.mjs world-refresh-watch <project> --debounce-ms 350 --max-events 1024
-node scripts/lode.mjs world-refresh-trigger-status <project>
-node scripts/lode.mjs world-refresh-trigger-read <project> --delivery <refresh-trigger-delivery-id>
-node scripts/lode.mjs world-status <project>
-node scripts/lode.mjs world-graph-status <project>
-node scripts/lode.mjs world-docs-build <project>
-node scripts/lode.mjs world-docs-status <project>
-node scripts/lode.mjs world-docs-capture <project>
-node scripts/lode.mjs world-docs-candidates <project> --candidate-set <document-change-candidate-set-id>
-node scripts/lode.mjs world-docs-policy-set <project> --input <policy.json>
-node scripts/lode.mjs world-docs-policy-status <project>
-node scripts/lode.mjs world-docs-refresh-status <project>
-node scripts/lode.mjs world-docs-refresh-read <project> --receipt <post-refresh-projection-receipt-id>
-node scripts/lode.mjs world-query <project> --query <symbol-or-path> --depth 1 --limit 100
-node scripts/lode.mjs world-temporal <project> --query <path-or-symbol> --relations HAS_REVISION,CURRENT_REVISION,DECLARES --depth 2 --limit 100 --edge-limit 200
-node scripts/lode.mjs world-temporal <project> --query <candidate-id> --include-candidates true --depth 1 --limit 100 --edge-limit 200
-node scripts/lode.mjs world-history <project> --query <decision-terms> --limit 20
-node scripts/lode.mjs world-runtime <project> --runtime codex --state active --kind session --limit 20
-node scripts/lode.mjs change-set-status <project>
+lode-agent world-index <project>
+lode-agent source-scope-set <project> --input <source-scope.json>
+lode-agent source-scope-status <project>
+lode-agent world-index <project> --git-log <host-exported-log-file>
+lode-agent world-index <project> --runtime-state <host-exported-json-file>
+lode-agent world-index <project> --parent-snapshot <source-snapshot-id,source-snapshot-id>
+lode-agent world-index <project> --revision-parents <logical-entity-to-parent-revisions.json>
+lode-agent world-refresh <project>
+lode-agent world-refresh <project> --expect-changed <path,path>
+lode-agent world-refresh-status <project>
+lode-agent world-refresh-read <project> --receipt <incremental-refresh-receipt-id>
+lode-agent world-refresh-events <project> --input <refresh-events.json>
+lode-agent world-refresh-watch <project> --debounce-ms 350 --max-events 1024
+lode-agent world-refresh-trigger-status <project>
+lode-agent world-refresh-trigger-read <project> --delivery <refresh-trigger-delivery-id>
+lode-agent world-status <project>
+lode-agent world-graph-status <project>
+lode-agent world-docs-build <project>
+lode-agent world-docs-status <project>
+lode-agent world-docs-capture <project>
+lode-agent world-docs-candidates <project> --candidate-set <document-change-candidate-set-id>
+lode-agent world-docs-policy-set <project> --input <policy.json>
+lode-agent world-docs-policy-status <project>
+lode-agent world-docs-refresh-status <project>
+lode-agent world-docs-refresh-read <project> --receipt <post-refresh-projection-receipt-id>
+lode-agent world-query <project> --query <symbol-or-path> --depth 1 --limit 100
+lode-agent world-temporal <project> --query <path-or-symbol> --relations HAS_REVISION,CURRENT_REVISION,DECLARES --depth 2 --limit 100 --edge-limit 200
+lode-agent world-temporal <project> --query <candidate-id> --include-candidates true --depth 1 --limit 100 --edge-limit 200
+lode-agent world-history <project> --query <decision-terms> --limit 20
+lode-agent world-runtime <project> --runtime codex --state active --kind session --limit 20
+lode-agent change-set-status <project>
 ```
 
 `world-index` invokes the validated `repository.scan.v1` operation and materializes a deterministic snapshot. Repeating it without repository changes returns the same World Model ID. The optional `.lode/context/repository-source-scope.json` selection supplies normalized include/exclude roots, remains evidence-only, and participates in scan and World Model identity. `world-status` first performs complete eligible-file discovery and byte hashing. When path, digest, byte length, classification, language, and scope match the verified snapshot, it reuses stored semantic analysis and does not rebuild the temporal graph merely to prove freshness; a changed inventory falls back to the complete reference scan before reporting exact stale details.
@@ -123,7 +123,7 @@ Some constrained hosts forbid a Node process from launching Git. This is an adap
 
 ```text
 git -C <project> --no-pager log HEAD --branches --remotes --tags --topo-order --date-order --no-show-signature --decorate=full --decorate-refs-exclude=refs/codex/turn-diffs/** --format=%H%x00%P%x00%aI%x00%cI%x00%an%x00%ae%x00%D%x00%B%x00
-node scripts/lode.mjs world-index <project> --git-log <host-exported-log-file>
+lode-agent world-index <project> --git-log <host-exported-log-file>
 ```
 
 The log file adapter rejects missing files, symlinks, non-files, and oversized inputs. The core still validates the exported commits against current refs. Commit messages are historical decision evidence only: every record has `instructionAuthority: false` and `evidence-not-instruction`; the index never turns a message into an authorized project `Decision`.

@@ -42,9 +42,9 @@ resume 결과의 `byteRepair`에 나옵니다. 관리 파일이 줄 끝 이외�
 플러그인 폴더에서 사용할 수 있는 고급 CLI는 다음과 같습니다.
 
 ```sh
-node scripts/lode.mjs project-export "<project>" --destination "<new-bundle-folder>" --session "<selected-logical-session>"
-node scripts/lode.mjs project-bundle-inspect "<bundle-folder>"
-node scripts/lode.mjs project-import "<target-project>" --bundle "<bundle-folder>"
+lode-agent project-export "<project>" --destination "<new-bundle-folder>" --session "<selected-logical-session>"
+lode-agent project-bundle-inspect "<bundle-folder>"
+lode-agent project-import "<target-project>" --bundle "<bundle-folder>"
 ```
 
 동일한 typed 도구는 `lode_project_bundle` (`export`/`read`/`import`)입니다. 공통 방향, 선택한 P2·Canon·참조의 정확한 원본과
@@ -229,7 +229,7 @@ x64의 정확히 정해진 클라이언트 빌드에서만 동작했고, Lode는
 파일을 읽는 데 Project·DB·provider·checkpoint·새 초기화가 필요하지 않습니다.
 
 ```sh
-node scripts/lode.mjs project-bundle-inspect "<HANDOFF.md>"
+lode-agent project-bundle-inspect "<HANDOFF.md>"
 ```
 
 기존 `lode_project_bundle` (`read`)에도 `bundle_root` 대신 `handoff_file`을 전달할 수

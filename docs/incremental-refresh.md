@@ -142,18 +142,18 @@ Requests and receipts are content-derived immutable artifacts. The current file 
 ## CLI and MCP
 
 ```powershell
-node scripts/lode.mjs world-refresh <project>
-node scripts/lode.mjs world-refresh <project> --expect-changed src/a.mjs,src/b.mjs
-node scripts/lode.mjs world-refresh-status <project>
-node scripts/lode.mjs world-refresh-read <project> --receipt incremental-refresh-receipt-<24-hex>
-node scripts/lode.mjs world-refresh-events <project> --input refresh-events.json
-node scripts/lode.mjs world-refresh-watch <project> --debounce-ms 350 --max-events 1024
-node scripts/lode.mjs world-refresh-trigger-status <project>
-node scripts/lode.mjs world-refresh-trigger-read <project> --delivery refresh-trigger-delivery-<24-hex>
-node scripts/lode.mjs world-docs-policy-set <project> --input post-refresh-policy.json
-node scripts/lode.mjs world-docs-policy-status <project>
-node scripts/lode.mjs world-docs-refresh-status <project>
-node scripts/lode.mjs world-docs-refresh-read <project> --receipt post-refresh-projection-receipt-<24-hex>
+lode-agent world-refresh <project>
+lode-agent world-refresh <project> --expect-changed src/a.mjs,src/b.mjs
+lode-agent world-refresh-status <project>
+lode-agent world-refresh-read <project> --receipt incremental-refresh-receipt-<24-hex>
+lode-agent world-refresh-events <project> --input refresh-events.json
+lode-agent world-refresh-watch <project> --debounce-ms 350 --max-events 1024
+lode-agent world-refresh-trigger-status <project>
+lode-agent world-refresh-trigger-read <project> --delivery refresh-trigger-delivery-<24-hex>
+lode-agent world-docs-policy-set <project> --input post-refresh-policy.json
+lode-agent world-docs-policy-status <project>
+lode-agent world-docs-refresh-status <project>
+lode-agent world-docs-refresh-read <project> --receipt post-refresh-projection-receipt-<24-hex>
 ```
 
 `--trigger-evidence` adds sorted evidence identities. `--parent-snapshot` declares additional SourceSnapshot parents; it does not request or perform a merge.

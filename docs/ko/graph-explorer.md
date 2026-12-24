@@ -70,9 +70,9 @@ Lode에 “이 프로젝트의 로컬 그래프 스냅샷을 만들어 줘”라
 내보내기가 포함된 배포본에서는 에이전트가 플러그인 디렉터리에서 다음을 실행할 수 있습니다.
 
 ```powershell
-node scripts/lode.mjs graph-explorer "<project-directory>"
-node scripts/lode.mjs graph-explorer "<project-directory>" --query relay --history
-node scripts/lode.mjs graph-explorer "<project-directory>" --share
+lode-agent graph-explorer "<project-directory>"
+lode-agent graph-explorer "<project-directory>" --query relay --history
+lode-agent graph-explorer "<project-directory>" --share
 ```
 
 반환된 HTML 파일을 브라우저에서 엽니다. 서버·계정·데이터베이스 설정이나
@@ -114,8 +114,8 @@ HTML과 내보내기 결과는 UTF-8 파일의 정확한 바이트 크기와 리
 경로를 전달할 수 있으며 Run이나 별도 승인을 요구하지 않습니다.
 
 ```powershell
-node scripts/lode.mjs graph-explorer "<project-directory>" --anchors "<exact-work-or-review-id>" --paths "src/service.mjs"
-node scripts/lode.mjs graph-explorer "<project-directory>" --layer code --anchors "<exact-structural-node-id>"
+lode-agent graph-explorer "<project-directory>" --anchors "<exact-work-or-review-id>" --paths "src/service.mjs"
+lode-agent graph-explorer "<project-directory>" --layer code --anchors "<exact-structural-node-id>"
 ```
 
 명시한 ID가 상세 묶음을 선택하며, 선택한 작업의 저장된 소스 인용도 읽습니다.

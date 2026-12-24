@@ -10,7 +10,7 @@ The existing detailed project query includes a read-only `contextLineage` view.
 The same content reaches typed MCP, readable CLI output and Graph Explorer:
 
 ```powershell
-node scripts/lode.mjs graph-query "<project-directory>" --paths src/action.mjs --details
+lode-agent graph-query "<project-directory>" --paths src/action.mjs --details
 node scripts/graph-explorer.mjs --root "<project-directory>" --query src/action.mjs
 ```
 

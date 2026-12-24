@@ -57,9 +57,9 @@ The schema intentionally rejects arbitrary fields. Raw commands, endpoints, envi
 Place the host-produced file outside the repository or under the excluded derived-input directory `.lode/world-model/inputs/`, then build and query:
 
 ```text
-node scripts/lode.mjs world-index <project> --runtime-state <host-exported-json-file>
-node scripts/lode.mjs world-status <project>
-node scripts/lode.mjs world-runtime <project> --runtime codex --state active --kind session --limit 20
+lode-agent world-index <project> --runtime-state <host-exported-json-file>
+lode-agent world-status <project>
+lode-agent world-runtime <project> --runtime codex --state active --kind session --limit 20
 ```
 
 The read-only MCP tool is `lode_runtime` (`state`).

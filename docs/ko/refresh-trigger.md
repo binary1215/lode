@@ -137,10 +137,10 @@ World Model은 여전히 적격 파일의 완전한 탐색, 원시 바이트 읽
 ```
 
 ```powershell
-node scripts/lode.mjs world-refresh-events <project> --input refresh-events.json
-node scripts/lode.mjs world-refresh-watch <project> --debounce-ms 350 --max-events 1024
-node scripts/lode.mjs world-refresh-trigger-status <project>
-node scripts/lode.mjs world-refresh-trigger-read <project> --delivery refresh-trigger-delivery-<24-hex>
+lode-agent world-refresh-events <project> --input refresh-events.json
+lode-agent world-refresh-watch <project> --debounce-ms 350 --max-events 1024
+lode-agent world-refresh-trigger-status <project>
+lode-agent world-refresh-trigger-read <project> --delivery refresh-trigger-delivery-<24-hex>
 ```
 
 `world-refresh-watch`는 의도적으로 포그라운드에서 실행됩니다. `SIGINT` 또는 `SIGTERM`은 파일시스템 감시자를 닫고, 대기 중인 실제 프로젝트 배치를 플러시하고, 직렬화된 전달을 기다린 뒤, 작성자 리스를 해제하고 범위가 제한된 종료 요약을 반환합니다. 서비스 설치 및 백그라운드 데몬 소유권은 계속 유보됩니다.

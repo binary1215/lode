@@ -61,7 +61,7 @@ Mutation commands accept JSON input files so structured authority and evidence a
 Create a Whole-plan snapshot:
 
 ```text
-node scripts/lode.mjs lineage-plan <project> --input <whole-plan.json>
+lode-agent lineage-plan <project> --input <whole-plan.json>
 ```
 
 ```json
@@ -79,8 +79,8 @@ node scripts/lode.mjs lineage-plan <project> --input <whole-plan.json>
 Compile and persist the task Context Capsule, then create an Execution Contract:
 
 ```text
-node scripts/lode.mjs context-compile <project> --task "bounded task" --budget 32768
-node scripts/lode.mjs lineage-contract <project> --input <execution-contract.json>
+lode-agent context-compile <project> --task "bounded task" --budget 32768
+lode-agent lineage-contract <project> --input <execution-contract.json>
 ```
 
 ```json
@@ -102,13 +102,13 @@ node scripts/lode.mjs lineage-contract <project> --input <execution-contract.jso
 Start the Run:
 
 ```text
-node scripts/lode.mjs run-start <project> --contract execution-contract-<24 hex>
+lode-agent run-start <project> --contract execution-contract-<24 hex>
 ```
 
 Finish through a Result Packet:
 
 ```text
-node scripts/lode.mjs run-finish <project> --input <result.json>
+lode-agent run-finish <project> --input <result.json>
 ```
 
 ```json
@@ -129,7 +129,7 @@ node scripts/lode.mjs run-finish <project> --input <result.json>
 Build the Fresh Lode review projection:
 
 ```text
-node scripts/lode.mjs run-review-context <project>
+lode-agent run-review-context <project>
 ```
 
 The projection returns a content-derived `reviewContextId`. It contains the verified WholePlanSnapshot, ExecutionContract, ResultPacket, Capsule reference, authority, and review protocol. Executor transcript, raw failure logs, provider session state, and unpromoted repository instructions are explicitly excluded.
@@ -137,7 +137,7 @@ The projection returns a content-derived `reviewContextId`. It contains the veri
 Review the pending result using that exact projection:
 
 ```text
-node scripts/lode.mjs run-review <project> --input <review.json>
+lode-agent run-review <project> --input <review.json>
 ```
 
 ```json
@@ -154,7 +154,7 @@ Allowed dispositions are `accept`, `revise`, `expand`, `rollback`, and `escalate
 `revise` and `expand` set a next-plan gate. Create a new generation linked to that ReviewDecision:
 
 ```text
-node scripts/lode.mjs lineage-next-plan <project> --input <next-whole-plan.json>
+lode-agent lineage-next-plan <project> --input <next-whole-plan.json>
 ```
 
 ```json
@@ -195,7 +195,7 @@ Allowed recommendations are `recommend-promotion`, `reject`, and `defer`. They n
 ## Read and verification surfaces
 
 ```text
-node scripts/lode.mjs lineage-read <project> --artifact <lineage-artifact-id>
+lode-agent lineage-read <project> --artifact <lineage-artifact-id>
 ```
 
 The read-only MCP tool `lode_lineage_artifact` exposes the same digest verification. Neither read surface promotes evidence, changes authority, or advances a Run.

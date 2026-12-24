@@ -58,9 +58,9 @@
 호스트가 생성한 파일을 저장소 외부 또는 제외된 파생 입력 디렉터리 `.lode/world-model/inputs/` 아래에 둔 다음, 구축하고 쿼리하세요.
 
 ```text
-node scripts/lode.mjs world-index <project> --runtime-state <host-exported-json-file>
-node scripts/lode.mjs world-status <project>
-node scripts/lode.mjs world-runtime <project> --runtime codex --state active --kind session --limit 20
+lode-agent world-index <project> --runtime-state <host-exported-json-file>
+lode-agent world-status <project>
+lode-agent world-runtime <project> --runtime codex --state active --kind session --limit 20
 ```
 
 읽기 전용 MCP 도구는 `lode_runtime` (`state`)입니다.

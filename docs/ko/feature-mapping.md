@@ -79,11 +79,11 @@ freshness 신호가 candidate set과 그대로 일치할 때에만 복구합니�
 ## 명령
 
 ```text
-node scripts/lode.mjs feature-mapping-start <project> --input <semantic-mapping-proposal.json>
-node scripts/lode.mjs feature-mapping-status <project>
-node scripts/lode.mjs feature-mapping-candidates <project> --candidate-set <feature-mapping-candidates-id>
-node scripts/lode.mjs feature-mapping-review <project> --input <mapping-review.json>
-node scripts/lode.mjs feature-mapping-review-read <project> --review <feature-mapping-review-decision-id>
+lode-agent feature-mapping-start <project> --input <semantic-mapping-proposal.json>
+lode-agent feature-mapping-status <project>
+lode-agent feature-mapping-candidates <project> --candidate-set <feature-mapping-candidates-id>
+lode-agent feature-mapping-review <project> --input <mapping-review.json>
+lode-agent feature-mapping-review-read <project> --review <feature-mapping-review-decision-id>
 ```
 
 의미 제안 입력 예시는 다음과 같습니다.

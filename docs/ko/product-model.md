@@ -155,7 +155,7 @@ identity를 바꾸지 않습니다. semantic change가 발생하면 explicit re-
 `world-index` 후에는 같은 bounded temporal query contract로 product concept를 탐색할 수 있습니다.
 
 ```powershell
-node scripts/lode.mjs world-temporal <project> --query "Message delivery" --kind Feature,FeatureRevision,Capability --relations REALIZES,HAS_REVISION,CURRENT_REVISION --depth 2 --limit 100 --edge-limit 200
+lode-agent world-temporal <project> --query "Message delivery" --kind Feature,FeatureRevision,Capability --relations REALIZES,HAS_REVISION,CURRENT_REVISION --depth 2 --limit 100 --edge-limit 200
 ```
 
 Context Compiler는 current verified World Model에서만 task-relevant bounded Product Context를

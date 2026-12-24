@@ -87,10 +87,10 @@ The reference comparison intentionally favors correctness over acceleration. `Pr
 Onboarding persists only the ArcadeDB endpoint, database, and environment-style username/password reference names. Selection alone is pending configuration and does not activate remote I/O. With both referenced environment variables available, activation is explicit:
 
 ```powershell
-node scripts/lode.mjs world-graph-remote-database-status C:\path\to\project
-node scripts/lode.mjs world-graph-remote-database-initialize C:\path\to\project
-node scripts/lode.mjs world-graph-remote-activate C:\path\to\project
-node scripts/lode.mjs world-graph-remote-status C:\path\to\project
+lode-agent world-graph-remote-database-status C:\path\to\project
+lode-agent world-graph-remote-database-initialize C:\path\to\project
+lode-agent world-graph-remote-activate C:\path\to\project
+lode-agent world-graph-remote-status C:\path\to\project
 ```
 
 Database status is read-only and reports a content-derived compatibility audit without endpoint, database name, credential value, or record identity. Initialization creates a missing selected database. Existing unrelated types do not block activation and are never a reset reason. The nine `LodeAgentGraph*` reserved types are checked for kind, properties, exact UNIQUE keys and relevant write constraints. Observed keys and constraints are bound into the audit hash. Missing types/properties/indexes are a compatible partial schema, not proof of activation readiness. Unavailable metadata is unverified, not permission to reset. A proven incompatible reserved contract permits an explicit whole-database reset only with both `--reset-incompatible true` and an exact `--confirm-database` match; inspection and non-destructive repair remain alternatives. Reset invalidates mutable pointers, retaining immutable receipts and the local graph mirror. Activation verifies the provisioned reserved schema before graph writes. This is not a generic migration engine or a version-wide gate.

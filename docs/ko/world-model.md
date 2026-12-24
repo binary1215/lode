@@ -48,37 +48,37 @@ index와 refresh를 오가도 World·Graph 식별자를 유지합니다. 필요�
 전체가 없다는 뜻으로 확대하지 않습니다. Canon·포인터·digest·권한 오류도 그대로 유지합니다.
 
 ```text
-node scripts/lode.mjs world-index <project>
-node scripts/lode.mjs source-scope-set <project> --input <source-scope.json>
-node scripts/lode.mjs source-scope-status <project>
-node scripts/lode.mjs world-index <project> --git-log <host-exported-log-file>
-node scripts/lode.mjs world-index <project> --runtime-state <host-exported-json-file>
-node scripts/lode.mjs world-index <project> --parent-snapshot <source-snapshot-id,source-snapshot-id>
-node scripts/lode.mjs world-index <project> --revision-parents <logical-entity-to-parent-revisions.json>
-node scripts/lode.mjs world-refresh <project>
-node scripts/lode.mjs world-refresh <project> --expect-changed <path,path>
-node scripts/lode.mjs world-refresh-status <project>
-node scripts/lode.mjs world-refresh-read <project> --receipt <incremental-refresh-receipt-id>
-node scripts/lode.mjs world-refresh-events <project> --input <refresh-events.json>
-node scripts/lode.mjs world-refresh-watch <project> --debounce-ms 350 --max-events 1024
-node scripts/lode.mjs world-refresh-trigger-status <project>
-node scripts/lode.mjs world-refresh-trigger-read <project> --delivery <refresh-trigger-delivery-id>
-node scripts/lode.mjs world-status <project>
-node scripts/lode.mjs world-graph-status <project>
-node scripts/lode.mjs world-docs-build <project>
-node scripts/lode.mjs world-docs-status <project>
-node scripts/lode.mjs world-docs-capture <project>
-node scripts/lode.mjs world-docs-candidates <project> --candidate-set <document-change-candidate-set-id>
-node scripts/lode.mjs world-docs-policy-set <project> --input <policy.json>
-node scripts/lode.mjs world-docs-policy-status <project>
-node scripts/lode.mjs world-docs-refresh-status <project>
-node scripts/lode.mjs world-docs-refresh-read <project> --receipt <post-refresh-projection-receipt-id>
-node scripts/lode.mjs world-query <project> --query <symbol-or-path> --depth 1 --limit 100
-node scripts/lode.mjs world-temporal <project> --query <path-or-symbol> --relations HAS_REVISION,CURRENT_REVISION,DECLARES --depth 2 --limit 100 --edge-limit 200
-node scripts/lode.mjs world-temporal <project> --query <candidate-id> --include-candidates true --depth 1 --limit 100 --edge-limit 200
-node scripts/lode.mjs world-history <project> --query <decision-terms> --limit 20
-node scripts/lode.mjs world-runtime <project> --runtime codex --state active --kind session --limit 20
-node scripts/lode.mjs change-set-status <project>
+lode-agent world-index <project>
+lode-agent source-scope-set <project> --input <source-scope.json>
+lode-agent source-scope-status <project>
+lode-agent world-index <project> --git-log <host-exported-log-file>
+lode-agent world-index <project> --runtime-state <host-exported-json-file>
+lode-agent world-index <project> --parent-snapshot <source-snapshot-id,source-snapshot-id>
+lode-agent world-index <project> --revision-parents <logical-entity-to-parent-revisions.json>
+lode-agent world-refresh <project>
+lode-agent world-refresh <project> --expect-changed <path,path>
+lode-agent world-refresh-status <project>
+lode-agent world-refresh-read <project> --receipt <incremental-refresh-receipt-id>
+lode-agent world-refresh-events <project> --input <refresh-events.json>
+lode-agent world-refresh-watch <project> --debounce-ms 350 --max-events 1024
+lode-agent world-refresh-trigger-status <project>
+lode-agent world-refresh-trigger-read <project> --delivery <refresh-trigger-delivery-id>
+lode-agent world-status <project>
+lode-agent world-graph-status <project>
+lode-agent world-docs-build <project>
+lode-agent world-docs-status <project>
+lode-agent world-docs-capture <project>
+lode-agent world-docs-candidates <project> --candidate-set <document-change-candidate-set-id>
+lode-agent world-docs-policy-set <project> --input <policy.json>
+lode-agent world-docs-policy-status <project>
+lode-agent world-docs-refresh-status <project>
+lode-agent world-docs-refresh-read <project> --receipt <post-refresh-projection-receipt-id>
+lode-agent world-query <project> --query <symbol-or-path> --depth 1 --limit 100
+lode-agent world-temporal <project> --query <path-or-symbol> --relations HAS_REVISION,CURRENT_REVISION,DECLARES --depth 2 --limit 100 --edge-limit 200
+lode-agent world-temporal <project> --query <candidate-id> --include-candidates true --depth 1 --limit 100 --edge-limit 200
+lode-agent world-history <project> --query <decision-terms> --limit 20
+lode-agent world-runtime <project> --runtime codex --state active --kind session --limit 20
+lode-agent change-set-status <project>
 ```
 
 `world-index`는 검증된 `repository.scan.v1` 작업을 호출하고 결정론적 스냅샷을 구체화합니다. 저장소 변경 없이 반복 실행하면 동일한 World Model ID를 반환합니다. 선택적 `.lode/context/repository-source-scope.json` 선택 항목은 정규화된 포함/제외 루트를 제공하고, 증거 전용으로 유지되며, 스캔과 World Model 식별자에 참여합니다. `world-status`는 먼저 적격 파일 전체를 탐색하고 바이트 해싱을 수행합니다. 경로, 다이제스트, 바이트 길이, 분류, 언어 및 범위가 검증된 스냅샷과 일치하면 저장된 시맨틱 분석을 재사용하며, 단지 최신 상태임을 증명하기 위해 시간 그래프를 재구축하지 않습니다. 인벤토리가 변경되면 정확한 오래됨 상세 정보를 보고하기 전에 완전한 참조 스캔으로 폴백합니다.
@@ -121,7 +121,7 @@ World Model 버전 `0.14.0`에는 저장소 스캔 프로토콜 `0.4.0`, 저장�
 
 ```text
 git -C <project> --no-pager log HEAD --branches --remotes --tags --topo-order --date-order --no-show-signature --decorate=full --decorate-refs-exclude=refs/codex/turn-diffs/** --format=%H%x00%P%x00%aI%x00%cI%x00%an%x00%ae%x00%D%x00%B%x00
-node scripts/lode.mjs world-index <project> --git-log <host-exported-log-file>
+lode-agent world-index <project> --git-log <host-exported-log-file>
 ```
 
 로그 파일 어댑터는 누락 파일, 심볼릭 링크, 일반 파일이 아닌 항목 및 크기 초과 입력을 거부합니다. Core는 여전히 내보낸 커밋을 현재 ref와 대조하여 검증합니다. 커밋 메시지는 과거 결정 증거일 뿐입니다. 모든 레코드는 `instructionAuthority: false`와 `evidence-not-instruction`을 가지며, 인덱스는 메시지를 승인된 프로젝트 `Decision`으로 절대 바꾸지 않습니다.

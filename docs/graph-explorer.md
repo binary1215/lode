@@ -78,9 +78,9 @@ Ask Lode: “Create a local graph snapshot for this project.” In a distributio
 containing the exporter, the agent can run this from the plugin directory:
 
 ```powershell
-node scripts/lode.mjs graph-explorer "<project-directory>"
-node scripts/lode.mjs graph-explorer "<project-directory>" --query relay --history
-node scripts/lode.mjs graph-explorer "<project-directory>" --share
+lode-agent graph-explorer "<project-directory>"
+lode-agent graph-explorer "<project-directory>" --query relay --history
+lode-agent graph-explorer "<project-directory>" --share
 ```
 
 Open the returned HTML file in a browser. No server, account, database setup or
@@ -114,8 +114,8 @@ Ask for the work or review you want to follow. The same exporter accepts exact
 record IDs and source paths, without requiring a Run or another approval:
 
 ```powershell
-node scripts/lode.mjs graph-explorer "<project-directory>" --anchors "<exact-work-or-review-id>" --paths "src/service.mjs"
-node scripts/lode.mjs graph-explorer "<project-directory>" --layer code --anchors "<exact-structural-node-id>"
+lode-agent graph-explorer "<project-directory>" --anchors "<exact-work-or-review-id>" --paths "src/service.mjs"
+lode-agent graph-explorer "<project-directory>" --layer code --anchors "<exact-structural-node-id>"
 ```
 
 The explicit anchors choose the detail bundle; selected work also supplies its

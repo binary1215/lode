@@ -210,7 +210,7 @@ ancestry remains a later-reference read, not reconstructed fork-time input.
 
 ## Retained one-shot worker contracts
 
-Managed worker mutations use `node scripts/lode.mjs managed <command> ...`
+Managed worker mutations use `lode-agent managed <command> ...`
 or `lode_tools_call` with `execution_mode: "managed"` and the discovered original
 schema. Lode supplies this route without a user unlock. Raw managed names stay
 fenced on ordinary MCP, while the retained `managed-maintenance` CLI and separate
@@ -871,7 +871,7 @@ A static reference descriptor or probe that advertises control, mutation, TUI sc
 The CLI command is read-only:
 
 ```text
-node scripts/lode.mjs runtime-adapters <project>
+lode-agent runtime-adapters <project>
 ```
 
 The read-only MCP tool is `lode_runtime` (`adapters`). Both use the runtimes selected in `.lode/project.json`, return the deterministic three-platform/three-runtime contract matrix, current-host privacy-bounded discovery, bounded version and protocol evidence, and the canonical Lode project/Session capability binding. They may start only the exact short-lived version and fixed-help children described above; they never create, resume, message, interrupt, or close a provider session.
@@ -879,12 +879,12 @@ The read-only MCP tool is `lode_runtime` (`adapters`). Both use the runtimes sel
 Authorization preparation itself does not execute a provider. Separate CLI operations prepare, inspect, explicitly execute and apply evidence for an idle Session or an active contract-bound Run:
 
 ```text
-node scripts/lode.mjs runtime-invocation-authorize <project> --input <authorization.json>
-node scripts/lode.mjs runtime-invocation-read <project> --authorization <execution-authorization-id>
-node scripts/lode.mjs runtime-invocation-lease-status <project> --authorization <execution-authorization-id>
-node scripts/lode.mjs runtime-invocation-execute <project> --authorization <execution-authorization-id> --input <execution.json>
-node scripts/lode.mjs runtime-invocation-result <project> --authorization <execution-authorization-id>
-node scripts/lode.mjs runtime-invocation-apply-run-result <project> --authorization <execution-authorization-id>
+lode-agent runtime-invocation-authorize <project> --input <authorization.json>
+lode-agent runtime-invocation-read <project> --authorization <execution-authorization-id>
+lode-agent runtime-invocation-lease-status <project> --authorization <execution-authorization-id>
+lode-agent runtime-invocation-execute <project> --authorization <execution-authorization-id> --input <execution.json>
+lode-agent runtime-invocation-result <project> --authorization <execution-authorization-id>
+lode-agent runtime-invocation-apply-run-result <project> --authorization <execution-authorization-id>
 ```
 
 The input contains `runtime`, `scope`, `workspaceMode`, and optional `limits`. Run scope is `{ "kind": "run" }`. Session scope is `{ "kind": "session", "request": "...", "contextCapsuleId": null }`; the request derives the bounded stdin payload and is retained only when optional retained-worker input is selected. The read-only MCP tools `lode_runtime` (`invocation_authorization`) and `lode_runtime_invocation_lease_status` verify one persisted authorization and its available/claimed/consumed/released state. These read-only tools do not create, consume or release authorization. Optional `lode_bounded_worker` (`start`) delegates execution through its trusted Host connection and the existing lease; no public tool can replay a consumed authorization.

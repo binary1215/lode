@@ -71,10 +71,10 @@ No timestamp, PID, adapter path, provider session, Git object, GraphDB record, o
 ## CLI
 
 ```text
-node scripts/lode.mjs world-docs-policy-set <project> --input <policy.json>
-node scripts/lode.mjs world-docs-policy-status <project>
-node scripts/lode.mjs world-docs-refresh-status <project>
-node scripts/lode.mjs world-docs-refresh-read <project> --receipt <post-refresh-projection-receipt-id>
+lode-agent world-docs-policy-set <project> --input <policy.json>
+lode-agent world-docs-policy-status <project>
+lode-agent world-docs-refresh-status <project>
+lode-agent world-docs-refresh-read <project> --receipt <post-refresh-projection-receipt-id>
 ```
 
 The setting command accepts only `mode: manual|automatic`. Status and receipt commands are read-only. The existing explicit `world-docs-build`, `world-docs-status`, `world-docs-capture`, and candidate-read commands remain available.

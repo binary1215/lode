@@ -56,7 +56,7 @@ Run은 성공 문자열만으로 끝날 수 없습니다. 완료 시 증거와 �
 Whole-plan 스냅샷을 생성합니다.
 
 ```text
-node scripts/lode.mjs lineage-plan <project> --input <whole-plan.json>
+lode-agent lineage-plan <project> --input <whole-plan.json>
 ```
 
 ```json
@@ -74,8 +74,8 @@ node scripts/lode.mjs lineage-plan <project> --input <whole-plan.json>
 작업 Context Capsule을 컴파일하여 영속화한 다음 Execution Contract를 생성합니다.
 
 ```text
-node scripts/lode.mjs context-compile <project> --task "bounded task" --budget 32768
-node scripts/lode.mjs lineage-contract <project> --input <execution-contract.json>
+lode-agent context-compile <project> --task "bounded task" --budget 32768
+lode-agent lineage-contract <project> --input <execution-contract.json>
 ```
 
 ```json
@@ -97,13 +97,13 @@ node scripts/lode.mjs lineage-contract <project> --input <execution-contract.jso
 Run을 시작합니다.
 
 ```text
-node scripts/lode.mjs run-start <project> --contract execution-contract-<24 hex>
+lode-agent run-start <project> --contract execution-contract-<24 hex>
 ```
 
 Result Packet을 통해 완료합니다.
 
 ```text
-node scripts/lode.mjs run-finish <project> --input <result.json>
+lode-agent run-finish <project> --input <result.json>
 ```
 
 ```json
@@ -124,7 +124,7 @@ node scripts/lode.mjs run-finish <project> --input <result.json>
 Fresh Lode 검토 프로젝션을 생성합니다.
 
 ```text
-node scripts/lode.mjs run-review-context <project>
+lode-agent run-review-context <project>
 ```
 
 프로젝션은 콘텐츠로부터 파생된 `reviewContextId`를 반환합니다. 여기에는 검증된 WholePlanSnapshot, ExecutionContract, ResultPacket, Capsule 참조, 권한 및 검토 프로토콜이 포함됩니다. 실행자 트랜스크립트, 원시 실패 로그, 공급자 세션 상태 및 승격되지 않은 저장소 지침은 명시적으로 제외됩니다.
@@ -132,7 +132,7 @@ node scripts/lode.mjs run-review-context <project>
 정확히 그 프로젝션을 사용해 대기 중인 결과를 검토합니다.
 
 ```text
-node scripts/lode.mjs run-review <project> --input <review.json>
+lode-agent run-review <project> --input <review.json>
 ```
 
 ```json
@@ -149,7 +149,7 @@ node scripts/lode.mjs run-review <project> --input <review.json>
 `revise`와 `expand`는 다음 계획 게이트를 설정합니다. 해당 ReviewDecision에 연결된 새 세대를 생성합니다.
 
 ```text
-node scripts/lode.mjs lineage-next-plan <project> --input <next-whole-plan.json>
+lode-agent lineage-next-plan <project> --input <next-whole-plan.json>
 ```
 
 ```json
@@ -190,7 +190,7 @@ Fresh Lode는 ReviewDecision 안에 권고를 반환할 수 있습니다.
 ## 읽기 및 검증 표면
 
 ```text
-node scripts/lode.mjs lineage-read <project> --artifact <lineage-artifact-id>
+lode-agent lineage-read <project> --artifact <lineage-artifact-id>
 ```
 
 읽기 전용 MCP 도구 `lode_lineage_artifact`는 동일한 다이제스트 검증을 노출합니다. 어느 읽기 표면도 증거를 승격하거나, 권한을 변경하거나, Run을 전진시키지 않습니다.

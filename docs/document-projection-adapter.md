@@ -81,8 +81,8 @@ The snapshot and pointer are verification artifacts. `.lode/generated/knowledge/
 Markdown generation remains explicitly available:
 
 ```text
-node scripts/lode.mjs world-docs-build <project>
-node scripts/lode.mjs world-docs-status <project>
+lode-agent world-docs-build <project>
+lode-agent world-docs-status <project>
 ```
 
 `world-docs-build` requires a current, digest-verified World Model. `world-docs-status` separately reports World Model freshness, GraphSnapshot binding, immutable projection verification, and published-view drift. Important states are:
@@ -103,8 +103,8 @@ The effective post-refresh policy defaults to `manual`. An explicit user-selecte
 When the published Markdown differs from its immutable base, regeneration fails with `DOCUMENT_PROJECTION_UNREVIEWED_DRIFT`. The user can explicitly capture the differences:
 
 ```text
-node scripts/lode.mjs world-docs-capture <project>
-node scripts/lode.mjs world-docs-candidates <project> --candidate-set <document-change-candidate-set-id>
+lode-agent world-docs-capture <project>
+lode-agent world-docs-candidates <project> --candidate-set <document-change-candidate-set-id>
 ```
 
 Capture creates an immutable, content-derived `DocumentChangeCandidateSet` under `.lode/document-changes/candidate-sets/`. Each added, modified, or removed path records the exact base/proposed content and digests, source projection, GraphSnapshot, and false instruction/promotion flags. Capture itself does not change Product Canon, the graph, source code, or an execution artifact. A separate scoped ReviewDecision can reject the set or accept it only alongside a complete explicit Product Model; see [`document-change-review.md`](document-change-review.md). Typed MCP may explicitly build the deterministic Markdown projection through `lode_projection` (`markdown_projection_build`), and read-only MCP tools inspect projection, candidate, review, and application status. MCP still cannot capture inbound edits, review document-change candidates, or apply a document decision.

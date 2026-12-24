@@ -98,8 +98,8 @@ The primary public command composes project creation or verification,
 installation-projection convergence, and onboarding start or resume:
 
 ```powershell
-node scripts/lode.mjs init C:\path\to\project --runtime claude,codex,opencode --input .\onboarding.json --profile product
-node scripts/lode.mjs resume C:\path\to\project --runtime claude,codex,opencode --profile product
+lode-agent init C:\path\to\project --runtime claude,codex,opencode --input .\onboarding.json --profile product
+lode-agent resume C:\path\to\project --runtime claude,codex,opencode --profile product
 ```
 
 The first command creates exactly one project-scoped Lode Session and starts
@@ -121,8 +121,8 @@ Already initialized projects can explicitly restart an `initialized`,
 `awaiting-evidence`, or `rejected` onboarding phase with the lower-level command:
 
 ```powershell
-node scripts/lode.mjs onboarding-start C:\path\to\project
-node scripts/lode.mjs onboarding-status C:\path\to\project
+lode-agent onboarding-start C:\path\to\project
+lode-agent onboarding-status C:\path\to\project
 ```
 
 An existing project indexes code and documentation first. If no user brief or fresh Lode semantic proposal is supplied, onboarding stops at `awaiting-evidence` with an explicit Unknown; it does not manufacture product concepts from code vocabulary. A proposal contains at most 200 candidates, each with one through eight current source citations, while the set remains capped at 250 evidence records and 100 Unknowns. Each citation must name an exact project-relative path and valid line, may add an exact indexed symbol, and may include a digest as an optimistic freshness guard. Core always binds the verified current World digest itself. Stale, hallucinated, out-of-scope, oversized, or structurally invalid proposals fail closed. Valid proposals remain P3 candidate evidence until explicit user review.
@@ -188,7 +188,7 @@ A new-project brief uses the Product Model entity schema while remaining a candi
 ```
 
 ```powershell
-node scripts/lode.mjs init C:\path\to\project --input .\onboarding-start.json --profile product
+lode-agent init C:\path\to\project --input .\onboarding-start.json --profile product
 ```
 
 A project whose Product Canon already contains approved entities skips candidate bootstrap, still indexes implementation evidence, verifies the Product Model projection, and enters `ready`.
@@ -286,8 +286,8 @@ existing entry goes through document change review (`world-docs-capture`, then
 not through onboarding review.
 
 ```powershell
-node scripts/lode.mjs onboarding-review C:\path\to\project --input .\onboarding-review.json
-node scripts/lode.mjs onboarding-review-read C:\path\to\project --review onboarding-review-decision-<24-hex>
+lode-agent onboarding-review C:\path\to\project --input .\onboarding-review.json
+lode-agent onboarding-review-read C:\path\to\project --review onboarding-review-decision-<24-hex>
 ```
 
 ## Promotion and recovery

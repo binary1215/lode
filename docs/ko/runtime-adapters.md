@@ -190,7 +190,7 @@ native와 authorization의 추정 연결이나 P2 쓰기는 없습니다. 이후
 
 ## 보존된 일회성 worker 계약
 
-관리형 변경은 `node scripts/lode.mjs managed <command> ...` 또는 원래 도구
+관리형 변경은 `lode-agent managed <command> ...` 또는 원래 도구
 schema를 사용하는 `lode_tools_call`의 `execution_mode: "managed"`로 호출합니다.
 Lode가 라우팅하며 사용자 unlock을 요구하지 않습니다. 원시 관리형 이름은 일반
 MCP에서 계속 제한하고 기존 `managed-maintenance` CLI/별도 stdio 서버는 호환
@@ -763,7 +763,7 @@ Control·mutation·TUI scraping 또는 다른 session-identity rule을 내세우
 CLI command는 read-only입니다.
 
 ```text
-node scripts/lode.mjs runtime-adapters <project>
+lode-agent runtime-adapters <project>
 ```
 
 read-only MCP tool은 `lode_runtime` (`adapters`)입니다. 둘 다 `.lode/project.json`에서 선택된 runtime을 사용하며, 결정론적 three-platform/three-runtime contract matrix, current-host privacy-bounded discovery, bounded version 및 protocol evidence, canonical Lode project/Session capability binding을 반환합니다. 위에서 설명한 정확한 short-lived version 및 fixed-help child만 시작할 수 있습니다. provider session을 생성, resume, message, interrupt 또는 close하지 않습니다.
@@ -771,12 +771,12 @@ read-only MCP tool은 `lode_runtime` (`adapters`)입니다. 둘 다 `.lode/proje
 Authorization 준비 자체는 provider를 실행하지 않습니다. 별도 CLI 연산으로 idle Session 또는 active contract-bound Run의 권한을 준비·조회하고 명시적으로 실행·근거 적용을 수행합니다.
 
 ```text
-node scripts/lode.mjs runtime-invocation-authorize <project> --input <authorization.json>
-node scripts/lode.mjs runtime-invocation-read <project> --authorization <execution-authorization-id>
-node scripts/lode.mjs runtime-invocation-lease-status <project> --authorization <execution-authorization-id>
-node scripts/lode.mjs runtime-invocation-execute <project> --authorization <execution-authorization-id> --input <execution.json>
-node scripts/lode.mjs runtime-invocation-result <project> --authorization <execution-authorization-id>
-node scripts/lode.mjs runtime-invocation-apply-run-result <project> --authorization <execution-authorization-id>
+lode-agent runtime-invocation-authorize <project> --input <authorization.json>
+lode-agent runtime-invocation-read <project> --authorization <execution-authorization-id>
+lode-agent runtime-invocation-lease-status <project> --authorization <execution-authorization-id>
+lode-agent runtime-invocation-execute <project> --authorization <execution-authorization-id> --input <execution.json>
+lode-agent runtime-invocation-result <project> --authorization <execution-authorization-id>
+lode-agent runtime-invocation-apply-run-result <project> --authorization <execution-authorization-id>
 ```
 
 input에는 `runtime`, `scope`, `workspaceMode` 및 optional `limits`가 들어 있습니다. Run scope는 `{ "kind": "run" }`입니다. Session scope는 `{ "kind": "session", "request": "...", "contextCapsuleId": null }`입니다. request는 bounded stdin payload를 파생하며 선택적 retained-worker 입력을 사용할 때만 보존됩니다. read-only MCP tool `lode_runtime` (`invocation_authorization`)과 `lode_runtime_invocation_lease_status`는 persisted authorization 하나와 available/claimed/consumed/released state를 검증합니다. 이 읽기 전용 도구는 권한을 생성·소비·해제하지 않습니다. 선택적 `lode_bounded_worker` (`start`)는 신뢰된 Host 연결과 기존 lease로 실행을 위임하며 소비된 authorization을 replay하는 공개 도구는 없습니다.

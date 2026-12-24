@@ -52,14 +52,14 @@ These nodes and edges are derived evidence with `instructionAuthority: false`, `
 ## Commands
 
 ```text
-node scripts/lode.mjs change-set-record <project> --input <change-set.json>
-node scripts/lode.mjs change-set-status <project>
-node scripts/lode.mjs change-set-read <project> --change-set <change-set-id>
-node scripts/lode.mjs change-impact-candidates <project> --candidate-set <candidate-set-id>
-node scripts/lode.mjs change-impact-review <project> --input <review.json>
-node scripts/lode.mjs change-impact-review-read <project> --review <review-decision-id>
-node scripts/lode.mjs change-set-vcs-attach <project> --input <vcs-evidence.json>
-node scripts/lode.mjs change-set-vcs-read <project> --vcs-evidence <vcs-evidence-id>
+lode-agent change-set-record <project> --input <change-set.json>
+lode-agent change-set-status <project>
+lode-agent change-set-read <project> --change-set <change-set-id>
+lode-agent change-impact-candidates <project> --candidate-set <candidate-set-id>
+lode-agent change-impact-review <project> --input <review.json>
+lode-agent change-impact-review-read <project> --review <review-decision-id>
+lode-agent change-set-vcs-attach <project> --input <vcs-evidence.json>
+lode-agent change-set-vcs-read <project> --vcs-evidence <vcs-evidence-id>
 ```
 
 Minimal recording input:

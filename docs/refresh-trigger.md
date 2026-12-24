@@ -135,10 +135,10 @@ Structured CI ingestion uses an input file:
 ```
 
 ```powershell
-node scripts/lode.mjs world-refresh-events <project> --input refresh-events.json
-node scripts/lode.mjs world-refresh-watch <project> --debounce-ms 350 --max-events 1024
-node scripts/lode.mjs world-refresh-trigger-status <project>
-node scripts/lode.mjs world-refresh-trigger-read <project> --delivery refresh-trigger-delivery-<24-hex>
+lode-agent world-refresh-events <project> --input refresh-events.json
+lode-agent world-refresh-watch <project> --debounce-ms 350 --max-events 1024
+lode-agent world-refresh-trigger-status <project>
+lode-agent world-refresh-trigger-read <project> --delivery refresh-trigger-delivery-<24-hex>
 ```
 
 `world-refresh-watch` intentionally runs in the foreground. `SIGINT` or `SIGTERM` closes the filesystem watcher, flushes a pending real project batch, waits for the serialized delivery, releases the writer lease, and returns a bounded shutdown summary. Service installation and background daemon ownership remain deferred.

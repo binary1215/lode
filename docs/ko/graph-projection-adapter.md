@@ -88,10 +88,10 @@ reference 비교는 의도적으로 가속보다 정확성을 우선합니다. `
 Onboarding은 ArcadeDB endpoint, database, environment 방식의 username/password reference name만 유지합니다. 선택만 한 상태는 configuration pending이며 remote I/O를 활성화하지 않습니다. 참조된 environment variable을 둘 다 사용할 수 있을 때 활성화는 명시적으로 수행됩니다.
 
 ```powershell
-node scripts/lode.mjs world-graph-remote-database-status C:\path\to\project
-node scripts/lode.mjs world-graph-remote-database-initialize C:\path\to\project
-node scripts/lode.mjs world-graph-remote-activate C:\path\to\project
-node scripts/lode.mjs world-graph-remote-status C:\path\to\project
+lode-agent world-graph-remote-database-status C:\path\to\project
+lode-agent world-graph-remote-database-initialize C:\path\to\project
+lode-agent world-graph-remote-activate C:\path\to\project
+lode-agent world-graph-remote-status C:\path\to\project
 ```
 
 Database status는 읽기 전용이며 endpoint·database name·credential value·record identity 없는 콘텐츠 기반 호환성 감사를 보고합니다. Initialization은 선택한 database가 없을 때 생성합니다. 무관한 기존 type은 activation을 차단하지 않으며 reset 사유도 아닙니다. 아홉 개의 `LodeAgentGraph*` 예약 type에 대해 kind·property·정확한 UNIQUE 키·관련 쓰기 제약을 확인하고, 관찰한 키와 제약을 감사 해시에 결속합니다. 누락된 type/property/index는 호환 가능한 부분 schema이지 activation 준비 완료 증거가 아닙니다. metadata를 확인할 수 없으면 미검증 상태이며 reset을 허용하지 않습니다. 예약 계약의 실제 비호환성이 입증돼도 전체 database reset은 `--reset-incompatible true`와 정확한 `--confirm-database`가 모두 있어야 가능합니다. 읽기 전용 조사와 비파괴적 수정도 대안입니다. Reset은 mutable pointer를 무효화하되 불변 영수증과 local graph mirror는 보존합니다. Activation은 graph 쓰기 전에 구축된 예약 schema를 검증합니다. 범용 migration이나 전체 버전 gate가 아닙니다.

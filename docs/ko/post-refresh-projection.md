@@ -73,10 +73,10 @@ exclusive project World Model writer lease
 ## CLI
 
 ```text
-node scripts/lode.mjs world-docs-policy-set <project> --input <policy.json>
-node scripts/lode.mjs world-docs-policy-status <project>
-node scripts/lode.mjs world-docs-refresh-status <project>
-node scripts/lode.mjs world-docs-refresh-read <project> --receipt <post-refresh-projection-receipt-id>
+lode-agent world-docs-policy-set <project> --input <policy.json>
+lode-agent world-docs-policy-status <project>
+lode-agent world-docs-refresh-status <project>
+lode-agent world-docs-refresh-read <project> --receipt <post-refresh-projection-receipt-id>
 ```
 
 설정 명령은 `mode: manual|automatic`만 받습니다. 상태 및 영수증 명령은 읽기 전용입니다. 기존의 명시적 `world-docs-build`, `world-docs-status`, `world-docs-capture` 및 candidate-read 명령은 계속 사용할 수 있습니다.
