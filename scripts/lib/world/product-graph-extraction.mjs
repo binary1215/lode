@@ -3452,7 +3452,11 @@ function sqlReader(text, starts, statements, dollars, marks, nextPlace, { escape
       SQL_BRACKETS.lastIndex = index;
       if (/[\w\])[]/.test(text[index - 1] ?? "") || !SQL_BRACKETS.test(text)) return null;
       const end = SQL_BRACKETS.lastIndex - 1;
-      if (readsAlone(index + 1, end)) return null;
+      if (readsAlone(index + 1, end)) {
+        // A "$$" in a list can start a string that goes on behind it, in a name not.
+        if (text.slice(index, end).includes("$$")) unsureFrom(index);
+        return null;
+      }
       if (text.slice(index, end).includes(",")) unsureFrom(index);
       return end;
     }

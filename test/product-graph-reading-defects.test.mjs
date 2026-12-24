@@ -411,6 +411,8 @@ test("a column is what stands between the commas of the columns themselves", (t)
   both("CREATE TABLE a (x INT /*M!100100 , y INT */, z INT);", ["a(x y z)"]);
   both("CREATE TABLE a (x INT /* , y INT */, z INT);", ["a(x z)"]);
   both("CREATE TABLE a (x INT /* one, two */ /*! , y INT */, z INT);", ["a(x y z)"]);
+  // A "$$" in a list of values starts a string, in a bracket name it does not.
+  both("CREATE TABLE a (x INT [$n$,$$ INT], y INT, z INT DEFAULT $$);", ["a(x y z)"]);
   // Names in brackets and strings are no columns of their own.
   both("CREATE TABLE a (x TEXT CHECK (x IN (one, two)), y ENUM('p', 'q, r INT'), z DECIMAL(10, 2));", ["a(x y z)"]);
   both("CREATE TABLE a (x INT, y INT, PRIMARY KEY (x, y), FOREIGN KEY (x, y) REFERENCES b (p, q));", ["a(x y)"]);
