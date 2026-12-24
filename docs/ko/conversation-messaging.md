@@ -43,9 +43,9 @@
 
 ## 등록과 조회
 
-Claude/Codex의 SessionStart 중 source가 `startup`이나 `resume`인 경우 초기화된 Project를 Host 전용 registry에 등록합니다. 그래서 resume한 세션은 지금 실행 중인 프로세스의 채널을 기록합니다. OpenCode는 플러그인 lifecycle로 등록합니다. SessionStart `clear`·`compact`는 같은 프로세스를 이어 가므로 등록하지 않습니다. SessionStart `fork`도 등록하지 않으므로, fork한 세션은 직접 메시지를 보내기 전까지 목록에 나오지 않고 보내면 다음 프롬프트 수신으로 등록됩니다. 관측 전용 Hook(UserPromptSubmit·Stop·PreCompact 등)은 등록하지 않습니다. 등록·key 잠금이 사용 중이면 기다리지 않습니다. 메시징을 위한 새 승인·bind·save·초기화 의식은 없습니다.
+Claude/Codex의 SessionStart 중 source가 `startup`이나 `resume`인 경우 초기화된 Project를 Host 전용 registry에 등록합니다. 그래서 resume한 세션은 지금 실행 중인 프로세스의 채널을 기록합니다. OpenCode는 세션이 만들어지거나 상태가 바뀌거나 idle이 되거나 오류가 났다고 Host가 알릴 때 그 대화를 같은 registry에 등록하므로, 아직 아무도 메시지를 보내지 않았어도 목록에 나옵니다. Project에 우편함이 생기기 전에는 대화마다 최대 1분에 한 번, 생긴 뒤에는 이런 이벤트와 요청마다 등록합니다. 어느 경우에도 Project 안에는 쓰지 않습니다. SessionStart `clear`·`compact`는 같은 프로세스를 이어 가므로 등록하지 않습니다. SessionStart `fork`도 등록하지 않으므로, fork한 세션은 직접 메시지를 보내기 전까지 목록에 나오지 않고 보내면 다음 프롬프트 수신으로 등록됩니다. 관측 전용 Hook(UserPromptSubmit·Stop·PreCompact 등)은 등록하지 않습니다. 등록·key 잠금이 사용 중이면 기다리지 않습니다. 메시징을 위한 새 승인·bind·save·초기화 의식은 없습니다.
 
-목록 조회는 디렉터리나 키를 만들지 않고, presence 갱신·ticket 소비·보존 기간 정리를 하지 않습니다. 오래되거나 변조돼 검증하지 못한 등록은 안내로 표시할 수 있지만 읽었다고 승격하지 않습니다. 정상 Host 등록이 자신의 운영 투영을 갱신합니다. 로컬 서명 키가 손상됐거나 읽히지 않으면 원문을 보존하고 임의 교체하지 않습니다.
+목록 조회는 디렉터리나 키를 만들지 않고, presence 갱신·ticket 기록이나 소비·보존 기간 정리를 하지 않으며, 아무것도 등록하지 않습니다. OpenCode의 호출에는 어느 대화가 불렀는지가 없으므로 플러그인이 최대 1분 동안 유효한 서명 표식을 붙이고, 저장하는 것은 없습니다. 어느 Host든 조회한 대화를 알려 주지 않으면 `self`는 `null`이고, `callerNotice`가 누가 조회했는지 알 수 없다고 알립니다. 이때는 조회한 대화 자신이 목록에 섞여 있을 수 있습니다. OpenCode에서는 대화가 등록돼 있지 않거나, Host 비공개 키가 없거나 읽히지 않을 때 이렇게 됩니다. 오래되거나 변조돼 검증하지 못한 등록은 안내로 표시할 수 있지만 읽었다고 승격하지 않습니다. 정상 Host 등록이 자신의 운영 투영을 갱신합니다. 로컬 서명 키가 손상됐거나 읽히지 않으면 원문을 보존하고 임의 교체하지 않습니다.
 
 버전이 있는 Host 로컬 서명은 Project/store·주소·runtime·native ID·채널·등록 세대를 묶습니다. 일반 heartbeat는 같은 검증된 신원과 세대의 더 풍부한 채널을 보존합니다. 같은 등록의 heartbeat가 진행 중인 전송을 무효화하지 않으며, 다른 endpoint나 신원은 발신 전과 실제 전송 직전에 다시 확인합니다. 같은 OS 사용자의 키 수정 권한자에 맞서는 원격 인증이라는 뜻은 아닙니다.
 
@@ -62,7 +62,7 @@ Claude/Codex의 SessionStart 중 source가 `startup`이나 `resume`인 경우 �
 - **Lode 쪽 연속 상한 없음.** 메일을 찾은 Stop은 몇 번 연속이든 매번 턴을 이어 갑니다. 서로 계속 답하는 두 세션은 사람이 중단하거나 Host가 멈출 때까지 계속 실행됩니다. Lode는 Host 자체의 반복 보호에 기대지도, 바꾸지도 않습니다. Claude Code 문서에 따르면 Stop hook으로 8번 연속 이어지면 턴을 끝내며 `stop_hook_active`를 넘깁니다. Codex 소스는 `stop_hook_active`를 넘기지만 그런 횟수 제한은 두지 않습니다. Host가 무시한 출력의 메일은 이미 넘긴 것으로 기록되어 있습니다.
 - **살아 있는 채널을 찾은 이후 발신.** 발신이 수신자의 즉시 채널(Claude Code inbox 소켓, Codex shared engine)을 찾으면, 그 수신자에게 아직 대기 중인 이전 메일을 새 메시지보다 먼저, 오래된 것부터 각자의 claim으로 넘깁니다. 한 번의 발신은 이전 메일을 최대 10개, 3초까지만 넘깁니다. 처음 `unavailable` 응답이 오면 거기서 멈추고 그 메시지는 대기열로 돌아갑니다. `unknown` 결과는 보존하고 재시도하지 않으며, 새 메시지는 그대로 시도합니다. 발신 결과의 `earlier`에 `handed`·`unknown`·`queued` 수를 적습니다.
 - **다음 프롬프트.** UserPromptSubmit은 이전처럼 남은 대기 메일을 넘깁니다.
-- **OpenCode.** 플러그인은 watcher가 시작될 때 inbox를 한 번 훑어 그 전에 쌓인 메일을 전달합니다. 세션이 `session.idle`을 알리면 그 세션의 대기 메일을 전달합니다. 요청 transform이 실행 중인 세션은 그 transform 안에서 prompt하지 않고, 그 요청에 메일을 덧붙입니다.
+- **OpenCode.** 플러그인은 watcher가 시작될 때 inbox를 한 번 훑어 그 전에 쌓인 메일을 전달합니다. watcher는 지켜볼 inbox가 있어야 하므로, Project에 첫 메시지가 쌓인 뒤 처음 오는 세션 이벤트나 요청에서 시작합니다. 그때까지 첫 메시지는 기다리며, 목록에 닿을 수 있다고 나온 idle 대화도 마찬가지입니다. 세션이 `session.idle`을 알리면 그 세션의 대기 메일을 전달합니다. 요청 transform이 실행 중인 세션은 그 transform 안에서 prompt하지 않고, 그 요청에 메일을 덧붙입니다.
 
 ## Provider 어댑터와 검증 범위
 
@@ -75,7 +75,7 @@ Core·MCP·Hook과 프로토콜 실패는 합성 fixture로 검사하며, 실제
 
 ## 발신 ticket과 저장
 
-필요한 경우 OpenCode의 before-tool Hook이 짧은 수명의 caller ticket을 자동 공급합니다. 목록은 서명을 읽기만 하며 소비하지 않습니다. 발신은 대상이 도달 가능하고 우편함이 메시지를 받은 뒤에만 단일 배타 소비 표식을 만듭니다. 대상이 없거나 우편함이 가득 차면 ticket은 다시 쓸 수 있습니다. 동시 사용 중 하나만 허용합니다. 소비 실패는 발신하지 않습니다. 소비 후 중단·응답 유실은 ticket 재사용이나 새 ticket 자동 재서명으로 반복하지 않고 원래 결과의 불확실성을 표시합니다. 키는 HOME/USERPROFILE과 정확한 Project root로 정해지는 Host 비공개 상태이며 운영 상태 root 차이에 의존하지 않습니다.
+발신할 때 쓰는 짧은 수명의 caller ticket은 OpenCode의 before-tool Hook이 자동으로 공급합니다. 목록 조회에는 ticket이 없습니다. 발신은 대상이 도달 가능하고 우편함이 메시지를 받은 뒤에만 단일 배타 소비 표식을 만듭니다. 대상이 없거나 우편함이 가득 차면 ticket은 다시 쓸 수 있습니다. 동시 사용 중 하나만 허용합니다. 소비 실패는 발신하지 않습니다. 소비 후 중단·응답 유실은 ticket 재사용이나 새 ticket 자동 재서명으로 반복하지 않고 원래 결과의 불확실성을 표시합니다. 키는 HOME/USERPROFILE과 정확한 Project root로 정해지는 Host 비공개 상태이며 운영 상태 root 차이에 의존하지 않습니다.
 
 `.lode/messaging/` 또는 선택된 legacy store의 같은 디렉터리는 폐기 가능한 Host 조정 자료입니다. Project·Session 복구 상태가 아니며, 복사·내보내기로 살아있는 우편함·ticket·프로세스 소유권·endpoint binding을 옮기지 않습니다. presence와 등록 잠금은 Project 밖 Host 전용의 Project별 conversation key 옆에 둡니다. 명시 send 또는 이미 대기 중인 메시지의 handoff만 mailbox 상태를 쓰고, 빈 prompt 조회는 파일을 만들지 않습니다. presence 기간 정리는 등록에서, mailbox 기간 정리는 명시 send에서만 수행하며 list는 두 저장소 모두 변경하지 않습니다. 이전 Project-side presence는 미검증 진단으로만 표시하고 자동 이관하지 않습니다. 관측 전용 Hook의 기존 native 관측·prompt reference·이미 queue된 handoff 계약은 유지하며, Stop은 이미 대기 중인 메일을 넘깁니다. 메일 전달은 저장 상태를 새로 만들지 않습니다. 사용자 ignore·추적 중인 중첩 marker·Git/index 상태 불명은 보존합니다. beta75 이전의 정확한 generated ignore 원문은 새 messaging 규칙과 독립적으로 인식하며, retained snapshot은 여전히 보존할 이력입니다.
 
