@@ -18,7 +18,7 @@ Initialization creates:
 
 The Lode Session identity is independent from Claude Code, Codex, OpenCode, and all other provider conversation IDs. Older initialized projects report `migration_required` through read-only inspection. The next mutating onboarding command creates the missing Session record, local storage selection, and state pointer while preserving the existing Session ID and Product Model identity.
 
-A transfer bundle leaves the onboarding state out. If an imported project came with a Product Model, read-only inspection reports `not_transferred`: nothing is damaged and ordinary work continues. A resume with the `product` profile creates the same missing records there and starts onboarding, and the Product Model stays as it came.
+A transfer bundle leaves the onboarding state out. If an imported project came with a Product Model, read-only inspection reports `not_transferred`: nothing is damaged and ordinary work continues. A resume with the `product` profile creates the same missing records there and builds the World. The Product Model stays as it came, and Product work can go on without a new review.
 
 State-pointer protocol `0.2.0` names the most recent decision as
 `latestReviewDecisionId`. Current Core does not read state protocol `0.1.0`, and the

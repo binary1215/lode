@@ -25,8 +25,8 @@ Lode Session identity는 Claude Code, Codex, OpenCode 및 다른 모든 provider
 
 이전용 bundle에서 가져온 프로젝트에는 온보딩 상태가 따라오지 않습니다. Product Model이 함께
 왔다면 읽기 전용 검사는 `not_transferred`를 보고합니다. 손상된 것은 없으며 일반 작업은 계속할
-수 있습니다. `product` profile로 resume하면 위와 같은 누락된 레코드를 만들고 온보딩을 시작하며,
-Product Model은 가져온 그대로 남습니다.
+수 있습니다. `product` profile로 resume하면 위와 같은 누락된 레코드를 만들고 World를 빌드합니다.
+Product Model은 가져온 그대로 남으며, 새 review 없이 Product 작업을 이어 갈 수 있습니다.
 
 상태 포인터 protocol `0.2.0`은 가장 최근 결정을
 `latestReviewDecisionId`로 명명합니다. 현재 Core는 상태 protocol `0.1.0`을 읽지
