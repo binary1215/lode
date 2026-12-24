@@ -41,28 +41,34 @@ export function productFeatureResolutionFromMcp(value) {
   return { kind: "gap", reason: value?.reason };
 }
 
+// Only renames. A part that is missing or is no object goes on as it came, so that
+// the operation refuses it with its own reason, as on the CLI.
+const renamed = (value, rename) => (value && typeof value === "object" && !Array.isArray(value) ? rename(value) : value);
+const present = (record) => Object.fromEntries(Object.entries(record).filter(([, value]) => value !== undefined));
+
 export function observationDescriptorFromMcp(value) {
-  return {
-    typeKey: value.type_key,
-    typeVersion: value.type_version,
-    forms: value.forms,
-    payloadSchema: {
-      additionalFields: value.payload_schema.additional_fields,
-      fields: value.payload_schema.fields.map((field) => ({
-        key: field.key,
-        type: field.type,
-        required: field.required,
-        ...(field.min == null ? {} : { min: field.min }),
-        ...(field.max == null ? {} : { max: field.max }),
-        ...(field.enum == null ? {} : { enum: field.enum }),
-        ...(field.items_type == null ? {} : { itemsType: field.items_type }),
-        ...(field.max_items == null ? {} : { maxItems: field.max_items }),
-      })),
-    },
-  };
+  const field = (item) => ({
+    key: item.key,
+    type: item.type,
+    required: item.required,
+    ...(item.min == null ? {} : { min: item.min }),
+    ...(item.max == null ? {} : { max: item.max }),
+    ...(item.enum == null ? {} : { enum: item.enum }),
+    ...(item.items_type == null ? {} : { itemsType: item.items_type }),
+    ...(item.max_items == null ? {} : { maxItems: item.max_items }),
+  });
+  const schema = ({ additional_fields, fields }) =>
+    present({ additionalFields: additional_fields, fields: Array.isArray(fields) ? fields.map((item) => renamed(item, field)) : fields });
+  return renamed(value, ({ type_key, type_version, forms, payload_schema }) =>
+    present({ typeKey: type_key, typeVersion: type_version, forms, payloadSchema: renamed(payload_schema, schema) }),
+  );
 }
 
-export function observationCoverageFromMcp(value) {
+export const observationTemporalScopeFromMcp = (value) => renamed(value, ({ observed_at, start, end }) => ({ observedAt: observed_at, start, end }));
+
+export const observationCoverageFromMcp = (value) => renamed(value, coverageFromMcp);
+
+function coverageFromMcp(value) {
   return {
     state: value.state,
     basis: value.basis,
@@ -75,7 +81,9 @@ export function observationCoverageFromMcp(value) {
   };
 }
 
-export function observationBindingFromMcp(value) {
+export const observationBindingFromMcp = (value) => renamed(value, bindingFromMcp);
+
+function bindingFromMcp(value) {
   return {
     adapterKey: value.adapter_key,
     adapterVersion: value.adapter_version,
@@ -84,11 +92,13 @@ export function observationBindingFromMcp(value) {
   };
 }
 
-export function observationInputFromMcp(value) {
+export const observationInputFromMcp = (value) => renamed(value, inputFromMcp);
+
+function inputFromMcp(value) {
   return {
     subject: value.subject,
     form: value.form,
-    temporalScope: { observedAt: value.temporal_scope.observed_at, start: value.temporal_scope.start, end: value.temporal_scope.end },
+    temporalScope: observationTemporalScopeFromMcp(value.temporal_scope),
     sourceEventKeyDigest: value.source_event_key_digest,
     sourceEvidenceDigest: value.source_evidence_digest,
     coverage: observationCoverageFromMcp(value.coverage),

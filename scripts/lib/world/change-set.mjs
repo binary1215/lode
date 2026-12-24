@@ -394,12 +394,18 @@ async function rebuildProjection(
   return { ...built, changeSetProjectionInput: projection };
 }
 
+// A record is stored under its own identity. A file copied under another valid id verifies by its
+// content, but it is not the record that was asked for.
+const misnamed = (label, requested, stored) => `${label} filename does not match its exact identity: ${requested}.json holds ${stored}.`;
+
 export function readChangeSet({ root = ".", changeSetId } = {}) {
   const inspected = readyProject(root, "ChangeSet inspection");
   const storage = inspected.storage;
   const file = safeFile(inspected.project.projectRoot, CHANGE_SET_DIRECTORY, changeSetId, "change-set", storage);
   if (!fs.existsSync(file)) fail(`ChangeSet not found: ${changeSetId}`, "CHANGE_SET_NOT_FOUND");
-  return { status: "verified", file, changeSet: verifyChangeSet(readJson(file, "ChangeSet"), inspected.project.projectId, storage) };
+  const changeSet = verifyChangeSet(readJson(file, "ChangeSet"), inspected.project.projectId, storage);
+  if (changeSet.changeSetId !== changeSetId) fail(misnamed("ChangeSet", changeSetId, changeSet.changeSetId), "CHANGE_SET_IDENTITY_MISMATCH");
+  return { status: "verified", file, changeSet };
 }
 
 export function readChangeImpactCandidateSet({ root = ".", candidateSetId } = {}) {
@@ -409,7 +415,10 @@ export function readChangeImpactCandidateSet({ root = ".", candidateSetId } = {}
   if (!fs.existsSync(file)) fail(`Change impact candidate set not found: ${candidateSetId}`, "CHANGE_IMPACT_CANDIDATE_SET_NOT_FOUND");
   const candidateSet = readJson(file, "Change impact candidate set");
   const changeSet = readChangeSet({ root: inspected.project.projectRoot, changeSetId: candidateSet.changeSetId }).changeSet;
-  return { status: "verified", file, candidateSet: verifyChangeImpactCandidateSet(candidateSet, changeSet, inspected.project.projectId, storage) };
+  verifyChangeImpactCandidateSet(candidateSet, changeSet, inspected.project.projectId, storage);
+  if (candidateSet.candidateSetId !== candidateSetId)
+    fail(misnamed("Change impact candidate set", candidateSetId, candidateSet.candidateSetId), "CHANGE_IMPACT_CANDIDATE_SET_IDENTITY_MISMATCH");
+  return { status: "verified", file, candidateSet };
 }
 
 export function readChangeImpactReviewDecision({ root = ".", reviewDecisionId } = {}) {
@@ -432,7 +441,9 @@ export function readVcsEvidence({ root = ".", vcsEvidenceId } = {}) {
   if (!fs.existsSync(file)) fail(`VCS evidence not found: ${vcsEvidenceId}`, "VCS_EVIDENCE_NOT_FOUND");
   const vcsEvidence = readJson(file, "VCS evidence");
   const changeSet = readChangeSet({ root: inspected.project.projectRoot, changeSetId: vcsEvidence.changeSetId }).changeSet;
-  return { status: "verified", file, vcsEvidence: verifyVcsEvidence(vcsEvidence, changeSet, inspected.project.projectId, storage) };
+  verifyVcsEvidence(vcsEvidence, changeSet, inspected.project.projectId, storage);
+  if (vcsEvidence.vcsEvidenceId !== vcsEvidenceId) fail(misnamed("VCS evidence", vcsEvidenceId, vcsEvidence.vcsEvidenceId), "VCS_EVIDENCE_IDENTITY_MISMATCH");
+  return { status: "verified", file, vcsEvidence };
 }
 
 function gitCommitObservation(commit, storage) {
@@ -583,10 +594,17 @@ async function recordChangeSetUncoordinated({ root = ".", resultPacketId, review
   }
   const lineage = lineageForChangeSet(projectRoot, resultPacketId, reviewDecisionId);
   let before;
-  if (beforeWorldModelId) before = (await readWorldModelSnapshot({ root: projectRoot, worldModelId: beforeWorldModelId })).snapshot;
-  else {
-    const matches = (await findWorldModelSnapshot({ root: projectRoot, graphSnapshotId: lineage.capsule.repositoryTemporalGraph.graphSnapshotId })).matches;
-    const expectedHash = lineage.capsule.snapshot?.sourceDigests?.repositoryWorldModel || "";
+  const pinned = lineage.capsule.repositoryTemporalGraph.graphSnapshotId,
+    expectedHash = lineage.capsule.snapshot?.sourceDigests?.repositoryWorldModel || "";
+  if (beforeWorldModelId) {
+    before = (await readWorldModelSnapshot({ root: projectRoot, worldModelId: beforeWorldModelId })).snapshot;
+    if (before.temporalProvenanceGraph.graphSnapshotId !== pinned || (expectedHash && before.worldModelHash !== expectedHash))
+      fail(
+        `beforeWorldModelId ${beforeWorldModelId} is not the World Model this Run was pinned to. Leave it out: the recorded Run names its own. Nothing was written.`,
+        "CHANGE_SET_BASE_SNAPSHOT_MISMATCH",
+      );
+  } else {
+    const matches = (await findWorldModelSnapshot({ root: projectRoot, graphSnapshotId: pinned })).matches;
     before = matches.find((snapshot) => !expectedHash || snapshot.worldModelHash === expectedHash) || null;
     if (!before) fail("The ContextCapsule World Model snapshot cannot be recovered.", "CHANGE_SET_BASE_SNAPSHOT_MISSING");
   }

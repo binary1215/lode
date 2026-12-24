@@ -283,6 +283,7 @@
     "user-decision-surface.mjs": "session",
     "user-prompt-origin.mjs": "session",
     "user-prompt-reference.mjs": "session",
+    "verified-worlds.mjs": "world",
     "windows-exact-process-query.mjs": "runtime",
     "windows-process-query-wire.mjs": "runtime",
     "work-document-destinations.mjs": "world",
