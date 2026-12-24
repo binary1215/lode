@@ -491,7 +491,7 @@ const settle = async (check, rounds = 25) => {
 
 // File events are switched off so only the watcher-start scan and the idle
 // event can deliver; a real inbox event would otherwise race these checks.
-const quietWatch = (t) => t.mock.method(fs, "watch", () => ({ unref() {}, close() {} }));
+const quietWatch = (t) => t.mock.method(fs, "watch", () => ({ on() {}, unref() {}, close() {} }));
 
 test("OpenCode: mail queued before the watcher exists is delivered by the scan when the watcher starts", async (t) => {
   const { root, environment } = isolated(t);

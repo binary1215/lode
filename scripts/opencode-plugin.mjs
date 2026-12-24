@@ -144,21 +144,46 @@ export default {
       watcher = null;
     const activeSessionIds = new Set();
     const store = createNativeObservationStore({ environment });
+    // The folder itself, not only its name: a new folder may have the same name.
+    // Never throws: it runs in a file event, inside the Host.
+    function folderId(folder) {
+      try {
+        const { ino, birthtimeNs } = fs.statSync(folder, { bigint: true });
+        return ino + "-" + birthtimeNs;
+      } catch {
+        return null;
+      }
+    }
+    function closeWatch(ended) {
+      try {
+        ended?.close();
+      } catch {
+        /* Closing the inbox watch is optional. */
+      }
+      if (watcher === ended) watcher = null;
+    }
     function watchInbox() {
       if (watcher || disposed) return;
       try {
         const storage = resolveProjectStorage(lodeRoot());
         if (!storage) return;
         const inbox = path.join(storage.projectRoot, storage.directory, "messaging", "inbox");
-        if (!fs.existsSync(inbox)) return;
-        watcher = fs.watch(inbox, { recursive: true }, () => {
+        const watched = folderId(inbox);
+        if (watched === null) return;
+        const opened = fs.watch(inbox, { recursive: true }, () => {
+          if (watcher !== opened) return;
+          // On Windows a watch whose folder was deleted reports events without
+          // end and no error. A later registration opens a new watch.
+          if (folderId(inbox) !== watched) return closeWatch(opened);
           deliverQueuedOpenCode({ root: lodeRoot(), client, directory, environment, skipSessionIds: [...activeSessionIds] }).catch(() => {});
         });
-        watcher.unref?.();
+        watcher = opened;
+        opened.on("error", () => closeWatch(opened));
+        opened.unref?.();
         // Mail queued before this watcher existed raises no file event: scan once.
         deliverQueuedOpenCode({ root: lodeRoot(), client, directory, environment, skipSessionIds: [...activeSessionIds] }).catch(() => {});
       } catch {
-        watcher = null;
+        closeWatch(watcher);
       }
     }
     // The plugin runs inside the Host, so registering never waits for a lock.
@@ -551,11 +576,7 @@ export default {
       },
       async dispose() {
         disposed = true;
-        try {
-          watcher?.close();
-        } catch {
-          /* Closing the inbox watch is optional. */
-        }
+        closeWatch(watcher);
         aliases.clear();
         serverPrefixes = [];
         userMessages.clear();

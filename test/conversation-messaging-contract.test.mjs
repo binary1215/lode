@@ -4,6 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import crypto from "node:crypto";
+import { EventEmitter } from "node:events";
 import { PassThrough } from "node:stream";
 import { spawnSync } from "node:child_process";
 import { initializeProject } from "../scripts/lib/session/lode-core.mjs";
@@ -221,6 +222,54 @@ test("an OpenCode session event registers its conversation outside the Project, 
   for (let i = 0; i < 200 && !host.prompts.length; i++) await new Promise((resolve) => setTimeout(resolve, 50));
   assert.equal(host.prompts.length, 1);
   assert.equal(host.prompts[0].path.id, "ses_two");
+});
+
+test("the OpenCode inbox watch ends when its folder is gone or it reports an error, and a later event opens a new one", async (t) => {
+  const f = fixture(t);
+  const watches = [];
+  t.mock.method(fs, "watch", (folder, options, listener) => {
+    const watch = Object.assign(new EventEmitter(), { folder, listener, closed: 0, unref() {}, close: () => (watch.closed += 1) });
+    watches.push(watch);
+    return watch;
+  });
+  const messaging = path.join(f.root, ".lode", "messaging"),
+    inbox = path.join(messaging, "inbox");
+  const host = await openCode(f, { ses_one: {} });
+  t.after(() => host.hooks.dispose());
+  f.register(who("codex", "receiver"));
+  await f.send();
+  await host.event("ses_one");
+  assert.deepEqual(
+    watches.map((watch) => watch.folder),
+    [inbox],
+  );
+  watches[0].listener("change", "file");
+  assert.equal(watches[0].closed, 0, "the folder is still there");
+
+  // Windows repeats the event of a deleted folder without end: the first one ends the watch.
+  fs.rmSync(messaging, { recursive: true });
+  for (let i = 0; i < 3; i++) watches[0].listener("rename", inbox);
+  assert.equal(watches[0].closed, 1);
+  await host.event("ses_one");
+  assert.equal(watches.length, 1, "there is no inbox to watch");
+
+  await f.send();
+  await host.event("ses_one");
+  assert.equal(watches.length, 2);
+  // A new folder of the same name is not the watched one.
+  fs.rmSync(messaging, { recursive: true });
+  await f.send();
+  watches[1].listener("rename", inbox);
+  assert.equal(watches[1].closed, 1);
+
+  await host.event("ses_one");
+  assert.equal(watches.length, 3);
+  watches[2].emit("error", Object.assign(new Error("synthetic"), { code: "EPERM" }));
+  assert.equal(watches[2].closed, 1);
+  await host.event("ses_one");
+  assert.equal(watches.length, 4);
+  await host.hooks.dispose();
+  assert.equal(watches[3].closed, 1);
 });
 
 test("an OpenCode session event in a folder without a Lode Project writes nothing", async (t) => {
