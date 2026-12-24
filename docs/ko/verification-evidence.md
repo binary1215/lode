@@ -84,7 +84,7 @@ Go 소스는 `native/lode-agent-worker` 모듈 하나이며, 그 폴더에서 `g
 `go vet ./...`를 실행합니다. 저장소 스캔은 JavaScript 구현만 있습니다. ArcadeDB 조회
 묶음은 네이티브 bridge나 JavaScript bridge로 보낼 수 있습니다. 어느 쪽을 쓸지는
 `LODE_AGENT_ARCADEDB_NATIVE_MODE`로 고르며,
-[활성 adapter와 표면](graph-projection-adapter.md#활성-adapter와-표면)에 설명되어 있습니다.
+[GraphProjectionAdapter 계약](graph-projection-adapter.md)에 설명되어 있습니다.
 두 bridge의 답은 CI가 Linux x64에서만 비교합니다.
 
 ## Coverage 계산 비교

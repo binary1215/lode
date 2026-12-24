@@ -84,8 +84,8 @@ npm run verify:claude-marketplace
 The Go sources are one module, `native/lode-agent-worker`; run `go test ./...` and
 `go vet ./...` there. Repository scanning exists only in JavaScript. ArcadeDB query
 batches can go through a native bridge or a JavaScript one;
-`LODE_AGENT_ARCADEDB_NATIVE_MODE` selects which, as described under
-[Active adapters and surfaces](graph-projection-adapter.md#active-adapters-and-surfaces).
+`LODE_AGENT_ARCADEDB_NATIVE_MODE` selects which, as described in the
+[GraphProjectionAdapter contract](graph-projection-adapter.md).
 CI compares the answers of the two bridges on Linux x64 only.
 
 ## Coverage computation comparison
