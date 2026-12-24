@@ -59,6 +59,14 @@ function coverage(overrides = {}) {
   };
 }
 
+// The spelling over MCP.
+const snake = (value) =>
+  Array.isArray(value)
+    ? value.map(snake)
+    : value && typeof value === "object"
+      ? Object.fromEntries(Object.entries(value).map(([key, item]) => [key.replace(/[A-Z]/g, (letter) => "_" + letter.toLowerCase()), snake(item)]))
+      : value;
+
 function binding() {
   return {
     adapterKey: "lode.structured-host-observation",
@@ -401,12 +409,6 @@ test("an ingest that lacks a part is refused with a reason that names it, over M
   const type = descriptor("example.release.health", [{ key: "healthy", type: "boolean", required: true }], ["event"]);
   const whole = { binding: binding(), descriptor: type, input: input({ suffix: "whole", subjectType: "example.release", payload: { healthy: true } }) };
   const without = (value, field) => Object.fromEntries(Object.entries(value).filter(([key]) => key !== field));
-  const snake = (value) =>
-    Array.isArray(value)
-      ? value.map(snake)
-      : value && typeof value === "object"
-        ? Object.fromEntries(Object.entries(value).map(([key, item]) => [key.replace(/[A-Z]/g, (letter) => "_" + letter.toLowerCase()), snake(item)]))
-        : value;
   for (const [change, code, reason] of [
     [
       { descriptor: {} },
@@ -490,6 +492,23 @@ for (const directory of [".lode", ".head"]) {
     assert.equal(viaCli.protocol.name, `${name}-agent-core-observation`);
 
     const type = descriptor("example.release.health", [{ key: "healthy", type: "boolean", required: true }], ["event"]);
+    // The published schema allows the listed name. Over MCP, each name it allows is
+    // recorded in its own kind of Project and nowhere else; any other name is refused.
+    const { adapter_key } = mcpTools.find((tool) => tool.name === "lode_observation_ingest").inputSchema.properties.binding.properties;
+    assert.deepEqual(adapter_key, { enum: ["lode.structured-host-observation", "head.structured-host-observation"] });
+    assert.ok(adapter_key.enum.includes(keys[0]));
+    for (const adapterKey of [...adapter_key.enum, "other.structured-host-observation"]) {
+      const parts = { binding: { ...binding(), adapterKey }, descriptor: type };
+      const observation = input({ suffix: "over-mcp", subjectType: "example.release", payload: { healthy: true } });
+      const { result, error } = await dispatchMcp({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: { name: "lode_observation_ingest", arguments: { project_root: root, ...snake({ ...parts, observation }), confirm_host_observation: true } },
+      });
+      if (adapterKey === keys[0]) assert.equal(result?.structuredContent.status, "recorded", error?.message);
+      else assert.equal(error?.data.reasonCode, "INVALID_OBSERVATION_ADAPTER_AUTHORITY", adapterKey);
+    }
     const structured = await ingestStructuredObservation({
       root,
       binding: { ...binding(), adapterKey: keys[0] },

@@ -11,6 +11,143 @@ are made only for separately designated releases; missing intermediate tags are
 not backfilled. Marketplace publication does not prove local installation or
 Host/MCP reload.
 
+## 0.3.0-beta.148 — publication tracked separately
+
+- Fixed: a file with a class or an interface and a long string, template or
+  comment could keep the source scan from finishing, and with it a World build,
+  a refresh or a product graph build. The scan now takes time by the length of
+  the file.
+- Fixed: the product graph build no longer takes time by the square of a long
+  string's length when it looks for a script path in it.
+- Fixed: the product graph check again lists a UI file under "screen code
+  without a rule" when its only match was discarded as no wiring.
+- Changed: two of the reading limits the product graph prints now name the field
+  and member forms it does not read as declarations today.
+- Changed: a World refresh verifies a stored World once and then only compares
+  the digests of its files, instead of reading it in full at up to eight steps.
+  On a Project of 1,020 files a refresh after one edited file took 100 s of
+  processor time instead of 177 s, and a status read 17 s instead of 33 s (one
+  Windows PC, measured before the repairs below were added). What is stored does
+  not change.
+- Fixed: a refresh no longer reports success when the current World was
+  replaced, or the World it started from was damaged or removed, while it ran.
+  It ends with the reason and moves no pointer. A very short moment at the end
+  remains; `docs/incremental-refresh.md` describes it.
+- Fixed: a refresh gives up after three comparisons with
+  `SNAPSHOT_STORAGE_DRIFT` when the stored files of the World before keep
+  changing.
+- Fixed: an explicit World build (`world-index`) checks the stored files its new
+  pointer names before it moves any pointer. Before, a damaged or missing file
+  was found only after the Graph pointer had moved. A file that holds only
+  `null` is refused with `SNAPSHOT_POINTER_TARGET_MISMATCH`.
+- Fixed: on Windows, `storage-gc` waits up to 30 seconds for the answer about
+  the drive instead of three. Without an answer it deletes nothing and says so
+  with `GC_FILESYSTEM_ANSWER_LATE`; before, it called the file system
+  unsupported.
+- Fixed: the project graph cites a ChangeSet record only from the file stored
+  under the record's own id. Before, it could cite a copy under another name, or
+  the state file `current.json`. A file under another name is listed among the
+  excluded inputs.
+- Added: `world-index`, and a `world-refresh` that rebuilds, name each ChangeSet
+  file whose name is not the id of the record in it.
+- Fixed: accepting a Product Model of schema version 1 over a stored one with
+  Policies removed the Policies and answered "applied". It is now refused with
+  `DOCUMENT_CHANGE_PRODUCT_MODEL_VERSION_LOSS`. The refusal gives the number of
+  Policies, names the first ten, says how to remove a Policy on purpose, and
+  nothing is written. When there is no Policy to lose, a version 1 model is
+  accepted as before. A review that an earlier Lode recorded and that still
+  waits to be applied is refused in the same way and stays unapplied;
+  `docs/document-change-review.md` says how to go on.
+- Fixed: a generated page that was emptied to 0 bytes could not be captured,
+  although Lode asked for the capture. It is now captured as a change to review,
+  like any other edit.
+- Fixed: after a decision on a conformance Finding was recorded, the project
+  graph showed the decision in place of the Finding. It now shows both, with a
+  link from the decision to the Finding.
+- Fixed: `feature-mapping-start` accepted a proposal made for another source
+  snapshot or Product Model, or one with malformed entries, when the Project had
+  no Feature or Capability yet. It is now refused as in any other Project.
+- Fixed: in a `.lode` Project, `observation-sources` listed the older adapter
+  names (`head.…`), and the schema of the tool `lode_observation_ingest` allowed
+  only `head.structured-host-observation`. The Project refused that name with
+  `INVALID_OBSERVATION_ADAPTER_AUTHORITY`; it accepted only
+  `lode.structured-host-observation`, which neither of them showed. The list now
+  shows the names the Project accepts, and the schema allows both names. In a
+  Project that still uses `.head`, the older name stays the right one.
+- Fixed: an observation sent through the tool with a part missing ended in a raw
+  program error. It is now refused with `INVALID_OBSERVATION_INPUT`, and the
+  refusal names the missing fields in the command line's spelling and in the
+  tool's, and the fields that are not supported.
+- Fixed: `release-observe` stored records before it had checked the event, and
+  the corrected event was then refused for good. The event, its commit and its
+  ChangeSet link are now checked first; an event refused there leaves no record
+  and no new World. If an earlier Lode left such a result, the refusal
+  (`DIVERGENT_DEPLOYMENT_RESULT_REPLAY`) names the file to remove. Lode does not
+  remove it.
+- Changed: `release-observe` also refuses a missing or mismatched ChangeSet when
+  the deployment failed or was not approved. Before, such an event was stored
+  without a word about the link. An accepted event now stores one World, the one
+  built after its records, instead of two.
+- Fixed: a ChangeSet, impact candidate set or VCS evidence file copied under
+  another valid id was read as "verified". It is now refused, and the refusal
+  names both ids. The same check now also applies in `change-set-status`, in
+  conformance work that cites a ChangeSet, and in `storage-gc`: while such a
+  ChangeSet, candidate set or VCS evidence copy lies in the record folders,
+  `storage-gc --apply` deletes nothing. The last point follows from the code and
+  was not run on its own.
+- Fixed: when a stored release names a ChangeSet that is not in the Project, a
+  World build still fails, but it now names the release file and says what to
+  do.
+- Fixed: `change-set-record` accepted a `beforeWorldModelId` that named any
+  stored World. It now has to be the World the Run was pinned to; another one is
+  refused with `CHANGE_SET_BASE_SNAPSHOT_MISMATCH` and nothing is recorded.
+  Leaving the field out works as before.
+- Fixed: the text after a saved work record now says where it was published: one
+  "Published" line for each destination, with the page address or the file's
+  path inside the vault. Before, only `--json` had it. A destination that keeps
+  its old layout gets the line too, with the address of the page that is already
+  there. Run with test destinations only, not with a real Notion or Obsidian.
+- Fixed: when another writer moved the pointer in ArcadeDB during an activation
+  or sync, Lode reported a failed verification
+  (`GRAPH_PROJECTION_WRITE_MISMATCH`). It now waits for the database's answer
+  and reports the conflict (`ARCADEDB_INCREMENTAL_SYNC_POINTER_CONFLICT`).
+  Tested with a stand-in for the database, not with a real ArcadeDB.
+- Changed: the core contract and two documents listed this pointer swap
+  (`arcadedb-compare-and-swap-publication`) as not built yet. The contract now
+  lists it among the capabilities.
+- Fixed: for onboarding recorded in state protocol 0.1.0, the refusal pointed to
+  a migrator that does not take that state either. The refusal, `status` and
+  `docs/onboarding.md` now say that no migration exists: the record and the
+  Product Model stay as they are, Product and World work is not available there,
+  and other work goes on. The reason code keeps its name.
+- Documentation: `docs/onboarding.md` said that the GraphDB status never shows
+  target values. It now says what is true: the projection status shows the
+  selected endpoint, the database name and the names of the secret references.
+  The status itself shows the same as before.
+- Fixed: the database status never shows the password Lode holds for the call,
+  plain or in the encoded form it sends with the user name, also when the server
+  repeats it in another field. A password shorter than four characters is
+  replaced only where it is the whole reported value. The user name is shown.
+- Changed: a database audit shows types as the server spells them. Before, Lode
+  changed their case. For a server that reports another case than Lode's, the
+  audit's hash differs from one taken before the update.
+- Fixed: an onboarding record of the current protocol that holds a retired field
+  is reported as damaged, not as an old record that needs a migrator.
+- Fixed: the short answer of `status` now says when Codex has no trust record
+  for Lode's hooks, or when that cannot be confirmed. Before, only `doctor`,
+  `--json` and the longer answer said so.
+- Changed: when hooks are disabled in the Codex user config, `doctor` names the
+  setting that keeps them off and the file it is in.
+- Known and not repaired in this release: `world-refresh-watch` still ends at
+  its first failed refresh. A Product Model of schema version 2 that has no
+  `policies` list at all is accepted and removes every stored Policy without
+  saying so; give the list, also when it is empty. A release that an earlier
+  version stored with a copied VCS evidence id is not noticed.
+- Not verified: the repairs above were run by hand on Windows only; Linux and
+  macOS are covered by the test run. No real ArcadeDB server, Notion or Obsidian
+  vault was used; the database lines rest on a stand-in for the server. No real
+  Claude Code, Codex or OpenCode was used. The refresh times come from one PC.
+
 ## 0.3.0-beta.147 — publication tracked separately
 
 - Added: a Host can be added to an existing Project. `resume --add-runtime
