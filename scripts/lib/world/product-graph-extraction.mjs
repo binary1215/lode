@@ -10,7 +10,7 @@ import { BUILT_IN_UI_MARKERS, BUILT_IN_UI_PATTERNS } from "./product-graph-ui-pa
 import { codeMask, codeMaskKind } from "./source-code-mask.mjs";
 import { bracketPairs, dynamicImports, findRow, lineStarts, rowNames, statementCallChain } from "./product-graph-table-rows.mjs";
 import { effectiveGlobals } from "./product-graph-builtins.mjs";
-import { bindingAt, definedMemberNames, javascriptFacts, pythonFacts } from "./product-graph-scopes.mjs";
+import { bindingAt, definedMemberNames, firstFrom, innermostScope, javascriptFacts, pythonFacts } from "./product-graph-scopes.mjs";
 import { failCode as fail } from "../core/errors.mjs";
 import { readStartedDirectlySigns, startedDirectlyList } from "./product-graph-started.mjs";
 
@@ -1101,6 +1101,7 @@ function buildCodeLayer(sourceRoot, files, excludes, projectGlobals = null) {
       const bindingsAt = visibleBindings(analysis);
       const callers = analysis.symbols.filter((symbol) => symbol.kind === "function" || symbol.kind === "binding");
       if (pass === "references") for (const value of valuesOf.get(relative).values()) if (calledValues.has(value.id)) callers.push(value);
+      const callerLines = callers.map((symbol) => ({ start: symbol.line - 1, end: (symbol.endLine ?? symbol.line) + 1, symbol }));
       // Once per file: the line view and dynamic imports, kept for both passes.
       if (!analysis.prepared) {
         const lineMask = maskOfAnalysis(analysis);
@@ -1185,15 +1186,7 @@ function buildCodeLayer(sourceRoot, files, excludes, projectGlobals = null) {
         if (pass === "references") allCount += 1;
         // The innermost function, binding or called value whose lines hold the
         // call: exact even when its name repeats in the file.
-        let caller = null;
-        for (const symbol of callers)
-          if (
-            symbol.line <= call.line &&
-            call.line <= (symbol.endLine ?? symbol.line) &&
-            (!caller || (symbol.endLine ?? symbol.line) - symbol.line < (caller.endLine ?? caller.line) - caller.line)
-          )
-            caller = symbol;
-        caller = neighbourAt(analysis, caller, call.index);
+        const caller = neighbourAt(analysis, innermostScope(callerLines, call.line)?.symbol ?? null, call.index);
         if (call.callee === "import" && analysis.language !== "python") {
           const item = dynamicByLine.get(call.line)?.shift();
           if (item) {
@@ -1513,18 +1506,6 @@ function kindsByName(analysis) {
     (kinds, symbol) => (kinds.has(symbol.qualifiedName) ? kinds : kinds.set(symbol.qualifiedName, symbol.kind)),
     new Map(),
   ));
-}
-
-// Where the first item of a list ordered by at(item) stands that is not below value.
-function firstFrom(list, value, at) {
-  let low = 0;
-  let high = list.length;
-  while (low < high) {
-    const middle = (low + high) >>> 1;
-    if (at(list[middle]) < value) low = middle + 1;
-    else high = middle;
-  }
-  return low;
 }
 
 // At a class or object literal level the scan also names what a method
@@ -3306,7 +3287,7 @@ const SQL_TAGGED = 10_000;
 // A column with a type and nothing an operator could go on from, up to a blank:
 // a "#" behind it starts a comment.
 const SQL_PLAIN_COLUMN =
-  /^\s*["`[]?[A-Za-z_]\w*["`\]]?\s+(?!(?:AS|DEFAULT|CHECK|REFERENCES|GENERATED|CONSTRAINT|COLLATE|USING)\b)[A-Za-z]\w*(?:\s*\([\w\s,]*\))?(?:\s+(?:NOT|NULL|PRIMARY|KEY|UNIQUE|AUTO_INCREMENT|UNSIGNED|ZEROFILL|PRECISION|VARYING))*\s+$/i;
+  /^\s*(?!(?:DEFAULT|COLLATE|REFERENCES|CONSTRAINT)\b)["`[]?[A-Za-z_]\w*["`\]]?\s+(?!(?:AS|DEFAULT|CHECK|REFERENCES|GENERATED|CONSTRAINT|COLLATE|USING)\b)[A-Za-z]\w*(?:\s*\([\w\s,]*\))?(?:\s+(?:NOT|NULL|PRIMARY|KEY|UNIQUE|AUTO_INCREMENT|UNSIGNED|ZEROFILL|PRECISION|VARYING))*\s+$/i;
 // What stands before a value: a $tag$ there followed by a word can open a string,
 // one behind another word is a place for a part of a name.
 const SQL_BEFORE_STRING = /(?:\b(?:DEFAULT|COMMENT|LIKE)|[=|<>~])\s*$/i;
@@ -3315,8 +3296,10 @@ const SQL_BEFORE_STRING = /(?:\b(?:DEFAULT|COMMENT|LIKE)|[=|<>~])\s*$/i;
 const SQL_STRING_STARTS = /^(?![\s,);:+|*%=<>]|-(?!-)|\/(?!\*))/;
 // What goes on with a column and is no option of a table.
 const SQL_GOES_ON_COLUMN = /(?:DEFAULT|NOT|NULL|CHECK|REFERENCES|PRIMARY|UNIQUE|CONSTRAINT)\b|\W/iy;
-// What stands behind a comma in $tag$ text that is a column with a type.
-const SQL_COLUMN_BEHIND = /,\s*["`[]?[A-Za-z_]\w*["`\]]?\s+\w+(?:[\s,()[]|$)/;
+// What stands behind a comma in $tag$ text that is a column with a type: any text
+// up to a blank or a comma, or the next $tag$ itself.
+const SQL_COLUMN_BEHIND =
+  /,(?:\s|\\[nrt]|--[^\n]*\n|\/\*(?:[^*]|\*(?!\/)){0,200}\*\/)*\\?["`[]?[A-Za-z_]\w*\\?["`\]]?\s+(?:$|\\?["\w$[{%:<@][^\s,';]*(?:[\s,]|$))/;
 // What behind a "#" shows that it can be an operator: a bracket, the end of a
 // column at the end of the line, or a column with a type (the dialects with such
 // an operator have no other); its type can stand on the next line.
@@ -3384,25 +3367,30 @@ function sqlReader(text, starts, statements, dollars, { escapes = false, hash = 
   // Where the column being read starts, behind the comma and the comments there;
   // -1 inside brackets, null behind the columns.
   let column = null;
+  // Whether what stands at index opens a column's text or stands behind its name
+  // and type.
+  const opensColumn = (index) => {
+    if (column === null || column < 0 || index < column || index - column > 200) return false;
+    const before = text.slice(column, index);
+    return !before.trim() || SQL_PLAIN_COLUMN.test(before);
+  };
   // Whether a "#" at index is certainly a comment: behind a column's comma, behind
   // a name and a type, or before what is no operand and no column. A long stretch
   // is not looked through.
   const isSure = (index) => {
-    if (column === null) return true;
+    if (column === null || opensColumn(index)) return true;
     const end = lineEnd(index);
     const behind = end - index < 500 ? text.slice(index + 1, end) : "(";
-    if (!SQL_OPERAND_BEHIND.test(behind) && !(SQL_NAME_BEHIND.test(behind) && /^\s*[^\s,)#]/.test(text.slice(end, end + 200)))) return true;
-    if (column < 0 || index < column || index - column > 200) return false;
-    const before = text.slice(column, index);
-    return !before.trim() || SQL_PLAIN_COLUMN.test(before);
+    return !SQL_OPERAND_BEHIND.test(behind) && !(SQL_NAME_BEHIND.test(behind) && /^\s*[^\s,)#]/.test(text.slice(end, end + 200)));
   };
   // The last index of the comment that starts at index, or -1 when none does.
   const comment = (index) => {
     let end = -1;
     if (text.startsWith("--", index) || (hash && isHash(index) && (hash === "all" || isSure(index)))) end = lineEnd(index);
     else if (text.startsWith("/*", index)) end = blockEnd(index + 2) + 1;
-    // Behind a comment that opens the column's text, that starts anew.
-    if (end >= 0 && column !== null && column >= 0 && index - column <= 200 && (text[index] === "#" || !text.slice(column, index).trim())) column = end + 1;
+    // Behind a comment that opens the column's text, that starts anew; behind one
+    // that only seems to hold no operand ("5 # 3", then "# 1, y INT") it does not.
+    if (end >= 0 && opensColumn(index)) column = end + 1;
     return end;
   };
   // The last index of the string or quoted name that starts at index; -1 when it
@@ -3465,7 +3453,7 @@ function sqlReader(text, starts, statements, dollars, { escapes = false, hash = 
         const isString =
           SQL_BEFORE_STRING.test(text.slice(Math.max(0, index - 40), index)) &&
           SQL_STRING_STARTS.test(text.slice(from, from + 2)) &&
-          !/\w/.test(text[last + 1] ?? "");
+          /^(?:[\s,);|]|::|$)/.test(text.slice(last + 1, last + 3));
         return isString && !SQL_COLUMN_BEHIND.test(text.slice(from, end)) ? last : null;
       }
       return /[\s,);]/.test(text[from]) && /[\s,(=]/.test(text[end - 1]) && readsAlone(from, end) ? null : last;

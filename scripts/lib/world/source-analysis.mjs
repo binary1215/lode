@@ -1250,34 +1250,57 @@ function pythonImportedModules(text, behind = pythonImportsBehind(text)) {
   return modules;
 }
 
-// A line that starts another import statement: not an item of a list named so
-// ("import as x", "import$ as x"), with or without comments behind the word.
-const NEXT_JAVASCRIPT_IMPORT = /[^\S\n]*import(?![\w$])(?!\s*(?:(?:\/\*[^]{0,1000}?\*\/|\/\/[^\n]*\n)\s*){0,8}(?:as(?![\w$])|[,}]))/y;
+// The word that starts an import statement on its line, and what behind it makes
+// it an item of a list instead ("import as x").
+const IMPORT_ON_LINE = /[^\S\n]*import(?![\w$])/y;
+const BEHIND_IMPORT_ITEM = /as(?![\w$])|[,}]/y;
 
 // Reads the import lists in braces of JavaScript text: the index behind the list
-// that opens at start, or -1. A "}" in a comment does not close it, and it holds
-// no line that starts another import. Where a list that reaches an index as code
-// ends does not depend on where it opened, so this is told for every index once,
-// from the end of the text back.
+// that opens at start, or -1. A "}" in a comment does not close it, a "/*" in a
+// quoted name ('"/*" as x') starts none, and it holds no line that starts another
+// import. Where a list that reaches an index as code ends does not depend on
+// where it opened, so this is told for every index once, from the end of the text
+// back; and so is whether the first code from there on follows an item's "import".
 function javascriptLists(text) {
   let ends = null;
   const read = () => {
     ends = new Int32Array(text.length + 1).fill(-1);
+    const isItem = new Uint8Array(text.length + 1);
+    // The nearest ones behind the index; of quotes, those on its line.
     let blockEnd = -1;
     let lineEnd = -1;
+    let brace = text.length;
+    let quotes = {};
     for (let index = text.length - 1; index >= 0; index -= 1) {
       if (text[index + 2] === "*" && text[index + 3] === "/") blockEnd = index + 2;
       const character = text[index];
-      if (character === "}") ends[index] = index + 1;
-      else if (character === "/" && text[index + 1] === "*") ends[index] = blockEnd < 0 ? -1 : ends[blockEnd + 2];
-      else if (character === "/" && text[index + 1] === "/") ends[index] = lineEnd < 0 ? -1 : ends[lineEnd];
-      else {
-        ends[index] = ends[index + 1];
-        if (character !== "\n") continue;
-        lineEnd = index;
-        NEXT_JAVASCRIPT_IMPORT.lastIndex = index + 1;
-        if (NEXT_JAVASCRIPT_IMPORT.test(text)) ends[index] = -1;
+      // Where reading goes on behind what starts here; -1: nowhere.
+      let next = index + 1;
+      if (character === "/" && text[index + 1] === "*") next = blockEnd < 0 ? -1 : blockEnd + 2;
+      else if (character === "/" && text[index + 1] === "/") next = lineEnd;
+      else if (/\S/.test(character)) {
+        BEHIND_IMPORT_ITEM.lastIndex = index;
+        isItem[index] = BEHIND_IMPORT_ITEM.test(text) ? 1 : 0;
+        if (character === "}") {
+          brace = index;
+          ends[index] = index + 1;
+          continue;
+        }
+        if (character === '"' || character === "'") {
+          if (quotes[character] < brace) next = quotes[character] + 1;
+          quotes[character] = index;
+        }
+        ends[index] = ends[next];
+        continue;
       }
+      if (next < 0) continue;
+      ends[index] = ends[next];
+      isItem[index] = isItem[next];
+      if (character !== "\n") continue;
+      lineEnd = index;
+      quotes = {};
+      IMPORT_ON_LINE.lastIndex = index + 1;
+      if (IMPORT_ON_LINE.test(text) && !isItem[IMPORT_ON_LINE.lastIndex]) ends[index] = -1;
     }
   };
   return (start) => {
@@ -1292,11 +1315,11 @@ function extractImportBindings(text, language) {
     if (local && specifier) bindings.push({ local, imported, specifier, namespace });
   };
   if (["javascript", "typescript"].includes(language)) {
-    // One import clause, whatever its layout: comments and line breaks are
-    // dropped first, so a list spread over lines reads like one on a line.
+    // One import clause, whatever its layout: comments (not in a quoted name) and
+    // line breaks are dropped first, so a list over lines reads like one on a line.
     const addClause = (rawClause, specifier) => {
       const clause = rawClause
-        .replace(/\/\/[^\n]*|\/\*[\s\S]*?\*\//g, " ")
+        .replace(/("[^"\n]*"|'[^'\n]*')|\/\/[^\n]*|\/\*[\s\S]*?\*\//g, (comment, name) => name ?? " ")
         .replace(/\s+/g, " ")
         .trim();
       const namespace = clause.match(/(?:^|,)\s*\*\s*as\s+([A-Za-z_$][\w$]*)$/);

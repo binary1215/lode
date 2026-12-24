@@ -347,6 +347,8 @@ test("a column is what stands between the commas of the columns themselves", (t)
     ["x INT DEFAULT seq#.NEXTVAL, y INT,\n  z INT", "x y z"],
     ["x INT REFERENCES #t (id), y INT,\n  z INT", "x y z"],
     ["x INT DEFAULT 5 # 3, y\n  INT, z INT", "x y z"],
+    ["x INT DEFAULT 5 # 3\n    # 1, y INT,\n  z INT", "x y z"],
+    ["x INT /* one */ DEFAULT a # 3, y INT,\n  z INT", "x y z"],
     ["x INT REFERENCES #t, y [s].[T],\n  z INT", "x y z"],
     ["x INT CHECK (x # 1 > 0), y INT,\n  z INT", "x y z"],
     ["high INT DEFAULT 1,\n  low INT DEFAULT (high) # 3,\n  id INT,\n  mask INT DEFAULT ~5 # 1,\n  note TEXT", "high id low mask note"],
@@ -374,6 +376,12 @@ test("a column is what stands between the commas of the columns themselves", (t)
     ["x INT DEFAULT $m$||'x', y INT CHECK (y IN ($m$, 2)), z INT DEFAULT -$m$", "x y z"],
     ["x INT REFERENCES $p$t DEFAULT ($p$ + 1), y INT REFERENCES $p$u, z INT", "x y z"],
     ["x VARCHAR($n$), y TEXT DEFAULT $q$it's$q$, z VARCHAR($n$), w INT", "w x y z"],
+    ["x UUID DEFAULT $s$.new_id(), y $s$.kind_t NOT NULL, z INT", "x y z"],
+    ["x INT DEFAULT $fn$(1), y public.num DEFAULT $fn$(2), z INT", "x y z"],
+    ["x INT DEFAULT $arr$[1], y public.t DEFAULT $arr$[2], z INT", "x y z"],
+    ["x INT DEFAULT $t$[2], y $t$, z VARCHAR($t$)", "x y z"],
+    ['x INT DEFAULT $t$[2],\n  y "T" DEFAULT -$t$, z INT', "x y z"],
+    ["x INT DEFAULT $fn$(1), -- one\n  y public.num DEFAULT $fn$, z INT", "x y z"],
     // A string all the same.
     ["x TEXT DEFAULT $q$a, b$q$, y TEXT DEFAULT $q$-- c, d$q$, z TEXT DEFAULT $q$/* e$q$, w INT", "w x y z"],
   ])
@@ -703,7 +711,10 @@ test("a brace in a comment does not end a JavaScript import list", (t) => {
     "y<-y",
     "z<-import",
   ]);
-  assert.deepEqual(imports(lines("// import {", "//   a,", "// } from './l.js';", "import {", "  b,", "  c,", "} from './m.js';")).slice(-2), ["b<-b", "c<-c"]);
+  assert.deepEqual(imports(lines("// import {", "//   a,", "// } from './l.js';", "import {", "  b,", "  c,", "} from './m.js';")), ["b<-b", "c<-c"]);
+  // Comments in any number behind the word, and marks in a quoted name.
+  assert.deepEqual(names(`  import ${"/* } */ ".repeat(12)}as x,`, "  y,"), ["x<-import", "y<-y"]);
+  assert.deepEqual(names('  "/*" as x,', "  '//' as z, // it's", "  y,"), ['x<-"/*"', "y<-y", "z<-'//'"]);
 });
 
 // ---------- functions held by a class field or a key ----------
@@ -852,59 +863,54 @@ test("a name before a bracket is found with whatever may stand between", () => {
   assert.deepEqual(names("type T = { a: (x) => void; b?: (x) => void; c ? : (x) => void; d(x): void; e<T>: (x) => void; 1: (x) => void };"), ["a", "b", "c"]);
 });
 
-// Time by size, for what no step count can bound. run takes the text of n lines.
-// Relative only: four times the lines in under twelve times the time, both in
-// this process and less what one line takes; the lines are raised until they
-// take 100 ms. It fails when each of three rounds says so. It does not show a
-// square hidden under a larger linear part, nor one still under 100 ms at 64
-// times the first number of lines.
+// Time by size, for what no step count can bound: spent(size) gives the
+// milliseconds one run takes. Relative only: of each size the least of three
+// runs, sizes in steps of two, and no step takes more than three times as long as
+// the one before. A step counts from 100 ms on, and two are compared, however
+// large the size grows until then. It shows a square and what grows faster; not
+// one hidden under a larger linear part, nor a power below about 1.6. What
+// explodes at the first step that counts ends only with the test runner's limit.
+function assertGrowsNoFaster(name, first, spent) {
+  const least = (size) => Math.min(spent(size), spent(size), spent(size));
+  let small = least(first);
+  for (let size = first, compared = 0; compared < 2; size *= 2) {
+    const large = least(size * 2);
+    if (small >= 100) {
+      compared += 1;
+      assert.ok(large <= 3 * small, `${name}: size ${size} ${small.toFixed(0)} ms, size ${size * 2} ${large.toFixed(0)} ms`);
+    }
+    small = large;
+  }
+}
+
+// The same by lines: run takes the text of n lines.
 function assertGrowsWithSize(name, line, count, run) {
   let texts = 0;
-  const spent = (size) => {
+  assertGrowsNoFaster(name, count, (size) => {
     // Each run its own text: what is kept from the one before must not help.
     const text = Array.from({ length: size }, (_, index) => line(index)).join("\n") + "\n".repeat((texts += 1));
     const start = performance.now();
     run(text);
     return performance.now() - start;
-  };
-  const rounds = [];
-  while (rounds.length < 3) {
-    spent(1);
-    const one = spent(1);
-    let size = count;
-    let small = spent(size) - one;
-    while (small < 100 && size < count * 64) small = spent((size *= 2)) - one;
-    if (small < 100) return;
-    const large = spent(size * 4) - one;
-    if (large < 12 * small) return;
-    rounds.push(`${size} lines ${small.toFixed(0)} ms, ${size * 4} lines ${large.toFixed(0)} ms`);
-  }
-  assert.fail(`${name}: ${rounds.join("; ")}`);
+  });
 }
 
 test("the time to read a Python import list that does not close grows no faster than the comment lines in it", () => {
   // Read in more than one way, each such line took ten times as long as the one
-  // before: one line against four shows it, and more would never end.
+  // before: the step from one line to two shows it, and more would never end.
   const text = (count) => lines('"""', "from mylib import (Thing,", "    Other, ...", ...Array(count).fill("# note note"), '"""', "import os");
   assert.deepEqual(imported(text(1)), ["mylib", "os"]);
-  assert.deepEqual(imported(text(2)), imported(text(1)));
-  const spent = (count, times, most = Infinity) => {
+  const timed = (count, times) => {
     const read = text(count);
     const start = performance.now();
-    for (let done = 0; done < times && performance.now() - start < most; done += 1) imported(read);
+    for (let done = 0; done < times; done += 1) imported(read);
     return performance.now() - start;
   };
-  const rounds = [];
-  while (rounds.length < 3) {
-    let times = 1;
-    let small = spent(1, times);
-    while (small < 100) small = spent(1, (times *= 2));
-    const large = spent(4, times, 12 * small);
-    // Only now a longer one: where the time grows so, this would never end.
-    if (large < 12 * small) return void assert.deepEqual(imported(text(7)), ["mylib", "os"]);
-    rounds.push(`${times} times 1 line ${small.toFixed(0)} ms, 4 lines over ${large.toFixed(0)} ms`);
-  }
-  assert.fail(rounds.join("; "));
+  // As many times over as one line takes 200 ms, the same for every size.
+  let times = 1;
+  while (timed(1, times) < 200) times *= 2;
+  assertGrowsNoFaster("comment lines", 1, (count) => timed(count, times));
+  assert.deepEqual(imported(text(7)), ["mylib", "os"]);
 });
 
 test("the time to look for a path in a long string grows no faster than the string", (t) => {
@@ -939,6 +945,11 @@ for (const [name, line] of [
   ["lists that do not close, behind another statement", () => "x; import {"],
   ["lists that do not close, in comments", () => "// import {"],
   ["lists that do not close, with comments", () => "x; import { a /* b */"],
+  [
+    "comments behind the word",
+    (index) => (index ? "" : "import {\n  a,\n} from 'm';\n") + "import /* a */ /* b */ /* c */ /* d */ /* e */ /* f */ /* g */ /* h */ x",
+  ],
+  ["comments behind the word that do not close", (index) => (index ? "" : "import {\n") + "import /* a"],
 ])
   test(`the time to read JavaScript imports grows no faster than the file: ${name}`, () => {
     assertGrowsWithSize(name, line, 1000, (text) => extractSemanticSourceFacts(text, "typescript"));

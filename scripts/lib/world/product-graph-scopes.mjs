@@ -77,12 +77,66 @@ function patternNames(part) {
 
 const parameterNames = (text) => splitTopLevel(text).flatMap((part) => patternNames(part.split("=")[0]));
 
-// Smallest scope whose range holds index, or null (module level).
-export function innermostScope(scopes, index) {
-  let best = null;
-  for (const scope of scopes) if (scope.start < index && index < scope.end && (!best || scope.end - scope.start < best.end - best.start)) best = scope;
-  return best;
+// Where the first item of a list ordered by at(item) stands that is not below value.
+export function firstFrom(list, value, at) {
+  let low = 0;
+  let high = list.length;
+  while (low < high) {
+    const middle = (low + high) >>> 1;
+    if (at(list[middle]) < value) low = middle + 1;
+    else high = middle;
+  }
+  return low;
 }
+
+// The scopes of a file by position, made once: where the innermost one changes,
+// in order ({ index, scope }), and the scope around each. null when two of them
+// only overlap.
+const scopeOrders = new WeakMap();
+function scopeOrder(scopes) {
+  const kept = scopeOrders.get(scopes);
+  if (kept?.count === scopes.length) return kept.order;
+  const changes = [];
+  const around = new Map();
+  const open = [];
+  const closeUntil = (index) => {
+    while (open.length && open.at(-1).end <= index) {
+      const { end } = open.pop();
+      changes.push({ index: end, scope: open.at(-1) ?? null });
+    }
+  };
+  // Of two with one range the first is the inner one.
+  const ordered = scopes
+    .map((scope, at) => ({ scope, at }))
+    .filter(({ scope }) => scope.start + 1 < scope.end)
+    .sort((a, b) => a.scope.start - b.scope.start || b.scope.end - a.scope.end || b.at - a.at);
+  let nested = true;
+  for (const { scope } of ordered) {
+    closeUntil(scope.start + 1);
+    const outer = open.at(-1) ?? null;
+    if (outer && outer.end < scope.end) nested = false;
+    around.set(scope, outer);
+    open.push(scope);
+    changes.push({ index: scope.start + 1, scope });
+  }
+  closeUntil(Infinity);
+  const order = nested ? { changes, around } : null;
+  scopeOrders.set(scopes, { count: scopes.length, order });
+  return order;
+}
+
+// The scopes whose range holds index, the smallest first.
+function scopesAt(scopes, index) {
+  const order = scopeOrder(scopes);
+  if (!order) return scopes.filter((scope) => scope.start < index && index < scope.end).sort((a, b) => a.end - a.start - (b.end - b.start));
+  const held = [];
+  let scope = order.changes[firstFrom(order.changes, index + 1, (change) => change.index) - 1]?.scope ?? null;
+  for (; scope; scope = order.around.get(scope)) held.push(scope);
+  return held;
+}
+
+// Smallest scope whose range holds index, or null (module level).
+export const innermostScope = (scopes, index) => scopesAt(scopes, index)[0] ?? null;
 
 function addLocal(target, name, entry) {
   if (!target.locals.has(name)) target.locals.set(name, []);
@@ -470,8 +524,7 @@ export function pythonFacts(text, masked, symbols, starts) {
 // the entries of the innermost function that binds it, or null. A function
 // expression bound there is a declaration, so the name is not a held function.
 export function bindingAt(facts, index, name) {
-  const chain = facts.scopes.filter((scope) => scope.start < index && index < scope.end).sort((a, b) => a.end - a.start - (b.end - b.start));
-  for (const scope of chain) {
+  for (const scope of scopesAt(facts.scopes, index)) {
     if (scope.params.has(name)) return { scope, entries: [{ kind: "parameter" }] };
     if (scope.locals.has(name)) {
       const entries = scope.locals.get(name);
