@@ -46,12 +46,35 @@ const LONG_JOB = { timeout_ms: 300_000 };
 // when the job's own limit and its closing have passed, or when the test ends.
 async function untilWorkers(t, missing, reached, ended = () => false) {
   const end = Date.now() + LONG_JOB.timeout_ms + 60_000;
-  while (!reached()) {
-    if (ended() && !reached()) assert.fail(`${missing}; a job ended first`);
+  while (!(await reached())) {
+    if (ended() && !(await reached())) assert.fail(`${missing}; a job ended first`);
     if (t.signal.aborted) assert.fail(`${missing}; the test ended first`);
     if (Date.now() >= end) assert.fail(`${missing} within the limit of a job`);
     await pause();
   }
+}
+// Lode gives the system three seconds to say whether an owner is gone. On a loaded
+// machine it may not know by then, and says so: that read reports no exit, no
+// result and no replay. Once the owner is gone, a test asks until a read knows.
+// "settling" is accepted on the way too: a job with its result on disk says that
+// also while its owner is still reported as present. How often a read had to be
+// repeated is not asserted.
+async function afterExit(t, read) {
+  let state;
+  await untilWorkers(t, "No status read observed the owner's exit", async () => {
+    state = await read();
+    if (state.ownerExitObserved) return true;
+    assert.ok(["unknown", "settling"].includes(state.status), `an owner that is gone was reported as ${state.status}`);
+    assert.equal(state.result, null);
+    assert.equal(state.replayAllowed, false);
+    return false;
+  });
+  return state;
+}
+async function closedJob(t, f, member) {
+  const input = { root: f.root, authorizationId: member.authorizationId };
+  await untilWorkers(t, "The exact native owner did not exit", () => f.jobs.readBoundedWorkerJob(input, { onProcess }).ownerExitObserved);
+  return afterExit(t, () => f.jobs.reconcileBoundedWorkerJob(input, { onProcess }));
 }
 function schemaSpawn(_command, args) {
   const key = args.join(" ");
@@ -74,6 +97,21 @@ function schemaSpawn(_command, args) {
     child.emit("close", 0, null);
   });
   return child;
+}
+// After its process has gone, "close" also waits for whoever else holds its pipes.
+// Nobody should; if somebody does, the test fails instead of waiting for them.
+async function closeWithin(child, closed, ms) {
+  let timer;
+  const late = new Promise((resolve) => (timer = setTimeout(resolve, ms, "late")));
+  try {
+    if ((await Promise.race([closed, late])) !== "late") return;
+  } finally {
+    clearTimeout(timer);
+  }
+  child.kill();
+  for (const stream of [child.stdin, child.stdout, child.stderr]) stream.destroy();
+  child.unref();
+  throw Error(`Process ${child.pid} was not closed within ${ms} ms`);
 }
 async function frontDoor(file, args, root, request = null, environment = process.env, command = process.execPath) {
   // These retained managed-work scenarios explicitly target maintenance.
@@ -116,7 +154,8 @@ async function frontDoor(file, args, root, request = null, environment = process
   });
   if (request) child.stdin.write(JSON.stringify(request) + "\n");
   child.stdin.end();
-  const code = await new Promise((resolve) => child.once("close", resolve));
+  let code;
+  await closeWithin(child, new Promise((resolve) => child.once("close", (value) => resolve((code = value)))), 150_000);
   clearTimeout(timer);
   onProcess({ type: "exit", pid: child.pid, parentPid: process.pid, exitCode: code, ports: [] });
   if (err.length) console.log(Buffer.concat(err).toString());
@@ -215,9 +254,19 @@ async function fixture(t, { nativeFixtureRoot = nativeRoot } = {}) {
   };
   const previous = process.env.HEAD_AGENT_OPERATIONAL_STATE_ROOT;
   process.env.HEAD_AGENT_OPERATIONAL_STATE_ROOT = operational;
-  const prepared = [];
+  const prepared = [],
+    frontends = [];
   t.after(async () => {
     const errors = [];
+    // Node runs these hooks in the order they were added and stops at the first that throws. A frontend still open in
+    // the project folder makes its removal throw, so the frontends close here, first.
+    for (const close of frontends) {
+      try {
+        await close();
+      } catch (error) {
+        errors.push(error);
+      }
+    }
     for (const member of prepared) {
       try {
         const projectId = JSON.parse(fs.readFileSync(path.join(root, layout.directory, "project.json"))).projectId;
@@ -239,7 +288,7 @@ async function fixture(t, { nativeFixtureRoot = nativeRoot } = {}) {
     }
     if (previous === undefined) delete process.env.HEAD_AGENT_OPERATIONAL_STATE_ROOT;
     else process.env.HEAD_AGENT_OPERATIONAL_STATE_ROOT = previous;
-    if (errors.length) throw new AggregateError(errors, `Preserve cleanup evidence at ${container}`);
+    if (errors.length) throw new AggregateError(errors, `Preserve cleanup evidence at ${container}: ${errors.map((error) => error.message).join("; ")}`);
     assert.equal(path.dirname(container), parent);
     assert.match(path.basename(container), /^head-local-worker-host-/);
     fs.rmSync(container, { recursive: true, force: true });
@@ -266,6 +315,7 @@ async function fixture(t, { nativeFixtureRoot = nativeRoot } = {}) {
     mcp,
     backend,
     prepared,
+    frontends,
     importLocal,
     input: {
       task: "Propose selected data change",
@@ -496,19 +546,10 @@ test("public native-prefix preparation and start bind a controlled two-turn prop
     ),
   );
   assert.ok(started.status);
-  const input = { root: f.root, authorizationId: first.authorizationId };
-  let state = f.jobs.readBoundedWorkerJob(input, { onProcess });
-  const end = Date.now() + 45000;
-  while (!state.ownerExitObserved && Date.now() < end) {
-    await pause();
-    state = f.jobs.readBoundedWorkerJob(input, { onProcess });
-  }
-  assert.equal(state.ownerExitObserved, true);
-  state = f.jobs.reconcileBoundedWorkerJob(input, { onProcess });
-  assertJobCompleted(f, first, state);
+  const state = assertJobCompleted(f, first, await closedJob(t, f, first));
   assert.equal(state.result.actualProviderInvoked, false);
   assert.equal(state.workspacePatch.origin, "provider-patch-proposal");
-  assertJobCompleted(f, first, await f.cli.runCommand(["worker-start", f.root, "--task-key", first.taskKey]));
+  assertJobCompleted(f, first, await afterExit(t, () => f.cli.runCommand(["worker-start", f.root, "--task-key", first.taskKey])));
   assert.equal(fs.readFileSync(path.join(f.root, "selected.txt"), "utf8"), "selected original\n");
 });
 
@@ -544,15 +585,7 @@ test("reviewer source-change regression: same member safely reprepares and concu
   assert.equal(fs.existsSync(path.join(f.operational, "worker-jobs")), false);
   // Public lookup must select the new basis, not the first Host record.
   await frontDoor(path.join(f.installed, "scripts/head.mjs"), ["worker-start", f.root, "--task-key", f.input.taskKey], f.root);
-  const input = { root: f.root, authorizationId: next.authorizationId },
-    end = Date.now() + 30000;
-  let state = f.jobs.readBoundedWorkerJob(input, { onProcess });
-  while (!state.ownerExitObserved && Date.now() < end) {
-    await pause();
-    state = f.jobs.readBoundedWorkerJob(input, { onProcess });
-  }
-  assert.equal(state.ownerExitObserved, true);
-  assertJobCompleted(f, next, f.jobs.reconcileBoundedWorkerJob(input, { onProcess }));
+  assertJobCompleted(f, next, await closedJob(t, f, next));
   assert.equal(fs.readFileSync(path.join(f.root, "selected.txt"), "utf8"), "legitimate updated source\n");
 });
 
@@ -602,15 +635,7 @@ test("reviewer reselection regression: newly present target can join explicit re
   assert.deepEqual(fs.readFileSync(path.join(f.root, f.layout.directory, "sessions/current.json")), before);
   // Exercise default public lookup of the reselected Host record, not a custom Host.
   await frontDoor(path.join(f.installed, "scripts/head.mjs"), ["worker-start", f.root, "--task-key", f.input.taskKey], f.root);
-  const input = { root: f.root, authorizationId: next.authorizationId },
-    end = Date.now() + 30000;
-  let state = f.jobs.readBoundedWorkerJob(input, { onProcess });
-  while (!state.ownerExitObserved && Date.now() < end) {
-    await pause();
-    state = f.jobs.readBoundedWorkerJob(input, { onProcess });
-  }
-  assert.equal(state.ownerExitObserved, true);
-  assertJobCompleted(f, next, f.jobs.reconcileBoundedWorkerJob(input, { onProcess }));
+  assertJobCompleted(f, next, await closedJob(t, f, next));
   assert.equal(fs.readFileSync(path.join(f.root, "target.txt"), "utf8"), "user-created current preimage\n");
   assert.deepEqual(fs.readFileSync(path.join(f.root, f.layout.directory, "sessions/current.json")), before);
 });
@@ -889,16 +914,7 @@ test("default shipped CLI and stdio MCP start prepared workers without injected 
   assert.ok(cli.status);
   assert.ok(value(mcp).status);
   for (const member of f.prepared) {
-    const input = { root: f.root, authorizationId: member.authorizationId };
-    let state = f.jobs.readBoundedWorkerJob(input, { onProcess });
-    const end = Date.now() + 45000;
-    while (!state.ownerExitObserved && Date.now() < end) {
-      await pause();
-      state = f.jobs.readBoundedWorkerJob(input, { onProcess });
-    }
-    assert.equal(state.ownerExitObserved, true);
-    state = f.jobs.reconcileBoundedWorkerJob(input, { onProcess });
-    assertJobCompleted(f, member, state);
+    const state = assertJobCompleted(f, member, await closedJob(t, f, member));
     assert.equal(state.result.actualProviderInvoked, false);
     assert.equal(state.workspacePatch.origin, "provider-patch-proposal");
     // An already launched job does not need the prepare-only cache to be read.
@@ -909,7 +925,7 @@ test("default shipped CLI and stdio MCP start prepared workers without injected 
       const file = path.join(prepDirectory, entry.name);
       if (JSON.parse(fs.readFileSync(file)).request.taskKey === member.taskKey) fs.unlinkSync(file);
     }
-    const repeated = await f.cli.runCommand(["worker-start", f.root, "--task-key", member.taskKey]);
+    const repeated = await afterExit(t, () => f.cli.runCommand(["worker-start", f.root, "--task-key", member.taskKey]));
     assertJobCompleted(f, member, repeated);
   }
   assert.equal(fs.readFileSync(path.join(f.root, "selected.txt"), "utf8"), "selected original\n");
@@ -987,11 +1003,17 @@ async function twoRunMembers(t, secondKey = "second-member", fixtureOptions = {}
   f.publicMcp = async (name, args = {}) =>
     value(await frontDoor(path.join(f.installed, "scripts/mcp-server.mjs"), [], f.root, call(name, { project_root: f.root, ...args })));
   f.publicCli = (args) => frontDoor(path.join(f.installed, "scripts/head.mjs"), [args[0], f.root, ...args.slice(1), "--json"], f.root);
-  f.closed = async (member) => {
-    const input = { root: f.root, authorizationId: member.authorizationId };
-    await untilWorkers(t, "The exact native owner did not exit", () => f.jobs.readBoundedWorkerJob(input, { onProcess }).ownerExitObserved);
-    return f.jobs.reconcileBoundedWorkerJob(input, { onProcess });
+  f.closed = (member) => closedJob(t, f, member);
+  // Reading a patch asks for the owner's exit the same way, and refuses without it.
+  f.afterPatch = async (name, args) => {
+    let response;
+    await untilWorkers(t, "No read gave out the patch of a finished job", async () => {
+      response = await frontDoor(path.join(f.installed, "scripts/mcp-server.mjs"), [], f.root, call(name, { project_root: f.root, ...args }));
+      return response.error?.data?.reasonCode !== "WORKER_PATCH_NOT_AVAILABLE";
+    });
+    return value(response);
   };
+  f.publicPatch = (authorization_id) => f.afterPatch("head_bounded_worker_job_patch", { authorization_id });
   f.completed = async (member) => assertJobCompleted(f, member, await f.closed(member));
   return f;
 }
@@ -1082,7 +1104,8 @@ test("public fresh proposal turns really overlap with distinct identities and re
     assert.equal(peak, 2);
     assert.equal(active, 0);
     const frozen = spools.map((file) => fs.readFileSync(file));
-    for (const member of f.prepared) assertJobCompleted(f, member, await f.publicMcp("head_bounded_worker_start", { task_key: member.taskKey }));
+    for (const member of f.prepared)
+      assertJobCompleted(f, member, await afterExit(t, () => f.publicMcp("head_bounded_worker_start", { task_key: member.taskKey })));
     assert.deepEqual(
       spools.map((file) => fs.readFileSync(file)),
       frozen,
@@ -1171,13 +1194,17 @@ test("fresh public frontends restore HEAD direction and rediscover completed and
   for (const restored of [await f.publicCli(["session-restore"]), await f.publicMcp("head_session_restore")]) {
     assert.equal(restored.projection.consumerInstruction.historicalCheckpointContext.nextExpectedResult, direction);
   }
-  assertJobCompleted(f, f.prepared[0], await f.publicMcp("head_bounded_worker_job_status", { authorization_id: f.prepared[0].authorizationId }));
+  assertJobCompleted(
+    f,
+    f.prepared[0],
+    await afterExit(t, () => f.publicMcp("head_bounded_worker_job_status", { authorization_id: f.prepared[0].authorizationId })),
+  );
   const rediscovered = await f.publicMcp("head_bounded_worker_reconcile", { task_key: held.taskKey });
   assert.equal(rediscovered.authorization.authorizationId, authorization_id);
   await f.publicCli(["worker-cancel", "--authorization", authorization_id]);
   const closed = await f.closed(held);
   assert.notEqual(closed.status, "completed");
-  const replay = await f.publicCli(["worker-start", "--task-key", held.taskKey]);
+  const replay = await afterExit(t, () => f.publicCli(["worker-start", "--task-key", held.taskKey]));
   assert.equal(replay.status, closed.status);
   assert.equal(replay.ownerExitObserved, true);
   assert.equal(lease().singleUseConsumed, true);
@@ -1285,7 +1312,7 @@ test(
     const stderrBefore = fs.readFileSync(spoolFile);
     for (let attempt = 0; attempt < 2; attempt++) {
       for (const name of ["head_bounded_worker_job_status", "head_bounded_worker_job_reconcile", "head_bounded_worker_start"]) {
-        const state = await f.publicMcp(name, name === "head_bounded_worker_start" ? { task_key: held.taskKey } : { authorization_id });
+        const state = await afterExit(t, () => f.publicMcp(name, name === "head_bounded_worker_start" ? { task_key: held.taskKey } : { authorization_id }));
         assert.equal(state.status, "unknown");
         assert.equal(state.result, null);
         assert.equal(state.replayAllowed, false);
@@ -1298,8 +1325,12 @@ test(
     assert.deepEqual(fs.readFileSync(spoolFile), stderrBefore);
     assert.deepEqual(fs.readFileSync(path.join(f.root, f.layout.directory, "runtime/execution-leases", authorization_id, "consumption.json")), consumption);
     assert.equal(lease().singleUseConsumed, true);
-    assertJobCompleted(f, f.prepared[0], await f.publicMcp("head_bounded_worker_job_status", { authorization_id: f.prepared[0].authorizationId }));
-    assert.ok((await f.publicMcp("head_bounded_worker_job_patch", { authorization_id: f.prepared[0].authorizationId })).candidate);
+    assertJobCompleted(
+      f,
+      f.prepared[0],
+      await afterExit(t, () => f.publicMcp("head_bounded_worker_job_status", { authorization_id: f.prepared[0].authorizationId })),
+    );
+    assert.ok((await f.publicPatch(f.prepared[0].authorizationId)).candidate);
     assert.deepEqual(f.pointers(), before);
   },
 );
@@ -1392,19 +1423,23 @@ test(
       assert.throws(() => process.kill(claim.pid, 0), { code: "ESRCH" });
       for (let attempt = 0; attempt < 2; attempt++) {
         for (const name of ["head_bounded_worker_job_status", "head_bounded_worker_job_reconcile", "head_bounded_worker_start"]) {
-          const state = await f.publicMcp(name, name === "head_bounded_worker_start" ? { task_key: held.taskKey } : { authorization_id });
+          const state = await afterExit(t, () => f.publicMcp(name, name === "head_bounded_worker_start" ? { task_key: held.taskKey } : { authorization_id }));
           assertJobCompleted(f, held, state);
           assert.equal(state.ownerExitObserved, true);
           assert.equal(state.replayAllowed, false);
         }
-        assertJobCompleted(f, held, await f.publicCli(["worker-start", "--task-key", held.taskKey]));
-        assert.ok((await f.publicMcp("head_bounded_worker_job_patch", { authorization_id })).candidate);
+        assertJobCompleted(f, held, await afterExit(t, () => f.publicCli(["worker-start", "--task-key", held.taskKey])));
+        assert.ok((await f.publicPatch(authorization_id)).candidate);
       }
       assert.deepEqual(
         frozenFiles.map((file) => fs.readFileSync(file)),
         frozen,
       );
-      assertJobCompleted(f, f.prepared[0], await f.publicMcp("head_bounded_worker_job_status", { authorization_id: f.prepared[0].authorizationId }));
+      assertJobCompleted(
+        f,
+        f.prepared[0],
+        await afterExit(t, () => f.publicMcp("head_bounded_worker_job_status", { authorization_id: f.prepared[0].authorizationId })),
+      );
       assert.deepEqual(f.pointers(), before);
       onProcess({ type: "terminal-owner-crash-exited", pid: claim.pid, ownerToken: claim.ownerToken, cwd: f.root, ports: [], cleanupVerified: true });
     } finally {
@@ -1419,7 +1454,7 @@ test(
   },
 );
 
-async function keepFrontendOpen(t, f, request) {
+async function keepFrontendOpen(f, request) {
   const file = path.join(f.installed, "scripts", isManagedMutation(request.params?.name) ? "mcp-managed-maintenance.mjs" : "mcp-server.mjs");
   onProcess({ type: "planned", command: process.execPath, args: [file], parentPid: process.pid, cwd: f.root, ports: [] });
   const child = spawn(process.execPath, [file], { cwd: f.root, windowsHide: true, stdio: ["pipe", "pipe", "pipe"] });
@@ -1467,18 +1502,20 @@ async function keepFrontendOpen(t, f, request) {
     }),
   );
   const closeFrontend = async () => {
-    if (child.exitCode === null && child.signalCode === null) child.stdin.end();
+    // It is gone already, and by now its number may belong to another program.
+    if (child.exitCode !== null || child.signalCode !== null) return await closeWithin(child, closed, 30_000);
+    child.stdin.end();
     const fallback = setTimeout(() => {
       if (child.exitCode === null && child.signalCode === null) child.kill();
     }, 3000);
     try {
-      await closed;
+      await closeWithin(child, closed, 30_000);
     } finally {
       clearTimeout(fallback);
     }
     assert.throws(() => process.kill(child.pid, 0), { code: "ESRCH" });
   };
-  t.after(closeFrontend);
+  f.frontends.push(closeFrontend);
   child.stdin.write(JSON.stringify(request) + "\n");
   try {
     return { child, closed, response: value(await response) };
@@ -1491,7 +1528,7 @@ async function keepFrontendOpen(t, f, request) {
 test("public frontend loss after native terminal commit preserves exact result and never relaunches either sibling", { skip }, async (t) => {
   const f = await twoRunMembers(t),
     before = f.pointers();
-  const frontend = await keepFrontendOpen(t, f, call("head_bounded_worker_start", { project_root: f.root, task_key: "first-member" }));
+  const frontend = await keepFrontendOpen(f, call("head_bounded_worker_start", { project_root: f.root, task_key: "first-member" }));
   assert.ok(frontend.response.status);
   await f.publicCli(["worker-start", "--task-key", "second-member"]);
   for (const member of f.prepared) await f.completed(member);
@@ -1518,12 +1555,12 @@ test("public frontend loss after native terminal commit preserves exact result a
   for (const member of f.prepared) {
     const authorization_id = member.authorizationId;
     for (const name of ["head_bounded_worker_job_status", "head_bounded_worker_job_reconcile", "head_bounded_worker_start"]) {
-      const state = await f.publicMcp(name, name === "head_bounded_worker_start" ? { task_key: member.taskKey } : { authorization_id });
+      const state = await afterExit(t, () => f.publicMcp(name, name === "head_bounded_worker_start" ? { task_key: member.taskKey } : { authorization_id }));
       assertJobCompleted(f, member, state);
       assert.equal(state.ownerExitObserved, true);
       assert.equal(state.replayAllowed, false);
     }
-    assert.ok((await f.publicMcp("head_bounded_worker_job_patch", { authorization_id })).candidate);
+    assert.ok((await f.publicPatch(authorization_id)).candidate);
   }
   assert.deepEqual(
     files.map((file) => fs.readFileSync(file)),
@@ -1534,7 +1571,11 @@ test("public frontend loss after native terminal commit preserves exact result a
 
 test("a rejected held frontend closes immediately without leaving a process or new job", { skip }, async (t) => {
   const f = await fixture(t);
-  await assert.rejects(keepFrontendOpen(t, f, call("head_nonexistent_fixture_operation", { project_root: f.root })));
+  // Only the refusal itself: a frontend that could not be closed rejects here too.
+  await assert.rejects(keepFrontendOpen(f, call("head_nonexistent_fixture_operation", { project_root: f.root })), (error) => {
+    assert.deepEqual(error.actual, { code: -32000, message: "Unknown tool: head_nonexistent_fixture_operation" }, error.message);
+    return true;
+  });
   assert.equal(fs.existsSync(path.join(f.operational, "worker-jobs")), false);
 });
 
@@ -1543,7 +1584,7 @@ test("public integration reconciles interrupted receipt publication and preserve
     before = f.pointers();
   await Promise.all(f.prepared.map((member) => f.publicCli(["worker-start", "--task-key", member.taskKey])));
   for (const member of f.prepared) await f.completed(member);
-  const prepared = await f.publicMcp("head_worker_integration", {
+  const prepared = await f.afterPatch("head_worker_integration", {
     action: "prepare",
     authorization_ids: f.prepared.map((member) => member.authorizationId),
     max_bytes: 4 * 1024 * 1024,
@@ -1625,7 +1666,7 @@ async function crashIntegration(f, request, boundary) {
     }),
   );
   try {
-    const deadline = Date.now() + 30000;
+    const deadline = Date.now() + LONG_JOB.timeout_ms;
     let ready;
     while (!ready && !closed && !failure && Date.now() < deadline) {
       try {
@@ -1685,7 +1726,7 @@ async function completedIntegration(t) {
   const f = await twoRunMembers(t);
   await Promise.all(f.prepared.map((member) => f.publicCli(["worker-start", "--task-key", member.taskKey])));
   for (const member of f.prepared) await f.completed(member);
-  const prepared = await f.publicMcp("head_worker_integration", {
+  const prepared = await f.afterPatch("head_worker_integration", {
     action: "prepare",
     authorization_ids: f.prepared.map((member) => member.authorizationId),
     max_bytes: 4 * 1024 * 1024,
@@ -1737,7 +1778,7 @@ test("public integration actual process crash after durable attempt stays unknow
   );
   assert.ok(rejected.error || rejected.result?.isError, "Unknown effect cannot be packaged as a completed whole result");
   assert.equal(fs.existsSync(path.join(f.root, f.layout.directory, "lineage/result-packets")), false);
-  for (const member of f.prepared) assert.ok((await f.publicMcp("head_bounded_worker_job_patch", { authorization_id: member.authorizationId })).candidate);
+  for (const member of f.prepared) assert.ok((await f.publicPatch(member.authorizationId)).candidate);
   assert.deepEqual(f.pointers(), before);
 });
 
