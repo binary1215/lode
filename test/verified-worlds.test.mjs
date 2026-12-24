@@ -68,7 +68,9 @@ const BUNDLE = "INVALID_SNAPSHOT_BUNDLE_ENCODING",
   POINTER = "REFRESH_POINTER_CONFLICT",
   LEASE = "REFRESH_WRITER_LEASE_TOKEN_MISMATCH",
   DRIFT = "SNAPSHOT_STORAGE_DRIFT",
-  UNSAFE = "UNSAFE_SNAPSHOT_PATH";
+  UNSAFE = "UNSAFE_SNAPSHOT_PATH",
+  TARGET_GONE = "SNAPSHOT_POINTER_TARGET_MISSING",
+  TARGET_OTHER = "SNAPSHOT_POINTER_TARGET_MISMATCH";
 
 test("a refresh stores the same bytes and gives the same answer as one that verifies every read in full", (t) => {
   const cases = [
@@ -241,18 +243,47 @@ test("an explicit build does not compare the World before once more", (t) => {
   );
 });
 
+test("an explicit build is refused with a reason, before a pointer moves, when a snapshot file its pointer would name is not that World", (t) => {
+  // With nothing changed the new pointer names the World before the current one, which the
+  // build does not read; with a change it names the current one, read long before.
+  const last = "before the last comparison",
+    cases = [
+      [{ event: "earlier snapshot holds null" }, TARGET_OTHER],
+      [{ event: "earlier snapshot damaged" }, SNAPSHOT],
+      [{ event: "earlier snapshot removed" }, TARGET_GONE],
+      [{ change: "edited", event: "snapshot holds null", point: last }, TARGET_OTHER],
+      [{ change: "edited", event: "snapshot damaged", point: last }, SNAPSHOT],
+      [{ change: "edited", event: "snapshot removed", point: last }, TARGET_GONE],
+    ],
+    results = alike(
+      t,
+      cases.map(([one]) => ({ build: true, ...one })),
+    );
+  assert.deepEqual(
+    results.map((ended) => [ended.code, ended.pointer, ended.published]),
+    cases.map(([, code]) => [code, "as before", false]),
+  );
+  for (const { message } of results) assert.doesNotMatch(message, /publication|published/);
+});
+
 test("a World before whose snapshot file goes after the last comparison stops the refresh between its two pointers", (t) => {
   const results = alike(
     t,
-    ["snapshot removed", "snapshot damaged"].map((event) => ({ change: "edited", event, point: "after the last comparison", rebuild: true })),
+    ["snapshot removed", "snapshot damaged", "snapshot holds null"].map((event) => ({
+      change: "edited",
+      event,
+      point: "after the last comparison",
+      rebuild: true,
+    })),
   );
   // The Graph pointer has moved by then, the World pointer has not. An explicit rebuild goes
   // on without a missing World, not without a damaged one.
   assert.deepEqual(
     results.map((ended) => [ended.code, ended.pointer, ended.published, ended.rebuilt]),
     [
-      ["SNAPSHOT_POINTER_TARGET_MISSING", "as before", true, "indexed"],
+      [TARGET_GONE, "as before", true, "indexed"],
       [SNAPSHOT, "as before", true, SNAPSHOT],
+      [TARGET_OTHER, "as before", true, "INVALID_WORLD_MODEL"],
     ],
   );
   for (const { message } of results)

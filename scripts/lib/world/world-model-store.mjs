@@ -146,25 +146,35 @@ export class LocalJsonWorldModelStoreAdapter {
     return hydrateSnapshotEntry({ root: this.projectRoot, storage: this.storage, entry: written });
   }
 
+  // Refuses a pointer whose snapshot files are not there, cannot be read or hold another
+  // World. The Graph pointer moves before this one, so a build asks for it before either does.
+  verifyPointerTargets(document) {
+    withSnapshotReferences({ root: this.projectRoot, storage: this.storage }, () => this.#verifyPointerTargetsUnderLifetime(document));
+  }
+
+  #verifyPointerTargetsUnderLifetime(document) {
+    // Revalidate precomputed exact targets after admission. No asynchronous
+    // pointer conversion or new Product semantic gate. Mixed Git is retained
+    // by collection and does not require a synchronous Git subprocess here.
+    const gitDirectory = path.join(this.projectRoot, formatForVerifiedOwner(this.storage).directory, "snapshot-objects.git");
+    for (const target of [document.worldModelId, document.previousWorldModelId]) {
+      if (!target) continue;
+      const targetFile = this.snapshotLocation(target);
+      if (!fs.existsSync(targetFile)) {
+        // This is a synchronous address revalidation under the active lifetime.
+        // Unsupported Git layouts retain their GC exclusion rather than adding a semantic preparation gate.
+        if (fs.existsSync(gitDirectory) && verifyLooseSnapshotAddress({ root: this.projectRoot, storage: this.storage, id: target })) continue;
+        throw Object.assign(new Error("Snapshot pointer target is missing."), { code: "SNAPSHOT_POINTER_TARGET_MISSING" });
+      }
+      const original = parseDocument(targetFile, "Snapshot pointer target");
+      if (original?.worldModelId !== target)
+        throw Object.assign(new Error("Snapshot pointer target identity changed."), { code: "SNAPSHOT_POINTER_TARGET_MISMATCH" });
+    }
+  }
+
   writePointer(document) {
     return withSnapshotReferences({ root: this.projectRoot, storage: this.storage }, () => {
-      // Revalidate precomputed exact targets after admission. No asynchronous
-      // pointer conversion or new Product semantic gate. Mixed Git is retained
-      // by collection and does not require a synchronous Git subprocess here.
-      const gitDirectory = path.join(this.projectRoot, formatForVerifiedOwner(this.storage).directory, "snapshot-objects.git");
-      for (const target of [document.worldModelId, document.previousWorldModelId]) {
-        if (!target) continue;
-        const targetFile = this.snapshotLocation(target);
-        if (!fs.existsSync(targetFile)) {
-          // This is a synchronous address revalidation under the active lifetime.
-          // Unsupported Git layouts retain their GC exclusion rather than adding a semantic preparation gate.
-          if (fs.existsSync(gitDirectory) && verifyLooseSnapshotAddress({ root: this.projectRoot, storage: this.storage, id: target })) continue;
-          throw Object.assign(new Error("Snapshot pointer target is missing."), { code: "SNAPSHOT_POINTER_TARGET_MISSING" });
-        }
-        const original = parseDocument(targetFile, "Snapshot pointer target");
-        if (original.worldModelId !== target)
-          throw Object.assign(new Error("Snapshot pointer target identity changed."), { code: "SNAPSHOT_POINTER_TARGET_MISMATCH" });
-      }
+      this.#verifyPointerTargetsUnderLifetime(document);
       const location = this.pointerLocation();
       atomicWrite(location, json(document));
       return { location, document };

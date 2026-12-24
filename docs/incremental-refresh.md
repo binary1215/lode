@@ -194,7 +194,7 @@ The stored files are compared by digest before the refresh waits for the short P
 
 A refresh refused by one of these comparisons has moved no pointer and written no receipt. Its refresh request, the files of the new World and those of its graph may already be stored; nothing points to them.
 
-Not every file is covered by the second comparison. A custom store adapter names no files, so none are compared. Of a World in the Git snapshot store, only the bundle files outside that store are compared. An explicit rebuild (`world-index`) and the application of a document review do not make this comparison. If the previous World is already missing when they begin to store the new one, they go on without it.
+Not every file is covered by the second comparison. A custom store adapter names no files, so none are compared. Of a World in the Git snapshot store, only the bundle files outside that store are compared. An explicit rebuild (`world-index`) and the application of a document review do not make this comparison. If the previous World is already missing when they begin to store the new one, they go on without it. With Lode's own store they check, before either pointer moves, that each snapshot file the new World pointer names is there, can be read and holds that World. If not, they are refused, and no pointer has moved.
 
 A short moment remains between the last look under the lock and the end of the refresh. This is what happens when something other than Lode changes these files in it, or changed them unnoticed after the digest:
 

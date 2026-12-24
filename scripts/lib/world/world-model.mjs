@@ -2222,6 +2222,9 @@ async function buildWorldModelLocked({
       assertCanonBasis(project.projectRoot, storage, productCanonBasis);
       assertInitialPointer();
       if (!untouchedSince(previousFiles)) return false;
+      // A build that does not compare the World before looks at the files the pointer names
+      // here; its own look when it is written comes after the Graph pointer has moved.
+      if (!requirePreviousWorld) adapter.verifyPointerTargets?.(pointer);
       graphPointerAttempted = true;
       publishedGraph = publishPreparedGraphProjection(preparedGraph);
       assertCanonBasis(project.projectRoot, storage, productCanonBasis);

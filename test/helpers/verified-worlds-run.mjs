@@ -242,6 +242,10 @@ const onSnapshot = (act) => () => {
   const file = snapshotFile();
   return () => act(file);
 };
+const onEarlierSnapshot = (act) => () => {
+  const file = path.join(store, "world-model/snapshots", `${readJson(pointer).previousWorldModelId}.json.gz`);
+  return () => act(file);
+};
 const EVENTS = {
   "bundle damaged": onBundle(flip),
   "bundle damaged, size and time kept": onBundle((bundle) => {
@@ -286,6 +290,10 @@ const EVENTS = {
     fs.linkSync(file, link);
   }),
   "snapshot holds null": onSnapshot((file) => fs.writeFileSync(file, zlib.gzipSync("null"))),
+  // The World before the current one, which the pointer names and no build reads.
+  "earlier snapshot holds null": onEarlierSnapshot((file) => fs.writeFileSync(file, zlib.gzipSync("null"))),
+  "earlier snapshot damaged": onEarlierSnapshot(flip),
+  "earlier snapshot removed": onEarlierSnapshot((file) => fs.rmSync(file)),
   "pointer changed": () => () => fs.writeFileSync(pointer, firstPointer),
   "pointer removed": () => () => fs.rmSync(pointer),
   "lock taken over": () => () => {
