@@ -77,9 +77,12 @@ Supported dispositions are `accept-all`, `accept-selection`, and `reject`.
 - `reject` forbids accepted candidates and a resulting Product Model;
 - accepting dispositions require a complete Product Model that differs from current Canon;
 - a Product Model of a lower `schemaVersion` than the stored one is refused when the stored one has Policies, because version 1 cannot hold them (`DOCUMENT_CHANGE_PRODUCT_MODEL_VERSION_LOSS`). The refusal says how many Policies would be lost, names the first ten and writes nothing. To remove a Policy on purpose, hand in a model of the stored version without it. When there is no Policy to lose, the lower version is accepted;
+- a version 2 Product Model without a `policies` list (the key is missing or `null`) is refused in the same way when the stored one has Policies (`DOCUMENT_CHANGE_POLICY_REMOVAL_NOT_EXPLICIT`). Give the list: with the Policies you keep, without those you want to remove; an empty list removes all of them. When there is no Policy to lose, the model is accepted without the list;
 - `apply` defaults to `true`; `false` records a review that must later be applied explicitly.
 
 A waiting review recorded by an earlier Lode can still hold such a lower version. Applying it is refused in the same way and changes nothing; that review stays unapplied. Because the same pages always give the same candidate set, change one of the edited pages again, capture, and review the new candidate set with a model of the stored version. An application that had already written the model before it was interrupted still finishes.
+
+A limit of this release: a review that removes every Policy cannot be recorded with `apply: false` and then applied in one step. The stored review does not record whether the `policies` key was given, so Lode cannot tell a forgotten list from an empty one. `world-docs-apply` therefore refuses such a review, writes nothing and leaves it waiting. To confirm the removal, hand in the same review through `world-docs-review` once more, with `"policies": []` and `apply` set to `true`; this applies the waiting review itself and records no second one. A waiting review whose list still names a Policy is applied as usual.
 
 The full target model is deliberate. It prevents arbitrary Markdown text, headings, links, or generated layout from becoming an implicit Product Canon patch.
 
