@@ -114,6 +114,17 @@ test("onboarding state 0.1.0 is refused without a way out that does not exist, a
   assert.match(status.attention.items.find((entry) => entry.id === "product-integrity").summary, /state protocol 0\.1\.0, for which no migration exists/);
   assert.equal((await inspectConversationalOnboarding({ root })).status, "integrity_attention");
   assert.deepEqual(authorityBytes(root, layout), before);
+
+  // The same field in a record of the current protocol is damage, not an old record.
+  const mixed = { ...older, protocol: state.protocol };
+  fs.writeFileSync(stateFile, JSON.stringify({ ...mixed, pointerHash: onboardingDigest(onboardingCanonicalJson(mixed)) }));
+  await assert.rejects(inspectOnboarding({ root }), ({ code, message }) => {
+    assert.equal(code, "INVALID_ONBOARDING_STATE");
+    assert.doesNotMatch(message, /0\.1\.0|migrat/);
+    return true;
+  });
+  const { summary } = (await inspectProjectExperience({ root })).attention.items.find((entry) => entry.id === "product-integrity");
+  assert.match(summary, /\(INVALID_ONBOARDING_STATE\)/);
 });
 
 test("optional candidate damage cannot block public Core entry or resume", async () => {

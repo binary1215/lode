@@ -441,14 +441,14 @@ test("an ingest that lacks a part is refused with a reason that names it, over M
     await assert.rejects(runCommand(["observation-ingest", root, "--input", file]), { code, message: error.message }, name);
   }
   const invented = Object.fromEntries(
-    ["line\nbreak", "\u202e\u001b[31m", "x".repeat(5000), ...Array.from({ length: 9 }, (_, index) => `y${index}`)].map((key) => [key, 1]),
+    ["line\nbreak", "\u202e\u001b[31m", "x".repeat(5000), ...Array.from({ length: 9 }, (_, index) => `\u202fy${index}`)].map((key) => [key, 1]),
   );
   assert.throws(
     () => createObservationTypeDescriptor({ ...type, ...invented }),
     ({ code, message }) => {
       assert.equal(code, "INVALID_OBSERVATION_INPUT");
-      assert.match(message, /^ObservationTypeDescriptor input fields are invalid: not supported [ -~…]* and 2 more\.$/, "one line of plain characters");
-      assert.ok(message.includes("line?break") && message.length < 300, message);
+      assert.match(message, /^ObservationTypeDescriptor input fields are invalid: not supported [ -~…\u202f]* and 2 more\.$/, "one line of plain characters");
+      assert.ok(message.includes("line?break") && message.includes("??[31m, ") && message.length < 300, message);
       return true;
     },
   );

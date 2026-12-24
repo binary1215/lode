@@ -308,7 +308,11 @@ const RETIRED_STATE = `Onboarding is recorded here in state protocol ${ONBOARDIN
 
 export function onboardingStateLatestReviewDecisionId(document = {}) {
   if (Object.hasOwn(document, "reviewDecisionId")) {
-    fail(RETIRED_STATE, "ONBOARDING_LEGACY_STATE_REQUIRES_MIGRATOR");
+    if (document.protocol?.version === ONBOARDING_PROTOCOL_VERSION) fail(RETIRED_STATE, "ONBOARDING_LEGACY_STATE_REQUIRES_MIGRATOR");
+    fail(
+      `Onboarding state holds reviewDecisionId, a field that state protocol ${ONBOARDING_STATE_PROTOCOL_VERSION} does not have.`,
+      "INVALID_ONBOARDING_STATE",
+    );
   }
   return document.latestReviewDecisionId ?? null;
 }

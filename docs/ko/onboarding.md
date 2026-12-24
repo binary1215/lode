@@ -24,9 +24,9 @@ Lode Session identity는 Claude Code, Codex, OpenCode 및 다른 모든 provider
 보존하면서 누락된 Session 레코드, 로컬 저장소 선택 및 상태 포인터를 생성합니다.
 
 상태 포인터 protocol `0.2.0`은 가장 최근 결정을
-`latestReviewDecisionId`로 명명합니다. 현재 Core는 상태 protocol `0.1.0`을 더 이상
-해석하지 않습니다. 그 상태를 사용하는 프로젝트는 별도로 고정된 legacy migrator
-또는 별도로 검토된 복구 경로가 필요합니다. 후속 candidate는 자신을 생성한 `revise` 결정을 별도로
+`latestReviewDecisionId`로 명명합니다. 현재 Core는 상태 protocol `0.1.0`을 읽지
+않으며, 독립 실행 migrator도 그 상태를 받지 않습니다. 그 상태를 쓰는 프로젝트에는
+별도로 검토된 복구 경로가 필요합니다. 후속 candidate는 자신을 생성한 `revise` 결정을 별도로
 `producerReviewDecisionId`로 명명합니다. 그 후속 candidate가 수락되거나 거부된
 뒤에는 producer와 latest review가 의도적으로 서로 다릅니다.
 
@@ -77,8 +77,8 @@ protocol, 현재 읽는 protocol(`0.4.0`), [`onboarding-migrator.md`](onboarding
 안내로 거절되고, 버전이 없거나 형식이 틀리면 잘못된 필드로 보고됩니다.
 
 상태 protocol `0.1.0`으로 기록된 온보딩에는 migration이 없습니다. 플러그인은 `0.2.0`을
-읽고, 독립 실행 migrator도 `0.2.0`만 받습니다. Lode는 그런 Project에서 아무것도 바꾸지
-않습니다. 그곳에서는 Product와 World 작업을 쓸 수 없고 `status`는 Product에 확인이
+읽고, 독립 실행 migrator도 `0.2.0`만 받습니다. Lode는 그 기록과 Product Model을 그대로
+둡니다. 그곳에서는 Product와 World 작업을 쓸 수 없고 `status`는 Product에 확인이
 필요하다고 알리며, 다른 작업은 계속할 수 있습니다.
 
 helper를 제거한 뒤에도 정상 status, World, Context, Session recovery와 새 current

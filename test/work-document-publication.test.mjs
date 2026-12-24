@@ -753,6 +753,9 @@ test("real async MCP/CLI retry retains rich selection; new cancellation requests
   const [line, ...rest] = shown({ id: "a\nb", result: { url: `x\ny\u001b[31m${"z".repeat(5000)}` } });
   assert.deepEqual(rest, [], "one line");
   assert.ok(line.startsWith("Published (a b): x y\\u001b[31mzzz") && line.length < 1100, line);
+  for (const views of [null, [null], "text", [{ audience: "human", url: { page: 1 } }]]) assert.deepEqual(shown({ id: "vault", views }), []);
+  assert.deepEqual(shown(null), []);
+  for (const lead of ["", "x"]) assert.ok(shown({ id: "vault", result: { url: lead + "😀".repeat(800) } })[0].isWellFormed(), "no half character");
   assert.equal(cliRetry.documentProjection.projectionId, manual.projectionId);
   const cancelledInput = {
     ...input,

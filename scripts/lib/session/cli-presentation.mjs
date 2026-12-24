@@ -1082,10 +1082,13 @@ No checkpoint, approval or original task effect was created or replayed.\n`;
   }
   text += `Work documents: ${inertTerminalText(documents.status)}. This reports publication, not task completion or approval.\n`;
   if (documents.status === "published") {
-    for (const { id, result, views = [] } of documents.destinations || []) {
-      // A page address, or the file's path inside the vault.
-      const url = result?.url ?? views.find((view) => view.audience === "human")?.url;
-      if (url) text += `Published (${recordedText(id)}): ${compactText(inertTerminalText(url), 1000)}\n`;
+    for (const destination of documents.destinations || []) {
+      // A page address, or the file's path inside the vault. Stored records are
+      // read here as they are, and a cut never leaves half a character.
+      const views = Array.isArray(destination?.views) ? destination.views : [],
+        url = destination?.result?.url ?? views.find((view) => view?.audience === "human")?.url;
+      if (url && typeof url === "string")
+        text += `Published (${recordedText(destination.id)}): ${compactText(inertTerminalText(url), 1000).replace(/\p{Cs}…$/u, "…")}\n`;
     }
     return text;
   }
