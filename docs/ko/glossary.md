@@ -41,13 +41,13 @@ Lode가 만드는 기록은 각각 한 평면에 속합니다. 평면은 그 기
 
 | 이름 | 무엇인가 | 명령 | 읽을 문서 |
 | --- | --- | --- | --- |
-| 제품 그래프 | 사용자가 하는 일과 시스템이 하는 일을 적은 문서를 그래프로 만들어, 둘이 만나지 않는 곳을 보여 줍니다 | `product-graph-build`, `product-graph-check` | [제품 그래프 쓰는 법](product-graph-usage.md) |
+| 제품 그래프 | 사용자가 하는 일을 적은 문서와, 시스템이 하는 일을 Lode가 코드에서 읽은 것을 한 그래프에 놓고, 둘이 만나지 않는 곳을 보여 줍니다 | `product-graph-build`, `product-graph-check` | [제품 그래프 쓰는 법](product-graph-usage.md) |
 | Product Model | 승인된 기능, 요구사항, 정책, 곧 Product Canon입니다 | `onboarding-review` | [Product Model](product-model.md) |
 | Product Operating Loop | 다음에 무엇을 할지에 관한 신호, 가설, 제안과 그 결과입니다 | `product-signal-record` | [Product Operating Loop](product-operating-loop.md) |
 | Feature 매핑 | Product Model의 기능에서 코드와 테스트로 이어지는, 검토된 연결입니다 | `feature-mapping-review` | [Feature 매핑](feature-mapping.md) |
 
-운영 루프 명령의 결과에 나오는 `productGraph` 필드와 그 문서의 "Product Graph" 경계는
-제품 그래프가 아니라 World에 들어간 Product Model 부분을 뜻합니다.
+운영 루프 명령의 결과에 나오는 `productGraph` 필드는 제품 그래프가 아니라 World에 들어간
+Product Model 부분을 뜻합니다.
 
 ## 아직 `head`라고 적힌 이름
 
