@@ -112,6 +112,7 @@ function parse(content, limits) {
     version = null,
     highest = 0,
     ignoredLines = 0,
+    tooLong = 0,
     characters = 0,
     outside = 0,
     delivered = 0;
@@ -131,6 +132,7 @@ function parse(content, limits) {
       size = item ? memoryLineLength(segment.line) : 0;
     if (!item || size > limits.itemCharacters) {
       if (segment.line.trim()) ignoredLines += 1;
+      if (item) tooLong += 1;
       continue;
     }
     characters += size;
@@ -139,7 +141,7 @@ function parse(content, limits) {
     else outside += 1;
     items.push({ ...item, segment });
   }
-  return { mark, segments, header, version, next: Math.max(header?.next ?? 1, highest + 1), items, ignoredLines, characters, delivered, outside };
+  return { mark, segments, header, version, next: Math.max(header?.next ?? 1, highest + 1), items, ignoredLines, tooLong, characters, delivered, outside };
 }
 
 // The same reading with its lines parsed; a format this version does not know is unusable.

@@ -126,8 +126,7 @@ async function openCode(f, sessions) {
     );
     return { args, response, value: response.result?.structuredContent };
   };
-  const join = (id) =>
-    registerOpenCodePresence({ root: f.root, session: { id, directory: f.root, ...sessions[id] }, client, environment: f.environment });
+  const join = (id) => registerOpenCodePresence({ root: f.root, session: { id, directory: f.root, ...sessions[id] }, client, environment: f.environment });
   const event = (sessionID, type = "session.status", status = "busy") => {
     const properties = type === "session.status" ? { sessionID, status: { type: status } } : { sessionID };
     return hooks.event({ event: { id: "evt_" + crypto.randomUUID(), type, properties } });
