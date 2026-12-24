@@ -1617,19 +1617,28 @@ function formatProductGraph(value) {
 }
 
 // What an export is about to carry, shown before anything is written. The --json form holds the same whole.
-const EXPORT_NOTICE_ORIGINALS = 20;
+const EXPORT_NOTICE_ENTRIES = 20;
 export function formatExportScope(scope) {
   const lines = [scope.message, scope.sourceNotice],
     { mode, references } = scope.retainedSourceOriginals,
     leftOut = references.filter((reference) => reference.status !== "included-verified-retained-original");
-  if (mode === "refs-only") lines.push(`Cited originals: their contents stay behind, as asked. References that travel: ${references.length}.`);
-  else if (leftOut.length) {
+  if (mode === "refs-only") {
+    if (references.length) lines.push(`Cited originals: their contents stay behind, as asked. References that travel: ${references.length}.`);
+  } else if (leftOut.length) {
     lines.push(`Cited originals that stay behind: ${leftOut.length} of ${references.length}.`);
-    for (const reference of leftOut.slice(0, EXPORT_NOTICE_ORIGINALS)) lines.push(`- ${recordedText(reference.path)} (${recordedText(reference.reasonCode)})`);
-    if (leftOut.length > EXPORT_NOTICE_ORIGINALS) lines.push(`- and ${leftOut.length - EXPORT_NOTICE_ORIGINALS} more; --json names them all.`);
+    for (const reference of leftOut.slice(0, EXPORT_NOTICE_ENTRIES)) lines.push(`- ${recordedText(reference.path)} (${recordedText(reference.reasonCode)})`);
+    if (leftOut.length > EXPORT_NOTICE_ENTRIES) lines.push(`- and ${leftOut.length - EXPORT_NOTICE_ENTRIES} more; --json names them all.`);
   }
-  if (scope.memoryFilesIncluded) lines.push(`Memory files that travel: ${scope.memoryFilesIncluded.map(recordedText).join(", ")}.`);
-  if (scope.userDecisionsIncluded) lines.push(scope.userDecisionsIncluded.notice, `Requests: ${scope.userDecisionsIncluded.requestIds.join(", ")}.`);
+  if (scope.memoryFilesIncluded) lines.push(`Memory that travels: ${scope.memoryFilesIncluded.map(recordedText).join(", ")}.`);
+  if (scope.userDecisionsIncluded) {
+    const { notice, requestIds } = scope.userDecisionsIncluded,
+      more = requestIds.length - EXPORT_NOTICE_ENTRIES,
+      named = requestIds.slice(0, EXPORT_NOTICE_ENTRIES).map(recordedText).join(", ");
+    lines.push(
+      inertTerminalText(notice),
+      `Request${requestIds.length === 1 ? "" : "s"}: ${named}${more > 0 ? ` and ${more} more; --json names them all` : ""}.`,
+    );
+  }
   return `${lines.join("\n")}\n`;
 }
 

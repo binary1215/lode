@@ -169,9 +169,9 @@ test("an item line over the limit for one item is named at the start; a person's
     "Project memory:",
     item(1),
     item(3),
-    "(1 more in .lode/memory.md is not shown: one project memory item may have 250 characters.)",
+    "(1 more in .lode/memory.md is not shown: one project memory item may have 250 characters, counting its number, date and basis.)",
     "Session memory:",
-    "(2 more in .lode/sessions/memory.md are not shown: one session memory item may have 300 characters.)",
+    "(2 more in .lode/sessions/memory.md are not shown: one session memory item may have 300 characters, counting its number, date and basis.)",
   ]);
   // The line is no reason to refuse an item that fits.
   assert.equal(p.add({ scope: "project", text: "a", basis: "b" }).item.id, "m4");

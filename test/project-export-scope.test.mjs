@@ -256,8 +256,9 @@ test("the plain command line names before the copy what travels and what stays b
   const plain = run("plain");
   assert.equal(plain.status, 0, plain.stderr + plain.stdout);
   const lines = plain.stderr.trimEnd().split("\n");
-  assert(lines.includes(`Requests: ${request.requestId}.`), plain.stderr);
-  assert(lines.includes(`Memory files that travel: .lode/sessions/by-id/${f.session.sessionId}/memory.md.`), plain.stderr);
+  assert(lines.includes(`Request: ${request.requestId}.`), plain.stderr);
+  assert.match(plain.stderr, /^Before export: these requests travel whole.*hold the user's later words\.$/m, "the notice is not cut short");
+  assert(lines.includes(`Memory that travels: .lode/sessions/by-id/${f.session.sessionId}/memory.md.`), plain.stderr);
   assert(lines.includes("Cited originals that stay behind: 1 of 1."), plain.stderr);
   assert.match(plain.stderr, /^- src\/lost\.js \([A-Z_]+\)$/m);
   assert.doesNotMatch(plain.stderr, /SENTINEL/);
@@ -265,11 +266,11 @@ test("the plain command line names before the copy what travels and what stays b
   const occupied = path.join(f.base, "occupied");
   fs.mkdirSync(occupied);
   fs.writeFileSync(path.join(occupied, "mine.txt"), "mine");
-  assert.match(run("occupied").stderr, /Requests: /, "the notice comes before the destination is looked at");
+  assert.match(run("occupied").stderr, /Request: /, "the notice comes before the destination is looked at");
   assert.deepEqual(fs.readdirSync(occupied), ["mine.txt"]);
   assert.match(run("refs", "--sources", "refs-only").stderr, /^Cited originals: their contents stay behind, as asked\. References that travel: 1\.$/m);
 });
-test("the plain notice stays short with many originals and says nothing about what is not there", (t) => {
+test("the plain notice stays short with many originals or requests and says nothing about what is not there", (t) => {
   const f = fixture(t);
   let scope;
   f.route(() =>
@@ -281,7 +282,18 @@ test("the plain notice stays short with many originals and says nothing about wh
     status: "retained-original-unavailable",
     reasonCode: "GONE",
   }));
-  const text = formatExportScope({ ...scope, retainedSourceOriginals: { ...scope.retainedSourceOriginals, references } });
+  assert.equal(
+    formatExportScope({ ...scope, retainedSourceOriginals: { ...scope.retainedSourceOriginals, mode: "refs-only" } }),
+    formatExportScope(scope),
+    "refs-only with no reference has nothing to add",
+  );
+  const requestIds = Array.from({ length: 23 }, (_, index) => `request-${index}`),
+    text = formatExportScope({
+      ...scope,
+      retainedSourceOriginals: { ...scope.retainedSourceOriginals, references },
+      userDecisionsIncluded: { notice: "NOTICE", requestIds },
+    });
+  assert(text.endsWith(`\nNOTICE\nRequests: ${requestIds.slice(0, 20).join(", ")} and 3 more; --json names them all.\n`), text);
   assert.equal(text.match(/\(GONE\)/g).length, 20);
   assert.match(text, /^- and 5 more; --json names them all\.$/m);
   assert(!text.includes("\u001b"));
