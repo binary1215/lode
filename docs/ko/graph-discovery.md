@@ -76,8 +76,9 @@ reader를 사용하며 현재성은 unknown입니다. 정확한 graph detail은 
 CLI에서는 `session-work-read --scan-evidence`를 사용합니다. 가짜 시작 ID나 사용자가
 작성한 JSON은 필요하지 않습니다. 한 호출은 사전순 원본 페이지 하나를 검사하며,
 전체 시간순 이력이나 원자적 스냅샷을 뜻하지 않습니다. 그래프의 `nextAnchorIds`와도
-별개입니다. 일반 Project·layer inventory 이어 읽기는 아직 미구현이며, 다른 질의는
-기존의 한정된 부분 결과와 정확한 원문 보완 경로를 유지합니다.
+별개입니다. Project 전체나 고른 폴더의 기록 목록을 이어서 읽는 방법은
+[소유 원문 탐색 이어가기](graph-discovery.md#소유-원문-탐색-이어가기)에 있습니다.
+다른 질의는 기존의 한정된 부분 결과와 정확한 원문 보완 경로를 유지합니다.
 
 명시적 anchor나 paths가 없는 text 질의에서는 matching 작업 원본을 먼저 담고,
 검증된 직접 declared root와 명시적 작업 인용을 다음 matching 기록보다 먼저
@@ -178,7 +179,7 @@ lode-agent graph-query <project> --session <logical-session> --query "<task>"
 생략하면 Lode가 생성합니다. 다른 형식은 `INVALID_SESSION_INPUT`으로 거절됩니다.
 
 ```text
-node <plugin-root>/scripts/lode.mjs session-create <project> --new-session session-12345678-1234-1234-1234-123456789abc --purpose "<independent work>"
+lode-agent session-create <project> --new-session session-12345678-1234-1234-1234-123456789abc --purpose "<independent work>"
 ```
 
 `lode_project_graph_index` / `graph-index`는 교체 가능한 기존 관측 색인을
@@ -325,9 +326,10 @@ World가 없거나 관련 소스가 stale이면 현재 소스의 import·call을
 Core 초기화·재개와 지원되는 원본·관측 저장 경로는 이미 관측 색인을 갱신합니다.
 충분히 최신인 결과는 재사용합니다. 관련 새 기록·누락 기록이나 통합 조정에 필요하면
 명시적 색인을 사용하되 매번 저장 후 수행하는 의식으로 만들지 않습니다. 후속 작업에
-기존 World 관계가 필요할 때 현재 갱신은 설정된 소스 범위의 **전체 eligible 파일**을
-발견하고 읽어 해시하며, 변경 없는 의미 분석을 재사용한 뒤 현재 파일 집합 기준으로
-지원 관계를 재계산합니다. 변경 파일만 읽는 방식이 아닙니다. 수정하지 않은 호출자의
+기존 World 관계가 필요할 때 갱신은 설정된 소스 범위의 **전체 eligible 파일**을
+살펴봅니다. 파일을 읽어 해시하되, 크기·시각·파일 ID가 마지막으로 검증하며 읽었을 때와
+같은 파일은 다시 읽지 않습니다. 변경 없는 의미 분석을 재사용하고 현재 파일 집합
+기준으로 지원 관계를 재계산합니다. 상태 조회(`world-status`)는 모든 파일을 읽습니다. 수정하지 않은 호출자의
 대상도 새로 연결되거나 사라질 수 있습니다. 제외 범위, 분석기 지원·신뢰도, 미해결
 import·call과 다른 미확인은 보존합니다. 이름 변경은 삭제·추가로 관측될 수 있으며
 이름 일치만으로 의미적 동일성이나 검증된 이름 변경 계보를 만들지 않습니다.

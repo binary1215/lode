@@ -1,4 +1,4 @@
-# Repository World Model semantic alpha
+# Repository World Model
 
 Read [`architecture.md`](architecture.md) and
 [`authority-plane-contract.md`](authority-plane-contract.md) before changing
@@ -8,7 +8,7 @@ this plane.
 
 The Repository World Model is a rebuildable materialized view. It is evidence for the Context Compiler, not project canon and not instruction authority.
 
-Version 0.2 separates the content-addressed semantic snapshot from physical storage through `WorldModelStoreAdapter` version `0.1.0`. Every adapter must declare:
+The World Model separates its content-addressed semantic snapshot from physical storage through `WorldModelStoreAdapter` version `0.1.0`. Every adapter must declare:
 
 - `authority: derived-evidence-only`;
 - `rebuildable: true`;
@@ -25,21 +25,22 @@ The active dependency-free local JSON adapter stores:
 .lode/world-model/snapshots/world-model-*.json     Retained legacy snapshots
 ```
 
-New complete snapshots written with a selected Project owner use a flat `shared-domains-v2` root in `.json.gz` and shared immutable code-domain parts. Pure lower adapters without a selected owner retain whole-document storage. The root reconstructs the complete snapshot; it is not a partial context or a chain of earlier snapshots. Existing whole `.json`/`.json.gz`, Git and domain-bundles-v1 snapshots remain unchanged and readable by the new reader. Older clients that do not support composition schema 2 reject a v2 root; update every client sharing a store before writing it. See [Snapshot storage and preservation](snapshot-storage.md) for reader compatibility, physical bounds, ignore rules and cleanup.
+New complete snapshots written with a selected Project owner use a `chunked-code-v3` root in `.json.gz` and shared immutable parts. Pure lower adapters without a selected owner retain whole-document storage. The root reconstructs the complete snapshot; it is not a partial context or a chain of earlier snapshots. Existing whole `.json`/`.json.gz`, Git, domain-bundles-v1 and shared-domains-v2 snapshots remain unchanged and readable. Clients that do not support composition schema 3 reject such a root; update every client sharing a store before writing it. See [Snapshot storage and preservation](snapshot-storage.md) for reader compatibility, physical bounds, ignore rules and cleanup.
 
-`current.json` points to the Hot snapshot, records the physical adapter descriptor, and records added, changed, and removed paths as the Warm tier. Previous content-addressed snapshots form the Cold tier. The physical adapter descriptor is not part of the semantic snapshot hash, so the same canonical inputs produce the same World Model ID through a conforming local, memory, or future GraphDB adapter.
+`current.json` points to the Hot snapshot, records the physical adapter descriptor, and records added, changed, and removed paths as the Warm tier. Previous content-addressed snapshots form the Cold tier. The physical adapter descriptor is not part of the semantic snapshot hash, so the same canonical inputs produce the same World Model ID through every conforming adapter.
 
-GraphDB is not required and no remote database is queried or mutated. Graph traversal now uses a separate `GraphProjectionAdapter`; the World Model store continues to preserve the complete recoverable snapshot independently of the graph backend. A separate `DocumentProjectionAdapter` explicitly renders the current verified GraphSnapshot as deterministic Markdown without placing document adapter or filesystem identity in the World Model. See [`graph-projection-adapter.md`](graph-projection-adapter.md) and [`document-projection-adapter.md`](document-projection-adapter.md).
+GraphDB is not required, and the World Model store itself never queries or changes a remote database. Once ArcadeDB was activated for a Project, an index or refresh publishes the graph to it as well. Graph traversal uses a separate `GraphProjectionAdapter`; the World Model store continues to preserve the complete recoverable snapshot independently of the graph backend. A separate `DocumentProjectionAdapter` explicitly renders the current verified GraphSnapshot as deterministic Markdown without placing document adapter or filesystem identity in the World Model. See [`graph-projection-adapter.md`](graph-projection-adapter.md) and [`document-projection-adapter.md`](document-projection-adapter.md).
 
 ## Commands
 
 Ordinary indexing and domain-projection rebuilds reuse the existing validated
 incremental source scan when the scan settings and producer match. Every eligible
-current file is still read and hashed. The complete semantic graph is reused only
+file is looked up, but a file whose size, times and file id match the last verified
+read is not read again. The complete semantic graph is reused only
 when every source fact, scope, rule and verified source-relation input is identical;
 new, removed, renamed or changed sources rebuild the graph, including cross-file
 import resolution. An explicit compute adapter keeps its requested execution path.
-These optimizations apply to explicit whole snapshots as well as the default shared-domain layout.
+These optimizations apply to explicit whole snapshots as well as the default layout.
 
 Omitting ancestry in `world-index` preserves the verified current parent sets.
 Explicit parent inputs, including an empty array or merge parents, remain distinct.
@@ -82,15 +83,15 @@ lode-agent world-runtime <project> --runtime codex --state active --kind session
 lode-agent change-set-status <project>
 ```
 
-`world-index` invokes the validated `repository.scan.v1` operation and materializes a deterministic snapshot. Repeating it without repository changes returns the same World Model ID. The optional `.lode/context/repository-source-scope.json` selection supplies normalized include/exclude roots, remains evidence-only, and participates in scan and World Model identity. `world-status` first performs complete eligible-file discovery and byte hashing. When path, digest, byte length, classification, language, and scope match the verified snapshot, it reuses stored semantic analysis and does not rebuild the temporal graph merely to prove freshness; a changed inventory falls back to the complete reference scan before reporting exact stale details.
+`world-index` invokes the validated `repository.scan.v1` operation and materializes a deterministic snapshot. Repeating it without repository changes returns the same World Model ID. The optional `.lode/context/repository-source-scope.json` selection supplies normalized include/exclude roots, remains evidence-only, and participates in scan and World Model identity. `world-status` first performs complete eligible-file discovery and byte hashing. When path, digest, byte length, classification, language, and scope match the verified snapshot, it reuses stored semantic analysis and does not rebuild the temporal graph merely to prove freshness. When files have changed, it analyzes those files again before it reports what is stale; it repeats the complete scan only when they changed and the snapshot came from another scanner version.
 
-`world-refresh` is the explicit incremental path after a verified base index. It still rediscovers and raw-byte-hashes every eligible file, but reuses symbol/dependency/semantic analysis for a file only when its path, digest, byte length, classification, language, and analysis protocol match the verified prior snapshot. The resulting `RepositoryScanResult` remains identical to a complete reference scan. No-change refresh keeps the current snapshot identity; a changed refresh automatically links the prior SourceSnapshot, reuses unchanged revision identities, parents changed revisions to their prior revisions, verifies graph materialization, and records immutable request/receipt evidence. An exact `--expect-changed` set fails before pointer advancement when observed paths differ. See [`incremental-refresh.md`](incremental-refresh.md).
+`world-refresh` is the explicit incremental path after a verified base index. It looks up every eligible file, but does not read a file whose size, times and file id match the last verified read. It reuses symbol/dependency/semantic analysis for a file only when its path, digest, byte length, classification, language, and analysis protocol match the verified prior snapshot. The resulting `RepositoryScanResult` remains identical to a complete reference scan. No-change refresh keeps the current snapshot identity; a changed refresh automatically links the prior SourceSnapshot, reuses unchanged revision identities, parents changed revisions to their prior revisions, verifies graph materialization, and records immutable request/receipt evidence. An exact `--expect-changed` set fails before pointer advancement when observed paths differ. See [`incremental-refresh.md`](incremental-refresh.md).
 
-`world-refresh-events` ingests one strict CI batch; `world-refresh-watch` is the only filesystem CLI adapter and runs recursively in the foreground until `SIGINT` or `SIGTERM`. Both use a bounded deterministic debounce/coalescing contract and a project-scoped exclusive writer lease. Event paths do not limit the scan and may disagree with the actual changed files; complete discovery and hashing remain authoritative for observed implementation. Read-only trigger status and delivery inspection verify the linked incremental request/receipt without starting a watcher. See [`refresh-trigger.md`](refresh-trigger.md).
+`world-refresh-events` ingests one strict CI batch; `world-refresh-watch` is the only filesystem CLI adapter and runs recursively in the foreground until `SIGINT` or `SIGTERM`. Both use a bounded deterministic debounce/coalescing contract and a project-scoped exclusive writer lease. Event paths do not limit the scan and may disagree with the actual changed files; the scan of all eligible files decides what changed, never the events. Read-only trigger status and delivery inspection verify the linked incremental request/receipt without starting a watcher. See [`refresh-trigger.md`](refresh-trigger.md).
 
-Repository file changes, product Git refs, semantic Lode lifecycle state, and indexer protocol versions all participate in the source digest. Product Git refs are exactly local branches, remote-tracking refs, and tags. Host-operational refs such as `refs/codex/turn-diffs/**` are excluded whether loose or packed; they are P5 conversation bookkeeping rather than product evidence. The currently checked-out Lode remains observed even when it points at an excluded namespace because checkout state changes working-tree semantics. Volatile timestamps, ref-storage layout, and physical store identity are excluded.
+Repository file changes, product Git refs, semantic Lode lifecycle state, and indexer protocol versions all participate in the source digest. Product Git refs are exactly local branches, remote-tracking refs, and tags. Host-operational refs such as `refs/codex/turn-diffs/**` are excluded whether loose or packed; they are P5 conversation bookkeeping rather than product evidence. The currently checked-out HEAD remains observed even when it points at an excluded namespace because checkout state changes working-tree semantics. Volatile timestamps, ref-storage layout, and physical store identity are excluded.
 
-The read-only MCP tool `lode_world` (`model`) performs the same complete snapshot digest, structure, and repository-freshness verification as `world-status`, but returns only a bounded `WorldModelStatusProjection`. The projection contains identities, digests, numeric counts, at most 20 paths per change class, non-active file samples, explicit omitted counts, and the omitted full snapshot's compact serialized byte length. It never returns the complete `snapshot`, physical snapshot paths, or unbounded freshness arrays. Its projection is capped at 512 KiB and the duplicated JSON-RPC text/structured MCP envelope is capped at 4 MiB; these are transport limits, not reduced verification or indexing limits. Use `lode_world` (`query`), `lode_temporal_graph`, `lode_vcs` (`git_history`), or `lode_runtime` (`state`) for bounded detail, and the local `world-status` CLI only when a complete snapshot is operationally required.
+The read-only MCP operation `lode_world` (`model`) performs the same complete snapshot digest, structure, and repository-freshness verification as `world-status`, but returns only a bounded `WorldModelStatusProjection`. The projection contains identities, digests, numeric counts, at most 20 paths per change class, non-active file samples, explicit omitted counts, and the omitted full snapshot's compact serialized byte length. It never returns the complete `snapshot`, physical snapshot paths, or unbounded freshness arrays. Its projection is capped at 512 KiB and the duplicated JSON-RPC text/structured MCP envelope is capped at 4 MiB; these are transport limits, not reduced verification or indexing limits. Use `lode_world` (`query`), `lode_temporal_graph`, `lode_vcs` (`git_history`), or `lode_runtime` (`state`) for bounded detail, and the local `world-status` CLI only when a complete snapshot is operationally required.
 
 `lode_context` (`preview`) discloses current, missing or stale-excluded World in its
 non-persisted `ContextWorkflowProjection`. It provides source-linked selections,
@@ -99,11 +100,11 @@ Missing World does not prevent direct current-source context. Lode decides wheth
 expansion or refresh is useful; preview cannot mutate World, grant approval,
 select meaning or write recovery direction.
 
-`lode_projection` (`graph_projection_status`) exposes graph-projection verification. `lode_projection` (`incremental_refresh_status`) and `lode_projection` (`incremental_refresh_receipt`) expose refresh freshness, ancestry, changes, and active-execution drift without mutation authority. `lode_projection` (`refresh_trigger_status`) and `lode_projection` (`refresh_trigger_delivery`) verify event batches, serialized delivery, and linked refresh evidence but cannot ingest events or start a watcher. `lode_projection` (`post_refresh_projection_status`) and `lode_projection` (`post_refresh_projection_receipt`) verify the effective policy and exact document outcome without changing either. `lode_world` (`query`) returns a bounded zero-to-three-hop heuristic semantic neighborhood. `lode_temporal_graph` returns a deterministic allowlisted temporal traversal with graph/query/result digests through the current projection adapter, or a disclosed embedded-graph fallback when no projection exists. `lode_vcs` (`git_history`) performs a bounded query over verified current Git evidence. `lode_runtime` (`state`) performs a bounded query over verified point-in-time runtime observations. All semantic queries reject a stale index.
+`lode_projection` (`graph_projection_status`) exposes graph-projection verification. `lode_projection` (`incremental_refresh_status`) and `lode_projection` (`incremental_refresh_receipt`) expose refresh freshness, ancestry, changes, and active-execution drift without mutation authority. `lode_projection` (`refresh_trigger_status`) and `lode_projection` (`refresh_trigger_delivery`) verify event batches, serialized delivery, and linked refresh evidence but cannot ingest events or start a watcher. `lode_projection` (`post_refresh_projection_status`) and `lode_projection` (`post_refresh_projection_receipt`) verify the effective policy and exact document outcome without changing either. `lode_world` (`query`) returns a bounded zero-to-three-hop heuristic semantic neighborhood. `lode_temporal_graph` returns a deterministic allowlisted temporal traversal with graph/query/result digests through the current projection adapter, or a disclosed embedded-graph fallback when no projection exists. `lode_vcs` (`git_history`) performs a bounded query over verified current Git evidence. `lode_runtime` (`state`) performs a bounded query over verified point-in-time runtime observations. No query presents outdated evidence as current: `lode_world` (`query`) answers empty and points to the original source, `lode_temporal_graph` leaves out the outdated parts, and `lode_vcs` (`git_history`) and `lode_runtime` (`state`) refuse.
 
 ## Temporal provenance graph
 
-The current World producer is `0.19.0`; its temporal graph producer is `0.16.0`, with relation vocabulary `0.15.0`. Physical root schema `2` is a storage format, not one of those semantic protocol versions. See [temporal provenance](temporal-provenance.md) and [storage compatibility](snapshot-storage.md). Older readable protocols retain their original verification and may require an explicit refresh for current queries.
+The World Model protocol is `0.19.0`. The temporal graph inside it has protocol version `0.16.0`, which its edges also carry as their producer version; its nodes carry `0.15.0`. Schema `3` of the snapshot's root is a storage format, not one of these protocol versions. See [temporal provenance](temporal-provenance.md) and [storage compatibility](snapshot-storage.md). Older readable protocols retain their original verification and may require an explicit refresh for current queries.
 
 The following describes the historical protocol composition, not the current producer.
 
@@ -117,7 +118,7 @@ The temporal graph never reads live Git state. A project without `.git` construc
 
 `GitHistoryAdapter` version `0.2.0` is a provider-neutral, derived-evidence-only boundary. A conforming adapter must declare `rebuildable: true` and `uniqueAuthority: false`; its physical identity is excluded from the content-derived Git history ID and World Model ID. Version `0.1.0` adapters remain readable for upgrade continuity, but normalization, Host-ref filtering, and every newly emitted GitDecisionHistory use the current `0.2.0` contract.
 
-The default `git-cli` adapter asynchronously reads commits reachable from the exact current branch, remote-tracking, tag, and Lode roots supplied by the World Model. It records commit and parent identities, authored/committed timestamps, a digest of author email, product refs, subject, body, and `git:<sha>` evidence provenance. The CLI and byte-preserving parser both exclude `refs/codex/turn-diffs/**`, including decorations on otherwise product-reachable commits. Current local branches, remote refs, and tags are independently read from `.git` and used to validate and prune the adapter result to the exact parent-reachable set. Their semantic target changes therefore make the World Model stale even when files have not changed; packing, comments, order, or Host-only refs do not.
+The default `git-cli` adapter asynchronously reads commits reachable from the exact current branch, remote-tracking, tag, and HEAD roots supplied by the World Model. It records commit and parent identities, authored/committed timestamps, a digest of author email, product refs, subject, body, and `git:<sha>` evidence provenance. The CLI and byte-preserving parser both exclude `refs/codex/turn-diffs/**`, including decorations on otherwise product-reachable commits. Current local branches, remote refs, and tags are independently read from `.git` and used to validate and prune the adapter result to the exact parent-reachable set. Their semantic target changes therefore make the World Model stale even when files have not changed; packing, comments, order, or Host-only refs do not.
 
 Some constrained hosts forbid a Node process from launching Git. This is an adapter-level fail-open condition: indexing continues with `gitHistory: none` and a stable reason code. A host can instead produce a byte-preserving log file with this exact command and provide it explicitly:
 
@@ -130,7 +131,7 @@ The log file adapter rejects missing files, symlinks, non-files, and oversized i
 
 ## External runtime state
 
-`RuntimeStateAdapter` version `0.1.0` imports strict point-in-time host exports as rebuildable evidence. It is read-only and separate from the future `AgentRuntimeAdapter` control boundary. Raw provider IDs are hashed; non-project workspace paths are hashed; raw commands, endpoints, environment, prompts, transcripts, credentials, and arbitrary metadata are rejected. Advertised capabilities never grant control authority.
+`RuntimeStateAdapter` version `0.1.0` imports strict point-in-time host exports as rebuildable evidence. It is read-only and separate from `AgentRuntimeAdapter`, which describes and probes a provider runtime and whose control methods are switched off. Raw provider IDs are hashed; non-project workspace paths are hashed; raw commands, endpoints, environment, prompts, transcripts, credentials, and arbitrary metadata are rejected. Advertised capabilities never grant control authority.
 
 The adapter descriptor and physical source path live only in the World Model pointer so freshness checks can re-read the export without changing semantic identity. Normalized observation content determines `runtimeStateId`. A changed export makes the World Model stale and excludes runtime candidates until rebuild. See [`runtime-state.md`](runtime-state.md) for the schema and exact boundary.
 
@@ -166,7 +167,7 @@ The adapter descriptor and physical source path live only in the World Model poi
 - semantic Lode lifecycle state including current plan, active Run/contract, pending review, and required plan action;
 - added, changed, and removed path calculation;
 - file-level freshness;
-- Context Compiler candidates containing path, digest, classification, language, symbols, dependencies, pre-indexed structural adjacency, bounded ProductContext projections, and separate Lode-exact `GraphTraversalEvidence` bound to current Project/World/Graph identities. The Compiler no longer selects a temporal anchor from lexical task overlap.
+- Context Compiler candidates containing path, digest, classification, language, symbols, dependencies, pre-indexed structural adjacency, bounded ProductContext projections, and separate Lode-exact `GraphTraversalEvidence` bound to current Project/World/Graph identities. That traversal starts only from anchors Lode names, never from words it shares with the task.
 
 Managed root projections and these directories are excluded: `.lode`, `.git`, VCS metadata, dependency/vendor directories, generated build outputs, caches (including uv and pytest caches), virtual environments, coverage outputs. Other tool-generated evidence is excluded through the existing source scope, for example `excludeRoots: [".generated-evidence"]`; unlisted dot directories such as `.github` remain eligible. Symlinks and unsupported/binary or oversized files are skipped and counted. A user-selected source scope may additionally include or exclude normalized project-relative roots without changing Product Canon.
 
@@ -175,27 +176,26 @@ Managed root projections and these directories are excluded: `.lode`, `.git`, VC
 - no World Model: Capsule coverage remains `curated-lode-canon-only` (`curated-head-canon-only` in `.head` projects);
 - current World Model: task-relevant repository files, bounded semantic and temporal relationships, history-class-eligible Git evidence, and runtime observations compete within the normal context budget;
 - matching Product Canon concepts compete as one bounded `ProductContext` derived projection under the same budget;
-- stale World Model: repository candidates are excluded and Capsule coverage explicitly records the stale exclusion;
+- partly stale World Model: only the evidence of the stale part (code, product, Git or runtime) is left out; when that is the code, Capsule coverage records `repository-code-evidence-excluded`;
 - every repository candidate, semantic node, and edge remains `evidence-not-instruction`.
 - unreviewed onboarding, Feature mapping, and Change-impact candidate-space nodes are excluded by default and require explicit CLI/MCP opt-in; Context Capsules never opt in and consume only reviewed mappings and impacts.
 
 This prevents a stale index from silently directing execution while still allowing normal curated-canon compilation.
 
-## Explicitly deferred
+## What Lode does not do
 
-Debounced filesystem and CI trigger ingestion plus single-writer event coalescing are active and both terminate in the same incremental refresh mutation path. Explicitly enabled automatic Markdown regeneration is active through the separate safe post-refresh policy. Explicit DocumentChangeCandidate review/application and its temporal audit projection are also active. Background service installation, provider-specific CI webhook adapters, automatic GraphDB refresh, and automatic Obsidian/Notion publication remain deferred.
+The World Model does not:
 
-- AST-accurate semantic symbols, dynamic dispatch, and complete call resolution;
-- structured decision inference, supersession modeling, and authorized promotion from Git evidence;
-- live provider/runtime probing and streaming beyond point-in-time host exports;
-- generated/vendor source classification beyond the current exclusion rules;
-- cross-repository relationships;
-- authorized candidate-knowledge promotion;
-- inferred commit-to-ChangeSet matching, conformance, complete execution-lineage, and projection of document artifacts/review receipts back into later graph snapshots;
-- Obsidian and Notion projection adapters;
-- dedicated imported-backlog adapters beyond the active structured brief input;
-- automatic parent inference, merge, and conflict resolution;
-- an executed live prepared-query evaluation, compare-and-swap publication, and non-ArcadeDB transports;
-- benchmark-gated migration of graph/traversal/Context operations to another compute backend.
+- read symbols and calls with the accuracy of a compiler: they come from pattern rules, and dynamic dispatch and part of the calls stay unresolved;
+- infer from Git evidence that a decision was made or replaced, or promote Git evidence to a project decision;
+- observe a provider or a running process itself: runtime observations come only from a point-in-time host export;
+- recognize generated or vendored source beyond the exclusion rules above;
+- record relationships between repositories;
+- promote candidate knowledge into the Project's curated knowledge;
+- infer parents other than the previous snapshot, merge snapshots, or resolve conflicts between them.
 
-Future stores must implement the versioned adapter contract and preserve the same content-addressed snapshot, digest verification, freshness, coverage, and rebuildability semantics. A remote graph store may accelerate traversal but cannot become the sole authority or alter semantic identity.
+Publishing the Markdown view of the graph to Obsidian or Notion is not implemented; work and Project documents have their own publication to both. See [work documents](work-document-projection.md).
+
+The limits of neighboring parts are in their own documents: [refresh triggers](refresh-trigger.md), [ChangeSets](change-sets.md), [graph projection](graph-projection-adapter.md) and [compute adapters](compute-adapter.md).
+
+Another store must implement the versioned adapter contract and preserve the same content-addressed snapshot, digest verification, freshness, coverage, and rebuildability semantics. A remote graph store may accelerate traversal but cannot become the sole authority or alter semantic identity.

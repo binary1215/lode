@@ -102,7 +102,7 @@ Structured apply output separates deleted, failed and preserved paths and report
 
 Initialization and explicit resume create the selected `.lode/.gitignore` or retained `.head/.gitignore` when absent. They upgrade an older generated file only when its entire contents match the known generated body, using LF or CRLF. Additional comments, reordered rules and user edits stay untouched. This is not marker-based ownership. Linked or changing files are preserved; before publication the helper rechecks the observed policy bytes. It does not provide a filesystem compare-and-swap against uncooperating external editors.
 
-Each exact file rule is checked separately against root exceptions. Directory rules such as `/snapshot-bundles/` and `/world-model/snapshots/` are still written when the root `.gitignore` has an unanchored exception such as `!.gitkeep`, `!docs/`, or `!snapshots`, including `!.lode/**`. Git does not re-include a child of a directory excluded by `.lode/.gitignore`, so omitting those rules is what exposes the snapshots. An exact-file exception can still skip only that file rule. Results name included and skipped rules. Optional ignore failure never blocks readiness or ordinary work. The user's root `.gitignore` is not modified.
+Each exact file rule is checked separately against root exceptions. Directory rules such as `/snapshot-bundles/` and `/world-model/snapshots/` are still written when the root `.gitignore` has an unanchored exception such as `!.gitkeep`, `!docs/`, or `!snapshots`. Git does not re-include a child of a directory excluded by `.lode/.gitignore`, so omitting those rules is what exposes the snapshots. An exact-file exception can still skip only that file rule. The one exception that stops everything is `!.lode/**`: it says that you want the whole folder tracked, so Lode writes no ignore file and reports `USER_IGNORE_RULES_TAKE_PRECEDENCE`. Results name included and skipped rules. Optional ignore failure never blocks readiness or ordinary work. The user's root `.gitignore` is not modified.
 
 | Relative pattern inside storage | Why disposable |
 | --- | --- |
@@ -112,6 +112,7 @@ Each exact file rule is checked separately against root exceptions. Directory ru
 | `/messaging/` | Live same-project conversation mailbox, not canon or recovery state. |
 | `/refresh/writer.lock/` | Host-local active refresh lease. |
 | `/refresh/writer.lock.*.staging/` | Unpublished refresh lease staging. |
+| `/context/product-graph/build/` | Generated product graph output, rebuilt from the documents and the source tree. |
 
 A separate retained-history block excludes new accidental tracking only for `/world-model/snapshots/`, `/graph-projection/snapshots/`, `/snapshot-bundles/` and `/snapshot-objects.git/`. These originals have retention and recovery value; they are not disposable cache. Canon, Session records, Capsules, pointers, historical boundaries, installation manifests and user-edited documents are outside this list. The helper never runs Git, stages/untracks files or changes global configuration. Ignore rules reclaim no disk space.
 

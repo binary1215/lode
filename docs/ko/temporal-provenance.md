@@ -1,6 +1,6 @@
 [영어 원문](../temporal-provenance.md)
 
-# Temporal provenance GraphSnapshot alpha
+# Temporal provenance GraphSnapshot
 
 이 plane을 변경하기 전에 [`architecture.md`](architecture.md)와 [`authority-plane-contract.md`](authority-plane-contract.md)를 읽으세요.
 
@@ -21,7 +21,7 @@ Evidence로만 사용되는 Git commit, branch, tag, GraphDB record ID, provider
 
 ## Logical entity와 불변 revision
 
-Temporal provenance 어휘 `0.15.0`은 [`AuthorityPlaneContract`](authority-plane-contract.md) 아래에 P4 재구축 가능 relation 및 retrieval index를 구체화합니다. 새 World Model graph는 저장 형식과 관계없이 기존 `0.16.0` 안정 관계 producer를 사용합니다. digest가 유효한 과거 `0.2.0`부터 `0.15.0`까지의 원본은 바이트·식별자·pin을 다시 쓰지 않고 계속 읽습니다. 어휘에는 범위가 한정된 opaque historical onboarding reference와 기존 Policy·Observation projection이 포함됩니다.
+Temporal provenance 어휘 `0.15.0`은 [`AuthorityPlaneContract`](authority-plane-contract.md) 아래에 P4 재구축 가능 relation 및 retrieval index를 구체화합니다. 새 World Model graph는 저장 형식과 관계없이 자체 프로토콜 버전과 edge의 producer 버전이 `0.16.0`이고, node에는 위의 어휘 버전이 들어갑니다. digest가 유효한 과거 `0.2.0`부터 `0.15.0`까지의 원본은 바이트·식별자·pin을 다시 쓰지 않고 계속 읽습니다. 어휘에는 범위가 한정된 opaque historical onboarding reference와 기존 Policy·Observation projection이 포함됩니다.
 
 - 안정적인 product logical entity: `FeatureGroup`, `Capability`, `Feature`, `Requirement`, `Constraint`, `Decision`, schema-v2 `Policy`
 - 불변 product state: 이에 대응하는 `*Revision` kind
@@ -43,7 +43,7 @@ Temporal provenance 어휘 `0.15.0`은 [`AuthorityPlaneContract`](authority-plan
 
 Product logical ID는 project ID, entity kind 및 안정적인 user-owned key에서 파생됩니다. Feature의 이름을 바꿔도 logical ID는 보존되지만, 의미론적 편집은 새로운 FeatureRevision을 만듭니다. `File` ID는 project ID와 정규화된 path에서 파생됩니다. `Symbol` ID는 line number가 아니라 File ID, kind, name 및 결정론적인 same-name occurrence에서 파생됩니다. `Test` ID는 project ID와 path에서 파생됩니다. Revision ID는 logical ID, semantic state 및 정렬된 parent Revision ID에서 파생됩니다. 따라서 line을 이동해도 Symbol logical ID는 보존되지만 SymbolRevision은 변경됩니다.
 
-`SourceSnapshot` ID에는 project, 완전하게 정렬된 현재 Revision set, ancestry-independent state digest, producer version 및 정렬된 0개 이상의 parent SourceSnapshots가 포함됩니다. 첫 번째 schema version부터 multiple parent가 지원됩니다. 이는 DAG shape만 기록하며, automatic merge, conflict detection, conflict resolution 및 ancestry fetching은 계속 유보됩니다.
+`SourceSnapshot` ID에는 project, 완전하게 정렬된 현재 Revision set, ancestry-independent state digest, producer version 및 정렬된 0개 이상의 parent SourceSnapshots가 포함됩니다. 첫 번째 schema version부터 multiple parent가 지원됩니다. 이는 DAG shape만 기록합니다. Lode는 snapshot을 병합하거나, 충돌을 찾아 해결하거나, 없는 조상을 가져오지 않습니다.
 
 ## Provenance-complete projection
 
@@ -117,7 +117,7 @@ lode-agent world-temporal <project> --query <change-set-id> --relations CHANGES,
 lode-agent world-temporal <project> --query <change-set-id> --relations MATERIALIZED_AS,REFERENCES --depth 2 --limit 200 --edge-limit 400
 ```
 
-`--revision-parents`는 key가 현재 logical entity ID이고 value가 parent Revision ID array인 JSON object를 읽습니다. read-only MCP tool `lode_temporal_graph`는 `include_unreviewed_candidates`를 통해 동일한 제한 순회를 노출합니다. 둘 다 stale World Model을 거부합니다. ReviewDecision 및 ProductModelRevision receipt는 일반적인 reviewed traversal에서 계속 표시됩니다. unreviewed candidate surface에는 명시적 opt-in이 필요하며, opt-in하더라도 권한에는 영향을 주지 않습니다.
+`--revision-parents`는 key가 현재 logical entity ID이고 value가 parent Revision ID array인 JSON object를 읽습니다. read-only MCP tool `lode_temporal_graph`는 `include_unreviewed_candidates`를 통해 동일한 제한 순회를 노출합니다. World Model의 일부가 오래됐으면 둘 다 아직 최신인 부분으로만 답하고 나머지는 뺀 뒤 `domain-scoped` 상태를 반환합니다. 오래된 부분에 있는 exact anchor는 거부합니다. ReviewDecision 및 ProductModelRevision receipt는 일반적인 reviewed traversal에서 계속 표시됩니다. unreviewed candidate surface에는 명시적 opt-in이 필요하며, opt-in하더라도 권한에는 영향을 주지 않습니다.
 
 Context Compiler는 task-token overlap으로 temporal anchor를 추론하지 않습니다. Lode가 `temporal-relation` EvidenceNeed에 현재 exact `graphAnchor`를 붙이면 Core는 Project·World Model·GraphSnapshot·node eligibility·relation allowlist·traversal bound를 검증한 뒤 별도 `GraphTraversalEvidence` carrier를 만듭니다. Local JSON, in-memory 및 활성 ArcadeDB adapter는 정확한 reference result를 반환해야 하며 adapter identity는 Capsule identity 바깥에 유지됩니다. [`graph-projection-adapter.md`](graph-projection-adapter.md)를 참조하세요.
 
@@ -127,6 +127,10 @@ review된 execution change는 `ChangeSet` record를 정확한 before/after sourc
 
 active deterministic Markdown renderer는 indexing 후 `DocumentProjectionAdapter`를 통해 검증된 이 graph를 사용합니다. canonical edge direction을 보존하고, relation endpoint를 node page에 연결하며, 정확한 GraphSnapshot 및 SourceSnapshot ID를 기록합니다. 생성된 page는 human view일 뿐이며, 절대 Context Compiler input으로 다시 순회되지 않습니다. 편집된 page는 비권위적 `DocumentChangeCandidateSet` evidence가 됩니다. 명시적 review는 이후 child graph로 projection되며, application receipt가 실제 application outcome을 결합한 다음 그다음 audit child graph가 해당 receipt를 projection합니다. 이 two-stage boundary는 동일한 GraphSnapshot의 이름을 가진 receipt에 GraphSnapshot hash가 종속되는 문제를 방지합니다. Context Compiler는 document candidate surface를 opt-in하지 않습니다. [`document-projection-adapter.md`](document-projection-adapter.md) 및 [`document-change-review.md`](document-change-review.md)를 참조하세요.
 
-## 유보된 경계
+## Lode가 하지 않는 것
 
-이 beta는 아직 commit-to-ChangeSet matching이나 프로젝트 전체 execution lineage를 추론하지 않으며 구현된 review scope를 넘어 general candidate를 승격하지 않습니다. Local/in-memory 및 명시적으로 활성화된 ArcadeDB GraphProjectionAdapter는 구현되어 있습니다. Obsidian, Notion과 ArcadeDB 이외의 remote graph transport는 유보됩니다. 이 시스템은 parent revision이나 ChangeSet ancestry를 추론하거나, merge를 수행하거나, candidate를 자동 승격하거나, current-state pointer를 Canon으로 취급하지 않습니다.
+- Lode는 commit과 ChangeSet을 스스로 짝짓지 않습니다. ChangeSet의 조상이나 프로젝트 전체의 execution lineage도 추론하지 않습니다.
+- 새로 고침은 출발점이 된 World를 부모로 기록합니다. 그 밖의 부모는 추측하지 않으므로 직접 지정해야 합니다.
+- 명시적 review 없이 candidate를 승격하지 않으며, 현재 상태를 가리키는 pointer를 Canon으로 취급하지 않습니다.
+- 문서 변경을 review하고 적용할 때 문장에서 제품 의미를 추론하지 않습니다.
+- ArcadeDB 이외의 graph database와 graph의 Obsidian·Notion 게시는 [graph projection adapter](graph-projection-adapter.md#lode가-하지-않는-것)를 참고하세요.

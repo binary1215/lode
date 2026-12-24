@@ -78,9 +78,10 @@ with `scan_evidence: true`, then follow the returned `enumeration.next` argument
 The CLI equivalent is `session-work-read --scan-evidence`; a fabricated starting
 ID or user-authored JSON is unnecessary. Each call inspects one lexical page,
 not a global time-order history or an atomic snapshot. This scoped continuation
-is separate from graph `nextAnchorIds`. General Project/layer inventory
-continuation is not yet implemented; other queries retain bounded partial
-results and exact-source fallback.
+is separate from graph `nextAnchorIds`. To go on through the record inventory of
+the whole Project or of chosen folders, see
+[Continue owned record discovery](graph-discovery.md#continue-owned-record-discovery).
+Other queries retain bounded partial results and exact-source fallback.
 
 For a text query without explicit anchors or paths, bounded selection admits a
 matching work original first, then its verified direct declared root and explicit
@@ -196,7 +197,7 @@ form `session-<36 hex digits and hyphens>` (the regular expression
 is refused with `INVALID_SESSION_INPUT`.
 
 ```text
-node <plugin-root>/scripts/lode.mjs session-create <project> --new-session session-12345678-1234-1234-1234-123456789abc --purpose "<independent work>"
+lode-agent session-create <project> --new-session session-12345678-1234-1234-1234-123456789abc --purpose "<independent work>"
 ```
 
 `lode_project_graph_index` / `graph-index` explicitly updates the replaceable
@@ -360,10 +361,11 @@ Core initialization/resume and supported source/observation persistence already
 update the observation inventory. Reuse their sufficiently current results;
 an explicit index is useful for relevant new/missing records or reconciliation,
 not a ritual after every save. When follow-up work needs existing World relations,
-the current refresh discovers and reads/hashes **all eligible files** under the
-configured source scope, reuses unchanged semantic analysis, and recomputes
-supported links against the current file set. It is not a changed-files-only
-reader. Unchanged callers may gain or lose resolved targets. Preserve excluded
+a refresh looks at **all eligible files** under the configured source scope. It
+reads and hashes each one, except a file whose size, times and file id still match
+the last verified read. It reuses unchanged semantic analysis and recomputes
+supported links against the current file set. Asking for the state (`world-status`)
+reads every file. Unchanged callers may gain or lose resolved targets. Preserve excluded
 scope, analyzer support/confidence, unresolved imports/calls and other unknowns.
 A rename may be observed as remove/add; a name match alone cannot establish
 semantic identity or verified rename lineage.

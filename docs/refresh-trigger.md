@@ -1,6 +1,6 @@
 # Debounced refresh triggers
 
-Status: filesystem and structured CI trigger ingestion active
+Lode can refresh the World Model after file changes and after structured CI events.
 
 Protocol version: `0.2.0`; digest-verified `0.1.0` batches and deliveries remain readable
 
@@ -20,11 +20,11 @@ filesystem or CI observations
   -> replaceable trigger pointer
 ```
 
-The World Model is still determined by complete eligible-file discovery, raw-byte reads, and content hashing. Trigger payloads only explain why the scan ran.
+The scan of all eligible files still determines the World Model. It does not read a file whose size, times and file id match the last verified read. Trigger payloads only explain why the scan ran.
 
 ## Supported sources
 
-Two source adapters are active:
+There are two source adapters:
 
 - `filesystem`: a foreground Node `fs.watch` adapter with recursive watching and bounded debounce;
 - `ci`: a structured JSON event file processed as one bounded batch.
@@ -111,9 +111,9 @@ Every persistent World Model build, including explicit indexing plus manual, fil
 .lode/refresh/writer.lock/owner.json
 ```
 
-Directory creation is the cross-process exclusive operation. The owner document is operational metadata only and contains process ID, random token, start time, and false authority flags. A nested trigger delivery may reuse only a verified lease owned by the same process and project. This makes all core World Model pointer writers mutually exclusive; triggered refresh additionally verifies that the current pointer still matches its preview base.
+The lock directory is prepared under a temporary name and moved into place in one step, so only one process can hold the lease. The owner document is operational metadata only and contains process ID, an identity derived from the computer's name, random token, start time, and false authority flags. A nested trigger delivery may reuse only a verified lease owned by the same process and project. This makes all core World Model pointer writers mutually exclusive; triggered refresh additionally verifies that the current pointer still matches its preview base.
 
-An active or ownership-unknown lease fails with `REFRESH_WRITER_BUSY`. A lease whose recorded PID is proven absent may be recovered after verifying that the lock directory contains only its exact owner file. The implementation never terminates another process to recover a lease. The lock is released in `finally`, and the World Model still performs its expected-current-pointer comparison before writing.
+An active or ownership-unknown lease fails with `REFRESH_WRITER_BUSY`. A lease taken on this computer whose recorded process has ended is recovered after verifying that the lock directory contains only its exact owner file. A lease taken under another computer name stays busy even when its process has ended; see [incremental refresh](incremental-refresh.md). The implementation never terminates another process to recover a lease. The lock is released in `finally`, and the World Model still performs its expected-current-pointer comparison before writing.
 
 ## CLI
 
@@ -141,7 +141,7 @@ lode-agent world-refresh-trigger-status <project>
 lode-agent world-refresh-trigger-read <project> --delivery refresh-trigger-delivery-<24-hex>
 ```
 
-`world-refresh-watch` intentionally runs in the foreground. `SIGINT` or `SIGTERM` closes the filesystem watcher, flushes a pending real project batch, waits for the serialized delivery, releases the writer lease, and returns a bounded shutdown summary. Service installation and background daemon ownership remain deferred.
+`world-refresh-watch` intentionally runs in the foreground. `SIGINT` or `SIGTERM` closes the filesystem watcher, flushes a pending real project batch, waits for the serialized delivery, releases the writer lease, and returns a bounded shutdown summary. It is not a background service.
 
 The event-ingestion command accepts only `sourceKind`, `events`, and optional `maxEvents`. It does not accept commands, environment values, credentials, endpoints, GraphDB records, Product Canon mutations, or exact changed-path assertions.
 
@@ -183,6 +183,9 @@ The trigger path fails closed on:
 
 A trigger batch may remain as immutable evidence if downstream refresh fails, but no delivery pointer is advanced. A writer-busy failure is boundedly requeued; all other refresh failures require correction or a new explicit trigger. A downstream document-projection failure is instead recorded in a linked delivery and does not invalidate or roll back the successful observed-state refresh.
 
-## Deferred next stages
+## What Lode does not do
 
-This slice does not install a background service or connect a provider-specific CI webhook. Hosts invoke the foreground watcher or create the strict CI event file. Safe opt-in automatic Markdown regeneration, explicit DocumentChangeCandidate review/application, and its temporal audit projection are active. Automatic remote GraphDB projection refresh, Obsidian/Notion publication, bidirectional synchronization, automatic merge, and general semantic promotion remain deferred.
+- It does not install a background service. Start the foreground watcher yourself or from the Host.
+- It does not connect a CI provider's webhook. Let the CI job write the event file and run the ingestion command.
+
+What Lode does with the generated Markdown after a refresh is described in [post-refresh projection](post-refresh-projection.md).

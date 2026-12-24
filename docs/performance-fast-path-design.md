@@ -1,7 +1,7 @@
 # Philosophy-preserving fast path
 
-Status: the query-only read batch and the scoped storage/coverage optimizations
-listed below are implemented. Other sections remain implementation design. No fast path is authoritative merely because it is
+Status: the query-only read batch, the single-pass repository inspection and the
+scoped storage/coverage optimizations listed below are implemented. Other sections remain implementation design. No fast path is authoritative merely because it is
 available or faster.
 
 This design reduces duplicate transport, I/O, parsing, and canonicalization
@@ -88,8 +88,7 @@ closed. Transport unavailability follows only the existing documented fallback
 policy; integrity failure never falls back silently.
 
 The JavaScript exact child is the reference transport. A separate Go exact
-child implements the same read-only protocol without entering the computation
-worker contract. Installed native artifacts include a content-addressed bridge
+child implements the same read-only protocol. Installed native artifacts include a content-addressed bridge
 manifest; only a verified platform binary is selected automatically. Missing
 native artifacts use the JavaScript reference path in `auto` mode. Startup or
 invalid-output failure may use that path with disclosed operational diagnostics
@@ -101,8 +100,7 @@ The transport advertises the capability as operational metadata:
 
 ```json
 {
-  "preparedReadBatchProtocolVersion": "0.1.0",
-  "preparedTraversalBatchAuthorityEffect": "none"
+  "preparedReadBatchProtocolVersion": "0.1.0"
 }
 ```
 
@@ -133,9 +131,11 @@ same byte-level freshness and is outside this design.
 
 ## Component D: single-pass repository inspection
 
-Repository freshness continues to rediscover every eligible path and hash every
-eligible file's actual bytes. One pass compares those digests with the verified
-prior scan:
+In this design, repository freshness rediscovers every eligible path and hashes
+every eligible file's actual bytes. Asking for the state (`world-status`) still does
+that. A refresh no longer does: it skips a file whose size, times and file id match
+the last verified read. See [incremental refresh](incremental-refresh.md). One pass
+compares the digests with the verified prior scan:
 
 ```text
 discover -> read bytes once -> hash -> compare prior digest
@@ -148,7 +148,8 @@ after discovery: record removed paths -> canonical sort -> validate result
 This replaces the changed-state sequence that first performs a full freshness
 read and then performs a second complete scan. Path size, timestamps, file IDs,
 filesystem events, and watcher generations may appear in operational diagnostics
-or suggest work, but cannot prove current content and cannot skip the byte hash.
+or suggest work. This design did not let them prove current content or skip the byte
+hash; a refresh now makes the one exception named above.
 
 The produced `RepositoryScanResult`, change set, source digest, World Model, and
 GraphSnapshot must be byte-equivalent to the complete reference scan. Existing
@@ -187,7 +188,7 @@ key identity changes. Cache state never enters Capsule identity or provenance.
 | cache entry missing or evicted | rebuild descriptor from verified input |
 | fast/reference canonical mismatch | disable candidate and fail conformance |
 
-## Implementation slices
+## Implementation steps
 
 1. Add the operational probe and reference-versus-candidate comparison harness.
 2. Collapse repository freshness and incremental analysis into one byte-exact
@@ -199,7 +200,7 @@ key identity changes. Cache state never enters Capsule identity or provenance.
 6. Run integrated cold/warm, stale, tamper, crash, cancellation, fallback, and
    distribution tests before advertising any capability.
 
-Each slice is independently revertible. The Go read bridge alone passed its
+Each step is independently revertible. The Go read bridge alone passed its
 separate evidence gate; this does not imply migration of repository scan,
 canonical verification, graph semantics, or Context compilation.
 

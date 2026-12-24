@@ -1,4 +1,4 @@
-# 저장소 World Model 시맨틱 알파
+# 저장소 World Model
 
 [영어 원문](../world-model.md)
 
@@ -9,7 +9,7 @@
 
 Repository World Model은 재구축 가능한 구체화 뷰입니다. Context Compiler를 위한 증거일 뿐, 프로젝트 Canon도 지시 권한도 아닙니다.
 
-버전 0.2는 `WorldModelStoreAdapter` 버전 `0.1.0`을 통해 콘텐츠 주소형 시맨틱 스냅샷을 물리 저장소와 분리합니다. 모든 어댑터는 다음을 선언해야 합니다.
+World Model은 `WorldModelStoreAdapter` 버전 `0.1.0`을 통해 콘텐츠 주소형 시맨틱 스냅샷을 물리 저장소와 분리합니다. 모든 어댑터는 다음을 선언해야 합니다.
 
 - `authority: derived-evidence-only`;
 - `rebuildable: true`;
@@ -26,20 +26,21 @@ Repository World Model은 재구축 가능한 구체화 뷰입니다. Context Co
 .lode/world-model/snapshots/world-model-*.json     Retained legacy snapshots
 ```
 
-선택된 Project 소유 근거로 저장하는 새로운 완전한 스냅샷은 `.json.gz`의 flat `shared-domains-v2` 루트와 공유 불변 code-domain part를 사용합니다. 선택된 소유 근거가 없는 순수 하위 adapter는 whole 문서 저장을 유지합니다. 루트는 완전한 스냅샷을 복원하며 부분 컨텍스트나 이전 스냅샷의 연결 목록이 아닙니다. 기존 whole `.json`/`.json.gz`·Git·domain-bundles-v1 스냅샷은 변경하지 않으며 새 reader에서 계속 읽습니다. composition schema 2를 지원하지 않는 구 클라이언트는 v2 루트를 거부하므로 공유 저장소에 쓰기 전 모든 클라이언트를 업데이트하세요. reader 호환성·물리 한도·ignore 규칙·정리는 [스냅샷 저장과 보존](snapshot-storage.md)을 참고하세요.
+선택된 Project 소유 근거로 저장하는 새로운 완전한 스냅샷은 `.json.gz`의 `chunked-code-v3` 루트와 공유 불변 part를 사용합니다. 선택된 소유 근거가 없는 순수 하위 adapter는 whole 문서 저장을 유지합니다. 루트는 완전한 스냅샷을 복원하며 부분 컨텍스트나 이전 스냅샷의 연결 목록이 아닙니다. 기존 whole `.json`/`.json.gz`·Git·domain-bundles-v1·shared-domains-v2 스냅샷은 변경하지 않으며 계속 읽습니다. composition schema 3을 지원하지 않는 클라이언트는 이 루트를 거부하므로 공유 저장소에 쓰기 전 모든 클라이언트를 업데이트하세요. reader 호환성·물리 한도·ignore 규칙·정리는 [스냅샷 저장과 보존](snapshot-storage.md)을 참고하세요.
 
-`current.json`은 Hot 스냅샷을 가리키고 물리 어댑터 설명자를 기록하며 추가·변경·삭제된 경로를 Warm 티어로 기록합니다. 이전 콘텐츠 주소형 스냅샷이 Cold 티어를 이룹니다. 물리 어댑터 설명자는 시맨틱 스냅샷 해시에 포함되지 않으므로, 동일한 정규 입력은 규격을 준수하는 로컬, 메모리 또는 향후 GraphDB 어댑터에서 동일한 World Model ID를 생성합니다.
+`current.json`은 Hot 스냅샷을 가리키고 물리 어댑터 설명자를 기록하며 추가·변경·삭제된 경로를 Warm 티어로 기록합니다. 이전 콘텐츠 주소형 스냅샷이 Cold 티어를 이룹니다. 물리 어댑터 설명자는 시맨틱 스냅샷 해시에 포함되지 않으므로, 동일한 정규 입력은 규격을 준수하는 모든 어댑터에서 동일한 World Model ID를 생성합니다.
 
-GraphDB는 필수가 아니며 원격 데이터베이스를 조회하거나 변경하지 않습니다. 이제 그래프 순회는 별도의 `GraphProjectionAdapter`를 사용하며, World Model 저장소는 그래프 백엔드와 독립적으로 완전하고 복구 가능한 스냅샷을 계속 보존합니다. 별도의 `DocumentProjectionAdapter`는 문서 어댑터나 파일시스템 식별자를 World Model에 넣지 않고 현재 검증된 GraphSnapshot을 결정론적 Markdown으로 명시적으로 렌더링합니다. [`graph-projection-adapter.md`](graph-projection-adapter.md)와 [`document-projection-adapter.md`](document-projection-adapter.md)를 참고하세요.
+GraphDB는 필수가 아니며, World Model 저장소 자체는 원격 데이터베이스를 조회하거나 변경하지 않습니다. 프로젝트에서 ArcadeDB를 활성화한 뒤에는 인덱싱이나 새로 고침이 그래프를 그곳에도 게시합니다. 그래프 순회는 별도의 `GraphProjectionAdapter`를 사용하며, World Model 저장소는 그래프 백엔드와 독립적으로 완전하고 복구 가능한 스냅샷을 계속 보존합니다. 별도의 `DocumentProjectionAdapter`는 문서 어댑터나 파일시스템 식별자를 World Model에 넣지 않고 현재 검증된 GraphSnapshot을 결정론적 Markdown으로 명시적으로 렌더링합니다. [`graph-projection-adapter.md`](graph-projection-adapter.md)와 [`document-projection-adapter.md`](document-projection-adapter.md)를 참고하세요.
 
 ## 명령
 
 일반 인덱싱과 도메인 투영 재구축도 스캔 설정과 producer가 같으면 기존의 검증된
-증분 소스 스캔을 재사용합니다. 현재 대상 파일은 여전히 모두 읽고 해시합니다.
+증분 소스 스캔을 재사용합니다. 대상 파일은 모두 찾아보지만, 크기·시각·파일 id가
+마지막으로 검증한 읽기와 같은 파일은 다시 읽지 않습니다.
 모든 소스 사실·범위·규칙·검증된 source-relation 입력이 같을 때만 전체 의미 그래프를
 재사용합니다. 파일 추가·삭제·이름 변경·내용 변경이 있으면 파일 간 import 해석을 포함해
 그래프를 다시 계산합니다. 명시한 compute adapter의 실행 선택은 유지합니다.
-명시적 whole 스냅샷과 기본 공유 도메인 레이아웃 모두에 적용되는 최적화입니다.
+명시적 whole 스냅샷과 기본 레이아웃 모두에 적용되는 최적화입니다.
 
 `world-index`에서 부모 입력을 생략하면 검증된 현재 부모 집합을 유지합니다.
 빈 배열이나 병합 부모를 명시한 경우는 생략과 구분합니다. 따라서 전체 근거가 같으면
@@ -81,15 +82,15 @@ lode-agent world-runtime <project> --runtime codex --state active --kind session
 lode-agent change-set-status <project>
 ```
 
-`world-index`는 검증된 `repository.scan.v1` 작업을 호출하고 결정론적 스냅샷을 구체화합니다. 저장소 변경 없이 반복 실행하면 동일한 World Model ID를 반환합니다. 선택적 `.lode/context/repository-source-scope.json` 선택 항목은 정규화된 포함/제외 루트를 제공하고, 증거 전용으로 유지되며, 스캔과 World Model 식별자에 참여합니다. `world-status`는 먼저 적격 파일 전체를 탐색하고 바이트 해싱을 수행합니다. 경로, 다이제스트, 바이트 길이, 분류, 언어 및 범위가 검증된 스냅샷과 일치하면 저장된 시맨틱 분석을 재사용하며, 단지 최신 상태임을 증명하기 위해 시간 그래프를 재구축하지 않습니다. 인벤토리가 변경되면 정확한 오래됨 상세 정보를 보고하기 전에 완전한 참조 스캔으로 폴백합니다.
+`world-index`는 검증된 `repository.scan.v1` 작업을 호출하고 결정론적 스냅샷을 구체화합니다. 저장소 변경 없이 반복 실행하면 동일한 World Model ID를 반환합니다. 선택적 `.lode/context/repository-source-scope.json` 선택 항목은 정규화된 포함/제외 루트를 제공하고, 증거 전용으로 유지되며, 스캔과 World Model 식별자에 참여합니다. `world-status`는 먼저 적격 파일 전체를 탐색하고 바이트 해싱을 수행합니다. 경로, 다이제스트, 바이트 길이, 분류, 언어 및 범위가 검증된 스냅샷과 일치하면 저장된 시맨틱 분석을 재사용하며, 단지 최신 상태임을 증명하기 위해 시간 그래프를 재구축하지 않습니다. 파일이 변경되었으면 그 파일을 다시 분석한 뒤 무엇이 오래되었는지 보고합니다. 전체 스캔을 다시 하는 것은 파일이 변경되었고 스냅샷이 다른 스캐너 버전에서 만들어진 경우뿐입니다.
 
-`world-refresh`는 검증된 기본 인덱스 이후의 명시적 증분 경로입니다. 여전히 모든 적격 파일을 다시 탐색하고 원시 바이트 해싱하지만, 경로, 다이제스트, 바이트 길이, 분류, 언어 및 분석 프로토콜이 검증된 이전 스냅샷과 일치하는 파일에만 심볼·종속성·시맨틱 분석을 재사용합니다. 결과 `RepositoryScanResult`는 완전한 참조 스캔과 동일하게 유지됩니다. 변경 없는 새로 고침은 현재 스냅샷 식별자를 유지합니다. 변경된 새로 고침은 이전 SourceSnapshot을 자동으로 연결하고, 변경되지 않은 리비전 식별자를 재사용하고, 변경된 리비전의 부모를 이전 리비전으로 지정하고, 그래프 구체화를 검증하며, 불변 요청/영수증 증거를 기록합니다. 관찰된 경로가 정확한 `--expect-changed` 집합과 다르면 포인터를 전진시키기 전에 실패합니다. [`incremental-refresh.md`](incremental-refresh.md)를 참고하세요.
+`world-refresh`는 검증된 기본 인덱스 이후의 명시적 증분 경로입니다. 모든 적격 파일을 찾아보지만, 크기·시각·파일 id가 마지막으로 검증한 읽기와 같은 파일은 읽지 않습니다. 경로, 다이제스트, 바이트 길이, 분류, 언어 및 분석 프로토콜이 검증된 이전 스냅샷과 일치하는 파일에만 심볼·종속성·시맨틱 분석을 재사용합니다. 결과 `RepositoryScanResult`는 완전한 참조 스캔과 동일하게 유지됩니다. 변경 없는 새로 고침은 현재 스냅샷 식별자를 유지합니다. 변경된 새로 고침은 이전 SourceSnapshot을 자동으로 연결하고, 변경되지 않은 리비전 식별자를 재사용하고, 변경된 리비전의 부모를 이전 리비전으로 지정하고, 그래프 구체화를 검증하며, 불변 요청/영수증 증거를 기록합니다. 관찰된 경로가 정확한 `--expect-changed` 집합과 다르면 포인터를 전진시키기 전에 실패합니다. [`incremental-refresh.md`](incremental-refresh.md)를 참고하세요.
 
-`world-refresh-events`는 엄격한 CI 배치 하나를 수집합니다. `world-refresh-watch`는 유일한 파일시스템 CLI 어댑터이며 `SIGINT` 또는 `SIGTERM`까지 포그라운드에서 재귀적으로 실행됩니다. 둘 다 제한된 결정론적 디바운스/병합 계약과 프로젝트 범위의 배타적 작성자 리스를 사용합니다. 이벤트 경로는 스캔 범위를 제한하지 않으며 실제 변경 파일과 다를 수 있습니다. 완전한 탐색과 해싱이 관찰된 구현에 대한 권위 있는 근거로 유지됩니다. 읽기 전용 트리거 상태 및 전달 검사는 감시자를 시작하지 않고 연결된 증분 요청/영수증을 검증합니다. [`refresh-trigger.md`](refresh-trigger.md)를 참고하세요.
+`world-refresh-events`는 엄격한 CI 배치 하나를 수집합니다. `world-refresh-watch`는 유일한 파일시스템 CLI 어댑터이며 `SIGINT` 또는 `SIGTERM`까지 포그라운드에서 재귀적으로 실행됩니다. 둘 다 제한된 결정론적 디바운스/병합 계약과 프로젝트 범위의 배타적 작성자 리스를 사용합니다. 이벤트 경로는 스캔 범위를 제한하지 않으며 실제 변경 파일과 다를 수 있습니다. 무엇이 변경되었는지는 이벤트가 아니라 모든 적격 파일에 대한 스캔이 정합니다. 읽기 전용 트리거 상태 및 전달 검사는 감시자를 시작하지 않고 연결된 증분 요청/영수증을 검증합니다. [`refresh-trigger.md`](refresh-trigger.md)를 참고하세요.
 
-저장소 파일 변경, 제품 Git ref, 시맨틱 Lode 수명주기 상태 및 인덱서 프로토콜 버전은 모두 소스 다이제스트에 참여합니다. 제품 Git ref는 정확히 로컬 브랜치, 원격 추적 ref 및 태그입니다. `refs/codex/turn-diffs/**` 같은 호스트 운영 ref는 loose 또는 packed 여부와 관계없이 제외됩니다. 이는 제품 증거가 아니라 P5 대화 장부이기 때문입니다. 현재 체크아웃된 Lode는 제외된 네임스페이스를 가리키더라도 계속 관찰됩니다. 체크아웃 상태가 작업 트리 의미를 바꾸기 때문입니다. 변동 타임스탬프, ref 저장 레이아웃 및 물리 저장소 식별자는 제외됩니다.
+저장소 파일 변경, 제품 Git ref, 시맨틱 Lode 수명주기 상태 및 인덱서 프로토콜 버전은 모두 소스 다이제스트에 참여합니다. 제품 Git ref는 정확히 로컬 브랜치, 원격 추적 ref 및 태그입니다. `refs/codex/turn-diffs/**` 같은 호스트 운영 ref는 loose 또는 packed 여부와 관계없이 제외됩니다. 이는 제품 증거가 아니라 P5 대화 장부이기 때문입니다. 현재 체크아웃된 HEAD는 제외된 네임스페이스를 가리키더라도 계속 관찰됩니다. 체크아웃 상태가 작업 트리 의미를 바꾸기 때문입니다. 변동 타임스탬프, ref 저장 레이아웃 및 물리 저장소 식별자는 제외됩니다.
 
-읽기 전용 MCP 도구 `lode_world` (`model`)은 `world-status`와 동일하게 완전한 스냅샷 다이제스트, 구조 및 저장소 최신 상태를 검증하지만, 제한된 `WorldModelStatusProjection`만 반환합니다. 이 프로젝션에는 식별자, 다이제스트, 수치형 개수, 변경 분류별 최대 20개 경로, 비활성 파일 샘플, 명시적인 생략 개수 및 생략된 전체 스냅샷의 간결한 직렬화 바이트 길이가 포함됩니다. 완전한 `snapshot`, 물리 스냅샷 경로 또는 제한 없는 최신 상태 배열은 절대 반환하지 않습니다. 프로젝션은 512 KiB로 제한되고 중복된 JSON-RPC 텍스트/구조화 MCP 봉투는 4 MiB로 제한됩니다. 이는 전송 한계이지, 검증이나 인덱싱 한계를 줄인 것이 아닙니다. 제한된 상세 정보에는 `lode_world` (`query`), `lode_temporal_graph`, `lode_vcs` (`git_history`) 또는 `lode_runtime` (`state`)를 사용하고, 완전한 스냅샷이 운영상 필요한 경우에만 로컬 `world-status` CLI를 사용하세요.
+읽기 전용 MCP 작업 `lode_world` (`model`)은 `world-status`와 동일하게 완전한 스냅샷 다이제스트, 구조 및 저장소 최신 상태를 검증하지만, 제한된 `WorldModelStatusProjection`만 반환합니다. 이 프로젝션에는 식별자, 다이제스트, 수치형 개수, 변경 분류별 최대 20개 경로, 비활성 파일 샘플, 명시적인 생략 개수 및 생략된 전체 스냅샷의 간결한 직렬화 바이트 길이가 포함됩니다. 완전한 `snapshot`, 물리 스냅샷 경로 또는 제한 없는 최신 상태 배열은 절대 반환하지 않습니다. 프로젝션은 512 KiB로 제한되고 중복된 JSON-RPC 텍스트/구조화 MCP 봉투는 4 MiB로 제한됩니다. 이는 전송 한계이지, 검증이나 인덱싱 한계를 줄인 것이 아닙니다. 제한된 상세 정보에는 `lode_world` (`query`), `lode_temporal_graph`, `lode_vcs` (`git_history`) 또는 `lode_runtime` (`state`)를 사용하고, 완전한 스냅샷이 운영상 필요한 경우에만 로컬 `world-status` CLI를 사용하세요.
 
 `lode_context` (`preview`)는 비영속 `ContextWorkflowProjection`에서 World의 현재·부재·stale 제외를 공개합니다.
 출처 연결 selection, 누락과 불확실성을 제공하며 고정 tier나 포함 증명 gate는 없습니다.
@@ -97,11 +98,11 @@ World가 없어도 현재 source를 직접 맥락으로 사용할 수 있습니�
 확대나 refresh가 유용한지는 Lode가 판단합니다. preview는 World 변경, 승인,
 의미 선택이나 복구 방향 쓰기를 수행하지 않습니다.
 
-`lode_projection` (`graph_projection_status`)는 그래프 프로젝션 검증을 노출합니다. `lode_projection` (`incremental_refresh_status`)와 `lode_projection` (`incremental_refresh_receipt`)는 변경 권한 없이 새로 고침 최신 상태, 계보, 변경 및 활성 실행 드리프트를 노출합니다. `lode_projection` (`refresh_trigger_status`)와 `lode_projection` (`refresh_trigger_delivery`)는 이벤트를 수집하거나 감시자를 시작할 수 없지만 이벤트 배치, 직렬화된 전달 및 연결된 새로 고침 증거를 검증합니다. `lode_projection` (`post_refresh_projection_status`)와 `lode_projection` (`post_refresh_projection_receipt`)는 어느 쪽도 변경하지 않으면서 유효 정책과 정확한 문서 결과를 검증합니다. `lode_world` (`query`)는 제한된 0~3홉 휴리스틱 시맨틱 이웃을 반환합니다. `lode_temporal_graph`는 현재 프로젝션 어댑터를 통해 그래프/쿼리/결과 다이제스트를 포함한 결정론적 허용 목록 기반 시간 순회를 반환하며, 프로젝션이 없으면 공개된 임베디드 그래프 폴백을 반환합니다. `lode_vcs` (`git_history`)는 검증된 현재 Git 증거에 대해 제한된 쿼리를 수행합니다. `lode_runtime` (`state`)는 검증된 특정 시점 런타임 관찰에 대해 제한된 쿼리를 수행합니다. 모든 시맨틱 쿼리는 오래된 인덱스를 거부합니다.
+`lode_projection` (`graph_projection_status`)는 그래프 프로젝션 검증을 노출합니다. `lode_projection` (`incremental_refresh_status`)와 `lode_projection` (`incremental_refresh_receipt`)는 변경 권한 없이 새로 고침 최신 상태, 계보, 변경 및 활성 실행 드리프트를 노출합니다. `lode_projection` (`refresh_trigger_status`)와 `lode_projection` (`refresh_trigger_delivery`)는 이벤트를 수집하거나 감시자를 시작할 수 없지만 이벤트 배치, 직렬화된 전달 및 연결된 새로 고침 증거를 검증합니다. `lode_projection` (`post_refresh_projection_status`)와 `lode_projection` (`post_refresh_projection_receipt`)는 어느 쪽도 변경하지 않으면서 유효 정책과 정확한 문서 결과를 검증합니다. `lode_world` (`query`)는 제한된 0~3홉 휴리스틱 시맨틱 이웃을 반환합니다. `lode_temporal_graph`는 현재 프로젝션 어댑터를 통해 그래프/쿼리/결과 다이제스트를 포함한 결정론적 허용 목록 기반 시간 순회를 반환하며, 프로젝션이 없으면 공개된 임베디드 그래프 폴백을 반환합니다. `lode_vcs` (`git_history`)는 검증된 현재 Git 증거에 대해 제한된 쿼리를 수행합니다. `lode_runtime` (`state`)는 검증된 특정 시점 런타임 관찰에 대해 제한된 쿼리를 수행합니다. 어떤 쿼리도 오래된 증거를 최신인 것처럼 내놓지 않습니다. `lode_world` (`query`)는 빈 결과와 함께 원본 소스를 보라고 답하고, `lode_temporal_graph`는 오래된 부분을 빼며, `lode_vcs` (`git_history`)와 `lode_runtime` (`state`)는 거부합니다.
 
 ## 시간적 출처 그래프
 
-현재 World producer는 `0.19.0`, temporal graph producer는 `0.16.0`, 관계 어휘는 `0.15.0`입니다. 물리 root schema `2`는 저장 형식이며 위 의미 프로토콜 버전과 다릅니다. [시간적 출처](temporal-provenance.md)와 [저장 형식 호환성](snapshot-storage.md)을 참고하세요. 읽을 수 있는 이전 프로토콜은 원래 검증을 유지하며 현재 조회에는 명시적 refresh가 필요할 수 있습니다.
+World Model 프로토콜은 `0.19.0`입니다. 그 안에 든 시간 그래프의 프로토콜 버전은 `0.16.0`이고 엣지도 같은 값을 producer 버전으로 가지며, 노드의 값은 `0.15.0`입니다. 스냅샷 루트의 schema `3`은 저장 형식이며 이 프로토콜 버전들과는 다릅니다. [시간적 출처](temporal-provenance.md)와 [저장 형식 호환성](snapshot-storage.md)을 참고하세요. 읽을 수 있는 이전 프로토콜은 원래 검증을 유지하며 현재 조회에는 명시적 refresh가 필요할 수 있습니다.
 
 아래는 현재 producer가 아니라 과거 프로토콜 구성에 대한 설명입니다.
 
@@ -115,7 +116,7 @@ World Model 버전 `0.14.0`에는 저장소 스캔 프로토콜 `0.4.0`, 저장�
 
 `GitHistoryAdapter` 버전 `0.2.0`은 공급자 중립의 파생 증거 전용 경계입니다. 규격을 준수하는 어댑터는 `rebuildable: true`와 `uniqueAuthority: false`를 선언해야 합니다. 물리 식별자는 콘텐츠에서 파생된 Git 이력 ID와 World Model ID에서 제외됩니다. 버전 `0.1.0` 어댑터는 업그레이드 연속성을 위해 계속 읽을 수 있지만, 정규화, 호스트 ref 필터링 및 새로 생성되는 모든 GitDecisionHistory는 현재 `0.2.0` 계약을 사용합니다.
 
-기본 `git-cli` 어댑터는 World Model이 제공한 정확한 현재 브랜치, 원격 추적, 태그 및 Lode 루트에서 도달 가능한 커밋을 비동기적으로 읽습니다. 커밋 및 부모 식별자, 작성/커밋 타임스탬프, 작성자 이메일의 다이제스트, 제품 ref, 제목, 본문 및 `git:<sha>` 증거 출처를 기록합니다. CLI와 바이트 보존 파서는 그 밖에는 제품에서 도달 가능한 커밋의 decoration을 포함하여 모두 `refs/codex/turn-diffs/**`를 제외합니다. 현재 로컬 브랜치, 원격 ref 및 태그는 `.git`에서 각각 독립적으로 읽히며, 어댑터 결과를 정확히 부모로 도달 가능한 집합에 맞춰 검증하고 가지치기하는 데 사용됩니다. 따라서 파일이 변경되지 않아도 시맨틱 대상이 변경되면 World Model이 오래된 상태가 됩니다. packing, 주석, 순서 또는 호스트 전용 ref는 오래된 상태로 만들지 않습니다.
+기본 `git-cli` 어댑터는 World Model이 제공한 정확한 현재 브랜치, 원격 추적, 태그 및 HEAD 루트에서 도달 가능한 커밋을 비동기적으로 읽습니다. 커밋 및 부모 식별자, 작성/커밋 타임스탬프, 작성자 이메일의 다이제스트, 제품 ref, 제목, 본문 및 `git:<sha>` 증거 출처를 기록합니다. CLI와 바이트 보존 파서는 그 밖에는 제품에서 도달 가능한 커밋의 decoration을 포함하여 모두 `refs/codex/turn-diffs/**`를 제외합니다. 현재 로컬 브랜치, 원격 ref 및 태그는 `.git`에서 각각 독립적으로 읽히며, 어댑터 결과를 정확히 부모로 도달 가능한 집합에 맞춰 검증하고 가지치기하는 데 사용됩니다. 따라서 파일이 변경되지 않아도 시맨틱 대상이 변경되면 World Model이 오래된 상태가 됩니다. packing, 주석, 순서 또는 호스트 전용 ref는 오래된 상태로 만들지 않습니다.
 
 일부 제한된 호스트는 Node 프로세스가 Git을 실행하지 못하게 합니다. 이는 어댑터 수준의 fail-open 조건입니다. 인덱싱은 `gitHistory: none`과 안정적인 이유 코드를 사용하여 계속됩니다. 대신 호스트가 아래의 정확한 명령으로 바이트 보존 로그 파일을 생성하고 명시적으로 제공할 수 있습니다.
 
@@ -128,7 +129,7 @@ lode-agent world-index <project> --git-log <host-exported-log-file>
 
 ## 외부 런타임 상태
 
-`RuntimeStateAdapter` 버전 `0.1.0`은 엄격한 특정 시점 호스트 내보내기를 재구축 가능한 증거로 가져옵니다. 읽기 전용이며 향후 `AgentRuntimeAdapter` 제어 경계와 분리됩니다. 원시 공급자 ID는 해싱되고, 프로젝트 외부 워크스페이스 경로도 해싱됩니다. 원시 명령, 엔드포인트, 환경, 프롬프트, 트랜스크립트, 자격 증명 및 임의 메타데이터는 거부됩니다. 광고된 기능은 제어 권한을 절대 부여하지 않습니다.
+`RuntimeStateAdapter` 버전 `0.1.0`은 엄격한 특정 시점 호스트 내보내기를 재구축 가능한 증거로 가져옵니다. 읽기 전용이며, provider runtime을 설명하고 확인할 뿐 제어 method는 꺼져 있는 `AgentRuntimeAdapter`와는 별개입니다. 원시 공급자 ID는 해싱되고, 프로젝트 외부 워크스페이스 경로도 해싱됩니다. 원시 명령, 엔드포인트, 환경, 프롬프트, 트랜스크립트, 자격 증명 및 임의 메타데이터는 거부됩니다. 광고된 기능은 제어 권한을 절대 부여하지 않습니다.
 
 어댑터 설명자와 물리 소스 경로는 World Model 포인터에만 존재하므로 최신 상태 검사에서 시맨틱 식별자를 변경하지 않고 내보내기를 다시 읽을 수 있습니다. 정규화된 관찰 콘텐츠가 `runtimeStateId`를 결정합니다. 변경된 내보내기는 World Model을 오래된 상태로 만들며 재구축 전까지 런타임 후보를 제외합니다. 스키마와 정확한 경계는 [`runtime-state.md`](runtime-state.md)를 참고하세요.
 
@@ -164,7 +165,7 @@ lode-agent world-index <project> --git-log <host-exported-log-file>
 - 현재 계획, 활성 Run/contract, 대기 중 검토 및 필수 계획 작업을 포함하는 시맨틱 Lode 수명주기 상태;
 - 추가·변경·삭제된 경로 계산;
 - 파일 수준 최신 상태;
-- 경로, 다이제스트, 분류, 언어, 심볼, 종속성, 사전 인덱싱된 구조 인접 관계, 제한된 ProductContext와 현재 Project/World/Graph identity에 결속된 별도 Lode-exact `GraphTraversalEvidence`를 포함하는 Context Compiler 후보. Compiler는 lexical task overlap으로 temporal anchor를 고르지 않습니다.
+- 경로, 다이제스트, 분류, 언어, 심볼, 종속성, 사전 인덱싱된 구조 인접 관계, 제한된 ProductContext와 현재 Project/World/Graph identity에 결속된 별도 Lode-exact `GraphTraversalEvidence`를 포함하는 Context Compiler 후보. 이 순회는 Lode가 지정한 anchor에서만 시작하며, 작업 설명과 겹치는 단어로 시작점을 고르지 않습니다.
 
 관리되는 루트 프로젝션과 다음 디렉터리는 제외됩니다. `.lode`, `.git`, VCS 메타데이터, 종속성/벤더 디렉터리, 생성된 빌드 출력, 캐시(uv 및 pytest 캐시 포함), 가상 환경, 커버리지 출력입니다. 다른 도구가 생성한 증거는 기존 소스 범위(예: `excludeRoots: [".generated-evidence"]`)로 제외하며, 목록에 없는 `.github` 같은 숨김 디렉터리는 계속 수집 대상입니다. 심볼릭 링크와 지원되지 않는 파일, 바이너리 파일 또는 크기 초과 파일은 건너뛰고 개수에 포함합니다. 사용자가 선택한 소스 범위는 Product Canon을 변경하지 않고도 정규화된 프로젝트 상대 루트를 추가로 포함하거나 제외할 수 있습니다.
 
@@ -173,27 +174,26 @@ lode-agent world-index <project> --git-log <host-exported-log-file>
 - World Model 없음: Capsule 범위는 `curated-lode-canon-only`(`.head` 프로젝트에서는 `curated-head-canon-only`)로 유지됩니다;
 - 현재 World Model: 작업 관련 저장소 파일, 제한된 시맨틱 및 시간 관계, 이력 클래스에 적격인 Git 증거 및 런타임 관찰이 일반 컨텍스트 예산 안에서 경쟁합니다;
 - 일치하는 Product Canon 개념은 같은 예산 아래 하나의 제한된 `ProductContext` 파생 프로젝션으로 경쟁합니다;
-- 오래된 World Model: 저장소 후보는 제외되고 Capsule 범위에 오래됨에 따른 제외가 명시적으로 기록됩니다;
+- 일부가 오래된 World Model: 오래된 부분(코드, 제품, Git 또는 런타임)의 증거만 빠집니다. 그 부분이 코드이면 Capsule 범위에 `repository-code-evidence-excluded`가 기록됩니다;
 - 모든 저장소 후보, 시맨틱 노드 및 엣지는 `evidence-not-instruction`으로 유지됩니다.
 - 검토되지 않은 온보딩, Feature 매핑 및 변경 영향 후보 공간 노드는 기본적으로 제외되고 명시적인 CLI/MCP 옵트인이 필요합니다. Context Capsule은 절대 옵트인하지 않고 검토된 매핑과 영향만 사용합니다.
 
 이로써 일반적인 선별 Canon 컴파일은 계속 허용하면서, 오래된 인덱스가 암묵적으로 실행을 지시하지 못하게 합니다.
 
-## 명시적으로 연기된 항목
+## Lode가 하지 않는 것
 
-디바운스된 파일시스템 및 CI 트리거 수집과 단일 작성자 이벤트 병합은 활성화되어 있으며, 둘 다 동일한 증분 새로 고침 변경 경로에서 종료됩니다. 명시적으로 활성화된 자동 Markdown 재생성은 별도의 안전한 새로 고침 후 정책을 통해 활성화됩니다. 명시적 DocumentChangeCandidate 검토/적용과 그 시간 감사 프로젝션도 활성화됩니다. 백그라운드 서비스 설치, 공급자별 CI 웹훅 어댑터, 자동 GraphDB 새로 고침 및 자동 Obsidian/Notion 게시는 계속 연기됩니다.
+World Model은 다음을 하지 않습니다.
 
-- AST 정확도의 시맨틱 심볼, 동적 디스패치 및 완전한 호출 해소;
-- 구조화된 결정 추론, 대체 모델링 및 Git 증거로부터의 승인된 승격;
-- 특정 시점 호스트 내보내기를 넘어선 라이브 공급자/런타임 프로빙 및 스트리밍;
-- 현재 제외 규칙을 넘어선 생성/벤더 소스 분류;
-- 저장소 간 관계;
-- 승인된 후보 지식 승격;
-- 추론된 커밋-ChangeSet 일치, 적합성, 완전한 실행 계보 및 문서 아티팩트/검토 영수증을 이후 그래프 스냅샷에 다시 투영하는 기능;
-- Obsidian 및 Notion 프로젝션 어댑터;
-- 활성 구조화 브리프 입력을 넘어선 전용 가져온 백로그 어댑터;
-- 자동 부모 추론, 병합 및 충돌 해소;
-- 실행된 라이브 prepared-query 평가, compare-and-swap 게시 및 비 ArcadeDB 전송;
-- 벤치마크를 게이트로 한 그래프/순회/Context 작업의 다른 계산 백엔드 마이그레이션.
+- 컴파일러 수준의 정확도로 심볼과 호출을 읽는 것: 심볼과 호출은 패턴 규칙으로 찾으며, 동적 디스패치와 일부 호출은 해소되지 않은 채 남습니다;
+- 결정이 내려졌거나 다른 결정으로 대체되었다는 것을 Git 증거에서 추론하거나, Git 증거를 프로젝트 결정으로 승격하는 것;
+- 공급자나 실행 중인 프로세스를 직접 관찰하는 것: 런타임 관찰은 특정 시점의 호스트 내보내기에서만 옵니다;
+- 위의 제외 규칙을 넘어 생성된 소스나 벤더 소스를 알아보는 것;
+- 저장소 사이의 관계를 기록하는 것;
+- 후보 지식을 프로젝트의 선별된 지식으로 승격하는 것;
+- 이전 스냅샷이 아닌 부모를 추론하거나, 스냅샷을 병합하거나, 스냅샷 사이의 충돌을 해소하는 것.
 
-향후 저장소는 버전이 지정된 어댑터 계약을 구현하고 동일한 콘텐츠 주소형 스냅샷, 다이제스트 검증, 최신 상태, 범위 및 재구축 가능성 의미를 보존해야 합니다. 원격 그래프 저장소가 순회를 가속할 수는 있지만 유일한 권한이 되거나 시맨틱 식별자를 변경할 수는 없습니다.
+그래프의 Markdown 뷰를 Obsidian이나 Notion에 게시하는 기능은 구현되어 있지 않습니다. 작업 문서와 프로젝트 문서에는 두 곳 모두에 게시하는 별도의 기능이 있습니다. [작업 문서](work-document-projection.md)를 참고하세요.
+
+이웃한 부분의 한계는 각 문서에 있습니다. [새로 고침 트리거](refresh-trigger.md), [ChangeSet](change-sets.md), [그래프 프로젝션](graph-projection-adapter.md), [compute 어댑터](compute-adapter.md)를 참고하세요.
+
+다른 저장소를 쓰려면 버전이 지정된 어댑터 계약을 구현하고 동일한 콘텐츠 주소형 스냅샷, 다이제스트 검증, 최신 상태, 범위 및 재구축 가능성 의미를 보존해야 합니다. 원격 그래프 저장소가 순회를 가속할 수는 있지만 유일한 권한이 되거나 시맨틱 식별자를 변경할 수는 없습니다.

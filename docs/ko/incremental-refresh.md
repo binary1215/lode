@@ -2,7 +2,7 @@
 
 # 관찰 상태의 증분 새로 고침
 
-상태: 명시적 새로 고침, 디바운스된 파일시스템/CI 수집, 선택형 새로 고침 후 Markdown 프로젝션 활성화
+Lode는 요청을 받았을 때, 파일이 변경된 뒤, CI 이벤트를 받은 뒤에 World Model을 새로 고칩니다. 설정을 켜면 새로 고친 뒤 Markdown 뷰도 다시 생성합니다.
 
 프로토콜 버전: `0.2.0`; 다이제스트가 검증된 `0.1.0` 요청과 영수증도 계속 읽을 수 있음
 
@@ -10,7 +10,7 @@
 
 증분 새로 고침은 watcher, compute backend, graph 또는 document에 Product Canon에 대한 권한을 부여하지 않으면서 관찰된 프로젝트 상태를 재구성합니다. 이제 수동 트리거, 디바운스된 파일시스템 트리거, 구조화된 CI 트리거가 모두 동일한 검증된 새로 고침 파이프라인으로 들어갑니다.
 
-현재 활성 파이프라인은 다음과 같습니다.
+파이프라인은 다음과 같습니다.
 
 ```text
 manual request or verified RefreshTriggerBatch
@@ -57,13 +57,13 @@ manual request or verified RefreshTriggerBatch
 - 활성 Run에 고정된 ContextCapsule 교체;
 - document publication을 Canon, promotion, instruction 또는 active-Run mutation authority로 사용.
 
-명시적인 새로 고침 후 운영 정책은 World Model 전환 검증이 끝난 뒤에만 Markdown을 게시할 수 있습니다. 편집되었거나 관리되지 않는 view는 보존되고, 현재 편집 내용은 base graph에 대한 비권위적 candidate로 캡처되며, projection 실패는 검증된 World Model pointer를 롤백하지 않습니다. 자동 Obsidian 및 Notion publication은 계속 유예됩니다.
+명시적인 새로 고침 후 운영 정책은 World Model 전환 검증이 끝난 뒤에만 Markdown을 게시할 수 있습니다. 편집되었거나 관리되지 않는 view는 보존되고, 현재 편집 내용은 base graph에 대한 비권위적 candidate로 캡처되며, projection 실패는 검증된 World Model pointer를 롤백하지 않습니다. 이 정책은 Obsidian이나 Notion에 게시하지 않습니다. 작업 문서와 프로젝트 문서에는 두 곳 모두에 게시하는 별도의 기능이 있습니다. [작업 문서](work-document-projection.md)를 참조하세요.
 
 graph는 계속 재구축 가능한 projection입니다. Git과 GraphDB는 선택 사항이며 새로 고침 identity, ancestry 또는 recovery에 필요하지 않습니다.
 
 ## 변경 파일 재사용 경계
 
-증분이라는 말은 timestamp나 watcher hint를 신뢰한다는 뜻이 아니라 semantic analysis를 재사용한다는 뜻입니다. 모든 대상 path를 다시 검색하고 모든 대상 파일을 읽으며, `repository.scan.v1`과 동일한 한도 아래 raw byte를 SHA-256으로 hashing합니다.
+증분이라는 말은 검증된 결과를 재사용한다는 뜻이며, watcher hint는 신뢰하지 않습니다. 모든 대상 path를 찾아봅니다. 크기·시각·파일 id가 마지막으로 검증한 읽기와 같은 파일은 다시 읽지 않고 검증된 digest와 analysis를 씁니다. 그 밖의 파일은 모두 읽어 `repository.scan.v1`과 동일한 한도 아래 raw byte를 SHA-256으로 hashing합니다. `world-status`로 상태를 물으면 모든 파일을 읽습니다.
 
 이전 analysis는 다이제스트가 검증된 이전 scan과 다음 항목이 모두 일치할 때만 재사용됩니다.
 
@@ -89,7 +89,7 @@ reuse count, analyzed path, backend name 및 execution mode는 운영 진단 정
 - 선택적인 명시적 추가 SourceSnapshot parent;
 - 거짓으로 설정된 instruction, promotion 및 canon-mutation authority.
 
-명시적 CLI는 `trigger.kind: manual`을 내보냅니다. 활성 filesystem watcher와 structured CI ingestion은 `filesystem` 및 `ci`를 내보내며, 각 요청은 정확히 하나의 불변 `RefreshTriggerBatch`를 evidence로 지정합니다. `change-set`과 `runtime-observation`은 이후의 검증된 adapter를 위해 계속 예약되어 있습니다. event path는 hint일 뿐이며 exact change expectation이 되지 않습니다.
+명시적 CLI는 `trigger.kind: manual`을 내보냅니다. filesystem watcher와 structured CI ingestion은 `filesystem` 및 `ci`를 내보내며, 각 요청은 정확히 하나의 불변 `RefreshTriggerBatch`를 evidence로 지정합니다. 계약은 `change-set`과 `runtime-observation`도 받지만, Lode에는 이를 보내는 기능이 없습니다. event path는 hint일 뿐이며 exact change expectation이 되지 않습니다.
 
 exact changed-path expectation은 관찰된 added, changed, removed path의 합집합이 다를 경우 World Model pointer를 변경하기 전에 실패합니다.
 
@@ -139,7 +139,7 @@ pending ResultPacket도 마찬가지로 Fresh Lode review를 위해 동결된 �
 
 request와 receipt는 콘텐츠에서 파생되는 불변 아티팩트입니다. current file은 다이제스트가 검증된 교체 가능 pointer입니다. 이후의 full index 또는 refresh로 최신 receipt가 stale 상태가 될 수 있지만 그 역사적 증거가 무효화되지는 않습니다.
 
-`refresh/`에는 다른 두 종류의 파일도 있습니다. `refresh/file-stat-cache.json`과 `refresh/input-generation.json`은 캐시입니다. 지우면 다음 refresh가 한 번 full path를 탈 뿐입니다. `refresh/retention-releases/retention-release-*.json`은 보존 창을 쓴 storage GC가 남긴 release 기록입니다([snapshot storage](snapshot-storage.md) 참고). 캐시가 아니며 지우면 안 됩니다. 하나를 지워도 저장된 것은 바뀌지 않지만, 그 기록이 다루던 역사가 다시 손상된 것처럼 보입니다. 예전 receipt를 `world-refresh-read`로 읽으면 World가 release된 것이 아니라 없는 것으로 나오고, 보존 창 없는 storage GC는 참조 범위가 불완전하다고 보고하며 역사가 정리될 때까지 아무것도 지우지 않습니다.
+`refresh/`에는 다른 두 종류의 파일도 있습니다. `refresh/file-stat-cache.json`과 `refresh/input-generation.json`은 캐시입니다. 지워도 잃는 것은 없으며, 새로 고침이 한 번 느려질 수 있을 뿐입니다. `refresh/retention-releases/retention-release-*.json`은 보존 창을 쓴 storage GC가 남긴 release 기록입니다([snapshot storage](snapshot-storage.md) 참고). 캐시가 아니며 지우면 안 됩니다. 하나를 지워도 저장된 것은 바뀌지 않지만, 그 기록이 다루던 역사가 다시 손상된 것처럼 보입니다. 예전 receipt를 `world-refresh-read`로 읽으면 World가 release된 것이 아니라 없는 것으로 나오고, 보존 창 없는 storage GC는 참조 범위가 불완전하다고 보고하며 역사가 정리될 때까지 아무것도 지우지 않습니다.
 
 ## CLI 및 MCP
 
@@ -214,7 +214,7 @@ Windows에서는 대화의 서버가 끝나면 새로 고침도 끝납니다. �
 
 새로 고침은 다음 경우 fail-closed 방식으로 실패합니다.
 
-- base artifact 누락, stale 상태, 변조 또는 불일치;
+- base artifact 누락, 변조 또는 불일치;
 - repository-scan request, response, result 또는 digest 불일치;
 - exact changed-path expectation 불일치;
 - 잘못된 path 또는 parent identity;
@@ -229,6 +229,7 @@ pointer가 전진하기 전에 검증이 실패하면, 기존의 검증된 World
 
 document policy, adapter, renderer 또는 publication 실패는 refresh-core 전환 후 격리됩니다. 이는 `failed` post-refresh receipt를 기록하고 검증된 World Model, Product Canon, active execution input 및 기존 published view를 보존합니다.
 
-## 유예된 다음 단계
+## Lode가 하지 않는 것
 
-검증된 trigger queue와 선택형 post-refresh Markdown policy는 이제 문서에 authority를 부여하지 않으면서 로컬 자동 observed-state-to-human-view 경로를 완성합니다. 명시적 DocumentChangeCandidate review/application과 그 temporal audit projection은 활성화되어 있습니다. 자동 remote GraphDB refresh, background service installation, provider-specific CI webhook, Obsidian/Notion publication 및 bidirectional document synchronization은 이후 단계로 계속 유예됩니다.
+- 백그라운드 서비스를 설치하거나 CI 공급자의 webhook을 연결하지 않습니다. [새로 고침 트리거](refresh-trigger.md)를 참조하세요.
+- 생성된 Markdown을 편집한 내용을 스스로 Product Canon으로 바꾸지 않습니다. 편집 내용은 명시적 검토가 필요한 candidate가 됩니다. [문서 변경 검토](document-change-review.md)를 참조하세요.

@@ -6,7 +6,7 @@ this boundary.
 
 ## Purpose
 
-`GraphProjectionAdapter` version `0.1.0` separates the semantic temporal `GraphSnapshot` from the backend used to materialize and traverse it. Temporal provenance protocol `0.12.0` embeds the P4 boundary from the [`AuthorityPlaneContract`](authority-plane-contract.md). The embedded, digest-verified GraphSnapshot in the World Model remains the recoverable source for rebuilding a projection. Neither the snapshot, local adapter, nor ArcadeDB adapter is Product semantic Canon, instruction authority, promotion authority, or unique authority.
+`GraphProjectionAdapter` version `0.1.0` separates the semantic temporal `GraphSnapshot` from the backend used to materialize and traverse it. The GraphSnapshot, whose own protocol version is `0.16.0`, embeds the P4 boundary from the [`AuthorityPlaneContract`](authority-plane-contract.md). The embedded, digest-verified GraphSnapshot in the World Model remains the recoverable source for rebuilding a projection. Neither the snapshot, local adapter, nor ArcadeDB adapter is Product semantic Canon, instruction authority, promotion authority, or unique authority.
 
 Product semantic Canon remains P1; the Core GraphSnapshot is its P4 relation and retrieval index. The graph's ProductModel identity binds the exact projected source without transferring its normative authority. Distribution and Host are architectural planes, not additional meaning planes. A graph adapter runs behind an exact Product Canon byte fence: mutation or deletion is restored and rejected before the World Model pointer can advance.
 
@@ -25,7 +25,7 @@ Backend identity, filesystem locations, remote record IDs, and operational timin
 
 ## Required interface and authority
 
-Every adapter implements synchronous host-facing methods:
+Every adapter implements these methods:
 
 ```text
 describe
@@ -37,7 +37,7 @@ listSnapshotIds
 query
 ```
 
-The host-facing contract remains synchronous. `ArcadeDbHttpTransport` uses an exact-child Node bridge for the asynchronous HTTP request and exchanges bounded JSON over standard input/output. Credential values are resolved from the named environment variables only inside that child, never placed in command arguments, request artifacts, activation receipts, descriptors, or semantic identities.
+`describe` answers synchronously, and the local pointer is read and written synchronously. The other methods may return a promise, which the caller awaits. `ArcadeDbHttpTransport` runs the HTTP request in a separate Node process that it starts for that request, and exchanges bounded JSON over standard input/output. Credential values are resolved from the named environment variables only inside that child, never placed in command arguments, request artifacts, activation receipts, descriptors, or semantic identities.
 
 Every descriptor must declare:
 
@@ -64,7 +64,7 @@ The default local adapter stores:
 .lode/graph-projection/snapshots/graph-snapshot-*.json
 ```
 
-New local snapshot files use compact `.json.gz`; existing `.json` snapshots remain byte-for-byte intact. See [Snapshot storage and preservation](snapshot-storage.md) for physical encoding and the current inspection-only GC surface.
+New local snapshot files use compact `.json.gz`; existing `.json` snapshots remain byte-for-byte intact. See [Snapshot storage and preservation](snapshot-storage.md) for the file formats, for inspecting the storage and for the explicit cleanup.
 
 The snapshot is immutable and byte-semantically equivalent under canonical JSON to the verified graph embedded in the current World Model. The pointer is content-addressed and records the project, GraphSnapshot, GraphSnapshot hash, and SourceSnapshot identities plus the non-authoritative projection flags.
 
@@ -72,10 +72,11 @@ World Model indexing writes and verifies the immutable World Model snapshot, mat
 
 ## Query and fallback behavior
 
-Temporal traversal protocol `0.2.0` first computes the deterministic reference contract from the embedded recoverable GraphSnapshot. Lexical discovery and exact Lode-proposed anchors are mutually exclusive. Exact mode binds one to 32 eligible node IDs to the current GraphSnapshot and cannot widen the caller's relation, authority, freshness, confidence, depth, node, edge, or candidate policy. A current adapter query must return the exact same canonical `TemporalTraversalResult`, including GraphSnapshot, query, result identities, ordering, bounds, inclusion, and exclusion reasons.
+Temporal traversal protocol `0.3.0` first computes the deterministic reference contract from the embedded recoverable GraphSnapshot. Lexical discovery and exact Lode-proposed anchors are mutually exclusive. Exact mode binds one to 32 eligible node IDs to the current GraphSnapshot and cannot widen the caller's relation, authority, freshness, confidence, depth, node, edge, or candidate policy. A current adapter query must return the exact same canonical `TemporalTraversalResult`, including GraphSnapshot, query, result identities, ordering, bounds, inclusion, and exclusion reasons.
 
 - current adapter: query through the adapter and reject any semantic mismatch;
 - no materialized adapter pointer: use the embedded graph and disclose `GRAPH_PROJECTION_NOT_MATERIALIZED`;
+- part of the World Model out of date: use the embedded graph without the stale part and disclose `GRAPH_PROJECTION_DOMAIN_ELIGIBILITY_UNSUPPORTED`;
 - different projected current GraphSnapshot: fail closed with `GRAPH_PROJECTION_STALE`;
 - missing, corrupt, tampered, or conflicting snapshot/pointer: fail closed;
 - backend absence never removes the embedded graph or changes semantic identity.
@@ -105,9 +106,9 @@ The local canonical GraphSnapshot remains the independent recovery source. The r
 
 Activated query mode remains `server-expanded-client-canonicalized`. A newly conformed activation advertises prepared traversal `0.1.0`. Query execution computes the deterministic reference locally from the embedded GraphSnapshot, verifies the current remote pointer and topology manifest, then asks ArcadeDB to expand only the prepared snapshot-scoped radius with breadth-first `TRAVERSE`. It does not reload the full remote snapshot or complete vertex/edge topology. One semantic hop is two physical traversal depths (vertex to edge to vertex), depth remains zero through three, and the response is capped at 8,192 records with one additional record used only to detect overflow.
 
-The pointer verified at prepared-query inspection is reused exactly once by the immediately following synchronous query through a non-serializable object token bound to that `ArcadeDbGraphProjectionAdapter` instance. The token is not a credential, cache, receipt, semantic field, or persistent artifact. A missing, foreign, invalid, or already-consumed token performs the normal remote pointer read, and the pointer document is still checked against the complete prepared GraphSnapshot identity. This removes only the duplicate round trip; it does not extend freshness across queries or let callers assert current state.
+The pointer verified at prepared-query inspection is reused exactly once by the immediately following query through a non-serializable object token bound to that `ArcadeDbGraphProjectionAdapter` instance. The token is not a credential, cache, receipt, semantic field, or persistent artifact. A missing, foreign, invalid, or already-consumed token performs the normal remote pointer read, and the pointer document is still checked against the complete prepared GraphSnapshot identity. This removes only the duplicate round trip; it does not extend freshness across queries or let callers assert current state.
 
-After that independent pointer check, the topology-manifest read and bounded traversal use one query-only exact-child batch. The JavaScript child is the reference implementation. A separate Go child may be selected only from a content-addressed platform manifest in the verified native distribution; it resolves the same environment-reference names, accepts no write operation, and returns untrusted response envelopes. Missing native artifacts use the JavaScript batch. Native startup, invalid-output, or post-selection binary-integrity failure falls back to that reference path with operational diagnostics, while an invalid installed manifest fails closed. The computation worker remains network-forbidden: GraphDB access belongs only to this transport boundary.
+After that independent pointer check, the topology-manifest read and bounded traversal use one query-only exact-child batch. The JavaScript child is the reference implementation. A separate Go child may be selected only from a content-addressed platform manifest in the verified native distribution; it resolves the same environment-reference names, accepts no write operation, and returns untrusted response envelopes. Missing native artifacts use the JavaScript batch. A failed start or invalid output of the Go child falls back to that reference path with operational diagnostics, unless the native bridge is required. An invalid installed manifest, or a binary that no longer matches its recorded digest, is an error; Lode does not fall back then. GraphDB access belongs only to this transport boundary.
 
 The server response is evidence, not semantic authority. The client requires the exact prepared radius, verifies every JSON record and physical traversal depth, and rejects stale manifests, missing coverage, duplicates, forged or out-of-radius records, and truncation. It then returns the unchanged deterministic `TemporalTraversalResult`; server ordering, ArcadeDB record IDs, transport metadata, and verification receipts never enter query or result identity. This is query-scoped integrity: status inspection and activation still perform complete remote snapshot/topology verification, so corruption outside the requested radius is detected by those full-audit paths rather than claimed away by a bounded query.
 
@@ -115,7 +116,7 @@ The server response is evidence, not semantic authority. The client requires the
 
 `PreparedTraversalCostEvidence` protocol `0.1.0` is content-derived from the exact GraphSnapshot and `PreparedTraversalRequest`. Its payload model counts normalized UTF-8 canonical-JSON response components: the identity envelope, graph manifest, bounded expansion, complete GraphSnapshot, and complete topology records. The prepared total contains only the identity envelope, manifest, and bounded expansion. The conservative full-reload baseline adds one complete snapshot and one complete topology record set. This is reproducible logical transport-cost evidence, not a claim about HTTP framing, compression, database cache state, or wall-clock latency.
 
-The reviewed 64-file fixture under `benchmarks/prepared-traversal-v1` fixes graph, request, result, and cost-evidence identities. With the P1-P5 authority boundary and current summary fields included in the GraphSnapshot, it records 20,491 prepared bytes versus an 836,589-byte baseline, saving 816,098 bytes or 9,755 basis points. Run it with:
+The reviewed 64-file fixture under `benchmarks/prepared-traversal-v1` fixes graph, request, result, and cost-evidence identities. The expected identities, byte counts and saving are in `benchmarks/prepared-traversal-v1/expected.json`. Run it with:
 
 ```text
 npm run benchmark:prepared-traversal -- --iterations 7
@@ -135,13 +136,13 @@ The 2026-08-20 privacy-safe live acceptance used an already verified 8,037-node 
 
 The same completion acceptance exercised the new write path against a dedicated project namespace in the selected live database. The 8,037/12,441 production-sized projection passed a zero-batch no-change sync with identical predecessor/target pointers, verified snapshot/topology/local mirror, and an immutable receipt. A separate small fixture passed initial upload, a four-batch delta, interruption after one checkpoint, checkpoint resume, stale-predecessor pointer-conflict rejection, and conflict recovery. It also exposed and fixed three transport defects before acceptance: forced bridge exit after a valid large response, SQLScript use of a server-reserved variable in CAS, and endpoint-based `IF NOT EXISTS` suppression of distinct parallel semantic edges. The acceptance namespace was removed exactly and verified at zero remaining records; the nine reserved types and unrelated records were preserved.
 
-An interrupted sync resumes only from a digest-verified manifest and immutable verified checkpoints. An uncheckpointed batch is safe to replay, but a conflicting manifest, checkpoint, batch record, complete topology, or pointer predecessor fails closed rather than being repaired silently.
+An interrupted sync resumes only from a digest-verified manifest and immutable verified checkpoints. Lode first reads what the database holds for each batch. A complete batch is not written again, and a batch without any record and without a checkpoint is written. A batch that is only partly there, or whose checkpoint exists but whose records are gone, stops the sync with `ARCADEDB_WRITE_OUTCOME_UNKNOWN`. A conflicting manifest, checkpoint, batch record, complete topology, or pointer predecessor fails closed rather than being repaired silently.
 
-After activation, the default adapter mirrors every successful remote snapshot and pointer into the local JSON projection. Connection/timeout or missing-environment-reference failure may select the local mirror only before any remote content has been observed or mutated in that operation. Authentication failure, rejected requests, stale pointers, missing records, digest mismatch, content conflict, semantic query divergence, or failure after a remote observation/mutation fail closed. If local progress occurs during a remote outage, a later stale remote pointer also fails closed until explicit activation repairs and re-verifies the projection.
+After activation, `world-index` and `world-refresh` also publish the new graph to ArcadeDB. They write the snapshot to the database and to the local JSON projection, then advance the local graph pointer and the World Model pointer, and advance the remote pointer last. If that last step fails, the local graph stays published and the error says so. Connection/timeout or missing-environment-reference failure may select the local mirror only before any remote content has been observed or mutated in that operation. Authentication failure, rejected requests, stale pointers, missing records, digest mismatch, content conflict, semantic query divergence, or failure after a remote observation/mutation fail closed. If local progress occurs during a remote outage, a query that then finds the older remote pointer also fails closed. `world-graph-remote-activate` repairs and re-verifies the projection.
 
-## Active adapters and surfaces
+## Adapters and surfaces
 
-- `LocalJsonGraphProjectionAdapter`: durable dependency-free baseline;
+- `LocalJsonGraphProjectionAdapter`: the durable default, without any dependency;
 - `InMemoryGraphProjectionAdapter`: non-durable conformance implementation;
 - `ArcadeDbGraphProjectionAdapter`: authenticated ArcadeDB HTTP/JSON durable projection with resumable content-addressed delta batches, immutable checkpoints, snapshot-scoped vertex/edge topology, topology-backed snapshot reconstruction, pointer compare-and-swap, and optional conformance-gated prepared bounded expansion without full query-time reload;
 - `ActivatedArcadeDbGraphProjectionAdapter`: remote-first adapter with a complete local mirror and narrowly classified pre-observation availability fallback;
@@ -154,20 +155,10 @@ After activation, the default adapter mirrors every successful remote snapshot a
 - `world-temporal`, MCP temporal traversal, and Context Compiler temporal expansion use the adapter boundary while preserving result identity.
 - the separate [`DocumentProjectionAdapter`](document-projection-adapter.md) consumes the verified GraphSnapshot for deterministic Markdown without changing graph identity.
 
-## Deferred
+Automated tests use an in-memory transport and do not require or mutate a user GraphDB. Lode writes to the remote database in three cases: database initialization, graph activation and, after activation, publishing the graph of a newly indexed or refreshed World Model. None of them accepts credential values as arguments.
 
-- adaptive concurrency and measured batch-size tuning beyond the bounded deterministic default;
-- further local canonical-verification amortization only where a new measured bottleneck preserves independent trust-boundary checks;
-- non-ArcadeDB GraphDB transports;
-- asynchronous pooled remote transport, retry/backoff, and transport amortization;
-- compute-backed graph construction or traversal;
-- topology schema migrations and operational observability;
-- Obsidian/Notion document adapters.
-
-Automated tests use an in-memory transport and do not require or mutate a user GraphDB. Database initialization and graph activation are the only explicit remote mutation surfaces; neither accepts credential values as arguments.
-
-The optional ArcadeDB native read bridge is a separate exact child, not the Go
-computation worker. `LODE_AGENT_ARCADEDB_NATIVE_MODE=auto|off|required` selects
+The optional ArcadeDB native read bridge is a separate exact child.
+`LODE_AGENT_ARCADEDB_NATIVE_MODE=auto|off|required` selects
 its runtime availability policy. Missing native capability may use the
 JavaScript reference exact child only in `auto`; selected binary or manifest
 integrity drift fails closed in every mode. Both exact children receive only the
@@ -176,3 +167,12 @@ environment. The Go bridge rejects redirects, applies one deadline and one
 aggregate wire budget to the complete batch, and exposes only SELECT queries on
 the ArcadeDB query endpoint. Parent-side canonical graph and receipt validation
 is unchanged.
+
+## What Lode does not do
+
+- Lode supports no graph database other than ArcadeDB.
+- It keeps no pool of connections to the database, and it does not retry a request after a delay.
+- It sends batches one after another and does not adjust their size to measurements.
+- It does not migrate an older database schema. See the database commands above for what to do with an incompatible one.
+- Publishing the Markdown view of the graph to Obsidian or Notion is not implemented; work and Project documents have their own publication to both. See [work documents](work-document-projection.md).
+- It does not hand graph building or traversal to a compute backend. See [ComputeAdapter](compute-adapter.md).

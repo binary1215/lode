@@ -2,7 +2,7 @@
 
 # 철학을 보존하는 빠른 경로
 
-상태: 쿼리 전용 읽기 배치와 아래에 명시한 저장·coverage 최적화는 구현됐습니다.
+상태: 쿼리 전용 읽기 배치, 단일 패스 저장소 검사와 아래에 명시한 저장·coverage 최적화는 구현됐습니다.
 나머지 절은 구현 설계 단계입니다. 어떤 빠른 경로도 사용할 수 있거나 더 빠르다는 이유만으로 권한을 갖지 않습니다.
 
 이 설계는 두 번째 진실의 원천을 만들지 않으면서 중복 전송, I/O, 파싱 및 정규화를 줄입니다.
@@ -78,8 +78,8 @@ reference(input).failure  == verify(fast(input)).failure
 않거나, 그래프와 일치하지 않으면 fail-closed로 실패합니다. 전송을 사용할 수 없을 때는 기존에
 문서화된 fallback 정책만 따릅니다. 무결성 실패는 절대 조용히 fallback하지 않습니다.
 
-JavaScript exact child는 참조 전송입니다. 별도의 Go exact child는 계산 작업자 계약에 들어가지
-않으면서 동일한 읽기 전용 프로토콜을 구현합니다. 설치된 네이티브 아티팩트에는 내용 주소화된
+JavaScript exact child는 참조 전송입니다. 별도의 Go exact child는
+동일한 읽기 전용 프로토콜을 구현합니다. 설치된 네이티브 아티팩트에는 내용 주소화된
 브리지 매니페스트가 포함되며, 검증된 플랫폼 바이너리만 자동으로 선택됩니다. 네이티브 아티팩트가
 없으면 `auto` 모드에서 JavaScript 참조 경로를 사용합니다. 시작 또는 잘못된 출력 실패 시 `auto`
 모드는 공개된 운영 진단과 함께 해당 경로를 사용할 수 있지만, `required`는 이를 거부합니다. 최초
@@ -90,8 +90,7 @@ JavaScript exact child는 참조 전송입니다. 별도의 Go exact child는 �
 
 ```json
 {
-  "preparedReadBatchProtocolVersion": "0.1.0",
-  "preparedTraversalBatchAuthorityEffect": "none"
+  "preparedReadBatchProtocolVersion": "0.1.0"
 }
 ```
 
@@ -120,8 +119,10 @@ TraversalQuery, TraversalResult, Context Capsule 또는 오류 코드도 기능 
 
 ## 구성요소 D: 단일 패스 저장소 검사
 
-저장소 최신성 검사는 계속 모든 적격 경로를 다시 발견하고 모든 적격 파일의 실제 바이트를
-해시합니다. 한 번의 패스로 해당 다이제스트를 검증된 이전 스캔과 비교합니다.
+이 설계에서 저장소 최신성 검사는 모든 적격 경로를 다시 발견하고 모든 적격 파일의 실제 바이트를
+해시합니다. 상태 조회(`world-status`)는 지금도 그렇게 합니다. 새로 고침은 다릅니다. 크기·시각·파일 ID가
+마지막으로 검증하며 읽었을 때와 같은 파일은 건너뜁니다. [증분 새로 고침](incremental-refresh.md)을
+참고하십시오. 한 번의 패스로 해당 다이제스트를 검증된 이전 스캔과 비교합니다.
 
 ```text
 discover -> read bytes once -> hash -> compare prior digest
@@ -133,8 +134,8 @@ after discovery: record removed paths -> canonical sort -> validate result
 
 이는 먼저 전체 최신성 읽기를 수행한 다음 두 번째 전체 스캔을 수행하는 변경 상태 시퀀스를
 대체합니다. 경로 크기, 타임스탬프, 파일 ID, 파일 시스템 이벤트 및 watcher 세대는 운영 진단에
-나타나거나 작업을 제안할 수 있지만, 현재 내용을 증명할 수 없고 바이트 해시를 건너뛰게 할 수도
-없습니다.
+나타나거나 작업을 제안할 수 있습니다. 이 설계는 그것으로 현재 내용을 증명하거나 바이트 해시를
+건너뛰지 못하게 했습니다. 지금의 새로 고침은 위에 적은 한 가지 예외를 둡니다.
 
 생성된 `RepositoryScanResult`, change set, 소스 다이제스트, World Model 및 GraphSnapshot은
 완전한 참조 스캔과 바이트 단위로 동일해야 합니다. 기존 제한, 소스 범위 규칙, symlink 처리,

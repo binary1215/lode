@@ -2,8 +2,6 @@
 
 # 갱신 후 Markdown 프로젝션 정책
 
-상태: 활성 알파 계약
-
 프로토콜 버전: `0.1.0`
 
 관련 프로토콜:
@@ -36,7 +34,7 @@ exclusive project World Model writer lease
   -> inspect the published Markdown view against the base GraphSnapshot
   -> capture edited pages as immutable candidates when safe
   -> execute and verify incremental refresh
-  -> atomically advance the World Model and graph projection pointers
+  -> advance the graph projection pointer, then the World Model pointer
   -> apply or defer the Markdown projection policy
   -> persist PostRefreshProjectionReceipt
 ```
@@ -86,18 +84,17 @@ lode-agent world-docs-refresh-read <project> --receipt <post-refresh-projection-
 - `lode_projection` (`post_refresh_projection_status`);
 - `lode_projection` (`post_refresh_projection_receipt`).
 
-MCP는 갱신 후 정책을 변경하거나, 문서 변경 후보를 검토하거나, 결정을 적용하거나, Canon을 변경할 수 없습니다. 별도로 타입이 지정된 `lode_projection` (`markdown_projection_build`) 작업은 자동 갱신 후 정책 밖에서 명시적인 결정적 문서 빌드를 수행할 수 있습니다. 읽기 전용 문서 검토 MCP 도구는 상태와 불변 아티팩트를 검사합니다.
+MCP는 갱신 후 정책을 변경하거나, 문서 변경 후보를 검토하거나, 문서 결정을 적용할 수 없습니다. 별도로 타입이 지정된 `lode_projection` (`markdown_projection_build`) 작업은 자동 갱신 후 정책 밖에서 명시적인 결정적 문서 빌드를 수행할 수 있습니다. 읽기 전용 문서 검토 MCP 도구는 상태와 불변 아티팩트를 검사합니다.
 
 ## 권한 및 선택적 인프라
 
 모든 정책과 영수증은 instruction authority와 promotion authority가 false이고, `canonMutation: none`이며, 활성 Run 변경이 없음을 선언합니다. 수락된 ContextCapsules와 ExecutionContracts는 기록된 그래프 식별자에 계속 고정됩니다.
 
-이 프로토콜은 Git과 GraphDB를 참조하지 않습니다. 로컬 Markdown 어댑터가 적합성 경로입니다. 향후 GraphDB 프로젝션 갱신이 이 단계 전에 일어날 수 있고, 향후 Obsidian 또는 Notion 어댑터가 동일한 의미론적 프로젝션을 게시할 수 있지만, 어느 것도 로컬 완료에 필요하지 않습니다.
+이 프로토콜은 Git과 GraphDB를 참조하지 않습니다. 로컬 Markdown 어댑터가 적합성 경로입니다. 프로젝트에서 ArcadeDB를 활성화했다면 갱신은 이 단계 전에 그래프를 그곳에도 게시합니다. 로컬 완료에 필요한 것은 아닙니다.
 
-## 보류
+## Lode가 하지 않는 것
 
-- 문서 검토 영수증을 이후 GraphSnapshots에 프로젝션하는 기능;
-- 자동 Obsidian 또는 Notion 게시;
-- 양방향 문서 동기화 및 충돌 해결;
-- 백그라운드 watcher 서비스 설치 및 공급자별 CI webhooks;
-- 원격 GraphDB 프로젝션 전송.
+- 그래프의 Markdown 뷰를 Obsidian이나 Notion에 게시하는 기능은 구현되어 있지 않습니다. 작업 문서와 프로젝트 문서에는 두 곳 모두에 게시하는 별도의 기능이 있습니다. [작업 문서](work-document-projection.md)를 참조하십시오.
+- 생성된 Markdown의 편집 내용을 거꾸로 동기화하거나 충돌을 자동으로 해결하지 않습니다. [문서 변경 검토](document-change-review.md)를 참조하십시오.
+
+백그라운드 서비스와 CI webhook은 [갱신 트리거](refresh-trigger.md)에서 다룹니다.

@@ -37,8 +37,9 @@ Core는 Project와 출처 결속을 확인하지만 제품 의미를 추론하�
 정확한 안내는 증거를 우선 선택하면서 충족되지 않은 요청을 보존합니다.
 작은 결과가 충분하다는 뜻은 아닙니다. Lode는 추가 승인을 만들지 않고
 원본을 읽거나 필요한 관계를 확대하거나 더 큰 예산을 선택할 수 있습니다.
-World가 없거나 오래되면 공개하고 제외하지만, 현재 로컬 source 검사와 선택한
-source observation은 Product 활성화 없이도 사용 가능합니다.
+World가 없거나 일부가 오래되면 그 사실을 알리고 해당 부분을 뺍니다. 아직 최신인
+부분은 그대로 사용합니다. 현재 로컬 source 검사와 선택한 source observation은
+Product 활성화 없이도 사용 가능합니다.
 오래된 exact graph anchor는 그것에 의존하는 요청만 실패시킵니다.
 
 그래프 탐색의 기본은 짧은 핵심 응답입니다. 원본 payload나 주변 관계가 필요하면
@@ -96,8 +97,9 @@ Product 개념이 아닙니다. collector 범위, 미확정 call, parser 실패�
 파일을 직접 확인합니다. 선택한 맥락을 재현해 전달하거나 지속 가능한 Run과
 복구에 Capsule이 필요할 때만 Lode Skill이 `lode_context` (`prepare`)를 호출합니다.
 저장소 내용을 읽고 필요한 `EvidenceNeed[]`를 작성한 뒤 `lode_context` (`preview`)로
-이어갑니다. 선택적 World 근거가 없거나 오래됐어도 직접 작업은 계속하며,
-필요성이 확인되면 예산을 자동으로 늘립니다. 최종 미리보기는 포함된 근거의 종류,
+이어갑니다. 선택적 World 근거가 없거나 오래됐어도 직접 작업은 계속합니다.
+미리보기가 스스로 예산을 늘리지는 않습니다. 작업에 더 필요하면 Lode가 사용자에게
+묻지 않고 더 큰 예산으로 다시 요청할 수 있습니다. 최종 미리보기는 포함된 근거의 종류,
 제외 이유와 남은 불확실성을 설명 카드로 보여줍니다. 추가 절차 없이 기계적 확인
 범위는 Core가, 의미적 충분성은 Lode가 담당합니다.
 
@@ -134,6 +136,14 @@ lode-agent context-preview C:\path\to\project `
   --budget 32768 `
   --evidence-needs .\evidence-needs.json
 ```
+
+파일은 need를 32개까지 담는 JSON 배열입니다. need마다 겹치지 않는 `id`와
+`kind`가 있어야 합니다. 종류는 `claim`, `decision`, `git-decision`, `observation`, `product-context`,
+`repository-file`, `repository-source`, `repository-test`, `runtime-state`,
+`semantic-relation`, `temporal-relation`, `unknown`입니다. 그 밖의 필드는 `paths`,
+`entityKeys`, `observationIds`, `facets`, `relationTypes`, `graphAnchor`,
+`minimumItems`, `rationale`입니다. 모르는 필드나 종류에 맞지 않는 필드는
+`INVALID_EVIDENCE_NEEDS`로 거부합니다.
 
 CLI는 기본적으로 결과를 짧게 보여줍니다. `--json`을 추가하면 선택 맥락, 출처,
 누락과 불확실성을 확인할 수 있습니다. 결과가 유용하면 준비 또는 미리보기 호출

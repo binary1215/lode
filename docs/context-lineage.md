@@ -11,7 +11,7 @@ The same content reaches typed MCP, readable CLI output and Graph Explorer:
 
 ```powershell
 lode-agent graph-query "<project-directory>" --paths src/action.mjs --details
-node scripts/graph-explorer.mjs --root "<project-directory>" --query src/action.mjs
+lode-agent graph-explorer "<project-directory>" --query src/action.mjs
 ```
 
 ## Follow records, not an invented history

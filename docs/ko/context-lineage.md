@@ -12,7 +12,7 @@ Lode에 “이 코드는 왜 이렇게 되어 있어?”, “이 요청 기록�
 
 ```powershell
 lode-agent graph-query "<project-directory>" --paths src/action.mjs --details
-node scripts/graph-explorer.mjs --root "<project-directory>" --query src/action.mjs
+lode-agent graph-explorer "<project-directory>" --query src/action.mjs
 ```
 
 ## 없는 이력을 만들지 않고 기록 따라가기

@@ -1,6 +1,6 @@
 # Incremental observed-state refresh
 
-Status: explicit refresh, debounced filesystem/CI ingestion, and opt-in post-refresh Markdown projection active
+Lode refreshes the World Model on request, after file changes and after CI events. When you turn it on, it also regenerates the Markdown view after a refresh.
 
 Protocol version: `0.2.0`; digest-verified `0.1.0` requests and receipts remain readable
 
@@ -8,7 +8,7 @@ Protocol version: `0.2.0`; digest-verified `0.1.0` requests and receipts remain 
 
 Incremental refresh reconstructs observed project state without granting a watcher, compute backend, graph, or document authority over Product Canon. Manual, debounced filesystem, and structured CI triggers now enter the same verified refresh pipeline.
 
-The active pipeline is:
+The pipeline is:
 
 ```text
 manual request or verified RefreshTriggerBatch
@@ -55,13 +55,13 @@ Refresh cannot:
 - replace the ContextCapsule pinned to an active Run;
 - use document publication as Canon, promotion, instruction, or active-Run mutation authority.
 
-An explicit post-refresh operational policy may publish Markdown only after the World Model transition verifies. Edited or unmanaged views are preserved, current edits are captured as non-authoritative candidates against the base graph, and projection failures do not roll the verified World Model pointer back. Automatic Obsidian and Notion publication remain deferred.
+An explicit post-refresh operational policy may publish Markdown only after the World Model transition verifies. Edited or unmanaged views are preserved, current edits are captured as non-authoritative candidates against the base graph, and projection failures do not roll the verified World Model pointer back. The policy does not publish to Obsidian or Notion; work and Project documents have their own publication to both, see [work documents](work-document-projection.md).
 
 The graph remains a rebuildable projection. Git and GraphDB are optional and are not needed for refresh identity, ancestry, or recovery.
 
 ## Changed-file reuse boundary
 
-Incremental means semantic analysis reuse, not trusting timestamps or watcher hints. Every eligible path is rediscovered, every eligible file is read, and its raw bytes are SHA-256 hashed under the same limits as `repository.scan.v1`.
+Incremental means that verified results are reused; watcher hints are never trusted. Every eligible path is looked up. A file whose size, times and file id match the last verified read is not read again, and its verified digest and analysis are used. Every other file is read, and its raw bytes are SHA-256 hashed under the same limits as `repository.scan.v1`. Asking for the state with `world-status` reads every file.
 
 Prior analysis is reused only when all of these match the digest-verified previous scan:
 
@@ -87,7 +87,7 @@ Reuse counts, analyzed paths, backend name, and execution mode are operational d
 - optional explicit additional SourceSnapshot parents;
 - false instruction, promotion, and canon-mutation authority.
 
-The explicit CLI emits `trigger.kind: manual`. The active filesystem watcher and structured CI ingestion emit `filesystem` and `ci`; each request names exactly one immutable `RefreshTriggerBatch` as evidence. `change-set` and `runtime-observation` remain reserved for later verified adapters. Event paths are hints and never become an exact change expectation.
+The explicit CLI emits `trigger.kind: manual`. The filesystem watcher and structured CI ingestion emit `filesystem` and `ci`; each request names exactly one immutable `RefreshTriggerBatch` as evidence. The contract also accepts `change-set` and `runtime-observation`, but nothing in Lode sends them. Event paths are hints and never become an exact change expectation.
 
 An exact changed-path expectation fails before any World Model pointer mutation when the observed added, changed, and removed path union differs.
 
@@ -137,7 +137,7 @@ The local reference implementation stores:
 
 Requests and receipts are content-derived immutable artifacts. The current file is a digest-verified replaceable pointer. A later full index or refresh can make the latest receipt stale without invalidating its historical evidence.
 
-`refresh/` also holds files of two other kinds. `refresh/file-stat-cache.json` and `refresh/input-generation.json` are caches: deleting either only makes the next refresh take the full path once. `refresh/retention-releases/retention-release-*.json` are release records a windowed storage GC wrote (see [snapshot storage](snapshot-storage.md)); they are not caches and must not be deleted. Deleting one changes nothing stored, but the history it covers looks damaged again: `world-refresh-read` of an old receipt reports its World missing instead of released, and storage GC without a window reports incomplete reference coverage and deletes nothing until the history is reconciled.
+`refresh/` also holds files of two other kinds. `refresh/file-stat-cache.json` and `refresh/input-generation.json` are caches: deleting either loses nothing and at most makes one refresh slower. `refresh/retention-releases/retention-release-*.json` are release records a windowed storage GC wrote (see [snapshot storage](snapshot-storage.md)); they are not caches and must not be deleted. Deleting one changes nothing stored, but the history it covers looks damaged again: `world-refresh-read` of an old receipt reports its World missing instead of released, and storage GC without a window reports incomplete reference coverage and deletes nothing until the history is reconciled.
 
 ## CLI and MCP
 
@@ -212,7 +212,7 @@ Project status names a refresh only for a Project whose Product onboarding is re
 
 Refresh fails closed on:
 
-- missing, stale, tampered, or mismatched base artifacts;
+- missing, tampered, or mismatched base artifacts;
 - repository-scan request, response, result, or digest mismatch;
 - exact changed-path expectation mismatch;
 - invalid path or parent identities;
@@ -227,6 +227,7 @@ The existing verified World Model pointer remains authoritative for current deri
 
 A document policy, adapter, renderer, or publication failure is isolated after the refresh-core transition. It records a `failed` post-refresh receipt and preserves the verified World Model, Product Canon, active execution inputs, and existing published view.
 
-## Deferred next stages
+## What Lode does not do
 
-The verified trigger queue and opt-in post-refresh Markdown policy now complete the local automatic observed-state-to-human-view path without granting documents authority. Explicit DocumentChangeCandidate review/application and its temporal audit projection are active. Automatic remote GraphDB refresh, background service installation, provider-specific CI webhooks, Obsidian/Notion publication, and bidirectional document synchronization remain later stages.
+- It does not install a background service or connect a CI provider's webhook; see [refresh triggers](refresh-trigger.md).
+- It does not turn edits of the generated Markdown into Product Canon by itself; they become candidates that need an explicit review, see [document change review](document-change-review.md).

@@ -7,7 +7,7 @@
 
 ## 목적
 
-`GraphProjectionAdapter` 버전 `0.1.0`은 semantic temporal `GraphSnapshot`을 이를 구체화하고 순회하는 데 사용되는 backend로부터 분리합니다. temporal provenance 프로토콜 `0.12.0`은 [`AuthorityPlaneContract`](authority-plane-contract.md)의 P4 경계를 내장합니다. World Model 안에 내장되어 digest로 검증된 GraphSnapshot은 프로젝션 재구축을 위한 복구 가능한 원본으로 유지됩니다. snapshot, local adapter, ArcadeDB adapter 중 어느 것도 Product semantic Canon, 지시 권위, 승격 권위 또는 유일한 권위가 아닙니다.
+`GraphProjectionAdapter` 버전 `0.1.0`은 semantic temporal `GraphSnapshot`을 이를 구체화하고 순회하는 데 사용되는 backend로부터 분리합니다. 자체 프로토콜 버전이 `0.16.0`인 GraphSnapshot은 [`AuthorityPlaneContract`](authority-plane-contract.md)의 P4 경계를 내장합니다. World Model 안에 내장되어 digest로 검증된 GraphSnapshot은 프로젝션 재구축을 위한 복구 가능한 원본으로 유지됩니다. snapshot, local adapter, ArcadeDB adapter 중 어느 것도 Product semantic Canon, 지시 권위, 승격 권위 또는 유일한 권위가 아닙니다.
 
 Product semantic Canon은 P1에 그대로 유지되며, Core GraphSnapshot은 그에 대한 P4 관계 및 검색 index입니다. graph의 ProductModel identity는 규범적 권위를 이전하지 않은 채 프로젝션된 정확한 원본에 결속됩니다. Distribution과 Host는 아키텍처 평면이지 추가적인 의미 평면이 아닙니다. graph adapter는 정확한 Product Canon byte fence 뒤에서 실행됩니다. 변경 또는 삭제가 발생하면 World Model pointer가 전진하기 전에 복원되고 거부됩니다.
 
@@ -26,7 +26,7 @@ Backend identity, filesystem location, remote record ID, operational timing은 `
 
 ## 필수 인터페이스와 권위
 
-모든 adapter는 host-facing 동기식 method를 구현합니다.
+모든 adapter는 다음 method를 구현합니다.
 
 ```text
 describe
@@ -38,7 +38,7 @@ listSnapshotIds
 query
 ```
 
-host-facing 계약은 동기식으로 유지됩니다. `ArcadeDbHttpTransport`는 비동기 HTTP 요청을 위해 exact-child Node bridge를 사용하고 표준 입력/출력을 통해 크기가 제한된 JSON을 교환합니다. credential value는 해당 child 내부에서만 이름이 지정된 environment variable로부터 해석되며, command argument, request artifact, activation receipt, descriptor 또는 semantic identity에 절대 포함되지 않습니다.
+`describe`는 동기식으로 답하고, 로컬 pointer도 동기식으로 읽고 씁니다. 나머지 method는 promise를 반환할 수 있으며 호출하는 쪽이 기다립니다. `ArcadeDbHttpTransport`는 요청마다 별도의 Node 프로세스를 시작해 HTTP 요청을 실행하고 표준 입력/출력을 통해 크기가 제한된 JSON을 교환합니다. credential value는 해당 child 내부에서만 이름이 지정된 environment variable로부터 해석되며, command argument, request artifact, activation receipt, descriptor 또는 semantic identity에 절대 포함되지 않습니다.
 
 모든 descriptor는 다음을 선언해야 합니다.
 
@@ -65,7 +65,7 @@ project canon, 지시, 승격 또는 유일한 권위를 주장하는 adapter는
 .lode/graph-projection/snapshots/graph-snapshot-*.json
 ```
 
-새 로컬 스냅샷은 공백을 줄인 `.json.gz`를 사용하며 기존 `.json`은 원본 바이트를 유지합니다. 물리 인코딩과 현재 조회 전용 GC 표면은 [스냅샷 저장과 보존](snapshot-storage.md)을 참고하세요.
+새 로컬 스냅샷은 공백을 줄인 `.json.gz`를 사용하며 기존 `.json`은 원본 바이트를 유지합니다. 파일 형식, 저장소 조회와 명시적 정리는 [스냅샷 저장과 보존](snapshot-storage.md)을 참고하세요.
 
 snapshot은 불변이며 canonical JSON 기준으로 현재 World Model에 내장된 검증된 graph와 byte-semantic하게 동등합니다. pointer는 콘텐츠 주소 기반이며 project, GraphSnapshot, GraphSnapshot hash, SourceSnapshot identity와 비권위 프로젝션 flag를 기록합니다.
 
@@ -73,10 +73,11 @@ World Model indexing은 불변 World Model snapshot을 쓰고 검증한 뒤, gra
 
 ## Query 및 fallback 동작
 
-Temporal traversal protocol `0.2.0`은 먼저 내장된 복구 가능 GraphSnapshot에서 결정론적 reference contract를 계산합니다. lexical discovery와 exact Lode-proposed anchor는 상호 배타적입니다. exact mode는 1~32개의 적격 node ID를 현재 GraphSnapshot에 결속하고 caller의 relation·authority·freshness·confidence·depth·node·edge·candidate policy를 확대할 수 없습니다. 현재 adapter query는 GraphSnapshot, query, result identity, ordering, bound, inclusion 및 exclusion reason을 포함해 canonical `TemporalTraversalResult`와 정확히 동일한 결과를 반환해야 합니다.
+Temporal traversal protocol `0.3.0`은 먼저 내장된 복구 가능 GraphSnapshot에서 결정론적 reference contract를 계산합니다. lexical discovery와 exact Lode-proposed anchor는 상호 배타적입니다. exact mode는 1~32개의 적격 node ID를 현재 GraphSnapshot에 결속하고 caller의 relation·authority·freshness·confidence·depth·node·edge·candidate policy를 확대할 수 없습니다. 현재 adapter query는 GraphSnapshot, query, result identity, ordering, bound, inclusion 및 exclusion reason을 포함해 canonical `TemporalTraversalResult`와 정확히 동일한 결과를 반환해야 합니다.
 
 - 현재 adapter: adapter를 통해 query하고 semantic mismatch가 하나라도 있으면 거부합니다.
 - 구체화된 adapter pointer가 없음: 내장 graph를 사용하고 `GRAPH_PROJECTION_NOT_MATERIALIZED`를 공개합니다.
+- World Model의 일부가 오래됨: 오래된 부분을 뺀 내장 graph를 사용하고 `GRAPH_PROJECTION_DOMAIN_ELIGIBILITY_UNSUPPORTED`를 공개합니다.
 - 프로젝션된 현재 GraphSnapshot이 다름: `GRAPH_PROJECTION_STALE`로 fail closed합니다.
 - snapshot/pointer가 없거나, 손상되거나, 변조되었거나, 충돌함: fail closed합니다.
 - backend 부재는 내장 graph를 제거하거나 semantic identity를 변경하지 않습니다.
@@ -106,9 +107,9 @@ local canonical GraphSnapshot은 독립적인 recovery source로 유지됩니다
 
 활성화된 query mode는 `server-expanded-client-canonicalized`로 유지됩니다. 새로 conformance를 통과한 activation은 prepared traversal `0.1.0`을 알립니다. Query execution은 내장 GraphSnapshot에서 결정론적 reference를 로컬로 계산하고, 현재 remote pointer와 topology manifest를 검증한 다음, ArcadeDB에 breadth-first `TRAVERSE`로 준비된 snapshot 범위 radius만 확장하도록 요청합니다. 전체 remote snapshot이나 완전한 vertex/edge topology를 다시 불러오지 않습니다. 하나의 semantic hop은 두 단계의 physical traversal depth(vertex에서 edge로, 다시 vertex로)이며, depth는 0부터 3까지의 범위로 유지되고 response는 8,192개 record로 제한됩니다. overflow 탐지에만 record 하나를 추가로 사용합니다.
 
-prepared-query inspection에서 검증된 pointer는 해당 `ArcadeDbGraphProjectionAdapter` instance에 결속된 non-serializable object token을 통해 바로 다음 synchronous query에서 정확히 한 번 재사용됩니다. token은 credential, cache, receipt, semantic field 또는 persistent artifact가 아닙니다. token이 없거나 foreign, invalid 또는 이미 consumed 상태이면 일반적인 remote pointer read를 수행하며, 그 경우에도 pointer document를 완전한 prepared GraphSnapshot identity와 대조합니다. 이는 중복 round trip만 제거합니다. query를 넘어 freshness를 연장하거나 caller가 current state를 단정할 수 있게 하지는 않습니다.
+prepared-query inspection에서 검증된 pointer는 해당 `ArcadeDbGraphProjectionAdapter` instance에 결속된 non-serializable object token을 통해 바로 다음 query에서 정확히 한 번 재사용됩니다. token은 credential, cache, receipt, semantic field 또는 persistent artifact가 아닙니다. token이 없거나 foreign, invalid 또는 이미 consumed 상태이면 일반적인 remote pointer read를 수행하며, 그 경우에도 pointer document를 완전한 prepared GraphSnapshot identity와 대조합니다. 이는 중복 round trip만 제거합니다. query를 넘어 freshness를 연장하거나 caller가 current state를 단정할 수 있게 하지는 않습니다.
 
-그 독립적인 pointer check 이후에는 topology-manifest read와 bounded traversal이 query-only exact-child batch 하나를 사용합니다. JavaScript child가 reference implementation입니다. 별도의 Go child는 검증된 native distribution의 콘텐츠 주소 기반 platform manifest에서 선택된 경우에만 사용할 수 있습니다. 이 child는 동일한 environment-reference name을 해석하고 write operation을 허용하지 않으며 신뢰되지 않는 response envelope를 반환합니다. native artifact가 없으면 JavaScript batch를 사용합니다. Native startup, invalid-output 또는 선택 후 binary-integrity failure가 발생하면 operational diagnostics와 함께 reference path로 fallback하지만, 설치된 manifest가 유효하지 않으면 fail closed합니다. computation worker는 계속 network-forbidden 상태입니다. GraphDB access는 이 transport boundary에만 속합니다.
+그 독립적인 pointer check 이후에는 topology-manifest read와 bounded traversal이 query-only exact-child batch 하나를 사용합니다. JavaScript child가 reference implementation입니다. 별도의 Go child는 검증된 native distribution의 콘텐츠 주소 기반 platform manifest에서 선택된 경우에만 사용할 수 있습니다. 이 child는 동일한 environment-reference name을 해석하고 write operation을 허용하지 않으며 신뢰되지 않는 response envelope를 반환합니다. native artifact가 없으면 JavaScript batch를 사용합니다. Go child가 시작하지 못하거나 잘못된 출력을 내면, native bridge를 필수로 지정하지 않은 한 operational diagnostics와 함께 reference path로 fallback합니다. 설치된 manifest가 유효하지 않거나 binary가 기록된 digest와 다르면 fallback하지 않고 실패합니다. GraphDB access는 이 transport boundary에만 속합니다.
 
 server response는 evidence이지 semantic authority가 아닙니다. client는 정확한 prepared radius를 요구하고 모든 JSON record와 physical traversal depth를 검증하며, stale manifest, 누락된 coverage, duplicate, forged 또는 radius 밖의 record, truncation을 거부합니다. 그런 다음 변경되지 않은 결정론적 `TemporalTraversalResult`를 반환합니다. server ordering, ArcadeDB record ID, transport metadata, verification receipt는 query 또는 result identity에 절대 포함되지 않습니다. 이는 query 범위의 integrity입니다. status inspection과 activation은 여전히 전체 remote snapshot/topology verification을 수행하므로, 요청한 radius 밖의 corruption은 bounded query가 존재하지 않는다고 주장하는 대신 그 full-audit path에서 탐지됩니다.
 
@@ -116,7 +117,7 @@ server response는 evidence이지 semantic authority가 아닙니다. client는 
 
 `PreparedTraversalCostEvidence` 프로토콜 `0.1.0`은 정확한 GraphSnapshot과 `PreparedTraversalRequest`에서 콘텐츠 기반으로 파생됩니다. 그 payload model은 정규화된 UTF-8 canonical-JSON response component인 identity envelope, graph manifest, bounded expansion, complete GraphSnapshot, complete topology record를 계산합니다. prepared total에는 identity envelope, manifest, bounded expansion만 포함됩니다. 보수적인 full-reload baseline은 complete snapshot 하나와 complete topology record set 하나를 추가합니다. 이는 재현 가능한 logical transport-cost evidence이지 HTTP framing, compression, database cache state 또는 wall-clock latency에 관한 주장이 아닙니다.
 
-`benchmarks/prepared-traversal-v1` 아래의 검토된 64-file fixture는 graph, request, result, cost-evidence identity를 고정합니다. GraphSnapshot에 P1-P5 권위 경계와 현재 summary field를 포함한 상태에서 prepared bytes 20,491 대 baseline 836,589 bytes를 기록하여 816,098 bytes, 즉 9,755 basis points를 절감합니다. 다음 명령으로 실행합니다.
+`benchmarks/prepared-traversal-v1` 아래의 검토된 64-file fixture는 graph, request, result, cost-evidence identity를 고정합니다. 기대하는 identity, byte 수와 절감량은 `benchmarks/prepared-traversal-v1/expected.json`에 있습니다. 다음 명령으로 실행합니다.
 
 ```text
 npm run benchmark:prepared-traversal -- --iterations 7
@@ -136,13 +137,13 @@ live path는 project 범위의 activation과 environment reference name을 읽�
 
 동일한 completion acceptance는 선택된 live database의 전용 project namespace에서 새로운 write path도 실행했습니다. production 규모인 8,037/12,441 projection은 predecessor/target pointer가 동일한 zero-batch no-change sync를 통과했고, snapshot/topology/local mirror가 검증되었으며 불변 receipt가 생성되었습니다. 별도의 small fixture는 initial upload, four-batch delta, checkpoint 하나 뒤의 interruption, checkpoint resume, stale-predecessor pointer-conflict rejection, conflict recovery를 통과했습니다. 또한 acceptance 전에 세 가지 transport defect를 드러내고 수정했습니다. 유효한 대용량 response 후 bridge 강제 종료, CAS에서 server-reserved variable을 사용한 SQLScript, endpoint 기반 `IF NOT EXISTS`가 서로 다른 parallel semantic edge를 억제한 문제입니다. acceptance namespace는 정확히 제거되었고 남은 record가 0개임을 검증했습니다. 아홉 개 reserved type과 무관한 record는 보존되었습니다.
 
-중단된 sync는 digest로 검증된 manifest와 불변의 검증된 checkpoint에서만 재개됩니다. checkpoint가 없는 batch는 안전하게 replay할 수 있지만, 충돌하는 manifest, checkpoint, batch record, complete topology 또는 pointer predecessor는 조용히 복구하지 않고 fail closed합니다.
+중단된 sync는 digest로 검증된 manifest와 불변의 검증된 checkpoint에서만 재개됩니다. Lode는 먼저 batch마다 database에 있는 내용을 읽습니다. 이미 완전한 batch는 다시 쓰지 않고, record도 checkpoint도 없는 batch는 씁니다. record가 일부만 있거나 checkpoint는 있는데 record가 사라진 batch를 만나면 `ARCADEDB_WRITE_OUTCOME_UNKNOWN`으로 sync를 멈춥니다. 충돌하는 manifest, checkpoint, batch record, complete topology 또는 pointer predecessor는 조용히 복구하지 않고 fail closed합니다.
 
-activation 후 기본 adapter는 성공한 모든 remote snapshot과 pointer를 local JSON projection에 mirror합니다. connection/timeout 또는 missing-environment-reference failure가 발생하면, 해당 operation에서 remote content를 관찰하거나 변경하기 전에만 local mirror를 선택할 수 있습니다. Authentication failure, rejected request, stale pointer, missing record, digest mismatch, content conflict, semantic query divergence 또는 remote observation/mutation 이후의 failure는 fail closed합니다. remote outage 중 local progress가 발생하면, 이후 stale remote pointer 역시 명시적인 activation이 projection을 복구하고 재검증할 때까지 fail closed합니다.
+activation 후에는 `world-index`와 `world-refresh`가 새 graph를 ArcadeDB에도 게시합니다. snapshot을 database와 local JSON projection에 쓴 뒤 local graph pointer와 World Model pointer를 전진시키고, remote pointer는 마지막에 전진시킵니다. 마지막 단계가 실패하면 local graph는 게시된 채로 남고 오류가 그 사실을 알립니다. connection/timeout 또는 missing-environment-reference failure가 발생하면, 해당 operation에서 remote content를 관찰하거나 변경하기 전에만 local mirror를 선택할 수 있습니다. Authentication failure, rejected request, stale pointer, missing record, digest mismatch, content conflict, semantic query divergence 또는 remote observation/mutation 이후의 failure는 fail closed합니다. remote outage 중 local progress가 발생하면, 이후 더 오래된 remote pointer를 만난 query도 fail closed합니다. `world-graph-remote-activate`가 projection을 복구하고 다시 검증합니다.
 
-## 활성 adapter와 표면
+## Adapter와 표면
 
-- `LocalJsonGraphProjectionAdapter`: 의존성 없는 durable baseline입니다.
+- `LocalJsonGraphProjectionAdapter`: 의존성이 없는 durable 기본 adapter입니다.
 - `InMemoryGraphProjectionAdapter`: non-durable conformance implementation입니다.
 - `ArcadeDbGraphProjectionAdapter`: resumable content-addressed delta batch, immutable checkpoint, snapshot-scoped vertex/edge topology, topology-backed snapshot reconstruction, pointer compare-and-swap, full query-time reload 없는 선택적 conformance-gated prepared bounded expansion을 갖춘 authenticated ArcadeDB HTTP/JSON durable projection입니다.
 - `ActivatedArcadeDbGraphProjectionAdapter`: 완전한 local mirror와 좁게 분류된 pre-observation availability fallback을 갖춘 remote-first adapter입니다.
@@ -155,16 +156,15 @@ activation 후 기본 adapter는 성공한 모든 remote snapshot과 pointer를 
 - `world-temporal`, MCP temporal traversal, Context Compiler temporal expansion은 result identity를 보존하면서 adapter boundary를 사용합니다.
 - 별도의 [`DocumentProjectionAdapter`](document-projection-adapter.md)는 graph identity를 변경하지 않고 결정론적 Markdown 생성을 위해 검증된 GraphSnapshot을 사용합니다.
 
-## 향후 과제
+자동화된 test는 in-memory transport를 사용하며 user GraphDB를 요구하거나 변경하지 않습니다. Lode가 remote database에 쓰는 경우는 세 가지입니다. database initialization, graph activation, 그리고 activation 뒤에 새로 색인하거나 새로 고친 World Model의 graph를 게시할 때입니다. 어느 경우에도 credential value를 argument로 받지 않습니다.
 
-- 범위가 제한된 결정론적 기본값을 넘어서는 adaptive concurrency 및 측정 기반 batch-size tuning
-- 독립적인 trust-boundary check를 보존하는 새로운 측정 bottleneck이 있을 때에만 수행하는 추가 local canonical-verification amortization
-- ArcadeDB가 아닌 GraphDB transport
-- asynchronous pooled remote transport, retry/backoff 및 transport amortization
-- compute-backed graph construction 또는 traversal
-- topology schema migration 및 operational observability
-- Obsidian/Notion document adapter
+선택적인 ArcadeDB native read bridge는 별도의 exact child입니다. `LODE_AGENT_ARCADEDB_NATIVE_MODE=auto|off|required`는 runtime availability policy를 선택합니다. native capability가 없을 때 JavaScript reference exact child를 사용할 수 있는 것은 `auto`뿐이며, 선택된 binary 또는 manifest의 integrity drift는 모든 mode에서 fail closed합니다. 두 exact child 모두 구성된 username/password reference value와 범위가 제한된 operational environment만 받습니다. Go bridge는 redirect를 거부하고, 전체 batch에 하나의 deadline과 하나의 aggregate wire budget을 적용하며, ArcadeDB query endpoint에서 SELECT query만 노출합니다. Parent-side canonical graph 및 receipt validation은 변경되지 않습니다.
 
-자동화된 test는 in-memory transport를 사용하며 user GraphDB를 요구하거나 변경하지 않습니다. Database initialization과 graph activation은 명시적인 remote mutation surface 두 가지뿐이며, 어느 쪽도 credential value를 argument로 받지 않습니다.
+## Lode가 하지 않는 것
 
-선택적인 ArcadeDB native read bridge는 Go computation worker가 아니라 별도의 exact child입니다. `LODE_AGENT_ARCADEDB_NATIVE_MODE=auto|off|required`는 runtime availability policy를 선택합니다. native capability가 없을 때 JavaScript reference exact child를 사용할 수 있는 것은 `auto`뿐이며, 선택된 binary 또는 manifest의 integrity drift는 모든 mode에서 fail closed합니다. 두 exact child 모두 구성된 username/password reference value와 범위가 제한된 operational environment만 받습니다. Go bridge는 redirect를 거부하고, 전체 batch에 하나의 deadline과 하나의 aggregate wire budget을 적용하며, ArcadeDB query endpoint에서 SELECT query만 노출합니다. Parent-side canonical graph 및 receipt validation은 변경되지 않습니다.
+- ArcadeDB 이외의 graph database는 지원하지 않습니다.
+- database 연결을 미리 열어 두고 재사용하지 않으며, 시간을 두고 요청을 다시 보내지도 않습니다.
+- batch는 하나씩 차례로 보내고, 측정 결과에 따라 크기를 조절하지 않습니다.
+- 오래된 database schema를 새 형식으로 옮기지 않습니다. 호환되지 않는 database를 다루는 방법은 위의 database 명령 설명에 있습니다.
+- graph의 Markdown 보기를 Obsidian이나 Notion에 게시하는 기능은 없습니다. 작업 문서와 Project 문서는 두 곳에 게시하는 별도 기능이 있습니다. [작업 문서](work-document-projection.md)를 참고하세요.
+- graph를 만들거나 순회하는 작업을 별도의 compute backend에 맡기지 않습니다. [ComputeAdapter](compute-adapter.md)를 참고하세요.

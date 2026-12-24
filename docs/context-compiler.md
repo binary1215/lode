@@ -36,8 +36,9 @@ acceptance. Zero overlap does not remove a current source candidate.
 Exact guidance prioritizes selected evidence while preserving unmet requests.
 A small result can still be inadequate. Lode may inspect originals, expand useful
 relations or choose a larger budget without manufacturing another approval.
-An absent or stale World is disclosed and excluded; current local source inspection
-and selected source observations remain available without Product activation.
+A missing World, or the part of it that is out of date, is disclosed and left out.
+The parts that are still current are used. Current local source inspection and
+selected source observations remain available without Product activation.
 A stale exact graph anchor fails only that dependent request.
 
 For graph discovery, the default is a short core response. Request `details: true`
@@ -101,7 +102,8 @@ Run or recovery actually needs a Capsule does the Lode Skill call
 `lode_context` (`prepare`), perform semantic repository inspection, author any
 task-required `EvidenceNeed[]`, and call `lode_context` (`preview`) without asking
 the user to operate those steps. Missing or stale optional World evidence does
-not block direct work, and justified budget expansion is automatic.
+not block direct work. A preview never raises its own budget; Lode can ask again
+with a larger one when the task needs it, without asking the user.
 The final preview includes one explanation card with included evidence by kind,
 intentional omissions by reason, and remaining uncertainty. It does not add a
 new gate: mechanical coverage still belongs to Core and semantic sufficiency
@@ -143,6 +145,14 @@ lode-agent context-preview C:\path\to\project `
   --budget 32768 `
   --evidence-needs .\evidence-needs.json
 ```
+
+The file is a JSON array of at most 32 needs. Each need has a unique `id` and a
+`kind`: `claim`, `decision`, `git-decision`, `observation`, `product-context`,
+`repository-file`, `repository-source`, `repository-test`, `runtime-state`,
+`semantic-relation`, `temporal-relation` or `unknown`. The other fields are `paths`,
+`entityKeys`, `observationIds`, `facets`, `relationTypes`, `graphAnchor`,
+`minimumItems` and `rationale`. An unknown field, or one that does not fit the kind,
+is refused with `INVALID_EVIDENCE_NEEDS`.
 
 CLI output is concise by default. Add `--json` for selected context, sources,
 omissions and uncertainty. One preparation or preview call is enough when its

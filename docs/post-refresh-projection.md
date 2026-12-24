@@ -1,7 +1,5 @@
 # Post-refresh Markdown projection policy
 
-Status: active alpha contract
-
 Protocol version: `0.1.0`
 
 Related protocols:
@@ -34,7 +32,7 @@ exclusive project World Model writer lease
   -> inspect the published Markdown view against the base GraphSnapshot
   -> capture edited pages as immutable candidates when safe
   -> execute and verify incremental refresh
-  -> atomically advance the World Model and graph projection pointers
+  -> advance the graph projection pointer, then the World Model pointer
   -> apply or defer the Markdown projection policy
   -> persist PostRefreshProjectionReceipt
 ```
@@ -84,18 +82,17 @@ Read-only MCP exposes:
 - `lode_projection` (`post_refresh_projection_status`);
 - `lode_projection` (`post_refresh_projection_receipt`).
 
-MCP cannot change the post-refresh policy, review document-change candidates, apply decisions, or mutate Canon. The separate typed `lode_projection` (`markdown_projection_build`) operation may perform an explicit deterministic document build outside the automatic post-refresh policy; read-only document-review MCP tools inspect status and immutable artifacts.
+MCP cannot change the post-refresh policy, review document-change candidates, or apply document decisions. The separate typed `lode_projection` (`markdown_projection_build`) operation may perform an explicit deterministic document build outside the automatic post-refresh policy; read-only document-review MCP tools inspect status and immutable artifacts.
 
 ## Authority and optional infrastructure
 
 Every policy and receipt declares false instruction and promotion authority, `canonMutation: none`, and no active-Run mutation. Accepted ContextCapsules and ExecutionContracts remain pinned to their recorded graph identities.
 
-Git and GraphDB are not consulted by this protocol. The local Markdown adapter is the conformance path. A future GraphDB projection refresh may occur before this stage, and future Obsidian or Notion adapters may publish the same semantic projection, but neither is required for local completion.
+Git and GraphDB are not consulted by this protocol. The local Markdown adapter is the conformance path. When ArcadeDB was activated for the Project, the refresh publishes the graph to it before this stage; that is not required for local completion.
 
-## Deferred
+## What Lode does not do
 
-- projection of document-review receipts into later GraphSnapshots;
-- automatic Obsidian or Notion publication;
-- bidirectional document synchronization and conflict resolution;
-- background watcher service installation and provider-specific CI webhooks;
-- remote GraphDB projection transport.
+- Publishing the Markdown view of the graph to Obsidian or Notion is not implemented; work and Project documents have their own publication to both, see [work documents](work-document-projection.md).
+- Edits of the generated Markdown are not synchronized back and conflicts are not resolved automatically; see [document change review](document-change-review.md).
+
+Background services and CI webhooks are covered in [refresh triggers](refresh-trigger.md).

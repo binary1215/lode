@@ -1,4 +1,4 @@
-# Temporal provenance GraphSnapshot alpha
+# Temporal provenance GraphSnapshot
 
 Read [`architecture.md`](architecture.md) and
 [`authority-plane-contract.md`](authority-plane-contract.md) before changing
@@ -21,7 +21,7 @@ Git commits, branches, tags, GraphDB record IDs, provider session IDs, document-
 
 ## Logical entities and immutable revisions
 
-Temporal provenance vocabulary `0.15.0` materializes a P4 rebuildable relation and retrieval index under the [`AuthorityPlaneContract`](authority-plane-contract.md). New World Model graphs use the existing `0.16.0` stable relation producer in every storage layout. Digest-valid historical protocols from `0.2.0` through `0.15.0` remain readable without rewriting their bytes, identities or pins. The vocabulary includes bounded opaque historical onboarding references and the existing Policy and Observation projections:
+Temporal provenance vocabulary `0.15.0` materializes a P4 rebuildable relation and retrieval index under the [`AuthorityPlaneContract`](authority-plane-contract.md). A new World Model graph has `0.16.0` as its own protocol version and as the producer version of its edges, in every storage layout; its nodes carry the vocabulary version. Digest-valid historical protocols from `0.2.0` through `0.15.0` remain readable without rewriting their bytes, identities or pins. The vocabulary includes bounded opaque historical onboarding references and the existing Policy and Observation projections:
 
 - stable product logical entities: `FeatureGroup`, `Capability`, `Feature`, `Requirement`, `Constraint`, `Decision`, and schema-v2 `Policy`;
 - immutable product states: the corresponding `*Revision` kinds;
@@ -43,7 +43,7 @@ Ephemeral conversational learning never enters a GraphSnapshot. A v0.2 Initiativ
 
 Product logical identity derives from project identity, entity kind, and stable user-owned key. Renaming a Feature preserves logical identity while semantic edits create a new FeatureRevision. `File` identity derives from project identity and normalized path. `Symbol` identity derives from its File identity, kind, name, and deterministic same-name occurrence rather than its line number. `Test` identity derives from project identity and path. Revision identities derive from the logical identity, semantic state, and sorted parent Revision identities. A line move therefore preserves the Symbol logical identity while changing its SymbolRevision.
 
-The `SourceSnapshot` identity includes the project, complete sorted current Revision sets, an ancestry-independent state digest, the producer version, and sorted zero-or-more parent SourceSnapshots. Multiple parents are supported from the first schema version. This records a DAG shape only; automatic merge, conflict detection, conflict resolution, and ancestry fetching remain deferred.
+The `SourceSnapshot` identity includes the project, complete sorted current Revision sets, an ancestry-independent state digest, the producer version, and sorted zero-or-more parent SourceSnapshots. Multiple parents are supported from the first schema version. This records a DAG shape only. Lode does not merge snapshots, detect or resolve conflicts between them, or fetch missing ancestors.
 
 ## Provenance-complete projection
 
@@ -116,7 +116,7 @@ lode-agent world-temporal <project> --query <change-set-id> --relations CHANGES,
 lode-agent world-temporal <project> --query <change-set-id> --relations MATERIALIZED_AS,REFERENCES --depth 2 --limit 200 --edge-limit 400
 ```
 
-`--revision-parents` reads a JSON object whose keys are current logical entity IDs and whose values are arrays of parent Revision IDs. The read-only MCP tool `lode_temporal_graph` exposes the same bounded traversal through `include_unreviewed_candidates`. Both reject a stale World Model. ReviewDecision and ProductModelRevision receipts remain visible under normal reviewed traversal; the unreviewed candidate surface requires explicit opt-in and still has no authority effect.
+`--revision-parents` reads a JSON object whose keys are current logical entity IDs and whose values are arrays of parent Revision IDs. The read-only MCP tool `lode_temporal_graph` exposes the same bounded traversal through `include_unreviewed_candidates`. When part of the World Model is out of date, both answer from the parts that are still current, leave the rest out and return the status `domain-scoped`. An exact anchor in a stale part is refused. ReviewDecision and ProductModelRevision receipts remain visible under normal reviewed traversal; the unreviewed candidate surface requires explicit opt-in and still has no authority effect.
 
 The Context Compiler does not infer temporal anchors from task-token overlap. Lode may attach an exact current `graphAnchor` to a `temporal-relation` EvidenceNeed; Core then emits a separate `GraphTraversalEvidence` carrier only after verifying Project, World Model, GraphSnapshot, node eligibility, relation allowlist, and traversal bounds. Local JSON, in-memory, and activated ArcadeDB adapters must return the exact reference result. Adapter identity remains outside Capsule identity. See [`graph-projection-adapter.md`](graph-projection-adapter.md).
 
@@ -126,6 +126,10 @@ Per-target delivery genealogy is distinct from that release path. A Host may rec
 
 The active deterministic Markdown renderer consumes this verified graph through `DocumentProjectionAdapter` after indexing. It preserves canonical edge direction, links relation endpoints to node pages, and records the exact GraphSnapshot and SourceSnapshot identities. Generated pages are human views only and are never traversed back into Context Compiler input. Edited pages become non-authoritative `DocumentChangeCandidateSet` evidence. Explicit reviews are projected into a later child graph; an application receipt binds the actual application outcome, then a subsequent audit child graph projects that receipt. This two-stage boundary avoids a GraphSnapshot hash depending on a receipt that names the same GraphSnapshot. Context Compiler does not opt into the document candidate surface. See [`document-projection-adapter.md`](document-projection-adapter.md) and [`document-change-review.md`](document-change-review.md).
 
-## Deferred boundaries
+## What Lode does not do
 
-This beta does not infer commit-to-ChangeSet matching, project-complete execution lineage, or promote general candidates beyond implemented review scopes. Local/in-memory and explicitly activated ArcadeDB GraphProjectionAdapter paths are implemented; Obsidian, Notion, and non-ArcadeDB remote graph transports remain deferred. Explicit document-candidate review/application and later audit projection are active but never infer product meaning from prose. The system still does not infer parent revisions or ChangeSet ancestry, perform merges, automatically promote candidates, or treat current-state pointers as canon.
+- Lode does not match commits to ChangeSets by itself. It does not infer the ancestry of a ChangeSet or the execution lineage of a whole Project.
+- A refresh records the World it started from as the parent. Lode does not guess any other parent; it has to be supplied.
+- It promotes no candidate without an explicit review, and it does not treat a pointer to the current state as Canon.
+- Reviewing and applying a document change never infers product meaning from prose.
+- For graph databases other than ArcadeDB, and for publishing the graph to Obsidian or Notion, see [the graph projection adapter](graph-projection-adapter.md#what-lode-does-not-do).
