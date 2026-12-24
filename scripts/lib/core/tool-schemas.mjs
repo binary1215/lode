@@ -155,7 +155,7 @@ export const observationCoverageSchema = {
 export const observationBindingSchema = {
   type: "object",
   properties: {
-    // A Project accepts only the name of its own storage; lode_observation_sources lists it.
+    // A Project accepts only the name that belongs to its own storage folder.
     adapter_key: { enum: ["lode.structured-host-observation", "head.structured-host-observation"] },
     adapter_version: { const: "0.1.0" },
     source_scope_digest: { type: "string", pattern: "^[a-f0-9]{64}$" },
