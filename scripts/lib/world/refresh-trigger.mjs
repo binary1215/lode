@@ -10,6 +10,7 @@ import { sha256Hex as digest } from "../core/digest.mjs";
 import { canonicalJson, canonicalValue as canonical } from "../core/canonical-json.mjs";
 import { failWith } from "../core/errors.mjs";
 import { atomicWriteText as atomicWrite } from "../core/fs-atomic.mjs";
+import { listedFields } from "../core/refusal-text.mjs";
 
 export const REFRESH_TRIGGER_VERSION = "0.2.0";
 const LEGACY_REFRESH_TRIGGER_VERSION = "0.1.0";
@@ -35,7 +36,7 @@ function compareText(left, right) {
 function assertFields(record, allowed, label) {
   if (!record || typeof record !== "object" || Array.isArray(record)) fail(`${label} must be an object.`, "INVALID_REFRESH_TRIGGER_SCHEMA");
   const unexpected = Object.keys(record).filter((key) => !allowed.includes(key));
-  if (unexpected.length) fail(`${label} contains unsupported fields: ${unexpected.sort().join(", ")}`, "INVALID_REFRESH_TRIGGER_SCHEMA");
+  if (unexpected.length) fail(`${label} contains unsupported fields: ${listedFields(unexpected.sort())}`, "INVALID_REFRESH_TRIGGER_SCHEMA");
 }
 
 function identity(kind, payload) {

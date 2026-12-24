@@ -4,6 +4,14 @@
 // conversation-entry paths use this table (first-use bundle, beta.137).
 import { fail } from "./errors.mjs";
 
+// Field names a caller made up, as a refusal may repeat them: at most ten, each
+// one bounded line. Any module may use this.
+export const listedFields = (names) =>
+  names
+    .slice(0, 10)
+    .map((name) => (name.length > 64 ? `${name.slice(0, 63)}…` : name).replace(/[\p{C}\p{Zl}\p{Zp}]/gu, "?"))
+    .join(", ") + (names.length > 10 ? ` and ${names.length - 10} more` : "");
+
 const RUNTIMES = ["claude", "codex", "opencode"];
 
 // One wording wherever a requested runtime set differs from the recorded one.

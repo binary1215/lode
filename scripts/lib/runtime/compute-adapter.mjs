@@ -2,6 +2,7 @@ import { constants as bufferConstants } from "node:buffer";
 import { familyFormatForOriginal, formatForVerifiedOwner } from "../storage/project-storage-format.mjs";
 import { sha256Hex as digest } from "../core/digest.mjs";
 import { canonicalJson, canonicalValue as canonical } from "../core/canonical-json.mjs";
+import { listedFields } from "../core/refusal-text.mjs";
 
 export const COMPUTE_ADAPTER_CONTRACT_VERSION = "0.3.0";
 export const WORKER_PROTOCOL_VERSION = "0.2.0";
@@ -73,7 +74,7 @@ function requiredText(value, label) {
 function assertFields(record, allowed, label) {
   if (!record || typeof record !== "object" || Array.isArray(record)) fail(`${label} must be an object.`, "INVALID_WORKER_PROTOCOL");
   const unexpected = Object.keys(record).filter((key) => !allowed.includes(key));
-  if (unexpected.length) fail(`${label} contains unsupported fields: ${unexpected.sort().join(", ")}`, "INVALID_WORKER_PROTOCOL");
+  if (unexpected.length) fail(`${label} contains unsupported fields: ${listedFields(unexpected.sort())}`, "INVALID_WORKER_PROTOCOL");
 }
 
 function assertJsonValue(value, label = "value", depth = 0) {

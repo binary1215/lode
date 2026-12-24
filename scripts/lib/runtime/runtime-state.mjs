@@ -4,6 +4,7 @@ import path from "node:path";
 import { sha256Hex as digest } from "../core/digest.mjs";
 import { canonicalJson, canonicalValue as canonical } from "../core/canonical-json.mjs";
 import { failWith } from "../core/errors.mjs";
+import { listedFields } from "../core/refusal-text.mjs";
 
 export const RUNTIME_STATE_ADAPTER_VERSION = "0.1.0";
 export const EXTERNAL_RUNTIME_STATE_VERSION = "0.1.0";
@@ -34,7 +35,7 @@ function assertOnlyKeys(value, allowed, label) {
   for (const key of Object.keys(value || {}))
     if (!allowed.has(key)) {
       fail(
-        `${label} contains unsupported field ${key}. Raw commands, environment, prompts, transcripts, credentials, and arbitrary metadata are not accepted.`,
+        `${label} contains unsupported field ${listedFields([key])}. Raw commands, environment, prompts, transcripts, credentials, and arbitrary metadata are not accepted.`,
         "INVALID_RUNTIME_STATE_EXPORT",
       );
     }

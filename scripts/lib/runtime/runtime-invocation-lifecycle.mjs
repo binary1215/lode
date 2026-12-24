@@ -3,6 +3,7 @@ import { sha256Hex as digest } from "../core/digest.mjs";
 import { runtimeCanonicalJson as canonicalJson, runtimeCanonicalValue as canonicalValue } from "../core/canonical-json.mjs";
 import { failWith } from "../core/errors.mjs";
 import { atomicWriteText as atomicWrite } from "../core/fs-atomic.mjs";
+import { listedFields } from "../core/refusal-text.mjs";
 const sessionIdOf = (record) => {
   const format = familyFormatForOriginal({ sessionIdentity: true }, record);
   return format ? record?.[format.sessionIdField] : undefined;
@@ -128,7 +129,7 @@ function normalizeRuntimeSelection(value = {}) {
     fail("Runtime selection must be an object.", "INVALID_RUNTIME_SELECTION");
   }
   const unexpected = Object.keys(value).filter((field) => !["model", "effort"].includes(field));
-  if (unexpected.length) fail(`Runtime selection contains unsupported fields: ${unexpected.sort().join(", ")}.`, "INVALID_RUNTIME_SELECTION");
+  if (unexpected.length) fail(`Runtime selection contains unsupported fields: ${listedFields(unexpected.sort())}.`, "INVALID_RUNTIME_SELECTION");
   const model = value.model == null || value.model === "" ? null : String(value.model).trim();
   if (
     model !== null &&
@@ -152,7 +153,7 @@ function requireEffortCarrier(selection, mode) {
 function normalizeLimits(value = {}) {
   if (!value || typeof value !== "object" || Array.isArray(value)) fail("Invocation limits must be an object.", "INVALID_RUNTIME_INVOCATION_LIMITS");
   const unexpected = Object.keys(value).filter((key) => !(key in DEFAULT_LIMITS));
-  if (unexpected.length) fail(`Invocation limits contain unsupported fields: ${unexpected.sort().join(", ")}.`, "INVALID_RUNTIME_INVOCATION_LIMITS");
+  if (unexpected.length) fail(`Invocation limits contain unsupported fields: ${listedFields(unexpected.sort())}.`, "INVALID_RUNTIME_INVOCATION_LIMITS");
   const limits = { ...DEFAULT_LIMITS, ...value };
   if (!Object.prototype.hasOwnProperty.call(value, "maxEventBytes") && Object.prototype.hasOwnProperty.call(value, "maxStdoutBytes")) {
     limits.maxEventBytes = Math.min(DEFAULT_LIMITS.maxEventBytes, limits.maxStdoutBytes);
@@ -401,7 +402,7 @@ function normalizeScopeInput(value = { kind: "run" }) {
   const allowed = kind === "session" ? new Set(["kind", "request", "contextCapsuleId"]) : new Set(["kind"]);
   const unexpected = Object.keys(value).filter((key) => !allowed.has(key));
   if (unexpected.length)
-    fail(`Execution authorization scope contains unsupported fields: ${unexpected.sort().join(", ")}.`, "INVALID_EXECUTION_AUTHORIZATION_SCOPE");
+    fail(`Execution authorization scope contains unsupported fields: ${listedFields(unexpected.sort())}.`, "INVALID_EXECUTION_AUTHORIZATION_SCOPE");
   if (kind === "run") return { kind };
   const request = requiredText(value.request, "Session execution request", "INVALID_EXECUTION_AUTHORIZATION_SCOPE");
   const contextCapsuleId =

@@ -1,5 +1,6 @@
 import { formatForVerifiedOwner, familyFormatForOriginal } from "../storage/project-storage-format.mjs";
 import { sha256Hex as hash } from "../core/digest.mjs";
+import { listedFields } from "../core/refusal-text.mjs";
 
 export const STRUCTURAL_RELATION_OBSERVATION_ENVELOPE_VERSION = "0.1.0";
 
@@ -59,7 +60,7 @@ const object = (value, label) => {
 const fields = (value, allowed, label) => {
   const record = object(value, label);
   const extra = Object.keys(record).filter((key) => !allowed.includes(key));
-  if (extra.length) fail(`${label} contains unsupported fields: ${extra.join(", ")}.`, "UNSUPPORTED_STRUCTURAL_RELATION_OBSERVATION_FIELD");
+  if (extra.length) fail(`${label} contains unsupported fields: ${listedFields(extra)}.`, "UNSUPPORTED_STRUCTURAL_RELATION_OBSERVATION_FIELD");
   return record;
 };
 const text = (value, max, label, nullable = false) => {

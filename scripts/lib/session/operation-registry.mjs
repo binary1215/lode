@@ -60,6 +60,7 @@ import {
   runtimeResultFromMcp,
   workerIntegrationFromMcp,
 } from "./dispatch-adapters.mjs";
+import { listedFields } from "../core/refusal-text.mjs";
 
 // head_world_model's formatted MCP response cap.
 export const WORLD_MODEL_STATUS_MCP_MAX_BYTES = 4 * 1024 * 1024;
@@ -79,7 +80,7 @@ const waitTimeout = (options) => (options["wait-timeout-ms"] == null ? 0 : Numbe
 function onlyFields(input, allowed, label) {
   const permitted = new Set(allowed);
   const unexpected = Object.keys(input).filter((key) => !permitted.has(key));
-  if (unexpected.length) throw new Error(`${label} contains unsupported fields: ${unexpected.sort().join(", ")}`);
+  if (unexpected.length) throw new Error(`${label} contains unsupported fields: ${listedFields(unexpected.sort())}`);
   return input;
 }
 
@@ -5809,7 +5810,7 @@ export const OPERATIONS = Object.freeze([
         requireOperationSurface(command, surface, { workerBound: input.worker != null });
         const allowed = new Set(["runtime", "scope", "workspaceMode", "runtimeSelection", "worker", "retry", "limits"]);
         const unexpected = Object.keys(input).filter((key) => !allowed.has(key));
-        if (unexpected.length) throw new Error(`Runtime invocation authorization contains unsupported fields: ${unexpected.sort().join(", ")}`);
+        if (unexpected.length) throw new Error(`Runtime invocation authorization contains unsupported fields: ${listedFields(unexpected.sort())}`);
         return inspectRuntimeAdapters(root).then((runtimeStatus) =>
           buildRuntimeInvocationAuthorization({
             ...input,
@@ -5836,7 +5837,7 @@ export const OPERATIONS = Object.freeze([
         requireRuntimeSurface(command, surface, root, authorization);
         const input = optionalInputJson(options, "Runtime invocation execution");
         const unexpected = Object.keys(input).filter((key) => key !== "sessionRequest");
-        if (unexpected.length) throw new Error(`Runtime invocation execution contains unsupported fields: ${unexpected.sort().join(", ")}`);
+        if (unexpected.length) throw new Error(`Runtime invocation execution contains unsupported fields: ${listedFields(unexpected.sort())}`);
         return inspectRuntimeAdapters(root).then(
           async (runtimeStatus) =>
             await executeRuntimeInvocation({
@@ -5880,7 +5881,7 @@ export const OPERATIONS = Object.freeze([
         const { executeBoundedWorkerDispatch } = await import("../worker/bounded-worker-dispatch.mjs");
         const input = options.input ? inputJson(options, "Bounded worker execution") : {};
         const unexpected = Object.keys(input).filter((key) => key !== "sessionRequest");
-        if (unexpected.length) throw new Error(`Bounded worker execution contains unsupported fields: ${unexpected.sort().join(", ")}`);
+        if (unexpected.length) throw new Error(`Bounded worker execution contains unsupported fields: ${listedFields(unexpected.sort())}`);
         return inspectRuntimeAdapters(root).then(
           async (runtimeStatus) =>
             await executeBoundedWorkerDispatch({
@@ -6203,7 +6204,7 @@ export const OPERATIONS = Object.freeze([
         const { processRefreshTriggerBatch } = await import("../world/refresh-trigger.mjs");
         const input = inputJson(options, "Refresh trigger event ingestion");
         const unexpected = Object.keys(input).filter((key) => !["sourceKind", "events", "maxEvents"].includes(key));
-        if (unexpected.length) throw new Error(`Refresh trigger event ingestion contains unsupported fields: ${unexpected.sort().join(", ")}`);
+        if (unexpected.length) throw new Error(`Refresh trigger event ingestion contains unsupported fields: ${listedFields(unexpected.sort())}`);
         if (input.sourceKind !== "ci") throw new Error("world-refresh-events accepts only sourceKind ci; use world-refresh-watch for filesystem events.");
         return await processRefreshTriggerBatch({ root, ...input });
       },
@@ -6278,7 +6279,7 @@ export const OPERATIONS = Object.freeze([
         const input = inputJson(options, "Document-change ReviewDecision");
         const allowed = new Set(["candidateSetId", "disposition", "acceptedCandidateIds", "resultingProductModel", "rationale", "apply"]);
         const unexpected = Object.keys(input).filter((key) => !allowed.has(key));
-        if (unexpected.length) throw new Error(`Document-change ReviewDecision contains unsupported fields: ${unexpected.sort().join(", ")}`);
+        if (unexpected.length) throw new Error(`Document-change ReviewDecision contains unsupported fields: ${listedFields(unexpected.sort())}`);
         return await reviewDocumentChanges({ ...input, root });
       },
     },
@@ -6305,7 +6306,7 @@ export const OPERATIONS = Object.freeze([
         const { setPostRefreshProjectionPolicy } = await import("../world/post-refresh-projection.mjs");
         const input = inputJson(options, "Post-refresh document projection policy");
         const unexpected = Object.keys(input).filter((key) => key !== "mode");
-        if (unexpected.length) throw new Error(`Post-refresh document projection policy contains unsupported fields: ${unexpected.sort().join(", ")}`);
+        if (unexpected.length) throw new Error(`Post-refresh document projection policy contains unsupported fields: ${listedFields(unexpected.sort())}`);
         return setPostRefreshProjectionPolicy({ root, mode: input.mode });
       },
     },

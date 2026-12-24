@@ -9,6 +9,7 @@ import {
   validateWorkerIntegrationSettlementReason,
 } from "./worker-integration-application.mjs";
 import { prepareWorkerIntegrationResult, publishWorkerIntegrationResult, readWorkerIntegrationResult } from "./worker-integration-result.mjs";
+import { listedFields } from "../core/refusal-text.mjs";
 
 const fail = (message) => {
   throw Object.assign(new Error(message), { code: "WORKER_INTEGRATION_INPUT_INVALID" });
@@ -29,7 +30,7 @@ function fields(input, required, optional) {
   if (!input || typeof input !== "object" || Array.isArray(input)) fail("Worker integration input must be an object.");
   const allowed = new Set([...required, ...optional]);
   const unexpected = Object.keys(input).filter((key) => !allowed.has(key));
-  if (unexpected.length) fail(`Unsupported worker integration fields: ${unexpected.sort().join(", ")}.`);
+  if (unexpected.length) fail(`Unsupported worker integration fields: ${listedFields(unexpected.sort())}.`);
   const missing = required.filter((key) => input[key] === undefined);
   if (missing.length) fail(`Worker integration requires: ${missing.join(", ")}.`);
 }

@@ -17,6 +17,7 @@ import { sha256Hex as digest } from "../core/digest.mjs";
 import { fileIdentity, loadFileStatCache, rememberFileStat, statMatchesCached } from "./refresh-input-generation.mjs";
 import { canonicalJson, canonicalValue as canonical } from "../core/canonical-json.mjs";
 import { failWith } from "../core/errors.mjs";
+import { listedFields } from "../core/refusal-text.mjs";
 
 export const REPOSITORY_SCAN_VERSION = "0.5.1";
 export const REPOSITORY_SCAN_OPERATION = "repository.scan.v1";
@@ -143,7 +144,7 @@ function compareText(left, right) {
 function assertFields(value, allowed, label) {
   if (!value || typeof value !== "object" || Array.isArray(value)) fail(`${label} must be an object.`, "INVALID_REPOSITORY_SCAN_SCHEMA");
   const unexpected = Object.keys(value).filter((key) => !allowed.includes(key));
-  if (unexpected.length) fail(`${label} contains unsupported fields: ${unexpected.sort().join(", ")}`, "INVALID_REPOSITORY_SCAN_SCHEMA");
+  if (unexpected.length) fail(`${label} contains unsupported fields: ${listedFields(unexpected.sort())}`, "INVALID_REPOSITORY_SCAN_SCHEMA");
 }
 
 function relativePath(value, label) {

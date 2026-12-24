@@ -2,6 +2,7 @@ import { familyFormatForOriginal, formatForVerifiedOwner } from "../storage/proj
 import { sha256Hex as onboardingDigest } from "../core/digest.mjs";
 import { canonicalJson as onboardingCanonicalJson, canonicalValue as canonical } from "../core/canonical-json.mjs";
 import { failWith } from "../core/errors.mjs";
+import { listedFields } from "../core/refusal-text.mjs";
 
 export const ONBOARDING_PROTOCOL_VERSION = "0.1.0";
 export const ONBOARDING_STATE_PROTOCOL_VERSION = "0.2.0";
@@ -48,7 +49,7 @@ function assertFields(value, allowed, label) {
   if (unexpected.length) {
     const secretLike = unexpected.some((field) => /password|token|credential|api.?key|secret|username/i.test(field));
     fail(
-      `${label} contains unsupported fields: ${unexpected.sort().join(", ")}`,
+      `${label} contains unsupported fields: ${listedFields(unexpected.sort())}`,
       secretLike ? "ONBOARDING_SECRET_VALUE_REJECTED" : "UNSUPPORTED_ONBOARDING_FIELD",
     );
   }

@@ -4,6 +4,7 @@ import { createObservationTypeDescriptor, observationCanonicalJson, observationD
 import { assertObservationProjectReady, loadObservationArtifacts, recordDeliveryCollectedObservation } from "./observation-store.mjs";
 import { buildWorldModel, readWorldModelSnapshot } from "./world-model.mjs";
 import { failWith } from "../core/errors.mjs";
+import { listedFields } from "../core/refusal-text.mjs";
 
 export const DELIVERY_OBSERVATION_VERSION = "0.1.0";
 export const DELIVERY_OBSERVATION_TYPE_KEY = "delivery.state";
@@ -62,7 +63,7 @@ function exactInput(input) {
     "revisionReference",
   ]);
   const unexpected = Object.keys(input).filter((key) => !allowed.has(key));
-  if (unexpected.length) fail(`Delivery observation input has unsupported fields: ${unexpected.sort().join(", ")}.`, "INVALID_DELIVERY_OBSERVATION_INPUT");
+  if (unexpected.length) fail(`Delivery observation input has unsupported fields: ${listedFields(unexpected.sort())}.`, "INVALID_DELIVERY_OBSERVATION_INPUT");
 }
 
 export function deliveryObservationDescriptor(storage = null) {

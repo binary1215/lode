@@ -6,6 +6,7 @@ import { sha256Hex as digest } from "../core/digest.mjs";
 import { canonicalJson, canonicalValue as canonical } from "../core/canonical-json.mjs";
 import { failWith } from "../core/errors.mjs";
 import { renamePath } from "../core/fs-atomic.mjs";
+import { listedFields } from "../core/refusal-text.mjs";
 
 export const REPOSITORY_SOURCE_SCOPE_VERSION = "0.1.0";
 export const REPOSITORY_SOURCE_SCOPE_RELATIVE_PATH = ".head/context/repository-source-scope.json";
@@ -20,7 +21,7 @@ function compareText(left, right) {
 function assertFields(value, allowed, label) {
   if (!value || typeof value !== "object" || Array.isArray(value)) fail(`${label} must be an object.`, "INVALID_REPOSITORY_SOURCE_SCOPE");
   const unexpected = Object.keys(value).filter((key) => !allowed.includes(key));
-  if (unexpected.length) fail(`${label} contains unsupported fields: ${unexpected.sort().join(", ")}`, "INVALID_REPOSITORY_SOURCE_SCOPE");
+  if (unexpected.length) fail(`${label} contains unsupported fields: ${listedFields(unexpected.sort())}`, "INVALID_REPOSITORY_SOURCE_SCOPE");
 }
 
 function normalizeRelativePath(value, label) {

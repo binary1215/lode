@@ -40,6 +40,7 @@ import { sha256Hex } from "../core/digest.mjs";
 import { failWith } from "../core/errors.mjs";
 import { atomicWriteText as atomicWrite } from "../core/fs-atomic.mjs";
 import { escapesRoot } from "../core/path-safety.mjs";
+import { listedFields } from "../core/refusal-text.mjs";
 
 export const ONBOARDING_CANDIDATE_VERSION = "0.4.0";
 export const ONBOARDING_REVIEW_VERSION = "0.1.0";
@@ -91,7 +92,7 @@ function recordList(value, label) {
 
 function assertRecordFields(record, allowed, label) {
   const unexpected = Object.keys(record).filter((field) => !allowed.includes(field));
-  if (unexpected.length) fail(`${label} contains unsupported fields: ${unexpected.sort().join(", ")}`, "UNSUPPORTED_ONBOARDING_FIELD");
+  if (unexpected.length) fail(`${label} contains unsupported fields: ${listedFields(unexpected.sort())}`, "UNSUPPORTED_ONBOARDING_FIELD");
 }
 
 function readJson(file, label, code = "INVALID_ONBOARDING_ARTIFACT") {
@@ -511,7 +512,7 @@ function normalizedBrief(brief, storageOwner) {
   if (!brief || typeof brief !== "object" || Array.isArray(brief)) fail("Onboarding brief must be an object.", "INVALID_ONBOARDING_BRIEF");
   const allowed = new Set(["schemaVersion", "name", "summary", ...Object.values(ARRAY_BY_KIND)]);
   const unexpected = Object.keys(brief).filter((field) => !allowed.has(field));
-  if (unexpected.length) fail(`Onboarding brief contains unsupported fields: ${unexpected.sort().join(", ")}`, "UNSUPPORTED_ONBOARDING_FIELD");
+  if (unexpected.length) fail(`Onboarding brief contains unsupported fields: ${listedFields(unexpected.sort())}`, "UNSUPPORTED_ONBOARDING_FIELD");
   if (brief.schemaVersion !== 1) fail("Onboarding brief schemaVersion must be 1.", "INVALID_ONBOARDING_BRIEF");
   const model = normalizeProductModelDocument(
     {
