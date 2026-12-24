@@ -1192,10 +1192,9 @@ export function formatFeatureMappingStatus(value) {
   } else if (value?.status === "reviewed") {
     lines.push("Feature mappings have an explicit review.", "Next: use reviewed relationships as task evidence when relevant.");
   } else {
-    lines.push(
-      `Feature mapping: ${value?.status || "not started"}.`,
-      `Next: ${compactText(value?.nextAction || "inspect only when the task needs this mapping.")}`,
-    );
+    const next = commandsForReading(String(value?.nextAction || "inspect only when the task needs this mapping."));
+    lines.push(`Feature mapping: ${value?.status || "not started"}.`, `Next: ${compactText(next.text)}`);
+    if (next.note) lines.push(next.note);
   }
   lines.push("", "Product Canon is unchanged; technical IDs remain in the structured result.");
   return `${lines.join("\n")}\n`;
@@ -1621,8 +1620,8 @@ function formatGraphInventory(value) {
 // 제품 그래프: readable Korean text first, then the structured result.
 function formatProductGraph(value) {
   if (!value || typeof value.text !== "string") return null;
-  const { text, ...structured } = value;
-  return `${text}\n구조화된 결과:\n${JSON.stringify(structured)}\n`;
+  const { text, launcherNote: note, ...structured } = value;
+  return `${text}\n${note ? `${note}\n` : ""}구조화된 결과:\n${JSON.stringify(structured)}\n`;
 }
 
 // One memory layer: how full it is, then the items as they are in the file.

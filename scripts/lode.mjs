@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { ARTIFACT_COMPOSITION } from "./lib/lode-artifact-composition.mjs";
-import { runnableCommand } from "./lib/core/cli-launcher.mjs";
+import { entryCommand, runnableCommand } from "./lib/core/cli-launcher.mjs";
 import { legacyReasonCodeFields } from "./lib/core/errors.mjs";
 import { callRegistered, explainUnownedProjectRoot, unownedRootModeForCommand, registeredCommand } from "./lib/session/operation-registry.mjs";
 import { removedCommandError } from "./lib/core/removed-names.mjs";
@@ -287,7 +287,7 @@ export function usage({ all = false, surface = "ordinary" } = {}) {
           : defaultCommands,
     // Command lines name the installer-created launcher; every install also has
     // the node entry point. Explain both spellings once.
-    launcherNote: `${cliDisplay} exists only when scripts/install.sh or scripts/install.ps1 created that launcher; otherwise run node <plugin-root>/scripts/${ARTIFACT_COMPOSITION.identity}.mjs with the same arguments.`,
+    launcherNote: `${cliDisplay} exists only when scripts/install.sh or scripts/install.ps1 created that launcher; otherwise run ${entryCommand} with the same arguments.`,
     laneRecommendationRequired: false,
     executionMeans: {
       default: ARTIFACT_COMPOSITION.identity === "head" ? "head-direct" : "lode-direct",
