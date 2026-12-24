@@ -14,7 +14,7 @@ import { classifySourcePath, analyzeSourceFile, languageForSource, SOURCE_ANALYS
 import { familyFormatForOriginal, formatForVerifiedOwner } from "../storage/project-storage-format.mjs";
 import { buildRepositorySourceScope, pathWithinRepositorySourceScope, verifyRepositorySourceScope } from "./repository-source-scope.mjs";
 import { sha256Hex as digest } from "../core/digest.mjs";
-import { fileIdentity, loadFileStatCache, rememberFileStat, statMatchesCached } from "./refresh-input-generation.mjs";
+import { fileIdentity, loadFileStatCache, rememberFileStat, statMatchesCached, timestampInFuture, timestampSettled } from "./refresh-input-generation.mjs";
 import { canonicalJson, canonicalValue as canonical } from "../core/canonical-json.mjs";
 import { failWith } from "../core/errors.mjs";
 
@@ -820,7 +820,64 @@ export function createRepositoryScanReferenceAdapter() {
   });
 }
 
-// Walks the source tree as scanPayload does, without reading file bytes: every
+// Walks the source tree as scanPayload does, without reading file bytes. Yields each file the
+// scan would read with its `identity`, and each entry it would pass over with the `reason`;
+// `unreadable` for one that cannot be looked at.
+function* sourceTreeEntries(input, maxFileBytes) {
+  const managed = new Set(input.managedRootFiles);
+  const stack = [input.projectRoot];
+  while (stack.length) {
+    const directory = stack.pop();
+    let entries;
+    try {
+      entries = fs.readdirSync(directory, { withFileTypes: true });
+    } catch (error) {
+      yield { relative: normalizePath(input.projectRoot, directory), unreadable: error.code };
+      continue;
+    }
+    for (const entry of entries) {
+      const absolute = path.join(directory, entry.name);
+      const relative = normalizePath(input.projectRoot, absolute);
+      if (entry.isSymbolicLink()) yield { relative, reason: "symlink" };
+      else if (entry.isDirectory()) {
+        if (EXCLUDED_DIRECTORIES.has(entry.name.toLowerCase()) || excludesManagedRootDirectory(relative, input))
+          yield { relative, reason: "excludedDirectory" };
+        else if (!pathWithinRepositorySourceScope(relative, input.sourceScope, { directory: true })) yield { relative, reason: "outsideSourceScope" };
+        else stack.push(absolute);
+      } else if (!entry.isFile()) yield { relative, reason: "unsupportedType" };
+      else if (!pathWithinRepositorySourceScope(relative, input.sourceScope)) yield { relative, reason: "outsideSourceScope" };
+      else if (managed.has(relative)) yield { relative, reason: "managedProjection" };
+      else if (!TEXT_EXTENSIONS.has(path.extname(entry.name).toLowerCase()) && entry.name !== "Dockerfile") yield { relative, reason: "unsupportedType" };
+      else {
+        let identity;
+        try {
+          identity = fileIdentity(absolute);
+        } catch (error) {
+          yield { relative, unreadable: error.code };
+          continue;
+        }
+        if (identity.bytes > maxFileBytes) yield { relative, reason: "tooLarge" };
+        else yield { relative, absolute, identity };
+      }
+    }
+  }
+}
+
+// What the scan would find now, by name, size, times and file id, as one digest. `settled` is
+// false while a file was written within the last tick of a clock that keeps whole seconds:
+// a second write in that tick would leave the digest as it is.
+export function sourceTreeSignature({ projectRoot, managedRootFiles = [], storage, sourceScope = buildRepositorySourceScope({ storage }), limits = {} } = {}) {
+  const input = buildRepositoryScanInput({ projectRoot, managedRootFiles, sourceScope, storage });
+  const rows = [];
+  let settled = true;
+  for (const { relative, reason, unreadable, identity } of sourceTreeEntries(input, normalizeComputeLimits(limits).maxFileBytes)) {
+    rows.push(JSON.stringify([relative, reason ?? unreadable ?? identity]));
+    if (identity && !timestampSettled(identity) && !timestampInFuture(identity)) settled = false;
+  }
+  return { digest: digest(rows.sort().join("\n")), settled };
+}
+
+// Whether the source tree is the one the World was read from: every
 // file the World holds must still have the stat it had when its digest was
 // verified, no other text file may exist, and the files the scan would skip
 // must be the same in number per reason as the World's skipped counters
@@ -841,63 +898,18 @@ export function sourceTreeMatchesPublishedFiles({
   if (!expected.size) return 0;
   const maxFileBytes = normalizeComputeLimits(limits).maxFileBytes;
   const input = buildRepositoryScanInput({ projectRoot, managedRootFiles, sourceScope, storage });
-  const managed = new Set(input.managedRootFiles);
   const seen = new Set();
   const skipped = Object.fromEntries(SKIPPED_FIELDS.map((field) => [field, 0]));
-  const stack = [input.projectRoot];
-  while (stack.length) {
-    const directory = stack.pop();
-    let entries;
-    try {
-      entries = fs.readdirSync(directory, { withFileTypes: true });
-    } catch {
-      return 0;
+  for (const { relative, absolute, reason, unreadable } of sourceTreeEntries(input, maxFileBytes)) {
+    if (unreadable) return 0;
+    if (reason) {
+      skipped[reason] += 1;
+      continue;
     }
-    for (const entry of entries) {
-      const absolute = path.join(directory, entry.name);
-      const relative = normalizePath(input.projectRoot, absolute);
-      if (entry.isSymbolicLink()) {
-        skipped.symlink += 1;
-        continue;
-      }
-      if (entry.isDirectory()) {
-        if (EXCLUDED_DIRECTORIES.has(entry.name.toLowerCase()) || excludesManagedRootDirectory(relative, input)) skipped.excludedDirectory += 1;
-        else if (!pathWithinRepositorySourceScope(relative, input.sourceScope, { directory: true })) skipped.outsideSourceScope += 1;
-        else stack.push(absolute);
-        continue;
-      }
-      if (!entry.isFile()) {
-        skipped.unsupportedType += 1;
-        continue;
-      }
-      if (!pathWithinRepositorySourceScope(relative, input.sourceScope)) {
-        skipped.outsideSourceScope += 1;
-        continue;
-      }
-      if (managed.has(relative)) {
-        skipped.managedProjection += 1;
-        continue;
-      }
-      const extension = path.extname(entry.name).toLowerCase();
-      if (!TEXT_EXTENSIONS.has(extension) && entry.name !== "Dockerfile") {
-        skipped.unsupportedType += 1;
-        continue;
-      }
-      let size;
-      try {
-        size = fs.statSync(absolute).size;
-      } catch {
-        return 0;
-      }
-      if (size > maxFileBytes) {
-        skipped.tooLarge += 1;
-        continue;
-      }
-      const published = expected.get(relative);
-      const previous = published ? { digest: published.digest, bytes: published.bytes } : null;
-      if (!statMatchesCached(previous, published, absolute)) return 0;
-      seen.add(relative);
-    }
+    const published = expected.get(relative);
+    const previous = published ? { digest: published.digest, bytes: published.bytes } : null;
+    if (!statMatchesCached(previous, published, absolute)) return 0;
+    seen.add(relative);
   }
   if (seen.size !== expected.size) return 0;
   // A counter the World does not have (an older World) is compared as zero.

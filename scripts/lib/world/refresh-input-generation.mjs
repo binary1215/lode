@@ -102,6 +102,11 @@ export function timestampSettled(identity, nowMs = Date.now()) {
   return BigInt(Math.trunc(nowMs)) * 1_000_000n - modified >= COARSE_TICK_NS;
 }
 
+// A file dated beyond the running tick is never settled above, however long one waits.
+export function timestampInFuture(identity, nowMs = Date.now()) {
+  return BigInt(identity.mtimeNs) - BigInt(Math.trunc(nowMs)) * 1_000_000n > COARSE_TICK_NS;
+}
+
 // `before` is the stat taken before the bytes were read. The stat taken after
 // that read is recorded only when it still describes the same bytes.
 export function identitiesAgree(before, after, byteLength) {

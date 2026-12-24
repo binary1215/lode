@@ -2,9 +2,10 @@ import fs from "node:fs";
 import path from "node:path";
 import { inspectProject, SCHEMA_VERSION } from "../head-core.mjs";
 import { formatForVerifiedOwner, familyFormatForOriginal } from "../storage/project-storage-format.mjs";
-import { readIncrementalRefreshReceipt, readPostRefreshProjectionReceipt, refreshWorldModel, sourceTreeIsAsPublished } from "./incremental-refresh.mjs";
+import { readIncrementalRefreshReceipt, readPostRefreshProjectionReceipt, refreshWorldModel } from "./incremental-refresh.mjs";
 import { inspectRefreshWriterLease, withRefreshWriterLease } from "./refresh-writer-lease.mjs";
-import { managedRootFilesForProject, REPOSITORY_SCAN_EXCLUDED_DIRECTORIES } from "./repository-scan.mjs";
+import { managedRootFilesForProject, REPOSITORY_SCAN_EXCLUDED_DIRECTORIES, sourceTreeSignature } from "./repository-scan.mjs";
+import { readRepositorySourceScope } from "./repository-source-scope.mjs";
 import { inspectWorldModel, readWorldModel, readWorldModelSnapshot } from "./world-model.mjs";
 import { sha256Hex as digest } from "../core/digest.mjs";
 import { canonicalJson, canonicalValue as canonical } from "../core/canonical-json.mjs";
@@ -746,46 +747,7 @@ export async function processRefreshTriggerBatch(options = {}) {
   return await processRefreshTriggerBatchInternal(options);
 }
 
-// How long a refresh that nothing but nameless signals asked for, and that failed or found
-// nothing, keeps the next such refresh waiting.
-const SIGNAL_REFRESH_PAUSE_MS = 30_000;
 const PROJECT_SIGNAL = Object.freeze({ kind: "project-signal", operation: "unknown", path: null, evidenceId: null });
-
-// Windows reports a change without a name when too many come at once, and what a refresh writes
-// under the storage folder is enough for that. Each refresh would then start the next. So a batch
-// that names no project file starts a refresh only when the source files are no longer the ones the
-// World was read from, and where that cannot be told, not again and again without a pause.
-async function deliverWatchedBatch(input) {
-  const named = input.events.some((event, index) => {
-    const { event: usable } = normalizeTriggerEvent(event, index, this.managedRootFiles, this.storage);
-    return usable && usable.kind !== "project-signal";
-  });
-  if (!named) {
-    try {
-      if (sourceTreeIsAsPublished({ projectRoot: this.root, managedRootFiles: this.managedRootFiles, storage: this.storage })) return null;
-    } catch {
-      /* a file went away meanwhile: let the refresh look */
-    }
-    const pause = this.signalRefreshAfter - Date.now();
-    if (pause > 0 && !this.closing) {
-      this.enqueue(PROJECT_SIGNAL);
-      this.schedule(pause);
-      return null;
-    }
-  }
-  this.signalRefreshAfter = 0;
-  const pauseNext = () => {
-    if (!named) this.signalRefreshAfter = Date.now() + this.signalRefreshPauseMs;
-  };
-  try {
-    const result = await processRefreshTriggerBatch(input);
-    if (result.status !== "refreshed") pauseNext();
-    return result;
-  } catch (error) {
-    if (error?.code !== "REFRESH_WRITER_BUSY") pauseNext();
-    throw error;
-  }
-}
 
 export class DebouncedRefreshTriggerQueue {
   constructor({
@@ -819,10 +781,7 @@ export class DebouncedRefreshTriggerQueue {
     this.overflowRescanRequired = false;
     this.timer = null;
     this.tail = Promise.resolve();
-    this.closing = false;
     this.closed = false;
-    this.signalRefreshAfter = 0;
-    this.signalRefreshPauseMs = SIGNAL_REFRESH_PAUSE_MS;
     this.totalInputEvents = 0;
     this.totalDeliveredBatches = 0;
     this.totalBusyRetries = 0;
@@ -899,7 +858,7 @@ export class DebouncedRefreshTriggerQueue {
           this.totalBusyRetries += 1;
           this.consecutiveBusyRetries += 1;
           this.schedule(Math.max(this.debounceMs, 1000));
-        }
+        } else this.consecutiveBusyRetries = 0;
         throw error;
       },
     );
@@ -925,7 +884,6 @@ export class DebouncedRefreshTriggerQueue {
 
   async close({ flush = true } = {}) {
     if (this.closed) return this.status();
-    this.closing = true;
     try {
       // First the delivery under way: when it finds the writer busy, its changes come back here.
       await this.tail;
@@ -978,20 +936,63 @@ export function createFileSystemRefreshWatcher({
       onError(error, { watcherFailed: true });
     } catch {}
   };
-  const reportFolderGone = () => reportEnd(Object.assign(new Error("The Project folder is no longer where it was."), { code: "REFRESH_WATCHED_FOLDER_GONE" }));
+  const folderGone = () => Object.assign(new Error("The Project folder is no longer where it was."), { code: "REFRESH_WATCHED_FOLDER_GONE" });
   const queue = new DebouncedRefreshTriggerQueue({
     root,
     sourceKind: "filesystem",
     debounceMs,
     maxEvents,
-    deliverBatch: deliverWatchedBatch,
+    deliverBatch: deliverWatched,
     documentProjectionAdapter,
     onDelivery,
     onError: (error) => {
-      if (!fs.existsSync(queue.root)) reportFolderGone();
-      else onError(error);
+      if (folderIsThere()) onError(error);
+      else reportEnd(folderGone());
     },
   });
+
+  // The folder that is watched, not merely one of its name. A share that does not answer is not a folder gone.
+  const folderIdentity = () => {
+    const { dev, ino } = fs.statSync(queue.root, { bigint: true });
+    return `${dev}:${ino}`;
+  };
+  const watchedIdentity = folderIdentity();
+  const folderIsThere = () => {
+    try {
+      return folderIdentity() === watchedIdentity;
+    } catch (error) {
+      return !["ENOENT", "ENOTDIR", "EPERM"].includes(error.code);
+    }
+  };
+
+  // Windows reports a change without a name when too many come at once, and what a refresh writes
+  // under the storage folder is enough for that. Each refresh would then start the next. So the
+  // source files are looked at right before a refresh, and a batch that names no project file starts
+  // one only when they are no longer as they were at the last look.
+  const lookAtSources = () => {
+    try {
+      const { root: projectRoot, managedRootFiles, storage } = queue;
+      return sourceTreeSignature({ projectRoot, managedRootFiles, storage, sourceScope: readRepositorySourceScope({ projectRoot, storage }).sourceScope });
+    } catch (error) {
+      return { digest: error.code || error.message, settled: true };
+    }
+  };
+  let lastLook = lookAtSources();
+  async function deliverWatched(input) {
+    if (!folderIsThere()) throw folderGone();
+    // What a busy writer turned away is still due.
+    if (!queue.consecutiveBusyRetries) {
+      const named = input.events.some((event, index) => {
+        const { event: usable } = normalizeTriggerEvent(event, index, queue.managedRootFiles, queue.storage);
+        return usable && usable.kind !== "project-signal";
+      });
+      const look = lookAtSources();
+      if (!named && lastLook.settled && look.digest === lastLook.digest) return null;
+      lastLook = look;
+    }
+    return processRefreshTriggerBatch(input);
+  }
+
   // macOS FSEvents drops writes that happen before the stream is listening and does not replay them.
   // A private file under the selected storage directory is rewritten until that stream reports it,
   // or until the attempt bound says the watcher is not armed. Callers that must not lose the first
@@ -1043,6 +1044,12 @@ export function createFileSystemRefreshWatcher({
     }
   };
   const watchedFolder = fs.realpathSync.native(queue.root);
+  // Windows and macOS find the storage folder under another spelling too, and name its files by that one.
+  const storageSpelling = path.basename(fs.realpathSync.native(path.join(queue.root, storageDirectory)));
+  const projectPath = (name) =>
+    storageSpelling.toLowerCase() === storageDirectory && name.split(/[\\/]/, 1)[0] === storageSpelling
+      ? storageDirectory + name.slice(storageSpelling.length)
+      : name;
   let watcher;
   try {
     watcher = fs.watch(watchedFolder, { recursive: true, encoding: "utf8" }, (eventType, filename) => {
@@ -1055,11 +1062,11 @@ export function createFileSystemRefreshWatcher({
         queue.enqueue(
           filename == null
             ? PROJECT_SIGNAL
-            : { kind: "path-hint", operation: eventType === "rename" ? "rename" : "change", path: String(filename), evidenceId: null },
+            : { kind: "path-hint", operation: eventType === "rename" ? "rename" : "change", path: projectPath(String(filename)), evidenceId: null },
         );
       } catch {
         // Windows names the watched folder itself, without end, once it is removed.
-        if (path.toNamespacedPath(String(filename)) === path.toNamespacedPath(watchedFolder) || !fs.existsSync(watchedFolder)) reportFolderGone();
+        if (path.toNamespacedPath(String(filename)) === path.toNamespacedPath(watchedFolder) || !folderIsThere()) reportEnd(folderGone());
         // Any other name that is no project path: the change is there all the same.
         else queue.enqueue(PROJECT_SIGNAL);
       }
@@ -1099,6 +1106,12 @@ export async function runFileSystemRefreshWatcher({ onNotice = () => {}, ...opti
   let deliveryCount = 0;
   let errorCount = 0;
   let finishWatcher = null;
+  const recordError = (error) => {
+    const reported = { code: error.code || "REFRESH_WATCHER_ERROR", message: error.message };
+    errorCount += 1;
+    recordBounded(errors, reported);
+    return reported;
+  };
   const recordBounded = (collection, value) => {
     if (collection.length === 100) collection.shift();
     collection.push(value);
@@ -1114,41 +1127,35 @@ export async function runFileSystemRefreshWatcher({ onNotice = () => {}, ...opti
       });
     },
     onError: (error, { watcherFailed = false } = {}) => {
-      const reported = { code: error.code || "REFRESH_WATCHER_ERROR", message: error.message };
       const busy = !watcherFailed && error.code === "REFRESH_WRITER_BUSY";
-      if (!busy) {
-        errorCount += 1;
-        recordBounded(errors, reported);
-      }
+      const reported = busy ? { code: error.code, message: error.message } : recordError(error);
       if (watcherFailed) void finishWatcher?.("WATCHER_ERROR", { flush: error.code !== "REFRESH_WATCHED_FOLDER_GONE" });
       // A writer that stays busy is asked again every second and named once.
       if (!busy || handle.queue.consecutiveBusyRetries === 1)
         onNotice({ kind: watcherFailed ? "watcher-ended" : busy ? "writer-busy" : "refresh-failed", ...reported });
     },
   });
-  return new Promise((resolve, reject) => {
+  if (!fs.existsSync(path.join(handle.projectRoot, handle.queue.storage.directory, "world-model/current.json"))) onNotice({ kind: "no-world" });
+  return new Promise((resolve) => {
     let closing = false;
     const finish = async (signal, { flush = true } = {}) => {
       if (closing) return;
       closing = true;
       process.off("SIGINT", onSigint);
       process.off("SIGTERM", onSigterm);
-      try {
-        const queue = await handle.close({ flush });
-        resolve({
-          status: errorCount ? "stopped-with-errors" : "stopped",
-          signal,
-          queue,
-          deliveryCount,
-          retainedDeliveryCount: deliveries.length,
-          deliveries,
-          errorCount,
-          retainedErrorCount: errors.length,
-          errors,
-        });
-      } catch (error) {
-        reject(error);
-      }
+      // What still waited and could not be delivered is one more failure in the summary.
+      await handle.close({ flush }).catch(recordError);
+      resolve({
+        status: errorCount ? "stopped-with-errors" : "stopped",
+        signal,
+        queue: handle.queue.status(),
+        deliveryCount,
+        retainedDeliveryCount: deliveries.length,
+        deliveries,
+        errorCount,
+        retainedErrorCount: errors.length,
+        errors,
+      });
     };
     const onSigint = async () => {
       void (await finish("SIGINT"));

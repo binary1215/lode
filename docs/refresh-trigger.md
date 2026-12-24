@@ -63,7 +63,7 @@ Batch construction:
 - sorts and deduplicates accepted events canonically;
 - records duplicate events as `duplicate-event`;
 - excludes repository-scan ignored directories and managed projection files as `excluded-or-managed-path`;
-- records bounded overflow as `event-limit-exceeded` and forces a full rescan;
+- records bounded overflow as `event-limit-exceeded`; a batch with an overflow asks for a full rescan (the watcher may find that no source file changed and start none, see below);
 - excludes timer duration, arrival timestamps, backend record IDs, and process identity from semantic batch identity.
 
 Events under `.lode`, `.git`, dependency/vendor trees, build outputs, and caches do not schedule a refresh by themselves. Folder names are compared without case, as the scan does. This prevents the trigger artifacts written under `.lode` from recursively triggering the watcher. If excluded events arrive beside a real project event, their dropped count remains visible in the batch evidence.
@@ -143,14 +143,16 @@ node scripts/lode.mjs world-refresh-trigger-read <project> --delivery refresh-tr
 
 `world-refresh-watch` intentionally runs in the foreground. `SIGINT` or `SIGTERM` closes the filesystem watcher, flushes a pending real project batch, waits for the serialized delivery, releases the writer lease, and returns a bounded shutdown summary. Service installation and background daemon ownership remain deferred.
 
-A refresh that fails does not end the watcher. It writes one line to standard error at once, because the summary comes only at the end, and goes on. If any refresh failed, the command's exit code is 1 when it ends. It is also 1 when the watcher ended because the Project folder was removed or moved, or because the file watcher itself broke. Failures come in two kinds:
+A refresh that fails does not end the watcher. It writes one line to standard error at once, because the summary comes only at the end, and goes on. Failures come in two kinds:
 
 - another process is writing the World: the changes are kept and tried again every second, or after the debounce time where that is longer, until they are delivered. This is named once, and only the queue's busy count in the summary records it;
-- any other failure: it is not tried again by itself. The next change in the Project starts a refresh, which looks at every file and so finds the earlier changes too. The summary lists the failure and ends as `stopped-with-errors`.
+- any other failure: it is not tried again by itself. When a source file changes next, the refresh it starts looks at every file and so finds the earlier changes too. In a Project without a World the watcher says so in one line at the start and goes on; each changed source file then gives one such line (`WORLD_MODEL_NOT_BUILT`). After `world-index` has built the World, the next changed source file refreshes it.
 
-Only a stop signal, an error of the file watcher itself or the end of the Project folder, removed or moved, ends it. Changes that still wait are delivered before it stops, unless the folder is gone; when they cannot be, the command fails with the reason.
+The watcher ends on a stop signal, on an error of the file watcher itself, and when the Project folder is gone (`REFRESH_WATCHED_FOLDER_GONE`). A removed folder ends it at once. A moved folder ends it only at the next change there that would start a refresh, also when another folder was put in its place; until then the watcher prints nothing. Changes that still wait are delivered before it stops, unless the folder is gone.
 
-Windows reports a change without a name when too many come at once, and the files a refresh writes under `.lode` are enough for that. When no Project file is named, a refresh therefore starts only if the source files are no longer the ones the current World was read from, by name, size, times and file id. Where that cannot be told, for example because there is no World yet, the refresh runs; if it fails or finds nothing, the next one of this kind waits 30 seconds. The watcher prints nothing while it waits, and the wait does not count as a failed refresh. A change that names a Project file does not wait.
+However it ends, the answer is the same JSON summary, with or without `--json`. It lists what failed, including changes that could not be delivered at the stop. The exit code is 1 and the status `stopped-with-errors` if anything failed, the folder is gone or the file watcher broke. The watcher refreshes nothing when it starts, so after an exit code of 1 remove the cause and run `world-refresh` once.
+
+Windows reports a change without a name when too many come at once, and the files a refresh writes under `.lode` are enough for that. The watcher therefore looks at the source files right before each refresh, by name, size, times and file id. When a batch names no Project file, a refresh starts only if they are no longer as they were at that last look, or at the start of the watcher. So the files that a refresh writes under `.lode` never start the next one. The watcher does not compare with the World: when only something else changed, such as a commit or a record under `.lode`, run `world-refresh`.
 
 The event-ingestion command accepts only `sourceKind`, `events`, and optional `maxEvents`. It does not accept commands, environment values, credentials, endpoints, GraphDB records, Product Canon mutations, or exact changed-path assertions.
 

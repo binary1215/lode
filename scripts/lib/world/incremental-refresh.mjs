@@ -914,21 +914,6 @@ async function refreshWorldModelLocked({
   };
 }
 
-// Whether the source files are the ones the current World was read from, by name, size and
-// times and in the scan's own scope; no file is read. The number of files, or 0 when anything
-// differs or that cannot be told.
-export function sourceTreeIsAsPublished({ projectRoot, managedRootFiles, storage }, generation = readRefreshInputGeneration(projectRoot, storage)) {
-  if (!generation) return 0;
-  return sourceTreeMatchesPublishedFiles({
-    projectRoot,
-    managedRootFiles,
-    storage,
-    sourceScope: readRepositorySourceScope({ projectRoot, storage }).sourceScope,
-    files: generation.files,
-    skipped: generation.skipped,
-  });
-}
-
 async function fastUnchangedRefresh(options, inspected) {
   // The stamp covers the project store and the local git state only. A caller
   // that supplies its own source of world, graph, history, runtime state or
@@ -994,7 +979,14 @@ async function fastUnchangedRefresh(options, inspected) {
   // the full path (G6).
   const linkedGraphPointer = worldPointer.sourceAdapters?.graphProjection?.pointerId;
   if (linkedGraphPointer && linkedGraphPointer !== graphPointer.pointerId) return null;
-  const covered = sourceTreeIsAsPublished({ projectRoot, managedRootFiles: managedRootFilesForProject(inspected.project, storage), storage }, generation);
+  const covered = sourceTreeMatchesPublishedFiles({
+    projectRoot,
+    managedRootFiles: managedRootFilesForProject(inspected.project, storage),
+    storage,
+    sourceScope: readRepositorySourceScope({ projectRoot, storage }).sourceScope,
+    files: generation.files,
+    skipped: generation.skipped,
+  });
   if (!covered) return null;
   // Changed or removed while the tree was compared: the full path begins with what is there now.
   try {
