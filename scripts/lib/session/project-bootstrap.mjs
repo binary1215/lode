@@ -9,7 +9,7 @@ import path from "node:path";
 import { readProjectDirectionView } from "./project-direction-view.mjs";
 import { noteProjectGraphChange, projectGraphIndexPath } from "../world/discovery-index.mjs";
 import { fileURLToPath } from "node:url";
-import { convergeProjectInstallation, initializeProject, inspectProject, isProjectRecoveryReadable } from "./lode-core.mjs";
+import { addedRuntimeName, convergeProjectInstallation, initializeProject, inspectProject, isProjectRecoveryReadable } from "./lode-core.mjs";
 import {
   inspectOnboarding,
   inspectOptionalOnboarding,
@@ -39,6 +39,8 @@ import {
 import { coreEntryGuidance } from "./lode-entry-guidance.mjs";
 import { safeSnapshotPath } from "../world/snapshot-storage-codec.mjs";
 import { fail } from "../core/errors.mjs";
+import { hostNotRecordedText } from "../core/refusal-text.mjs";
+import { sameFolder } from "../storage/project-root-spelling.mjs";
 import { captureEntryBasis } from "./entry-basis-capture.mjs";
 
 export const PROJECT_BOOTSTRAP_PROTOCOL_VERSION = "0.6.0";
@@ -69,6 +71,8 @@ function validateProfile(value) {
   return profile;
 }
 
+const WITHOUT_PRODUCT_GOVERNANCE = ["initialized", "migration_required", "not_transferred"];
+
 function onboardingSummary(inspected) {
   if (inspected.status === "not_transferred")
     return {
@@ -86,6 +90,9 @@ function onboardingSummary(inspected) {
       candidateCount: null,
       verification: "unverified",
     };
+  // A legacy Project: no onboarding state is recorded.
+  if (inspected.status === "migration_required")
+    return { status: inspected.status, phase: inspected.migration.phase, candidateSetId: null, candidateCount: null };
   const latestReviewDecisionId = inspected.state.latestReviewDecisionId ?? inspected.state.reviewDecisionId ?? null;
   return {
     status: inspected.status,
@@ -255,10 +262,31 @@ function contextReadiness({ coreState, productState, onboardingInspection = null
   };
 }
 
+// The same comparison as a resume makes: the record as it is written, so whatever
+// matches is the running folder and a resume leaves it. Null: no Project was read.
+const matchesActivePluginRoot = (projectInspection) =>
+  projectInspection?.installation ? sameFolder(projectInspection.installation.pluginRoot, activePluginRoot) : null;
+// The record is a Project file and can arrive with a repository. Only one line that
+// starts as an absolute path does, on this or another system, is passed on. A real
+// folder with a format character in its name, or a longer one, is not shown either.
+const RECORDED_FOLDER_MAX_LENGTH = 1024;
+const plausibleFolder = (value) =>
+  typeof value === "string" && value.length <= RECORDED_FOLDER_MAX_LENGTH && !/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(value) && path.win32.isAbsolute(value);
+
+// Only status and doctor show it: the folder of the program that answers, and the
+// one the Project records, which stays behind after an update until a resume.
+// Without an inspection the recorded folder was not read, and the answer omits it.
+// A record that cannot be shown, or is missing, gives `recordedPath: null, recordedMatches: false`.
+export function withPluginFolder(value, projectInspection) {
+  if (!projectInspection) return { ...value, pluginFolder: { path: activePluginRoot } };
+  const recorded = projectInspection.installation?.pluginRoot,
+    recordedMatches = matchesActivePluginRoot(projectInspection);
+  return { ...value, pluginFolder: { path: activePluginRoot, recordedPath: recordedMatches || plausibleFolder(recorded) ? recorded : null, recordedMatches } };
+}
+
 function runtimeProjection(projectInspection = null) {
   const configuredPackageVersion = projectInspection?.installation?.packageVersion || null;
-  const configuredRoot = projectInspection?.installation?.pluginRoot || null;
-  const configuredRootMatchesLoaded = configuredRoot == null ? null : path.resolve(configuredRoot) === activePluginRoot;
+  const configuredRootMatchesLoaded = matchesActivePluginRoot(projectInspection);
   const state =
     configuredPackageVersion == null
       ? "version-unrecorded"
@@ -383,8 +411,18 @@ export function recoveryReadiness(projectInspection, { includeRestore = false } 
   };
 }
 
+const worldIsAbsent = (onboardingInspection) => onboardingInspection?.worldModel?.status === "unavailable";
+
+// What a graph search answers until the World is refreshed or rebuilt.
+function discoveryMeanwhile(onboardingInspection) {
+  const search = publicHintText("lode_project_graph");
+  return worldIsAbsent(onboardingInspection)
+    ? `Until then ${search} answers from the Project's records (Sessions, work, direction) and finds nothing about code; read the source files for that.`
+    : `Until then ${search} still answers from the last World. If a file changed since, it marks all code as not current and gives no relations between code; files added since are not found.`;
+}
+
 function entrypoint(action, onboardingInspection = null) {
-  const worldAbsent = onboardingInspection?.worldModel?.status === "unavailable";
+  const worldAbsent = worldIsAbsent(onboardingInspection);
   const entries = {
     initialize_core: {
       cli: `${CLI_DISPLAY} init <project> --runtime <runtimes>`,
@@ -424,10 +462,8 @@ function entrypoint(action, onboardingInspection = null) {
     refresh_product_world: {
       cli: worldAbsent ? `${CLI_DISPLAY} world-index <project>` : `${CLI_DISPLAY} world-refresh <project>`,
       worldOperation: worldAbsent ? "rebuild" : "incremental-refresh",
-      mcpTool: null,
-      note: worldAbsent
-        ? "The derived World is absent. Explicitly rebuild from retained Canon and evidence; no Product reapproval is needed."
-        : "The current typed MCP surface is read-only for refresh state; use the explicit CLI mutation entrypoint.",
+      ...hintEntrypoint("lode_world_refresh"),
+      note: `${worldAbsent ? "The derived World is absent; it is built from the files, retained Canon and evidence, and no Product reapproval is needed. " : ""}It can take minutes in a large repository. The MCP tool works in a process of its own and waits up to 45 seconds; if it answers "running", ${publicHintText("lode_incremental_refresh_status")} says later how it ended.`,
     },
     work_with_product_context: {
       cli: null,
@@ -613,7 +649,6 @@ function opencodeConnection(projectInspection) {
           "Inspect only the existing instruction configuration in place; do not rewrite or duplicate it. The independently observed MCP entry remains available.",
       };
     const invalidMcp = config.mcp !== undefined && (!config.mcp || typeof config.mcp !== "object" || Array.isArray(config.mcp));
-    const script = path.join(projectInspection.installation.pluginRoot, "scripts/mcp-server.mjs");
     const entries = [];
     for (const [key, item] of Object.entries(invalidMcp ? {} : config.mcp || {})) {
       const conventional = ["lode", "head"].includes(key),
@@ -636,12 +671,13 @@ function opencodeConnection(projectInspection) {
           reason = "host-variable-unresolved";
         } else {
           try {
-            if (fs.realpathSync(path.resolve(root, command[1])) === fs.realpathSync(script)) {
+            const script = path.join(projectInspection.installation.pluginRoot, "scripts/mcp-server.mjs");
+            if (sameFolder(fs.realpathSync(path.resolve(root, command[1])), fs.realpathSync(script))) {
               status = "configured";
               reason = "exact-local-script";
             }
           } catch {
-            /* Unresolved files are not evidence of a working launch. */
+            /* Unresolved files, or a recorded folder that is no path, are not evidence of a working launch. */
           }
         }
       }
@@ -759,7 +795,7 @@ function projectExperience(projectInspection, onboardingInspection = null, recov
           state: product.state,
           governanceActivated:
             onboardingInspection && onboardingInspection.status !== "integrity_attention"
-              ? !["initialized", "migration_required"].includes(onboardingInspection.status)
+              ? !WITHOUT_PRODUCT_GOVERNANCE.includes(onboardingInspection.status)
               : null,
           onboardingStatus: onboardingInspection?.status || null,
           ...(onboardingInspection?.reasonCode ? { reasonCode: onboardingInspection.reasonCode } : {}),
@@ -782,7 +818,9 @@ function projectExperience(projectInspection, onboardingInspection = null, recov
         summary: unrelatedDefaultProductLoss
           ? "Continue from the selected Session. Optional Product facts depending on the damaged default Session are unavailable; they are not a prerequisite for this work."
           : coreState === "ready"
-            ? product.summary
+            ? action === "refresh_product_world"
+              ? `${product.summary} ${discoveryMeanwhile(onboardingInspection)}`
+              : product.summary
             : lineEndingRepair
               ? "Managed files differ from their recorded bytes only in line endings. Explicit resume restores the recorded bytes and keeps backups; ordinary work is not blocked."
               : projectionDriftOnly
@@ -885,19 +923,28 @@ function missingDefaultSessionProjection(root, error) {
   return sessionSelectionUnresolved(root, { reasonCode: "DEFAULT_SESSION_ABSENT" });
 }
 
-export async function inspectProjectExperience({ root = ".", recoveryOverride = null } = {}) {
+// `hostRuntime` is the calling Host as the MCP server knows it, or null. Only a
+// Host the Project was not set up for changes the answer, by one more field.
+export async function inspectProjectExperience({ root = ".", recoveryOverride = null, hostRuntime = null } = {}) {
   const location = inspectProjectLocationExperience({ root });
-  if (location) return location;
+  if (location) return withPluginFolder(location);
   let project;
   try {
     project = inspectProject(root);
   } catch (error) {
     const projection = missingDefaultSessionProjection(root, error);
-    if (projection) return projection;
+    if (projection) return withPluginFolder(projection);
     throw error;
   }
-  if (project.status !== "ready") return projectExperience(project, null, recoveryOverride);
-  return projectExperience(project, await inspectOptionalOnboarding({ root }), recoveryOverride);
+  const onboarding = project.status === "ready" ? await inspectOptionalOnboarding({ root }) : null;
+  const experience = withPluginFolder(projectExperience(project, onboarding, recoveryOverride), project);
+  const summary = hostNotRecordedText(project.project?.runtimes, hostRuntime);
+  return summary
+    ? {
+        ...experience,
+        hostSetup: { status: "host_not_recorded", host: hostRuntime, projectRuntimes: project.project.runtimes, summary, ordinaryWorkBlocked: false },
+      }
+    : experience;
 }
 
 function conversationLocationExperience(root) {
@@ -950,6 +997,7 @@ function bootstrapResponse({ root, profile, before, installation, onboardingActi
     profileSemantics: "operation-choice-not-persisted-project-mode",
     projectAction: before.status === "not_initialized" ? "initialized" : "resumed",
     installationAction: installation.status,
+    ...(installation.runtimeAddition ? { runtimeAddition: installation.runtimeAddition } : {}),
     ...(installation.location ? { projectLocation: installation.location } : {}),
     ...(installation.byteRepair ? { byteRepair: installation.byteRepair } : {}),
     ...(installation.instructionIntegration ? { instructionIntegration: installation.instructionIntegration } : {}),
@@ -961,7 +1009,44 @@ function bootstrapResponse({ root, profile, before, installation, onboardingActi
   };
 }
 
+// The answer after a Host was added, when what it describes can no longer be read.
+// The write checked the Project itself, so only the rest is not known.
+function additionAnswer({ root, profile, installation, error }) {
+  return withExperienceProjections({
+    kind: "LodeProjectExperienceProjection",
+    protocolVersion: PROJECT_BOOTSTRAP_PROTOCOL_VERSION,
+    status: "core_ready",
+    projectRoot: fs.realpathSync(path.resolve(root)),
+    profile,
+    projectAction: "resumed",
+    installationAction: installation.status,
+    runtimeAddition: installation.runtimeAddition,
+    ...(installation.location ? { projectLocation: installation.location } : {}),
+    ...(installation.byteRepair ? { byteRepair: installation.byteRepair } : {}),
+    unread: { reasonCode: error.code || "PROJECT_STATUS_UNAVAILABLE", message: error.message },
+    readiness: {
+      core: { state: "ready" },
+      product: { state: "not-inspected" },
+      context: { state: "not-inspected" },
+      recovery: { state: "not-inspected", directionRestored: false, headActionRequired: false },
+    },
+    nextAction: {
+      id: "read_project_status",
+      summary: `The Host was added; do not add it again. Read the Project status: it could not be read after the change (${error.message}).`,
+      entrypoint: { cli: "status", tool: "lode_project_status" },
+    },
+    authority: { plane: "P4", advisoryOnly: true, persisted: false, mutatesProject: false, grantsAuthorization: false, writesRecoveryDirection: false },
+  });
+}
+
 export async function initializeOrResumeProject(options = {}) {
+  const runtime = addedRuntimeName(options.addRuntime),
+    answer = await initializeOrResume({ ...options, addRuntime: runtime });
+  // Some answers end the call before a named Host is added, and are no error.
+  return runtime && !answer.runtimeAddition ? { ...answer, runtimeAddition: { runtime, status: "not-added" } } : answer;
+}
+
+async function initializeOrResume(options) {
   const {
     root = ".",
     pluginRoot,
@@ -971,10 +1056,16 @@ export async function initializeOrResumeProject(options = {}) {
     instructionIntegration = null,
     projectSessionRoute = null,
     copiedProject = null,
+    addRuntime,
     writeRootInstructionFiles = false,
   } = options;
   validateInstructionIntegration(instructionIntegration);
   const profile = validateProfile(requestedProfile);
+  if (addRuntime && (profile !== "core" || instructionIntegration != null))
+    fail(
+      "Add the Host as its own step, without the product profile or an instruction integration: those steps can fail after the Host was added. Nothing was changed.",
+      "PROJECT_RUNTIME_ADDITION_SEPARATE",
+    );
   const onboardingInput = validateOnboardingInput(onboarding);
   if (profile === "core" && Object.keys(onboardingInput).length) {
     const fields = Object.keys(onboardingInput).sort().join(", ");
@@ -1020,7 +1111,15 @@ export async function initializeOrResumeProject(options = {}) {
   }
   const location = resumeProjectLocation({ root, pluginRoot, runtimes, copiedProject, validateSelection });
   if (location && byteRepair) location.byteRepair = byteRepair;
-  const operation = async () => await initializeOrResumeCurrentProject({ ...options, root, profile, onboardingInput, location, byteRepair });
+  const operation = async () => {
+    try {
+      return await initializeOrResumeCurrentProject({ ...options, root, profile, onboardingInput, location, byteRepair });
+    } catch (error) {
+      // What follows the adoption can still be refused; the folder stays adopted.
+      if (location) error.message += " Before this, the call adopted this folder for the Project, and that stays.";
+      throw error;
+    }
+  };
   if (!projectSessionRoute) return await operation();
   const unresolved = (reasonCode) => {
     const value = sessionSelectionUnresolved(root, { reasonCode });
@@ -1048,6 +1147,7 @@ async function initializeOrResumeCurrentProject({
   root,
   pluginRoot,
   runtimes = null,
+  addRuntime = null,
   profile,
   onboardingInput,
   instructionIntegration = null,
@@ -1061,6 +1161,11 @@ async function initializeOrResumeCurrentProject({
   let initialization;
   let installation;
   if (before.status === "not_initialized") {
+    if (addRuntime)
+      fail(
+        "Adding a Host needs an existing Lode Project, and this folder holds none. To create one, name its Hosts instead (CLI init --runtime, MCP runtimes). Nothing was created.",
+        "NOT_INITIALIZED",
+      );
     initialization = initializeProject({ root, pluginRoot, runtimes: runtimes || undefined, installationContext, writeRootInstructionFiles });
     installation = {
       status: "initialized-current",
@@ -1070,12 +1175,28 @@ async function initializeOrResumeCurrentProject({
       updatedManagedFiles: [],
     };
   } else {
+    // The answer is put together once before the Host is added, so that a Project
+    // that cannot be described is refused with nothing written.
+    if (addRuntime && before.status === "ready") {
+      const inspected = await inspectOptionalOnboarding({ root }),
+        project = { ...before.project, runtimes: [...new Set([...before.project.runtimes, addRuntime])] };
+      onboardingSummary(inspected);
+      projectExperience({ ...before, project }, inspected);
+    }
     initialization = {
       status: "resumed-existing-project",
       project: before.project,
       integrations: before.project.integrations,
     };
-    installation = convergeProjectInstallation({ root, pluginRoot, runtimes, onValidatedSessionSelection, installationContext, writeRootInstructionFiles });
+    installation = convergeProjectInstallation({
+      root,
+      pluginRoot,
+      runtimes,
+      addRuntime,
+      onValidatedSessionSelection,
+      installationContext,
+      writeRootInstructionFiles,
+    });
   }
   if (location) installation.location = location;
   // A repair is reported whether or not the folder moved.
@@ -1087,24 +1208,29 @@ async function initializeOrResumeCurrentProject({
   // inventories are refreshed by actual record writers or explicit indexing;
   // unchanged resume must not create a new derived generation after view loss.
   if (!fs.existsSync(path.join(root, projectGraphIndexPath(initialization.storage ?? before.storage)))) noteProjectGraphChange(root);
-  let current = profile === "core" ? await inspectOptionalOnboarding({ root }) : await inspectOnboarding({ root });
-  if (profile === "core") {
-    const productGovernanceActivated = !["initialized", "migration_required", "not_transferred"].includes(current.status);
-    return bootstrapResponse({
-      root,
-      profile,
-      onboardingAction:
-        current.status === "not_transferred"
-          ? "optional-state-outside-transfer-scope"
-          : productGovernanceActivated
-            ? "preserved-existing-state"
-            : "not-activated",
-      inputDisposition: "not-applicable",
-      before,
-      installation,
-      inspected: current,
-    });
-  }
+  if (profile === "core")
+    try {
+      const inspected = await inspectOptionalOnboarding({ root });
+      const productGovernanceActivated = !WITHOUT_PRODUCT_GOVERNANCE.includes(inspected.status);
+      return bootstrapResponse({
+        root,
+        profile,
+        onboardingAction:
+          inspected.status === "not_transferred"
+            ? "optional-state-outside-transfer-scope"
+            : productGovernanceActivated
+              ? "preserved-existing-state"
+              : "not-activated",
+        inputDisposition: "not-applicable",
+        before,
+        installation,
+        inspected,
+      });
+    } catch (error) {
+      if (installation.runtimeAddition?.status !== "added") throw error;
+      return additionAnswer({ root, profile, installation, error });
+    }
+  let current = await inspectOnboarding({ root });
 
   let onboardingAction;
   if (

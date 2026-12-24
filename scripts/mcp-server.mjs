@@ -302,10 +302,11 @@ export { WORLD_MODEL_STATUS_MCP_MAX_BYTES };
 async function unresolvedSessionResponse(id, name, root, reasonCode) {
   try {
     const routing = await import("./lib/session/session-routing.mjs");
-    const value = routing.sessionSelectionUnresolved(root, {
+    let value = routing.sessionSelectionUnresolved(root, {
       includeProjectFacts: ["lode_project_status", "lode_conversation_enter"].includes(name),
       reasonCode,
     });
+    if (name === "lode_project_status") value = (await import("./lib/session/project-bootstrap.mjs")).withPluginFolder(value);
     // Keep the existing exceptional JSON-text + structuredContent contract.
     // Normal dispatch still uses each tool's own human/JSON presentation.
     return success(id, { content: [{ type: "text", text: JSON.stringify(value) }], structuredContent: value });

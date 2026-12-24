@@ -127,14 +127,71 @@ conversation; upgrading does not widen a task-only connection. No user JSON, Tod
 or onboarding step is added. A rich prior selection is kept or deliberately
 revised by Lode, never silently shrunk to the last note.
 
+#### Which work an automatic connection publishes
+
+An automatic connection with `projectDocuments` can have a list of to-dos
+(`todoIds`).
+
+- Without a list it publishes every work record when it is saved.
+- With a list it publishes a record only when the record names to-dos and all of
+  them are on the list. A record that also names another to-do, or names none, is
+  left out.
+- The list names to-dos of the Session that made the connection. Work that another
+  connection or Session publishes elsewhere does not come along: `작업 기록/`,
+  Lode's explanations that cite such work, and `질문과 답` stay within the list. A
+  question is on the page when it waits on to-dos and all of them are on the list;
+  the page says how many it leaves out. The Product model's documents are not work
+  and are always there.
+- Connections to the same place share its documents. Each still goes by its own
+  list, so a record that no list there takes whole is left out. A document shows
+  what any of them published.
+- When a connection leaves a record out, the answer to the save names the
+  connection and the to-dos that were not chosen (`notPublishedBy`). Another
+  connection may have published the record, also to the same place.
+- The list is read at each save. Changing it publishes nothing by itself. After a
+  to-do is added, saving its record again publishes it, and the next publication
+  also lists earlier work on it that another connection has published. Taking a
+  to-do off the list stops new publication and removes no document: what a
+  destination already lists stays there.
+- What a save prepares goes only to the connections that take its record, and only
+  the same Session can continue it. For another connection it is refused
+  (`PROJECT_DOCUMENT_TARGET_NOT_PREPARED`). To publish there, ask Lode to prepare
+  the Project documents for it.
+- If a list or the place of a connection changes between two calls of a
+  publication, or another automatic connection to the same place is turned off or
+  removed, the rest is refused for that place alone
+  (`WORK_DOCUMENT_CONFIGURATION_CHANGED`), and what was already written stays. Save
+  the same work record again with exactly the same content (other wording makes a
+  second record): Lode then publishes within the present list, or names the to-dos
+  that are not chosen. A place the connection has left keeps its half-written
+  documents, with the line that they are being updated, until something is published
+  there again.
+- If any connection of the Session changes during a call, even only their order,
+  that call stops for every destination it has not finished, with the same code.
+  Lode publishes the same preparation again; finished steps are kept.
+- The list bounds automatic publication only. When Lode prepares and publishes
+  Project documents because you asked for it, they hold all the selected work, and
+  it stays at that destination afterwards.
+
+Earlier versions published every record even when the connection had a list. After
+the update such a connection publishes only what its list names; to publish
+everything again, empty the list. Work already published stays listed, but the
+page of questions is narrowed to the list at the next publication, because older
+versions did not record which questions it showed. A publication that an older
+version left unfinished still completes with everything, and a version from before
+this rule refuses an unfinished automatic publication made by this one as a damaged
+record (`WORK_DOCUMENT_RECORD_TAMPER`), though nothing is damaged: save the record
+again there.
+
 One tree is shared across Sessions and aliases for the same actual Notion parent
 or physical vault. Different Projects with the same title get separate folders.
 Large products continue in bounded calls: `continuation-required` is Lode's to
 follow, never a user task. While a publication spans several calls, the product
 document says that it is being updated. Only that publication removes the line:
-at its last call, or when it is refused because its source or selection changed.
-When the destination's connection or configuration changed, Lode writes nothing
-there, and the next publication allowed to write replaces the line. The line is
+at its last call, or when it is refused because its source, the selection or a
+connection's list changed. When a connection changes during a call, or the
+destination is no longer connected, Lode writes nothing there, and the next
+publication allowed to write replaces the line. The line is
 part of a Lode list region, so it is removed from an edited product document too. Documents are
 otherwise updated in place without history copies, since results are never
 rewritten. Completion requires observing every selected document.

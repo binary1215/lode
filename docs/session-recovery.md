@@ -449,7 +449,8 @@ away from: when the Project has exactly one Session (`sessions/by-id` absent
 or empty, checked by reading at most one directory entry), a Claude Code call
 whose binding is absent, or that the PreToolUse hook did not prepare, is
 answered by that Session for the request, as a Codex thread is. No binding is
-written. The SessionStart Hook still selects nothing; it reports
+written. The SessionStart Hook still selects nothing. When that Session holds
+nothing yet, the start is one plain sentence that says so; otherwise it reports
 `reasonCode: SINGLE_SESSION_ENTRY_AVAILABLE` with `lode_conversation_enter` as
 the next call, so one entry call returns the saved direction. With two or more
 Sessions, or a binding that is lost, pending, corrupt or locally unconfirmed,
@@ -482,6 +483,47 @@ Consumption precedes binding, so a partial write is not automatically retried. T
 binding inventory search, new logical Session, P2 direction change or effect
 replay. Existing explicit selection and ordinary work remain available.
 
+A hint belongs to the first start after its `/clear` and to no later one. Two
+kinds of events of another conversation in the same Project use it up without a link,
+because the process may have moved on: every end, and every start that is not
+verified to come from another process. This holds also when that conversation has
+no Session. An end does this before the process query, so an end that runs out of
+time has usually done it: on a busy Windows PC, 30 of 30 ends stopped after one
+second had. An end does not consult the CLI registry entry here. A start is
+verified through that entry, and it is not known when Claude Code writes it: with
+a missing or late entry the start counts as unverified and uses up every waiting
+hint of the Project. That can cost a link but not cause a wrong one.
+
+The price is a link that is sometimes missing:
+
+- Another window ends a conversation in the same Project, or starts one
+  unverified, between the end and the start of a `/clear`.
+- The new conversation is itself cleared or closed before its start Hook has
+  finished.
+- Two conversations are cleared in the same process and no start was recorded
+  between them. That pair is ambiguous, and further `/clear`s in the process get
+  no link either until its ten minutes are over. A hint that was only used up does
+  not have this effect.
+- A conversation is cleared, reopened with `/resume` and cleared again in the
+  same process: the second end looks like a repeat of the first.
+- The clock is set back between the end and the start, or ahead past the expiry.
+
+In the other direction a gap remains: a later conversation can still get the
+Session of an earlier one within the ten minutes. This needs every Hook in between
+to miss this step. A Hook misses it when it is stopped or uses up its second
+before it, when it cannot get the lock of the hint file within 200 ms, or when its
+working folder is not the Project root. Two examples:
+
+- X is cleared. The start Hook of the next conversation, Y, is stopped. Y is
+  cleared, and its end Hook is late. The conversation after Y gets the Session of X.
+- The end Hook of X finishes only after the start Hook of Y has run, so Y gets no
+  link. Y is given another Session by hand and cleared, and its end Hook is late.
+  The conversation after Y gets the Session of X.
+
+While a clear was recorded in the last ten minutes in any Project of the same
+state folder, this step costs a Claude start or end some extra time. For an end it
+was roughly 15 to 30 ms of processor time on top of about 270 ms.
+
 The existing command Hook limits remain one second for SessionEnd and ten
 seconds for SessionStart. Optional clear observation/linkage shares an absolute
 deadline of at most one second, capped by the remaining command budget. Project
@@ -508,7 +550,8 @@ match the captured prompt's own turn. Neither published Hook contract supplies
 an explicit predecessor connecting Stop to the next prompt: adjacency is shown
 as `unverified`, and approval is `not-inferred`. Host-delivered prompts may be
 automatic continuations, scheduled work or messages; human origin is also
-`unverified`. Missing/null fields supply no proposal, StopFailure error text is
+`unverified`. Deliveries whose own envelope says that nobody typed them are not
+kept ([which ones](compaction-recovery.md)), and each excerpt shows its capture time. Missing/null fields supply no proposal, StopFailure error text is
 excluded, and OpenCode assistant adjacency remains unsupported. This is recent
 context with explicit uncertainty, not complete proposal/reply recovery.
 Published field contracts: [Codex Stop](https://learn.chatgpt.com/docs/hooks#stop)

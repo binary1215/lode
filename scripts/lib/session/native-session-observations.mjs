@@ -190,10 +190,96 @@ function readSnapshot(loc) {
   if (edges.length > 2 || new Set(edges.map((r) => r.observation.edge.relation)).size !== edges.length) fail();
   return state;
 }
+// When a recorded event was last received and how often, counted from the first
+// time this file has an entry for it. It has a file of its own: a reader up to
+// 0.3.0-beta.146 refuses the whole snapshot for one unknown field or another
+// version, and it does not open this file.
+const lastSeenFile = (loc) => path.join(loc.directory, "last-seen.json");
+function readLastSeen(loc) {
+  const { lastSeenDigest, ...body } = JSON.parse(safeFile(lastSeenFile(loc), NATIVE_OBSERVATION_LIMITS.bytes));
+  if (
+    !keys(body, ["kind", "version", "owner", "rows"]) ||
+    body.kind !== "NativeObservationLastSeen" ||
+    body.version !== 1 ||
+    json(body.owner) !== json(loc.owner) ||
+    !Array.isArray(body.rows) ||
+    body.rows.length > NATIVE_OBSERVATION_LIMITS.slots ||
+    body.rows.some(
+      (r) =>
+        !keys(r, ["key", "sequence", "at", "count"]) ||
+        !Number.isSafeInteger(r.count) ||
+        r.count < 1 ||
+        !isDigest(r.key) ||
+        !Number.isSafeInteger(r.sequence) ||
+        typeof r.at !== "string" ||
+        !Number.isFinite(Date.parse(r.at)),
+    ) ||
+    lastSeenDigest !== sha(json(body))
+  )
+    fail();
+  return body.rows;
+}
+// A file over the limit was not written here either. This tells a newer file only
+// if every change of the format, a new field too, gives it another version.
+function anotherLastSeenVersion(loc) {
+  try {
+    const file = lastSeenFile(loc);
+    if (fs.lstatSync(file).size > NATIVE_OBSERVATION_LIMITS.bytes) return true;
+    const value = JSON.parse(safeFile(file, NATIVE_OBSERVATION_LIMITS.bytes));
+    return value.kind === "NativeObservationLastSeen" && value.version !== undefined && value.version !== 1;
+  } catch {
+    return false;
+  }
+}
+// An entry speaks for one exact row: a row replaced under the same key has
+// another sequence. Entries of rows that are gone are dropped here. A failure
+// costs the time only, never the observation. A damaged file is replaced; one
+// that a newer version wrote is left as it is.
+//
+// `seen` holds the row this event was received for and the row that it repeats,
+// which has another sequence when an event with an id replaced it.
+function writeLastSeen(loc, snapshotRows, seen, revalidate) {
+  try {
+    let entries = [];
+    try {
+      entries = readLastSeen(loc);
+    } catch {
+      /* Missing or unreadable: the times that it held stay unknown. */
+      if (anotherLastSeenVersion(loc)) return;
+    }
+    const entryOf = (row) => row && entries.find((e) => e.key === row.key && e.sequence === row.sequence);
+    const rows = snapshotRows.flatMap((row) => {
+      if (row.key !== seen.key) return entryOf(row) || [];
+      return { key: row.key, sequence: row.sequence, at: seen.at, count: (entryOf(seen.repeats)?.count || 0) + 1 };
+    });
+    const file = lastSeenFile(loc);
+    if (fs.existsSync(file) && !fs.lstatSync(file).isFile()) return;
+    const body = { kind: "NativeObservationLastSeen", version: 1, owner: loc.owner, rows };
+    revalidate();
+    atomicWriteArtifact(file, json({ ...body, lastSeenDigest: sha(json(body)) }) + "\n");
+  } catch {
+    /* The reader says that the time is unknown. */
+  }
+}
 export function createNativeObservationStore({ environment = process.env } = {}) {
   return Object.freeze({
     read({ root, caller }) {
       return readSnapshot(location(root, caller, environment));
+    },
+    // The time and count for each row of a snapshot that was read before, by row
+    // key. A row is left out when the two files do not agree on it.
+    readLastSeen({ root, caller, snapshot }) {
+      try {
+        const entries = readLastSeen(location(root, caller, environment));
+        return new Map(
+          snapshot.rows.flatMap((row) => {
+            const entry = entries.find((e) => e.key === row.key && e.sequence === row.sequence);
+            return entry && Date.parse(entry.at) >= Date.parse(row.receivedAt) ? [[row.key, entry]] : [];
+          }),
+        );
+      } catch {
+        return new Map();
+      }
     },
     async observe({ root, caller, observation, additionalObservations = [], eventId = null, deadlineAt = null }) {
       if (
@@ -248,6 +334,10 @@ export function createNativeObservationStore({ environment = process.env } = {})
           rows: [...(old?.rows || [])],
           replay: old?.replay || [],
         };
+        let seen = null;
+        const keepLastSeen = () => {
+          if (seen && (deadlineAt === null || Date.now() < deadlineAt)) writeLastSeen(loc, payload.rows, seen, () => location(root, caller, environment));
+        };
         for (const candidate of [observation, ...additionalObservations]) {
           const key = slotKey(candidate),
             existing = payload.rows.find((r) => r.key === key);
@@ -256,13 +346,19 @@ export function createNativeObservationStore({ environment = process.env } = {})
           // permission to retarget a historical source. At most two edge rows.
           if (candidate.kind === "edge" && payload.rows.some((r) => r.observation.kind === "edge" && r.observation.edge.relation === candidate.edge.relation))
             continue;
-          if (existing && (candidate.kind === "edge" || json(existing.observation) === json(candidate)) && !eventId) continue;
+          const receivedAt = new Date().toISOString();
+          const repeats = existing && json(existing.observation) === json(candidate);
+          if (candidate.kind === "event") seen = { key, at: receivedAt, repeats: repeats ? existing : null };
+          if (existing && (candidate.kind === "edge" || repeats) && !eventId) continue;
           payload.sequence++;
           if (!Number.isSafeInteger(payload.sequence)) fail();
           payload.rows = payload.rows.filter((r) => r.key !== key);
-          payload.rows.push({ key, sequence: payload.sequence, receivedAt: new Date().toISOString(), observation: candidate });
+          payload.rows.push({ key, sequence: payload.sequence, receivedAt, observation: candidate });
         }
-        if (payload.sequence === (old?.sequence || 0) && !eventId) return { retained: true, replay: true };
+        if (payload.sequence === (old?.sequence || 0) && !eventId) {
+          keepLastSeen();
+          return { retained: true, replay: true };
+        }
         if (eventId) payload.replay = [...payload.replay, { id: eventId, digest: eventDigest }].slice(-NATIVE_OBSERVATION_LIMITS.replay);
         const encode = () => json({ ...payload, snapshotDigest: sha(json(payload)) }) + "\n";
         while (payload.rows.length > NATIVE_OBSERVATION_LIMITS.slots || Buffer.byteLength(encode()) > NATIVE_OBSERVATION_LIMITS.bytes) {
@@ -274,6 +370,7 @@ export function createNativeObservationStore({ environment = process.env } = {})
         checkDeadline();
         location(root, caller, environment); // Revalidate the optional path before publication.
         atomicWriteArtifact(loc.file, encode());
+        keepLastSeen();
         return { retained: true, replay: false };
       } finally {
         fs.closeSync(fd);
@@ -372,6 +469,23 @@ function ownCodexEdges(event, caller, root) {
     .filter(([, id]) => nativeId(id) && id !== caller.nativeSessionId)
     .map(([relation, sourceNativeId]) => ({ relation, sourceNativeId, contract: "codex-own-session-meta-v1", headerDigest: sha(bytes), mapping: null }));
 }
+// Whether a record of session-clear-handoff.mjs may still wait here: it lives
+// ten minutes from a time before its file was written. Read from the file times
+// alone, so that a start or end without one does not load that module. It looks
+// at every Project of the state folder, and each write of a record starts the ten
+// minutes again: both cost time only, the module checks owner and expiry itself.
+const CLEAR_RECORD_MS = 600_000;
+function clearMayWait(root, caller, environment) {
+  try {
+    const records = path.resolve(location(root, caller, environment).directory, "..", "..", "native-clear-handoffs");
+    return fs
+      .readdirSync(records)
+      .some((name) => Date.now() - (fs.statSync(path.join(records, name, "hints.json"), { throwIfNoEntry: false })?.mtimeMs ?? 0) < CLEAR_RECORD_MS);
+  } catch (error) {
+    return error?.code !== "ENOENT";
+  }
+}
+
 export async function observeNativeHook({ runtime, event, environment = process.env, processObserver = null, deadlineAt = null } = {}) {
   const normalized = normalizeNativeHook({ runtime, event });
   if (!normalized) return { retained: false };
@@ -379,7 +493,12 @@ export async function observeNativeHook({ runtime, event, environment = process.
   const clearTransition =
     runtime === "claude" &&
     ((event.hook_event_name === "SessionEnd" && event.reason === "clear") || (event.hook_event_name === "SessionStart" && event.source === "clear"));
+  // The process query and the link after /clear share at most one second. The
+  // start's own row keeps the Hook's time: a query that uses the whole second
+  // must not take the row with it. An end Hook has no more than that second.
+  const hookDeadlineAt = deadlineAt;
   if (clearTransition) deadlineAt = Math.min(deadlineAt ?? Infinity, Date.now() + 1000);
+  const rowDeadlineAt = event.hook_event_name === "SessionStart" ? hookDeadlineAt : deadlineAt;
   if (deadlineAt !== null && (!Number.isSafeInteger(deadlineAt) || Date.now() >= deadlineAt)) return { retained: false };
   // Do not initialize an untouched project or inspect user registry/transcripts
   // for a Hook whose Project is absent or invalid.
@@ -391,6 +510,19 @@ export async function observeNativeHook({ runtime, event, environment = process.
   } catch {
     return { retained: false };
   }
+  const clearStart = clearTransition && event.hook_event_name === "SessionStart";
+  const voidPassed = async () => {
+    try {
+      if (!clearMayWait(root, caller, environment)) return [];
+      const { voidPassedClearHints } = await import("./session-clear-handoff.mjs");
+      return voidPassedClearHints({ root, caller, instance: observation.instance, environment, deadlineAt: hookDeadlineAt });
+    } catch {
+      /* Optional: the record keeps its own checks and its expiry. */
+      return [];
+    }
+  };
+  // Before the process query, which may take all the time an end has.
+  const passed = runtime === "claude" && event.hook_event_name === "SessionEnd" ? await voidPassed() : [];
   if (runtime === "claude" && (["SessionStart", "UserPromptSubmit"].includes(event.hook_event_name) || clearTransition)) {
     try {
       const probe = processObserver || (await import("./native-session-process.mjs")).observeClaudeProcess;
@@ -407,6 +539,8 @@ export async function observeNativeHook({ runtime, event, environment = process.
       /* Optional exact process association is unknown. */
     }
   }
+  // A start has the time for the query, so one in another process voids nothing.
+  if (runtime === "claude" && event.hook_event_name === "SessionStart" && !clearStart) await voidPassed();
   const additionalObservations = [];
   if (runtime === "codex") {
     try {
@@ -430,7 +564,7 @@ export async function observeNativeHook({ runtime, event, environment = process.
   // One own-caller publication containing the event and up to two direct edges,
   // plus at most one independent reported-root membership publication.
   try {
-    ({ retained, replay } = await store.observe({ root, caller, observation, additionalObservations, deadlineAt }));
+    ({ retained, replay } = await store.observe({ root, caller, observation, additionalObservations, deadlineAt: rowDeadlineAt }));
   } catch {
     /* Optional only. */
   }
@@ -445,11 +579,13 @@ export async function observeNativeHook({ runtime, event, environment = process.
   if (clearTransition && retained && !(observation.event === "SessionStart" && replay) && observation.instance && Date.now() < deadlineAt)
     try {
       const { reconcileNativeClearHandoff } = await import("./session-clear-handoff.mjs");
-      const handoff = reconcileNativeClearHandoff({ root, caller, observation, store, environment, deadlineAt });
+      const handoff = reconcileNativeClearHandoff({ root, caller, observation, store, environment, deadlineAt, passed });
       if (observation.event === "SessionStart" && handoff.status === "same-session-link-retained") clearHandoff = handoff;
     } catch {
       /* An unavailable carrier link never changes P2 or blocks native work. */
     }
+  // The start after /clear that got no link leaves none for a later one.
+  if (clearStart && !clearHandoff) await voidPassed();
   const outcome = { retained };
   if (clearHandoff) Object.defineProperty(outcome, "clearHandoff", { value: clearHandoff });
   return outcome;
@@ -504,9 +640,12 @@ export function readRelatedNativeWorkContext({ root, caller, childSessionId, env
 }
 
 export async function projectNativeObservations({ root, caller, environment = process.env, processProbe = null } = {}) {
-  let snapshot = null;
+  let snapshot = null,
+    lastSeen = new Map();
   try {
-    snapshot = createNativeObservationStore({ environment }).read({ root, caller });
+    const store = createNativeObservationStore({ environment });
+    snapshot = store.read({ root, caller });
+    if (snapshot) lastSeen = store.readLastSeen({ root, caller, snapshot });
   } catch {
     /* Optional corrupt/missing. */
   }
@@ -514,7 +653,13 @@ export async function projectNativeObservations({ root, caller, environment = pr
   const observations = (snapshot?.rows || [])
     .filter((r) => r.observation.kind === "event")
     .slice(-NATIVE_OBSERVATION_LIMITS.displayed)
-    .map(({ sequence, receivedAt, observation }) => ({ receivedSequence: sequence, receivedAt, ...observation }));
+    .map(({ key, sequence, receivedAt, observation }) => ({
+      receivedSequence: sequence,
+      receivedAt,
+      lastSeenAt: lastSeen.get(key)?.at ?? "unknown",
+      seenCount: lastSeen.get(key)?.count ?? "unknown",
+      ...observation,
+    }));
   if (caller.runtime === "claude" && observations.some((o) => o.instance)) {
     try {
       const probe = processProbe || (await import("./native-session-process.mjs")).probeClaudeProcesses;

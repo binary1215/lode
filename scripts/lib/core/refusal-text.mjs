@@ -13,8 +13,33 @@ export function runtimeMismatchText(recorded, requested) {
   return (
     `This Project was set up for the runtimes ${known(recorded)}; the request named ${known(requested)}. ` +
     `Repeat with the recorded set (CLI --runtime ${flag}, MCP runtimes) or leave the runtimes out. ` +
-    "Lode has no step that changes the runtime set of an existing Project."
+    "To add a Host to this Project, resume it with that one Host (CLI resume --add-runtime <host>, MCP add_runtime). Lode has no step that removes one."
   );
+}
+
+const HOST_NAMES = { claude: "Claude Code", codex: "Codex", opencode: "OpenCode" };
+const hostNames = (runtimes) => runtimes.map((runtime) => HOST_NAMES[runtime] ?? runtime).join(" and ");
+// What is different for a Host that is not in the Project's recorded runtimes.
+// The MCP server knows only these two as the calling Host.
+const HOST_NOT_RECORDED = {
+  claude:
+    "Lode refuses managed Claude Code workers here, and `resume` does not refresh the generated Claude Code settings in the Project after a plugin update",
+  codex: "Lode refuses managed Codex workers here, and status does not check whether Codex trusts Lode's hooks",
+};
+// One sentence for a conversation whose Host the Project was not set up for, or
+// null when the Host is recorded or not known.
+export function hostNotRecordedText(recorded, host) {
+  if (!Object.hasOwn(HOST_NOT_RECORDED, host ?? "") || !Array.isArray(recorded) || recorded.includes(host)) return null;
+  return `This Project was set up for ${hostNames(recorded)}, not for ${HOST_NAMES[host]}: work is not blocked, but ${HOST_NOT_RECORDED[host]}; to add ${HOST_NAMES[host]}, resume the Project with --add-runtime ${host} (MCP add_runtime).`;
+}
+
+// What a resume that named a Host to add did with the list.
+export function runtimeAdditionText({ runtime, status, runtimes }) {
+  if (status === "not-added")
+    return `Host not added: ${hostNames([runtime])}. This call ended before that step; resolve what it reports, then add the Host again.`;
+  return status === "added"
+    ? `Host added: ${hostNames([runtime])}. This Project is now set up for ${hostNames(runtimes)}.`
+    : `${hostNames([runtime])} was already on this Project's Host list; no Host was added.`;
 }
 
 export const REFUSAL_TEXT = Object.freeze({

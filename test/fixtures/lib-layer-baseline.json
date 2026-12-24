@@ -152,6 +152,7 @@
     "session/operation-registry.mjs -> runtime/runtime-run-result-application.mjs",
     "session/operation-registry.mjs -> runtime/runtime-session-continuation.mjs",
     "session/operation-registry.mjs -> runtime/runtime-state.mjs",
+    "session/operation-registry.mjs -> runtime/world-refresh-run.mjs",
     "session/operation-registry.mjs -> worker/bounded-worker-dispatch.mjs",
     "session/operation-registry.mjs -> worker/bounded-worker-job.mjs",
     "session/operation-registry.mjs -> worker/bounded-worker-wave.mjs",

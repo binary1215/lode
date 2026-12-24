@@ -1,5 +1,6 @@
 import { worldSnapshotFile, graphSnapshotFile, readFixtureSnapshot, writeFixtureSnapshot } from "./helpers/snapshot-storage-fixture.mjs";
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -43,9 +44,10 @@ function authority(root, layout) {
   );
 }
 
-async function approvedFixture(t) {
+async function approvedFixture(t, prepare = () => {}) {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(pluginRoot, ".qa-onboarding-world-")));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  prepare(root);
   fs.mkdirSync(path.join(root, "src"));
   fs.writeFileSync(path.join(root, "README.md"), "# Delivery service\n");
   fs.writeFileSync(path.join(root, "src/delivery.mjs"), "export function deliver(message) { return { delivered: message }; }\n");
@@ -66,6 +68,23 @@ async function approvedFixture(t) {
   const accepted = await reviewOnboarding(request);
   assert.equal(accepted.status, "onboarding_ready", JSON.stringify(accepted.projection));
   return { root, storage, layout, request, accepted };
+}
+
+// What a graph search for the one function answers, for the status sentence about it.
+async function callTool(name, args) {
+  const { result, error } = await dispatch({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } });
+  assert.equal(error, undefined);
+  return result.structuredContent;
+}
+async function search(root, query) {
+  const { result, error } = await dispatch({
+    jsonrpc: "2.0",
+    id: 1,
+    method: "tools/call",
+    params: { name: "lode_project_graph", arguments: { project_root: root, query } },
+  });
+  assert.equal(error, undefined);
+  return JSON.stringify(result.structuredContent);
 }
 
 async function statusParity(root) {
@@ -106,6 +125,21 @@ async function proposal(root) {
   };
 }
 
+test("a commit alone makes the World stale, and a graph search still answers it in full", async (t) => {
+  const git = (cwd, ...args) => execFileSync("git", ["-c", "user.name=Test", "-c", "user.email=test@example.invalid", ...args], { cwd, stdio: "pipe" });
+  const { root } = await approvedFixture(t, (cwd) => {
+    git(cwd, "init", "-q");
+    git(cwd, "commit", "-q", "--allow-empty", "-m", "first");
+  });
+  const before = await search(root, "deliver");
+  assert(before.includes("src/delivery.mjs") && !before.includes("domain-not-current"));
+  git(root, "commit", "-q", "--allow-empty", "-m", "second");
+  const status = await statusParity(root);
+  assert.equal(status.nextAction.entrypoint.worldOperation, "incremental-refresh");
+  const after = await search(root, "deliver");
+  assert(after.includes("src/delivery.mjs") && !after.includes("domain-not-current"), "no file changed, so nothing is marked");
+});
+
 test("accepted and refreshed Worlds support mapping and exact Context without changing approval history", async (t) => {
   for (const changeSource of [false, true]) {
     const { root, layout, request, accepted } = await approvedFixture(t);
@@ -114,7 +148,20 @@ test("accepted and refreshed Worlds support mapping and exact Context without ch
       fs.appendFileSync(path.join(root, "README.md"), "\nCurrent delivery documentation.\n");
       const stale = await statusParity(root);
       assert.equal(stale.nextAction.entrypoint.worldOperation, "incremental-refresh");
-      assert.equal((await runCommand(["world-refresh", root])).status, "refreshed");
+      assert.match(
+        stale.nextAction.summary,
+        /Until then lode_project_graph still answers from the last World\. If a file changed since, it marks all code as not current/,
+      );
+      assert.deepEqual([stale.nextAction.entrypoint.mcpTool, stale.nextAction.entrypoint.mcpArguments], ["lode_world", { action: "refresh" }]);
+      fs.writeFileSync(path.join(root, "src/added.mjs"), "export function addedLater() {}\n");
+      const found = await search(root, "deliver");
+      assert(found.includes("src/delivery.mjs") && found.includes("domain-not-current"), "a file that did not change is found and marked");
+      assert(!(await search(root, "addedLater")).includes("src/added.mjs"));
+      fs.rmSync(path.join(root, "src/added.mjs"));
+      // The call that status names, as it stands, makes the World current.
+      const { mcpTool, mcpArguments, note } = stale.nextAction.entrypoint;
+      assert.match(note, /^It can take minutes in a large repository\. .*if it answers "running", lode_projection .* says later how it ended\.$/);
+      assert.equal((await callTool(mcpTool, { project_root: root, ...mcpArguments })).status, "refreshed");
     }
     const current = await inspectWorldModel({ root });
     const beforeRead = bytes(root);
@@ -187,11 +234,20 @@ test("missing World guidance executes a rebuild and converges without reapproval
     assert.equal(status.readiness.core.state, "ready");
     assert.equal(status.readiness.context.worldModelId, null);
     assert.equal(status.nextAction.entrypoint.worldOperation, "rebuild");
+    assert.match(status.nextAction.summary, /Until then lode_project_graph answers from the Project's records .* and finds nothing about code/);
+    assert(!(await search(root, "deliver")).includes("src/delivery.mjs"));
     assert.equal(status.nextAction.entrypoint.cli, "node <plugin-root>/scripts/lode.mjs world-index <project>");
     assert.equal((await inspectConversationalOnboarding({ root })).nextAction, "refresh_or_reconcile_world");
     assert.deepEqual(bytes(root), beforeRead);
-    const command = status.nextAction.entrypoint.cli.split(" ")[2];
-    await runCommand([command, root]);
+    const { cli, mcpTool, mcpArguments } = status.nextAction.entrypoint;
+    // Either way named by status does it: the command, or the tool in a conversation.
+    if (missing === "directory") await runCommand([cli.split(" ")[2], root]);
+    else {
+      const call = { name: mcpTool, arguments: { ...mcpArguments, project_root: root } };
+      const { result, error } = await dispatch({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "lode_tools_call", arguments: call } });
+      assert.equal(error, undefined);
+      assert.equal(result.structuredContent.status, "rebuilt");
+    }
     assert.equal((await statusParity(root)).status, "product_ready");
     assert.equal((await initializeOrResumeProject({ root, pluginRoot, profile: "product" })).status, "product_ready");
     assert.equal((await reviewOnboarding(request)).status, "onboarding_ready");
@@ -199,6 +255,27 @@ test("missing World guidance executes a rebuild and converges without reapproval
     assert.equal((await refreshWorldModel({ root })).status, "unchanged");
     assert.equal((await statusParity(root)).status, "product_ready");
   }
+});
+
+test("an imported Project that came with a Product model says that Product governance was left out", async (t) => {
+  const { root } = await approvedFixture(t),
+    target = fs.realpathSync(fs.mkdtempSync(path.join(pluginRoot, ".qa-onboarding-import-")));
+  t.after(() => fs.rmSync(target, { recursive: true, force: true }));
+  const { bundleRoot } = await runCommand(["project-export", root, "--destination", path.join(target, "bundle")]),
+    imported = path.join(target, "imported");
+  fs.mkdirSync(imported);
+  await runCommand(["project-import", imported, "--bundle", bundleRoot]);
+  for (const { status, readiness, nextAction } of [
+    await statusParity(imported),
+    await runCommand(["resume", imported]),
+    await callTool("lode_project_initialize_or_resume", { project_root: imported, add_runtime: "claude" }),
+  ]) {
+    assert.deepEqual([status, readiness.product.onboardingStatus, readiness.product.governanceActivated], ["core_ready", "not_transferred", false]);
+    assert.match(nextAction.summary, /Optional Product governance and World data were outside this bundle/);
+  }
+  const conversation = await inspectConversationalOnboarding({ root: imported });
+  assert.deepEqual([conversation.status, conversation.nextAction, conversation.storage.mode], ["not_transferred", "initialize_or_resume", "not-transferred"]);
+  assert.notEqual((await runCommand(["resume", imported, "--profile", "product"])).status, "core_ready", "Product work can start here");
 });
 
 test("mapping preserves real source drift and digest failures without preliminary indexing", async (t) => {
