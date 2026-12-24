@@ -18,6 +18,8 @@ Initialization creates:
 
 The Lode Session identity is independent from Claude Code, Codex, OpenCode, and all other provider conversation IDs. Older initialized projects report `migration_required` through read-only inspection. The next mutating onboarding command creates the missing Session record, local storage selection, and state pointer while preserving the existing Session ID and Product Model identity.
 
+A transfer bundle leaves the onboarding state out. If an imported project came with a Product Model, read-only inspection reports `not_transferred`: nothing is damaged and ordinary work continues. A resume with the `product` profile creates the same missing records there and starts onboarding, and the Product Model stays as it came.
+
 State-pointer protocol `0.2.0` names the most recent decision as
 `latestReviewDecisionId`. Current Core does not read state protocol `0.1.0`, and the
 standalone migrator does not accept it either: a project that still uses it needs a
@@ -106,7 +108,7 @@ onboarding. Repetition verifies the existing project/runtime binding. A ready
 Product Canon, or a pending candidate review when the input holds no semantic
 proposal, is returned without rewriting the onboarding pointer or creating
 duplicate authority artifacts. A semantic proposal given while a review is
-pending creates a successor candidate set, even when its text is the same, and
+pending creates a new candidate set, even when its text is the same, and
 the pointer moves to that set. After a plugin
 upgrade, only drift-free managed OpenCode configuration is converged to the new
 verified release path; user-modified or unowned configuration fails closed.
@@ -418,7 +420,7 @@ It covers existing code, a new-project brief, empty evidence, revision followed 
 
 - use a graph database other than ArcadeDB;
 - import a backlog by itself: a new project's intent comes in as a structured brief;
-- promote relationships in general: only Feature, code and test mappings have a review of their own ([feature mapping](feature-mapping.md));
+- promote relationships in general: only mappings from a Feature to code or tests ([feature mapping](feature-mapping.md)), the impact of a ChangeSet ([ChangeSets](change-sets.md)) and Product initiatives ([Product operating loop](product-operating-loop.md)) have a review of their own;
 - promote product meaning, carry an edit of a generated document into Canon, or resolve a conflict without a review.
 
 ## Optional integrity and candidate recovery

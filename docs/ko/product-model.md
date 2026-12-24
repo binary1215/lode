@@ -204,4 +204,4 @@ reconcile합니다. Rejection은 Canon을 변경하지 않고 view를 current gr
 - 생성된 Markdown page의 편집. candidate가 되며, 그 review와 적용은 이후의 audit GraphSnapshot에 나타납니다.
 - 게시. Project 문서는 Product Model을 Obsidian이나 Notion에 보여 주지만, 그곳에서 고친 내용은 그곳에만 남습니다. [작업 문서](work-document-projection.md)를 참조하세요.
 
-Lode는 backlog를 스스로 Product Model로 가져오지 않습니다.
+Lode는 backlog를 스스로 Product Model로 가져오지 않으며, 코드가 Requirement나 Policy를 지키는지를 말하는 관계를 World에 만들지 않습니다. 어긋난다고 의심되는 점은 사람이 결정할 Finding으로 기록합니다. [Conformance 재정](conformance-reconciliation.md)을 참조하세요.

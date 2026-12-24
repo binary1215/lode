@@ -113,6 +113,7 @@ Every artifact and pointer is content-derived and digest-verified. Source drift,
 - create a ChangeSet by itself from CI or filesystem events;
 - guess which commit belongs to which ChangeSet, or merge by itself;
 - import tickets or a backlog;
+- put the whole execution record of a change into the World graph: the graph holds references to the change's result and to its execution review, and a lineage trace reads the other records from their originals;
 - publish ChangeSets as pages of their own in Obsidian or Notion. Work and Project documents have their own publication; see [work documents](work-document-projection.md).
 
 ## Related reviews

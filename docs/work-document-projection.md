@@ -47,7 +47,7 @@ agent counterpart of every document sits in the same folder's `근거/` as
 
 Names: the product is the Project title chosen for Project documentation,
 otherwise the Project folder name; groups and features use Product model names.
-Characters a file name cannot hold are removed, names stop at 40 characters, and a
+Characters a file name cannot hold become spaces, names stop at 40 characters, and a
 short suffix such as `(d403)` is added when the name is already taken in
 that folder, by another Lode document or by a file a person made there, and when a
 group or feature directly under the product is named like one of Lode's fixed
@@ -171,8 +171,8 @@ An automatic connection with `projectDocuments` can have a list of to-dos
   the same work record again with exactly the same content (other wording makes a
   second record): Lode then publishes within the present list, or names the to-dos
   that are not chosen. A place the connection has left keeps its half-written
-  documents, with the line that they are being updated, until something is published
-  there again.
+  documents, with the line that they are being updated, until Project documents are
+  published there again.
 - If any connection of the Session changes during a call, even only their order,
   that call stops for every destination it has not finished, with the same code.
   Lode publishes the same preparation again; finished steps are kept.
@@ -199,7 +199,7 @@ that publication, when it is refused because its source, the selection or a
 connection's list changed, or when a later Project publication to the same place
 takes over; a task-result publication leaves it. When a connection changes during a call, or the
 destination is no longer connected, Lode writes nothing there, and the next
-publication allowed to write replaces the line. The line is
+Project publication allowed to write there replaces the line. The line is
 part of a Lode list region, so it is removed from an edited product document too. Documents are
 otherwise updated in place without history copies, since results are never
 rewritten. Completion requires observing every selected document.

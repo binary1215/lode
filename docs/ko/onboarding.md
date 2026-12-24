@@ -23,6 +23,11 @@ Lode Session identity는 Claude Code, Codex, OpenCode 및 다른 모든 provider
 보고합니다. 다음 변경형 온보딩 명령은 기존 Session ID와 Product Model identity를
 보존하면서 누락된 Session 레코드, 로컬 저장소 선택 및 상태 포인터를 생성합니다.
 
+이전용 bundle에서 가져온 프로젝트에는 온보딩 상태가 따라오지 않습니다. Product Model이 함께
+왔다면 읽기 전용 검사는 `not_transferred`를 보고합니다. 손상된 것은 없으며 일반 작업은 계속할
+수 있습니다. `product` profile로 resume하면 위와 같은 누락된 레코드를 만들고 온보딩을 시작하며,
+Product Model은 가져온 그대로 남습니다.
+
 상태 포인터 protocol `0.2.0`은 가장 최근 결정을
 `latestReviewDecisionId`로 명명합니다. 현재 Core는 상태 protocol `0.1.0`을 읽지
 않으며, 독립 실행 migrator도 그 상태를 받지 않습니다. 그 상태를 쓰는 프로젝트에는
@@ -117,7 +122,7 @@ lode-agent resume C:\path\to\project --runtime claude,codex,opencode --profile p
 시작합니다. 반복 실행은 기존 project/runtime binding을 검증합니다. 준비된
 Product Canon은, 그리고 입력에 semantic proposal이 없으면 대기 중인 candidate review도
 온보딩 포인터를 다시 쓰거나 중복된 authority artifact를 만들지 않고 반환됩니다. review가
-대기 중일 때 semantic proposal을 주면 내용이 같아도 후속 candidate set이 생기고
+대기 중일 때 semantic proposal을 주면 내용이 같아도 새 candidate set이 생기고
 포인터가 그쪽으로 옮겨 갑니다. plugin upgrade 후에는 drift가 없는
 관리형 OpenCode configuration만 검증된 새 release path로 converge합니다. 사용자가
 수정했거나 소유권이 없는 configuration은 fail-closed 방식으로 실패합니다.
@@ -479,7 +484,7 @@ legacy migration, 읽기 전용 status MCP, 그리고 Git, GraphDB 또는 Go bin
 
 - ArcadeDB가 아닌 graph database 사용
 - backlog를 스스로 가져오기: 새 프로젝트의 의도는 structured brief로 받습니다
-- 관계를 일반적으로 승격하기: Feature, 코드, 테스트 mapping에만 자체 review가 있습니다([기능 매핑](feature-mapping.md))
+- 관계를 일반적으로 승격하기: Feature에서 코드나 테스트로 이어지는 mapping([기능 매핑](feature-mapping.md)), ChangeSet의 영향([ChangeSet](change-sets.md)), Product initiative([Product 운영 루프](product-operating-loop.md))에만 자체 review가 있습니다
 - review 없이 제품 의미를 승격하거나, 생성된 문서의 편집을 Canon에 옮기거나, 충돌을 해결하기
 
 ## 선택적 무결성 오류와 후보 복구

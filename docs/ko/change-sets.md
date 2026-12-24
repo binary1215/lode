@@ -115,6 +115,7 @@ VCS evidence attachment input:
 - CI나 filesystem event에서 ChangeSet을 스스로 만들기
 - 어떤 commit이 어떤 ChangeSet에 속하는지 추측하거나 스스로 병합하기
 - ticket이나 backlog 가져오기
+- 변경의 실행 기록 전체를 World graph에 넣기: graph에는 그 변경의 결과와 실행 review를 가리키는 참조만 있고, lineage trace가 나머지 기록을 원본에서 읽습니다
 - ChangeSet을 Obsidian이나 Notion에 별도 페이지로 게시하기. 작업 문서와 Project 문서에는 자체 게시 방법이 있습니다. [작업 문서](work-document-projection.md)를 참고하세요.
 
 ## 관련된 다른 review

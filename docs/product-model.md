@@ -129,4 +129,4 @@ Edited generated Markdown remains a proposal and is never parsed into Product Ca
 - An edit of a generated Markdown page. It becomes a candidate, and its review and application appear in later audit GraphSnapshots.
 - Publishing. Project documents show the Product Model in Obsidian or Notion, and an edit there stays there; see [work documents](work-document-projection.md).
 
-Lode does not import a backlog into the Product Model by itself.
+Lode does not import a backlog into the Product Model by itself, and it does not draw a relation in the World that says whether code meets a Requirement or a Policy. A suspected mismatch is recorded as a Finding for a person to decide on; see [Conformance reconciliation](conformance-reconciliation.md).
