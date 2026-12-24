@@ -499,8 +499,8 @@ function typeEnd(masked, text, brackets, index, until) {
 function codeAfter(masked, text, index) {
   for (; index < masked.length && isBlank(masked[index]); index += 1) {
     if (isBlank(text[index])) continue;
-    const token = blankedToken(text, index);
-    if (!token || token.string) return -1;
+    const token = text[index] === "/" ? blankedToken(text, index) : null;
+    if (!token) return -1;
     index = token.end - 1;
   }
   return index;
@@ -525,11 +525,18 @@ function blankedToken(text, index) {
   return { string: true, end: Math.min(text.length, text[end] === "\n" ? end : end + 1) };
 }
 
-// Just after the template literal that starts at index of the text.
+// Just after the template literal that starts at index of the text. The ends of
+// the templates in it are kept for the text last asked about: with one that does
+// not close, each of many would be read to the text's end again.
+let templates = { text: "", ends: new Map() };
 function templateEnd(text, index) {
+  if (templates.text !== text) templates = { text, ends: new Map() };
+  const { ends } = templates;
+  if (ends.has(index)) return ends.get(index);
   // What is open around index: "`" for a template, a number for a ${...} (the
-  // count of braces open in it).
+  // count of braces open in it); and where those templates start.
   const open = ["`"];
+  const starts = [index];
   for (index += 1; index < text.length; index += 1) {
     const inside = open.length - 1;
     const character = text[index];
@@ -537,13 +544,16 @@ function templateEnd(text, index) {
       if (character === "\\") index += 1;
       else if (character === "`") {
         open.pop();
+        ends.set(starts.pop(), index + 1);
         if (!open.length) return index + 1;
       } else if (character === "$" && text[index + 1] === "{") {
         open.push(0);
         index += 1;
       }
-    } else if (character === "`") open.push("`");
-    else if (character === "{") open[inside] += 1;
+    } else if (character === "`") {
+      open.push("`");
+      starts.push(index);
+    } else if (character === "{") open[inside] += 1;
     else if (character === "}") {
       if (open[inside] === 0) open.pop();
       else open[inside] -= 1;
@@ -552,6 +562,7 @@ function templateEnd(text, index) {
       if (token) index = token.end - 1;
     }
   }
+  for (const start of starts) ends.set(start, text.length);
   return text.length;
 }
 

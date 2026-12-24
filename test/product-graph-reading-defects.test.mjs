@@ -725,6 +725,8 @@ test("reading types beside strings, templates and comments takes time by the siz
   for (const [name, line] of [
     ["a ternary in a template", (index) => `const s${index} = \`\${ok ? fmt(x) : ""} tail\`;`],
     ["a ternary in a template within one", (index) => `const n${index} = \`\${ok ? fmt(x) : \`\${a(b)}\`} it's\`;`],
+    ["templates that do not close, in an object", (index) => `${index ? "" : "const o = {\n"}) \${ a \` @d async 'a' ];`],
+    ["templates that do not close, as types", (index) => `const f${index}: \`\${a`],
     ["class fields of string types, with comments", (index) => `${index ? "" : "class C {\n"}f${index}: 'a' | 'b' /* c */ // d`],
   ])
     assertLinear(name, line, 1000, (text) => analyzeSourceFile(text, "typescript", "a.tsx", { maxSymbols: 1000 }));
