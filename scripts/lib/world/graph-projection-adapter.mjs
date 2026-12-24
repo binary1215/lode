@@ -2376,7 +2376,7 @@ export class ArcadeDbGraphProjectionAdapter {
     if (this.pendingIncrementalSync) {
       const expectedJson = this.pendingPointerBase == null ? null : graphProjectionCanonicalJson(this.pendingPointerBase);
       const pointerJson = graphProjectionCanonicalJson(document);
-      const applied = assertArcadeDbIncrementalSyncTransport(this.transport).writePointerCompareAndSwap(this.projectId, expectedJson, pointerJson);
+      const applied = await assertArcadeDbIncrementalSyncTransport(this.transport).writePointerCompareAndSwap(this.projectId, expectedJson, pointerJson);
       if (!applied) fail("ArcadeDB graph pointer changed during incremental sync.", "ARCADEDB_INCREMENTAL_SYNC_POINTER_CONFLICT");
       const entry = await this.readPointer();
       if (!entry || graphProjectionCanonicalJson(entry.document) !== pointerJson) {
@@ -2855,7 +2855,7 @@ export class LocalJsonGraphProjectionAdapter {
           throw Object.assign(new Error("Snapshot pointer target is missing."), { code: "SNAPSHOT_POINTER_TARGET_MISSING" });
         }
         const original = parseDocument(targetFile, "Snapshot pointer target");
-        if (original.graphSnapshotId !== target)
+        if (original?.graphSnapshotId !== target)
           throw Object.assign(new Error("Snapshot pointer target identity changed."), { code: "SNAPSHOT_POINTER_TARGET_MISMATCH" });
       }
       const location = this.pointerLocation();

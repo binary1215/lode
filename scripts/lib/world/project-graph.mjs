@@ -106,7 +106,7 @@ function recordIdentity(document) {
     ExecutionContract: "executionContractId",
     ResultPacket: "resultPacketId",
     ConformanceFindingCandidate: "findingId",
-    ConformanceDispositionReceipt: "receiptId",
+    ConformanceDispositionReceipt: "dispositionId",
     ConformanceResolutionCandidate: "resolutionId",
     ChangeSet: "changeSetId",
     ChangeImpactCandidateSet: "candidateSetId",
@@ -525,14 +525,25 @@ async function verifiedLayer(inventory, layer, entries, model) {
     }
   } else if (layer === "releases" || layer === "changes") {
     const projection = layer === "releases" ? await import("../distribution/release-observation-projection.mjs") : await import("./change-set-projection.mjs");
+    const misnamed = [];
     const projected =
       layer === "releases"
         ? projection.loadReleaseObservationProjection({ projectRoot: root, projectId, storage })
-        : projection.loadChangeSetProjection({ projectRoot: root, projectId, storage });
+        : projection.loadChangeSetProjection({ projectRoot: root, projectId, storage, misnamed });
+    for (const { path } of misnamed) if (entriesByPath.has(path)) skipped.push({ path, reasonCode: "PROJECT_GRAPH_RECORD_NAME_MISMATCH" });
+    // A ChangeSet record is cited from the file of its own name only: not from a copy, which no
+    // reader accepts, nor from the state pointer, which carries the same ids.
+    const citable =
+      layer === "releases"
+        ? recordsByIdentity
+        : firstBy(
+            records.filter((record) => projection.storedUnderOwnIdentity(record.path, recordIdentity(record.document))),
+            (item) => recordIdentity(item.document),
+          );
     for (const documents of Object.values(projected))
       if (Array.isArray(documents))
         for (const document of documents) {
-          const record = recordsByIdentity.get(recordIdentity(document));
+          const record = citable.get(recordIdentity(document));
           if (!record || !document.kind) continue;
           const node = add(document, record.path, ["work", "product"], {
             reviewState: document.candidates ? "candidate" : "observed-evidence",

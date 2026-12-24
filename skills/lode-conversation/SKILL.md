@@ -21,7 +21,7 @@ recovery direction.
 | `ordinaryWorkBlocked: false` | Independent work continues; name only what waits. | "Work is blocked." |
 | `recoveryDependentWorkBlocked: true` | Which recovery-dependent step waits and on what. | That the whole task stopped. |
 | `userDecisionRequired: true` / `presentation.userActionRequired: true` | The concrete choice, its real alternatives and consequences. | An extra approval or questionnaire when it is `false`. |
-| `nextHeadAction` / `nextAction` | What Lode does next, or the user's next step only when it is theirs. | Invented automatic resumption. |
+| `nextHeadAction` / `nextAction` | What Lode does next (`head` in a field name means Lode), or the user's next step only when it is theirs. | Invented automatic resumption. |
 | `currentProjectDirection` (goal, constraints, cancellations) | The current purpose and conditions; a later cancellation overrides an earlier approval. | A historical suggestion as the current request. |
 | `workContext.records` / `recordExcerpts` | Saved reasons, alternatives, changes and results relevant to the question. | An excerpt as the full record or an empty history. |
 | `workContext.todoContext` | Open, partial and waiting tasks as still open. | A task as done because time passed or the Host ended. |

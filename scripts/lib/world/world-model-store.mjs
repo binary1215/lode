@@ -2,11 +2,12 @@ import { verifyLooseSnapshotAddress } from "./snapshot-backend-reclamation.mjs";
 import { withSnapshotReferences, withSnapshotReferencesAsync } from "./snapshot-reference-lifetime.mjs";
 import { SHARED_DOMAIN_LAYOUT, CHUNKED_CODE_LAYOUT, createSnapshotComposition, hydrateSnapshotEntry } from "./snapshot-domain-bundles.mjs";
 import { GitSnapshotStore } from "./git-snapshot-store.mjs";
-import { storedSnapshotLocation, readSnapshotFile, writeStoredSnapshot, listStoredSnapshotIds } from "./snapshot-storage-codec.mjs";
+import { storedSnapshotLocation, readSnapshotFile, storedFileBytes, writeStoredSnapshot, listStoredSnapshotIds } from "./snapshot-storage-codec.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import { formatForVerifiedOwner, projectOwnsRecordedRoot } from "../storage/project-storage-format.mjs";
 import { failWith } from "../core/errors.mjs";
+import { sha256Hex } from "../core/digest.mjs";
 import { atomicWriteText as atomicWrite } from "../core/fs-atomic.mjs";
 
 export const WORLD_MODEL_STORE_ADAPTER_VERSION = "0.1.0";
@@ -25,9 +26,12 @@ function snapshotId(value) {
   return value;
 }
 
-function parseDocument(file, label) {
+function parseDocument(file, label, onBytes = null) {
   try {
-    return file.endsWith(".json.gz") ? readSnapshotFile(file).document : JSON.parse(fs.readFileSync(file, "utf8"));
+    const read = file.endsWith(".json.gz") ? readSnapshotFile(file) : { bytes: storedFileBytes(file) },
+      document = "document" in read ? read.document : JSON.parse(read.bytes.toString("utf8"));
+    onBytes?.(read.bytes);
+    return document;
   } catch (error) {
     // Corrupt encoding is a document error; operational failures keep their code.
     if (file.endsWith(".json.gz") && error.code && error.code !== "INVALID_SNAPSHOT_ENCODING") throw error;
@@ -105,14 +109,19 @@ export class LocalJsonWorldModelStoreAdapter {
     return { location, document: parseDocument(location, "World Model pointer") };
   }
 
-  async readSnapshot(worldModelId) {
+  // onStoredBytes is told the path and digest of every file this read used. A read
+  // from the Git store names none.
+  async readSnapshot(worldModelId, { onStoredBytes = null } = {}) {
     const location = this.snapshotLocation(worldModelId);
+    const onBytes = onStoredBytes
+      ? (bytes) => onStoredBytes({ path: path.relative(this.projectRoot, location).replaceAll("\\", "/"), digest: sha256Hex(bytes) })
+      : null;
     const entry = fs.existsSync(location)
-      ? { location, document: parseDocument(location, "World Model snapshot") }
+      ? { location, document: parseDocument(location, "World Model snapshot", onBytes) }
       : this.storage?.projectFile
         ? await this.gitStore().read(worldModelId)
         : null;
-    return hydrateSnapshotEntry({ root: this.projectRoot, storage: this.storage, entry });
+    return hydrateSnapshotEntry({ root: this.projectRoot, storage: this.storage, entry, onStoredBytes });
   }
 
   async writeSnapshot(worldModelId, document) {
@@ -137,25 +146,35 @@ export class LocalJsonWorldModelStoreAdapter {
     return hydrateSnapshotEntry({ root: this.projectRoot, storage: this.storage, entry: written });
   }
 
+  // Refuses a pointer whose snapshot files are not there, cannot be read or hold another
+  // World. The Graph pointer moves before this one, so a build asks for it before either does.
+  verifyPointerTargets(document) {
+    withSnapshotReferences({ root: this.projectRoot, storage: this.storage }, () => this.#verifyPointerTargetsUnderLifetime(document));
+  }
+
+  #verifyPointerTargetsUnderLifetime(document) {
+    // Revalidate precomputed exact targets after admission. No asynchronous
+    // pointer conversion or new Product semantic gate. Mixed Git is retained
+    // by collection and does not require a synchronous Git subprocess here.
+    const gitDirectory = path.join(this.projectRoot, formatForVerifiedOwner(this.storage).directory, "snapshot-objects.git");
+    for (const target of [document.worldModelId, document.previousWorldModelId]) {
+      if (!target) continue;
+      const targetFile = this.snapshotLocation(target);
+      if (!fs.existsSync(targetFile)) {
+        // This is a synchronous address revalidation under the active lifetime.
+        // Unsupported Git layouts retain their GC exclusion rather than adding a semantic preparation gate.
+        if (fs.existsSync(gitDirectory) && verifyLooseSnapshotAddress({ root: this.projectRoot, storage: this.storage, id: target })) continue;
+        throw Object.assign(new Error("Snapshot pointer target is missing."), { code: "SNAPSHOT_POINTER_TARGET_MISSING" });
+      }
+      const original = parseDocument(targetFile, "Snapshot pointer target");
+      if (original?.worldModelId !== target)
+        throw Object.assign(new Error("Snapshot pointer target identity changed."), { code: "SNAPSHOT_POINTER_TARGET_MISMATCH" });
+    }
+  }
+
   writePointer(document) {
     return withSnapshotReferences({ root: this.projectRoot, storage: this.storage }, () => {
-      // Revalidate precomputed exact targets after admission. No asynchronous
-      // pointer conversion or new Product semantic gate. Mixed Git is retained
-      // by collection and does not require a synchronous Git subprocess here.
-      const gitDirectory = path.join(this.projectRoot, formatForVerifiedOwner(this.storage).directory, "snapshot-objects.git");
-      for (const target of [document.worldModelId, document.previousWorldModelId]) {
-        if (!target) continue;
-        const targetFile = this.snapshotLocation(target);
-        if (!fs.existsSync(targetFile)) {
-          // This is a synchronous address revalidation under the active lifetime.
-          // Unsupported Git layouts retain their GC exclusion rather than adding a semantic preparation gate.
-          if (fs.existsSync(gitDirectory) && verifyLooseSnapshotAddress({ root: this.projectRoot, storage: this.storage, id: target })) continue;
-          throw Object.assign(new Error("Snapshot pointer target is missing."), { code: "SNAPSHOT_POINTER_TARGET_MISSING" });
-        }
-        const original = parseDocument(targetFile, "Snapshot pointer target");
-        if (original.worldModelId !== target)
-          throw Object.assign(new Error("Snapshot pointer target identity changed."), { code: "SNAPSHOT_POINTER_TARGET_MISMATCH" });
-      }
+      this.#verifyPointerTargetsUnderLifetime(document);
       const location = this.pointerLocation();
       atomicWrite(location, json(document));
       return { location, document };
