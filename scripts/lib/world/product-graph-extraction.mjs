@@ -3314,6 +3314,25 @@ function dollarMarks(text) {
   };
 }
 
+// A list of whole numbers that takes four bytes for each: a text can have a mark at
+// every character.
+function numberList() {
+  let list = new Int32Array(64);
+  let count = 0;
+  return {
+    add(number) {
+      if (count === list.length) {
+        const longer = new Int32Array(2 * count);
+        longer.set(list);
+        list = longer;
+      }
+      list[count] = number;
+      count += 1;
+    },
+    all: () => list.slice(0, count),
+  };
+}
+
 // The next place of a mark in the text from an index on, or the end of the text;
 // with unescaped, a place behind an odd count of backslashes is none. Reading goes
 // back for the next table, so each mark's places are listed once.
@@ -3328,9 +3347,9 @@ function placeFinder(text) {
   return (mark, index, unescaped = false) => {
     const known = mark.length === 2 && mark[1] === "'" ? (pairs ??= pairsBefore(text)) : lists[Number(unescaped)];
     if (known !== pairs && !known.has(mark)) {
-      const places = [];
-      for (let at = text.indexOf(mark); at >= 0; at = text.indexOf(mark, at + 1)) if (!unescaped || !isEscaped(at)) places.push(at);
-      known.set(mark, { places: Int32Array.from(places), near: 0 });
+      const places = numberList();
+      for (let at = text.indexOf(mark); at >= 0; at = text.indexOf(mark, at + 1)) if (!unescaped || !isEscaped(at)) places.add(at);
+      known.set(mark, { places: places.all(), near: 0 });
     }
     const list = known.get(mark);
     if (!list) return text.length;
@@ -3364,13 +3383,13 @@ const isQuote = (character) => character === "'" || character === '"' || charact
 // The places where a string, a quoted name, a comment, a bracket or a statement's
 // end can stand, and the starts of the CREATE TABLEs.
 function markPlaces(text, starts) {
-  const places = [];
+  const places = numberList();
   for (let index = 0; index < text.length; index += 1) {
     const character = text[index];
-    if (character === "-" || character === "/" ? text[index + 1] === (character === "-" ? "-" : "*") : SQL_MARKS.has(character)) places.push(index);
-    else if ((character === "C" || character === "c") && starts.has(index)) places.push(index);
+    if (character === "-" || character === "/" ? text[index + 1] === (character === "-" ? "-" : "*") : SQL_MARKS.has(character)) places.add(index);
+    else if ((character === "C" || character === "c") && starts.has(index)) places.add(index);
   }
-  return Int32Array.from(places);
+  return places.all();
 }
 const SQL_MARKS = new Set("'\"`$[]();#");
 // Whether the "'" at index is the one of a "q'[", with what can end it behind it.
@@ -3378,14 +3397,22 @@ const opensOracle = (text, index) =>
   text[index] === "'" && /(?:^|[^\w$])n?q$/i.test(text.slice(Math.max(0, index - 3), index)) && /[^\s\w']/.test(text[index + 1] ?? "");
 const oracleEnd = (text, index) => `${{ "[": "]", "(": ")", "{": "}", "<": ">" }[text[index + 1]] ?? text[index + 1]}'`;
 
+// What a reading keeps of each mark, and of the end of the text: one set for all
+// the readings of a text, so that what a file takes does not grow with their count.
+const readingLists = (count) => {
+  const list = () => new Int32Array(count + 1);
+  return { next: list(), kinds: new Int8Array(count + 1), ahead: list(), ends: list(), odds: list(), lows: list(), codeBehind: new Map() };
+};
+
 // Reads SQL text as one dialect does. escapes: a backslash in a string escapes
 // the next character; hash: "#" starts a comment (both MySQL), where others have
 // it as an operator ("DEFAULT 5 # 3"); places: $name$ is a place of a template,
 // not one end of a string, wherever it can be. starts holds the index of every CREATE TABLE,
 // statements (ascending) those that begin a line or stand behind a ";",
-// marks what markPlaces, nextPlace what placeFinder gives, numbers eight lists as
-// long as marks and one more, to keep what is read of them.
-function sqlReader(text, starts, statements, dollars, marks, nextPlace, numbers, { escapes = false, hash = false, places = false }) {
+// marks what markPlaces, nextPlace what placeFinder gives, kept what readingLists
+// gives: the reader writes over it, so only the last one made can be asked for
+// columns, options and code, and for columns no more once it was for options.
+function sqlReader(text, starts, statements, dollars, marks, nextPlace, kept, { escapes = false, hash = false, places = false }) {
   const lineEnd = (index) => nextPlace("\n", index);
   const blockEnd = (index) => nextPlace("*/", index);
   // Whether the "#" at index starts a comment: not the end of a column's name
@@ -3465,7 +3492,8 @@ function sqlReader(text, starts, statements, dollars, marks, nextPlace, numbers,
   const isStart = (index) => (text[index] === "C" || text[index] === "c") && starts.has(index);
   // The first code character from index on, behind a table's columns: blanks and
   // comments are passed over, each comment and what follows it once.
-  const codeBehind = new Map();
+  const { codeBehind, next, kinds, ahead, ends, odds, lows } = kept;
+  codeBehind.clear();
   const code = (index) => {
     const passed = [];
     let found = text.length;
@@ -3492,71 +3520,76 @@ function sqlReader(text, starts, statements, dollars, marks, nextPlace, numbers,
   // lies ahead of it, is kept, by the number of the mark: marks.length stands for
   // the end of the text, and 0 for what is not read yet.
   const count = marks.length;
-  for (const list of numbers) list.fill(0);
-  const [next, ends, odds, closes, oddsIn, stops, oddsTo, lows] = numbers;
+  for (const list of [next, kinds, ends, odds]) list.fill(0);
+  let forOptions = false;
   // next: the mark that follows. A stray quote and a CREATE TABLE end the reading.
-  // ends: the end of the string or comment that starts there, 0 where none does, or
-  // -1 where the reading ends; odds: whether it is an odd string.
+  // kinds: 1 where a string or comment starts, 2 where an odd string does, 0 where
+  // none does, or -1 where the reading ends.
   const follow = (mark) => {
     if (next[mark]) return next[mark];
     const at = marks[mark];
     odd = 0;
     const string = isStart(at) ? -1 : quoted(at, text.length);
     const end = string ?? ("();".includes(text[at]) ? -1 : comment(at));
-    [ends[mark], odds[mark]] = [string === -1 ? -1 : Math.max(end, 0), odd];
+    kinds[mark] = string === -1 ? -1 : end < 0 ? 0 : 1 + odd;
     return (next[mark] = string === -1 ? count : end < 0 ? mark + 1 : placeFrom(marks, end + 1, mark + 1));
   };
   const markAt = (index) => firstFrom(marks, index, (place) => place);
-  // closes: the ")" of a bracket opened before the mark, plus 1, or -1 when it does
-  // not close; oddsIn: up to there the count of odd strings.
+  // For columns, ends: the ")" of a bracket opened before the mark, plus 1, or -1
+  // when it does not close; odds: up to there the count of odd strings. ahead holds
+  // the marks that are read for it, passed is their count.
   const closeFrom = (first) => {
-    const ahead = [];
+    let passed = 0;
     for (let mark = first, depth = 0; depth >= 0 && mark < count; mark = follow(mark)) {
-      if (closes[mark] < 0) break;
-      if (closes[mark]) mark = closes[mark] - 1;
-      else ahead.push(mark);
-      if (ends[mark]) continue;
+      if (ends[mark] < 0) break;
+      if (ends[mark]) mark = ends[mark] - 1;
+      else ahead[passed++] = mark;
+      if (kinds[mark]) continue;
       if (text[marks[mark]] === "(") depth += 1;
       else if (text[marks[mark]] === ")") depth -= 1;
     }
-    closes[count] = -1;
-    for (const mark of ahead.reverse()) {
+    ends[count] = -1;
+    while (passed > 0) {
+      const mark = ahead[--passed];
       const then = next[mark];
-      const character = ends[mark] ? "" : text[marks[mark]];
-      if (character === ")") closes[mark] = mark + 1;
-      else if (character === "(" && closes[then] > 0) {
-        const behind = next[closes[then] - 1];
-        closes[mark] = closes[behind];
-        oddsIn[mark] = oddsIn[then] + oddsIn[behind];
+      const character = kinds[mark] ? "" : text[marks[mark]];
+      if (character === ")") ends[mark] = mark + 1;
+      else if (character === "(" && ends[then] > 0) {
+        const behind = next[ends[then] - 1];
+        ends[mark] = ends[behind];
+        odds[mark] = odds[then] + odds[behind];
       } else {
-        closes[mark] = character === "(" ? -1 : closes[then];
-        oddsIn[mark] = odds[mark] + oddsIn[then];
+        ends[mark] = character === "(" ? -1 : ends[then];
+        odds[mark] = Number(kinds[mark] === 2) + odds[then];
       }
     }
-    return closes[first];
+    return ends[first];
   };
-  // stops: the first ";", CREATE TABLE or stray quote from the mark on, plus 1; up
-  // to there oddsTo, the count of odd strings, and lows, how many brackets close that
-  // did not open there (as a number below 0).
+  // For options, ends: the first ";", CREATE TABLE or stray quote from the mark on,
+  // plus 1; up to there odds, the count of odd strings, and lows, how many brackets
+  // close that did not open there (as a number below 0).
   const stopFrom = (first) => {
-    const ahead = [];
-    stops[count] = count + 1;
-    for (let mark = first; !stops[mark];) {
+    if (!forOptions) for (const list of [ends, odds, lows]) list.fill(0);
+    forOptions = true;
+    let passed = 0;
+    ends[count] = count + 1;
+    for (let mark = first; !ends[mark];) {
       const then = follow(mark);
-      if (ends[mark] < 0 || text[marks[mark]] === ";") stops[mark] = mark + 1;
+      if (kinds[mark] < 0 || text[marks[mark]] === ";") ends[mark] = mark + 1;
       else {
-        ahead.push(mark);
+        ahead[passed++] = mark;
         mark = then;
       }
     }
-    for (const mark of ahead.reverse()) {
+    while (passed > 0) {
+      const mark = ahead[--passed];
       const then = next[mark];
-      const character = ends[mark] ? "" : text[marks[mark]];
-      stops[mark] = stops[then];
-      oddsTo[mark] = odds[mark] + oddsTo[then];
+      const character = kinds[mark] ? "" : text[marks[mark]];
+      ends[mark] = ends[then];
+      odds[mark] = Number(kinds[mark] === 2) + odds[then];
       lows[mark] = Math.min(0, lows[then] + (character === "(" ? 1 : character === ")" ? -1 : 0));
     }
-    return stops[first] - 1;
+    return ends[first] - 1;
   };
   return {
     code,
@@ -3565,7 +3598,7 @@ function sqlReader(text, starts, statements, dollars, marks, nextPlace, numbers,
     columns(open) {
       const first = markAt(open + 1);
       const last = closeFrom(first);
-      return last < 0 ? null : { close: marks[last - 1], odd: oddsIn[first] };
+      return last < 0 ? null : { close: marks[last - 1], odd: odds[first] };
     },
     // The parts between the commas of the columns from open to close, without
     // comments: { from, text }, from just behind the comma before. No comma in
@@ -3573,27 +3606,33 @@ function sqlReader(text, starts, statements, dollars, marks, nextPlace, numbers,
     // Square brackets count (lists) when each that opens closes.
     parts(open, close, lists = true) {
       const parts = [{ from: open + 1, text: "" }];
+      // From here on the text is still to add to the last part.
+      let start = open + 1;
       let depth = 0;
       let square = 0;
       for (let index = open + 1; index < close; index += 1) {
         const character = text[index];
-        const part = parts.at(-1);
         const string = quoted(index, close);
         if (string === -1) return null;
         const end = string ?? comment(index);
         if (end >= 0) {
-          part.text += string !== null ? text.slice(index, end + 1) : text[end] === "\n" ? "\n" : " ";
+          if (string === null) {
+            parts.at(-1).text += text.slice(start, index) + (text[end] === "\n" ? "\n" : " ");
+            start = end + 1;
+          }
           index = end;
         } else if (character === "," && depth === 0 && square === 0) {
+          parts.at(-1).text += text.slice(start, index);
           parts.push({ from: index + 1, text: "" });
+          start = index + 1;
         } else {
           if (character === "(") depth += 1;
           else if (character === ")") depth -= 1;
           if (character === "[" && lists) square += 1;
           else if (character === "]" && square) square -= 1;
-          part.text += character;
         }
       }
+      if (start < close) parts.at(-1).text += text.slice(start, close);
       return square ? this.parts(open, close, false) : parts;
     },
     // A table's options, from index to the ";" or the next CREATE TABLE. sound:
@@ -3606,7 +3645,7 @@ function sqlReader(text, starts, statements, dollars, marks, nextPlace, numbers,
       const at = marks[last] ?? text.length;
       const isEnd = text[at] === ";";
       const goesOn = isEnd && /[,)'"`\\]/.test(text[code(at + 1)] ?? "");
-      return { sound: !lows[first] && !goesOn && (isEnd || last === count || isStart(at)), odd: oddsTo[first] };
+      return { sound: !lows[first] && !goesOn && (isEnd || last === count || isStart(at)), odd: odds[first] };
     },
   };
 }
@@ -3758,8 +3797,8 @@ const SQL_NAME_BEHIND = /(\s*)["`[]?[A-Za-z_]/y;
 // what a backslash in a string and a "#" mean, and two $name$ are a string or two
 // places of a template, so the text is read each way, and the reading wins whose
 // options are sound and known, then sound; of two alike, the one that fits the
-// whole text better. No name is lost to that choice: behind a comma every one
-// that stands where a column can, in any dialect (walkColumns), is a column too.
+// whole text better. A name right behind a comma that stands where a column can in
+// another dialect (walkColumns) is a column too.
 // When no reading is sound, those are the columns; when no dialect closes them
 // either (a quote none understands), they run on to the first ")" that ends a
 // statement, unless that is the next table's, and are parted at every comma. A CREATE TABLE inside a table's own columns, or in a string or
@@ -3803,22 +3842,21 @@ function createdTables(source, { statements = false } = {}) {
     return SQL_TYPED_FIRST.test(text) || typed[firstFrom(typed, open + 1, (place) => place)] < close;
   };
   // Where each reading ends each table's columns, and how well that fits: the
-  // lower the rank the better. misfit adds the ranks of a reading up. What a reading
-  // keeps of the marks (numbers) the next one writes over: columns and options are
-  // asked here only.
+  // lower the rank the better. misfit adds the ranks of a reading up.
   const opens = matches.map((match) => match.index + match[0].length - 1);
   const endsOf = matches.map(() => []);
   const misfit = [];
-  const numbers = Array.from({ length: 8 }, () => new Int32Array(marks.length + 1));
+  let kept = readingLists(marks.length);
   const readers = readings.map((reading, index) => {
-    const reader = sqlReader(text, starts, begins, dollars, marks, nextPlace, numbers, reading);
+    const reader = sqlReader(text, starts, begins, dollars, marks, nextPlace, kept, reading);
     misfit[index] = 0;
+    const columns = opens.map((open) => reader.columns(open));
     for (const [at, open] of opens.entries()) {
-      const { close, odd } = reader.columns(open) ?? {};
-      if (close === undefined) {
+      if (!columns[at]) {
         misfit[index] += 9;
         continue;
       }
+      const { close, odd } = columns[at];
       const { sound, odd: oddBehind } = reader.options(close + 1);
       const after = reader.code(close + 1);
       const options = statements || isTyped(open, close) ? SQL_AFTER_COLUMNS : SQL_AFTER_NAMES;
@@ -3833,7 +3871,7 @@ function createdTables(source, { statements = false } = {}) {
     }
     return reader;
   });
-  numbers.length = 0;
+  kept = null;
   // Up to where the text belongs to the table before.
   let taken = 0;
   const budget = { steps: 4 * marks.length + 10000 };

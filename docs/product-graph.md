@@ -302,8 +302,8 @@ The 코드 layer reuses Lode's regex-based source analysis (the same scan as the
   - The marks are: a `#`, which starts a comment in MySQL; `--` with anything but a blank or a line end right behind it; `/*!` and `/*M!`, whose text MySQL and MariaDB run; `$$` and `$name$` (a string, or two places of a template); a backslash before a quote in a string; a `q'[`; a `/*` inside a comment; and a lone carriage return behind `--`.
   - A name behind a comma is kept as a column when one reading of these marks has it as one. So `# old, unused` in a MySQL table adds the column `unused`. A word that is in a comment, a string or inner brackets in every reading is never a column.
   - What stands behind the table's closing bracket is not read: the columns in Hive's `PARTITIONED BY (…)` and those a `CREATE TABLE … SELECT` takes from its query are missing.
-  - A table can also miss a column it has: one with a comment between the comma and its name, when no dialect by itself makes sense of the table (for example, comments inside comments together with backslashes before quotes); and one behind a `$$` or a quote whose other half stands in a later table.
-  - When the table's bracket closes in no reading, its text is parted at every comma, up to the first `)` that ends a statement.
+  - A table can also miss a column it has: one with a comment between the comma and its name that dialects do not read alike (`x INT, /*!50100 y INT */` and `x INT, /* a /* b */ c */ y INT` miss `y`, and so does a comment that a lone carriage return ends), and one with any comment there when a quote before it never closes.
+  - When the table's bracket closes in no reading, as with a quote that never closes, its text is parted at every comma, up to the first `)` that ends a statement. Without such a `)` behind it the table is missing.
   - A commented-out `CREATE TABLE` can be read as a table.
 - The node counts print numbers for 데이터, 외부 연결 and DB with what each covers. 계측 이벤트, navigate and C4 grouping are not extracted; the output says 뽑지 않음 for them instead of zero.
 

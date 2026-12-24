@@ -392,6 +392,7 @@ test("a name that one dialect has as a column stays, in every table and whatever
   };
   const around = {
     alone: ["", ";", []],
+    "before a table": ["", ";\nCREATE TABLE after (q INT);", ["after(q)"]],
     "with an option": ["", " ENGINE=InnoDB;", []],
     "with an option, before a table": ["", " ENGINE=InnoDB;\nCREATE TABLE after (q INT);", ["after(q)"]],
     "behind a table with an option": ["CREATE TABLE before (id INT) ENGINE=InnoDB;\n", ";", ["before(id)"]],
@@ -422,6 +423,28 @@ test("a CREATE TABLE in a string of a table's columns is none, and takes no colu
       "CREATE TABLE a (x TEXT DEFAULT 'oops) ENGINE=InnoDB;\nCREATE TABLE b (y TEXT DEFAULT 'it') ENGINE=InnoDB;\nCREATE TABLE c (z INT);\n",
       ["a(x)", "b(y)", "c(z)"],
     ],
+  ])
+    assert.deepEqual(tablesOf(build(t, { "t.sql": text })), expected, text);
+});
+
+// Each is a limit that docs/product-graph.md names under a table's columns.
+test("SQL tables read as the named limits say: columns that are missing, and names that are none", (t) => {
+  for (const [text, expected] of [
+    // In MySQL the comment runs to the end of the line.
+    ["CREATE TABLE a (x INT, # old, unused\n y INT) ENGINE=InnoDB;\n", ["a(unused x y)"]],
+    // Behind the closing bracket: dt and hr, y and z are missing.
+    ["CREATE TABLE a (x INT, name STRING) PARTITIONED BY (dt STRING, hr INT);\n", ["a(name x)"]],
+    ["CREATE TABLE a (x INT) SELECT y, z FROM b WHERE (y > 1);\n", ["a(x)"]],
+    // A comment between the comma and y that dialects do not read alike.
+    ["CREATE TABLE a (x INT, /*!50100 y INT */, z INT);\n", ["a(x z)"]],
+    ["CREATE TABLE a (x INT, /* a /* b */ c */ y INT, z INT);\n", ["a(c x z)"]],
+    ["CREATE TABLE a (x INT, -- one\r y INT,\n z INT);\n", ["a(x z)"]],
+    // A quote that never closes: with a comment before y, and without a ")" that
+    // ends a statement.
+    ["CREATE TABLE a (x TEXT DEFAULT 'oops, -- one\n y INT, z INT);\n", ["a(x z)"]],
+    ["CREATE TABLE a (x DECIMAL(5, b), y TEXT DEFAULT 'oops, z INT);\n", ["a(b x y z)"]],
+    ["CREATE TABLE a (x INT, y TEXT DEFAULT 'oops) ENGINE=InnoDB;\nCREATE TABLE b (k INT) ENGINE=InnoDB;\n", ["b(k)"]],
+    ["-- CREATE TABLE old (x INT, y INT);\nCREATE TABLE a (x INT);\n", ["a(x)", "old(x y)"]],
   ])
     assert.deepEqual(tablesOf(build(t, { "t.sql": text })), expected, text);
 });
