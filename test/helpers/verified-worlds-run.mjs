@@ -16,7 +16,7 @@ import { sha256Hex } from "../../scripts/lib/core/digest.mjs";
 // Where something is made to happen in the middle of a refresh or a status read.
 const POINTS = {
   "incremental-refresh.mjs": {
-    "in the fast path": "const covered = sourceTreeIsAsPublished(",
+    "in the fast path": "const covered = sourceTreeMatchesPublishedFiles({",
     "after the first read": "const preflight = preparePostRefreshProjection({",
     "before the scan": "const repositoryScanExecution = await executeIncrementalRepositoryScan({",
     "before the receipt": "const receipt = buildReceipt({\n    request,\n    previousSnapshot,",
