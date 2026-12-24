@@ -32,7 +32,8 @@ The file opens on **Status**. Tabs next to it switch, without loading anything, 
   numbers, 80 lines a page. Session work references carry no line range, so the
   reader says so and opens at the first page. Control characters and bidirectional
   marks in shown text appear as `\uXXXX` instead of taking effect, except in the
-  project name at the top, "Show as text" and the map's "Snapshot basis" block.
+  project name at the top, "Show as text", and the first line and the "Snapshot basis"
+  block of the map.
   When the copy holds requests for the user's decision, a section **Waiting for the
   user's decision** stands before the Session list. For each open request it shows the
   question, whether it was put to the user, whether it is an ordinary or a protected
@@ -165,8 +166,8 @@ selection or Select only focus explicitly. Shift-drag the map background, or tur
 on Rectangle select, to add visible records; the list and keyboard can select the
 same set. Escape cancels a gesture/calculation without clearing prior selection.
 
-Open direct connections, a double-click on a map title, or Shift+Enter on its map
-card opens exactly that record's one-hop adjacency. It does not advance to the
+Open direct connections, a double-click on a map card outside its text and controls,
+or Shift+Enter on the card opens exactly that record's one-hop adjacency. It does not advance to the
 next unseen layer on repeat. Large neighborhoods yield and can be cancelled;
 only first-screen positions are prepared, with all other records and relationship
 pages still accessible. Pins and prior coordinates remain. The button and Shift+Enter
@@ -207,9 +208,9 @@ Search and the list cover the same records; historical and non-current ones are
 found only after Include historical / non-current evidence is ticked. List and
 connection pages are display
 batches, not export limits. Filtered neighbors, off-screen neighbors and missing
-endpoints have separate counts. Start here begins again from the current record: it
-clears the selection, the opened records, card positions, pins and the connection
-result. Back still returns to the earlier view.
+endpoints have separate counts. Start here begins again from the current record: only
+that record stays selected, and the opened records, card positions, pins and the
+connection result are cleared. Back still returns to the earlier view.
 Search highlights matches and narrows the result list; hiding nonmatches is a
 separate checkbox. Explicit history, axis and view filters still apply; an
 out-of-scope selection is retained and labelled. Show selected scope, which reads
@@ -555,3 +556,15 @@ snapshots. There is no cross-request cache, caller-supplied verification bypass,
 new state artifact or freshness/approval gate. Ordinary separate history/diff
 operations keep full verification; unsupported copy extensions use that existing
 path. This does not establish physical selective IO or an atomic live view.
+
+## What Lode does not do
+
+- The page is a snapshot. It does not follow the Project, and nothing in it changes a
+  record, approves anything or restores a Session.
+- The map is in English only.
+- An export carries no promise about how fast a browser opens it or how much memory
+  it needs.
+- The layout is not proven on real devices. The page's tests run its code without a
+  browser. The page was looked at in a desktop browser, also narrowed to phone width
+  (375 px). Not looked at: a phone or tablet with touch gestures, text at 200%, a
+  screen reader, and a very large graph.
