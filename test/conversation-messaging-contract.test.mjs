@@ -135,6 +135,26 @@ async function openCode(f, sessions) {
   return { hooks, call, join, event, prompts };
 }
 
+// Stand-ins for the plugin's folder watch and its timer; a test makes the events and the looks itself.
+function watchAndLook(t) {
+  const watches = [],
+    looks = [];
+  t.mock.method(fs, "watch", (folder, options, listener) => {
+    const watch = Object.assign(new EventEmitter(), { folder, listener, closed: 0, unref() {}, close: () => (watch.closed += 1) });
+    watches.push(watch);
+    return watch;
+  });
+  t.mock.method(globalThis, "setInterval", (run, delay) => {
+    const look = { run, delay, ended: false, unreffed: false, unref: () => (look.unreffed = true) };
+    looks.push(look);
+    return look;
+  });
+  t.mock.method(globalThis, "clearInterval", (look) => {
+    if (look) look.ended = true;
+  });
+  return { watches, looks };
+}
+
 test("a list asked from OpenCode writes nothing, in a new Project and with registered conversations", async (t) => {
   const f = fixture(t);
   const host = await openCode(f, { ses_one: {}, ses_two: {}, ses_child: { parentID: "ses_one" } });
@@ -218,21 +238,7 @@ test("an OpenCode session event registers its conversation outside the Project, 
 
 test("the first message of a Project reaches an idle OpenCode conversation at the next look for the inbox", async (t) => {
   const f = fixture(t);
-  const watches = [];
-  t.mock.method(fs, "watch", (folder, options, listener) => {
-    const watch = Object.assign(new EventEmitter(), { folder, listener, unref() {}, close() {} });
-    watches.push(watch);
-    return watch;
-  });
-  const looks = [];
-  t.mock.method(globalThis, "setInterval", (run, delay) => {
-    const look = { run, delay, ended: false, unreffed: false, unref: () => (look.unreffed = true) };
-    looks.push(look);
-    return look;
-  });
-  t.mock.method(globalThis, "clearInterval", (look) => {
-    if (look) look.ended = true;
-  });
+  const { watches, looks } = watchAndLook(t);
   const store = path.join(f.root, ".lode"),
     messaging = path.join(store, "messaging"),
     inbox = path.join(messaging, "inbox");
@@ -291,12 +297,7 @@ test("the first message of a Project reaches an idle OpenCode conversation at th
 
 test("the OpenCode inbox watch ends when its folder is gone or it reports an error, and a later event opens a new one", async (t) => {
   const f = fixture(t);
-  const watches = [];
-  t.mock.method(fs, "watch", (folder, options, listener) => {
-    const watch = Object.assign(new EventEmitter(), { folder, listener, closed: 0, unref() {}, close: () => (watch.closed += 1) });
-    watches.push(watch);
-    return watch;
-  });
+  const { watches } = watchAndLook(t);
   const messaging = path.join(f.root, ".lode", "messaging"),
     inbox = path.join(messaging, "inbox");
   const host = await openCode(f, { ses_one: {} });
@@ -333,8 +334,40 @@ test("the OpenCode inbox watch ends when its folder is gone or it reports an err
   assert.equal(watches[2].closed, 1);
   await host.event("ses_one");
   assert.equal(watches.length, 4);
-  await host.hooks.dispose();
+
+  // Moved away the old folder may report nothing: the next registration notices the new one.
+  fs.renameSync(messaging, messaging + "-moved");
+  await f.send();
+  await host.event("ses_one");
   assert.equal(watches[3].closed, 1);
+  assert.equal(watches.length, 5);
+  await host.hooks.dispose();
+  assert.equal(watches[4].closed, 1);
+});
+
+test("the OpenCode plugin keeps looking while the inbox cannot be watched", async (t) => {
+  const f = fixture(t);
+  const { watches, looks } = watchAndLook(t);
+  const watch = fs.watch;
+  let refused = 0;
+  const refusal = t.mock.method(fs, "watch", () => {
+    refused += 1;
+    throw Object.assign(new Error("synthetic"), { code: "ENOSPC" });
+  });
+  const host = await openCode(f, { ses_one: {} });
+  t.after(() => host.hooks.dispose());
+  await host.event("ses_one", "session.created");
+  assert.equal((await f.send({ to: "opencode:ses_one" })).state, "queued");
+  looks[0].run();
+  looks[0].run();
+  assert.equal(refused, 2);
+  assert.equal(looks[0].ended, false);
+  refusal.mock.mockImplementation(watch);
+  looks[0].run();
+  assert.equal(watches.length, 1);
+  assert.equal(looks[0].ended, true);
+  for (let i = 0; i < 200 && !host.prompts.length; i++) await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.equal(host.prompts.length, 1);
 });
 
 test("an OpenCode session event in a folder without a Lode Project writes nothing", async (t) => {

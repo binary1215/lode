@@ -144,6 +144,7 @@ export default {
     let contextSupported = true,
       deliveries = new WeakMap(),
       watcher = null,
+      watched = null,
       inboxLook = null;
     const activeSessionIds = new Set();
     const store = createNativeObservationStore({ environment });
@@ -165,19 +166,23 @@ export default {
       }
       if (watcher === ended) watcher = null;
     }
+    // Whether the open watch is on the folder that is the inbox now. Moved away,
+    // the old folder may report nothing, so a registration asks this too.
+    const watchHolds = () => folderId(watched.inbox) === watched.id;
     function watchInbox() {
+      if (watcher && !watchHolds()) closeWatch(watcher);
       if (watcher || disposed) return;
       try {
         const storage = resolveProjectStorage(lodeRoot());
         if (!storage) return;
         const inbox = path.join(storage.projectRoot, storage.directory, "messaging", "inbox");
-        const watched = folderId(inbox);
-        if (watched === null) return;
+        const id = folderId(inbox);
+        if (id === null) return;
         const opened = fs.watch(inbox, { recursive: true }, () => {
           if (watcher !== opened) return;
           // On Windows a watch whose folder was deleted reports events without
           // end and no error.
-          if (folderId(inbox) !== watched) {
+          if (!watchHolds()) {
             closeWatch(opened);
             lookForInbox();
             return;
@@ -185,6 +190,7 @@ export default {
           deliverQueuedOpenCode({ root: lodeRoot(), client, directory, environment, skipSessionIds: [...activeSessionIds] }).catch(() => {});
         });
         watcher = opened;
+        watched = { inbox, id };
         opened.on("error", () => {
           closeWatch(opened);
           lookForInbox();
@@ -202,8 +208,8 @@ export default {
     }
     // The first message creates the inbox, and an idle conversation has no event
     // that would find it. So once a conversation is registered one timer looks
-    // for the folder until there is something to watch. It creates nothing, and a
-    // look is one or two file checks.
+    // for the folder until it is watched, also when a first attempt to watch it
+    // fails. It creates nothing, and a look is one or two file checks.
     function lookForInbox() {
       if (inboxLook || watcher || disposed) return;
       try {
@@ -212,10 +218,9 @@ export default {
         const store = path.join(storage.projectRoot, storage.directory),
           inbox = path.join(store, "messaging", "inbox");
         inboxLook = setInterval(() => {
-          if (watcher || !fs.existsSync(store)) return endInboxLook();
-          if (!fs.existsSync(inbox)) return;
-          endInboxLook();
-          watchInbox();
+          if (!fs.existsSync(store)) return endInboxLook();
+          if (!watcher && fs.existsSync(inbox)) watchInbox();
+          if (watcher) endInboxLook();
         }, INBOX_LOOK_MS);
         inboxLook.unref?.();
       } catch {
