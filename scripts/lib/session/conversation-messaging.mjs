@@ -1197,9 +1197,10 @@ function claimDisposition(message) {
   if (!Number.isSafeInteger(pid) || pid <= 1 || !processExists(pid)) return "dead";
   if (pid === process.pid && heldClaims.has(message.claim.token)) return "verified";
   const recorded = typeof message.claim?.start === "string" && message.claim.start ? message.claim.start : null;
+  if (!recorded) return "unverified"; // Nothing to compare with, so the start time is not asked.
   const current = processStartId(pid);
-  if (recorded && current) return recorded === current ? "verified" : "reused";
-  return "unverified";
+  if (!current) return "unverified";
+  return recorded === current ? "verified" : "reused";
 }
 
 function ownsClaim(current, message) {
@@ -1216,14 +1217,17 @@ function ownsClaim(current, message) {
 // Invariants: inbox has no live claim; inflight .json is held by claim.token;
 // .owned is that file renamed aside during markHanded; archive has handedToHost.
 // keep leaves the file. archive moves it. expire deletes it and notifies.
-// release returns it to the inbox through releaseClaim.
+// release returns it to the inbox through releaseClaim. unknown archives an
+// attempted hand-over whose owner is gone; no attempted one is ever released.
 function disposeClaim(project, message, file, now) {
   if (!message?.id) return "drop";
   if (message.handedToHost === true) return "archive";
   const disposition = claimDisposition(message);
   if (disposition === "verified") return "keep";
-  if (message.externalAttempt) return "unknown";
+  // The owner may still be delivering: a process with its pid runs, and only the
+  // start time that would prove it is missing. That is no reason to end the claim.
   if (disposition === "unverified" && claimAge(project, file, message, now) < CONVERSATION_LIMITS.unverifiedClaimMaxMs) return "keep";
+  if (message.externalAttempt) return "unknown";
   if (disposition === "unverified") return "expire";
   if (claimAge(project, file, message, now) < CONVERSATION_LIMITS.claimLeaseMs) return "keep";
   return "release";

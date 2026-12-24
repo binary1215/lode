@@ -1359,6 +1359,131 @@ test("an owner recognises its own delivery when its process start time cannot be
   assert.deepEqual(JSON.parse(result.out), { own: null, prompts: 2, finished: 1, later: 1, records: [delivered, delivered] });
 });
 
+// The owner is another process that delivers to an OpenCode conversation until it
+// is told to go on. The processes that look at the mailbox meanwhile cannot read
+// any start time.
+async function deliveringElsewhere(t, { recorded }) {
+  const { root, environment } = isolated(t);
+  const client = { session: { get() {}, prompt() {} } };
+  registerOpenCodePresence({ root, session: { id: "ses_elsewhere", directory: root }, client, environment });
+  register(root, environment, caller("codex", "codex-aside"), { kind: "codex-next-prompt" }, Date.now);
+  const send = (to, body) => sendProjectConversation({ root, environment, caller: caller("claude", "claude-elsewhere"), to, body, waitMs: 0 });
+  const first = await send("opencode:ses_elsewhere", "first");
+  const modules = `
+    import fs from "node:fs";
+    ${noStartTime}
+    const messaging = await import(${JSON.stringify(new URL("../scripts/lib/session/conversation-messaging.mjs", import.meta.url).href)});
+    const root = ${JSON.stringify(root)};
+    const environment = ${JSON.stringify(environment)};
+    let prompts = 0;
+    const pump = (prompt) => messaging.deliverQueuedOpenCode({ root, client: { session: { get() {}, prompt } }, directory: root, environment });
+  `;
+  const owner = spawn(
+    process.execPath,
+    [
+      "--input-type=module",
+      "--eval",
+      `${modules}
+        answering = ${recorded};
+        const finished = await pump(async () => {
+          process.stdout.write("prompting ");
+          await new Promise((resolve) => process.stdin.once("data", resolve));
+          return { data: { id: "msg_elsewhere" } };
+        });
+        process.stdout.write("recorded " + finished.length);
+        process.exit(0);`,
+    ],
+    { cwd: pluginRoot, env: { ...process.env, ...environment }, windowsHide: true },
+  );
+  t.after(() => owner.kill());
+  let out = "";
+  const closed = new Promise((resolve) => owner.on("close", resolve));
+  await new Promise((resolve, reject) => {
+    owner.stdout.on("data", (chunk) => {
+      out += chunk;
+      if (out.includes("prompting")) resolve();
+    });
+    closed.then(() => reject(new Error("the owner ended before it delivered")));
+  });
+  const slot = fs.readdirSync(path.join(root, ".lode", "messaging", "inflight"))[0];
+  const file = (kind) => path.join(root, ".lode", "messaging", kind, slot, first.id + ".json");
+  return {
+    file,
+    // A send to another conversation (retention) and a pick-up for the same one (recovery).
+    async look() {
+      const result = await runNode(
+        `${modules}
+          const caller = { runtime: "claude", nativeSessionId: "claude-look", agentId: null, subagent: false, parentSessionId: null };
+          await messaging.sendProjectConversation({ root, environment, caller, to: "codex:codex-aside", body: "aside", waitMs: 0 });
+          await pump(async () => ({ data: { id: "msg_again_" + (prompts += 1) } }));
+          process.stdout.write(String(prompts));`,
+        environment,
+      );
+      assert.equal(result.code, 0, result.err);
+      assert.equal(result.out, "0", "the message is not handed over a second time");
+    },
+    record() {
+      const kinds = ["inbox", "inflight", "archive"].filter((kind) => fs.existsSync(file(kind)));
+      const { state, evidence, handedToHost, claim } = JSON.parse(fs.readFileSync(file(kinds[0]), "utf8"));
+      return { kinds, state, evidence, handedToHost, start: Boolean(claim.start) };
+    },
+    async finish() {
+      owner.stdin.write("go");
+      await closed;
+      return out;
+    },
+    async kill() {
+      owner.kill("SIGKILL");
+      await closed;
+    },
+  };
+}
+
+for (const recorded of [false, true]) {
+  const named = recorded ? "its start time is recorded" : "it recorded no start time";
+  const waiting = { kinds: ["inflight"], state: "unknown", evidence: "delivery-attempt-not-confirmed", handedToHost: false, start: recorded };
+  const lost = { kinds: ["archive"], state: "unknown", evidence: "delivery-owner-lost", handedToHost: false, start: recorded };
+
+  test(`a delivery stays in flight while another process that cannot be checked runs, and ends as delivered (${named})`, async (t) => {
+    const delivery = await deliveringElsewhere(t, { recorded });
+    await delivery.look();
+    assert.deepEqual(delivery.record(), waiting);
+    assert.equal(await delivery.finish(), "prompting recorded 1");
+    await delivery.look();
+    assert.deepEqual(delivery.record(), { ...waiting, kinds: ["archive"], state: "delivered", evidence: "opencode-session-prompt", handedToHost: true });
+  });
+
+  test(`a delivery whose process is gone is recorded as unknown at the next look (${named})`, async (t) => {
+    const delivery = await deliveringElsewhere(t, { recorded });
+    await delivery.look();
+    assert.deepEqual(delivery.record(), waiting);
+    await delivery.kill();
+    await delivery.look();
+    assert.deepEqual(delivery.record(), lost);
+    await delivery.look();
+    assert.deepEqual(delivery.record(), lost);
+  });
+
+  test(`a delivery that cannot be checked is recorded as unknown a day after it was claimed (${named})`, async (t) => {
+    const delivery = await deliveringElsewhere(t, { recorded });
+    const claimed = (hours) => {
+      const message = JSON.parse(fs.readFileSync(delivery.file("inflight"), "utf8"));
+      message.claim.at = new Date(Date.now() - hours * 60 * 60 * 1000).toISOString();
+      fs.writeFileSync(delivery.file("inflight"), JSON.stringify(message));
+    };
+    claimed(23);
+    await delivery.look();
+    assert.deepEqual(delivery.record(), waiting);
+    claimed(24);
+    await delivery.look();
+    assert.deepEqual(delivery.record(), lost);
+    // The owner ends its delivery later: nothing is delivered again and the record stays.
+    assert.equal(await delivery.finish(), "prompting recorded 0");
+    await delivery.look();
+    assert.deepEqual(delivery.record(), lost);
+  });
+}
+
 test("one Hook asks for its own start time once, also when there is no answer", async (t) => {
   const { root, environment } = isolated(t);
   register(root, environment, caller("codex", "codex-batch"), { kind: "codex-next-prompt" }, Date.now);
