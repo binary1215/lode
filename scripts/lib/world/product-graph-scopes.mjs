@@ -125,7 +125,8 @@ function scopeOrder(scopes) {
   return order;
 }
 
-// The scopes whose range holds index, the smallest first.
+// The scopes whose range holds index, the smallest first: looked up where they
+// nest, asked one by one where two of them only overlap.
 function scopesAt(scopes, index) {
   const order = scopeOrder(scopes);
   if (!order) return scopes.filter((scope) => scope.start < index && index < scope.end).sort((a, b) => a.end - a.start - (b.end - b.start));

@@ -8,7 +8,7 @@ import path from "node:path";
 import test from "node:test";
 import { extractProductGraphCode } from "../scripts/lib/world/product-graph-extraction.mjs";
 import { buildProductGraph } from "../scripts/lib/world/product-graph.mjs";
-import { definedMemberNames } from "../scripts/lib/world/product-graph-scopes.mjs";
+import { definedMemberNames, innermostScope } from "../scripts/lib/world/product-graph-scopes.mjs";
 import {
   analyzeSourceFile,
   extractSemanticSourceFacts,
@@ -1034,6 +1034,41 @@ for (const [name, use] of [
     const method = (index) => `${index ? "" : "const i = 1; export class C {\n"}  m${index}() { const inner = () => i; ${use} }`;
     assertGrowsWithSize(t, name, method, 100, readsAs(t, "a.js"), { end: "}\n" });
   });
+
+test("the innermost scope at a place is looked up, and is the smallest that holds it when scopes only overlap", () => {
+  let reads = 0;
+  const scope = (start, end) => ({
+    get start() {
+      reads += 1;
+      return start;
+    },
+    get end() {
+      reads += 1;
+      return end;
+    },
+  });
+  // Functions side by side, each with one inside: a walk over all of them for
+  // each place would read a square.
+  const readsOf = (count) => {
+    const scopes = Array.from({ length: count }, (_, index) => [scope(index * 10, index * 10 + 9), scope(index * 10 + 2, index * 10 + 6)]).flat();
+    reads = 0;
+    for (let index = 0; index < count; index += 1) {
+      assert.equal(innermostScope(scopes, index * 10 + 4), scopes[index * 2 + 1]);
+      assert.equal(innermostScope(scopes, index * 10 + 7), scopes[index * 2]);
+      assert.equal(innermostScope(scopes, index * 10 + 9), null);
+    }
+    return reads;
+  };
+  assert.ok(readsOf(2000) <= 3 * readsOf(1000));
+  // Ranges read from text can overlap without one holding the other: then, and
+  // only then, every scope is asked, as before.
+  const [left, right, wide] = [scope(0, 10), scope(5, 20), scope(0, 40)];
+  const found = [3, 7, 15, 30].map((index) => innermostScope([left, right, wide], index));
+  assert.deepEqual(
+    found.map((item) => [left, right, wide].indexOf(item)),
+    [0, 0, 1, 2],
+  );
+});
 
 test("a class field typed by a template is read whatever stands in the file's templates", (t) => {
   const members = [
