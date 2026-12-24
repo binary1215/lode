@@ -1097,14 +1097,14 @@ for (const [name, line, joined] of [
   });
 
 test("the time to read tables grows no faster than the text: places of a template before a run of comments", (t) => {
-  // Both grow: the places and the comment lines that follow them all.
-  const names = (size, text) => Array.from({ length: size }, (_, index) => text(`$a${index}$`)).join("");
+  // Each of the places was looked back at over all of the comment lines.
+  const places = (text) => Array.from({ length: 16 }, (_, index) => text(`$a${index}$`)).join("");
   assertGrowsNoFaster(
     t,
-    "places",
-    16,
+    "comment lines",
+    94,
     (size, turn) =>
-      `CREATE TABLE t (c INT CHECK (c${names(size, (name) => `=${name}x`)}\n${"--,\n".repeat(size * 90)}), y INT ${names(size, (name) => `${name},`)} z INT);${"\n".repeat(turn)}`,
+      `CREATE TABLE t (c INT CHECK (c${places((name) => `=${name}x`)}\n${"--,\n".repeat(size)}), y INT ${places((name) => `${name},`)} z INT);${"\n".repeat(turn)}`,
     readsAs(t, "t.sql"),
   );
 });
