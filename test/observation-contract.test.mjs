@@ -394,6 +394,50 @@ test("exposes the JSON event-file reference adapter through the advanced Host CL
   assert.equal(replay.status, "existing");
 });
 
+test("an ingest that lacks a part is refused with a reason that names it, over MCP as on the CLI", async (t) => {
+  const { root } = fixture();
+  const area = fs.mkdtempSync(path.join(testParent, "head-agent-observation-incomplete-"));
+  t.after(() => [root, area].forEach((folder) => fs.rmSync(folder, { recursive: true, force: true })));
+  const type = descriptor("example.release.health", [{ key: "healthy", type: "boolean", required: true }], ["event"]);
+  const whole = { binding: binding(), descriptor: type, input: input({ suffix: "whole", subjectType: "example.release", payload: { healthy: true } }) };
+  const without = (value, field) => Object.fromEntries(Object.entries(value).filter(([key]) => key !== field));
+  const snake = (value) =>
+    Array.isArray(value)
+      ? value.map(snake)
+      : value && typeof value === "object"
+        ? Object.fromEntries(Object.entries(value).map(([key, item]) => [key.replace(/[A-Z]/g, (letter) => "_" + letter.toLowerCase()), snake(item)]))
+        : value;
+  for (const [change, code, reason] of [
+    [{ descriptor: {} }, "INVALID_OBSERVATION_INPUT", /missing forms, payloadSchema, typeKey, typeVersion/],
+    [{ descriptor: undefined }, "INVALID_OBSERVATION_INPUT", /ObservationTypeDescriptor/],
+    [{ descriptor: null }, "INVALID_OBSERVATION_INPUT", /ObservationTypeDescriptor input must be an object/],
+    [{ descriptor: without(type, "payloadSchema") }, "INVALID_OBSERVATION_INPUT", /missing payloadSchema/],
+    [{ descriptor: { ...type, payloadSchema: { additionalFields: false } } }, "INVALID_OBSERVATION_INPUT", /missing fields/],
+    [{ descriptor: { ...type, payloadSchema: { additionalFields: false, fields: [null] } } }, "INVALID_OBSERVATION_DESCRIPTOR", /schema field 0/],
+    [{ binding: undefined }, "INVALID_OBSERVATION_INPUT", /ObservationSourceBinding/],
+    [{ input: undefined }, "INVALID_OBSERVATION_INPUT", /Observation input must be an object/],
+    [{ input: without(whole.input, "temporalScope") }, "INVALID_OBSERVATION_INPUT", /temporalScope/],
+    [{ input: without(whole.input, "coverage") }, "INVALID_OBSERVATION_INPUT", /coverage/],
+  ]) {
+    const { input: observed, ...parts } = { ...whole, ...change },
+      name = JSON.stringify(change),
+      file = path.join(area, "input.json");
+    const { error } = await dispatchMcp({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "tools/call",
+      params: {
+        name: "lode_observation_ingest",
+        arguments: JSON.parse(JSON.stringify({ project_root: root, ...snake({ ...parts, observation: observed }), confirm_host_observation: true })),
+      },
+    });
+    assert.match(error?.message ?? "accepted", reason, name);
+    assert.equal(error.data.reasonCode, code, name);
+    fs.writeFileSync(file, JSON.stringify({ ...parts, input: observed }));
+    await assert.rejects(runCommand(["observation-ingest", root, "--input", file]), { code, message: error.message }, name);
+  }
+});
+
 test("observation-sources lists the older names where there is no Project to follow", (t) => {
   const folder = fs.mkdtempSync(path.join(testParent, "head-agent-observation-no-project-"));
   t.after(() => fs.rmSync(folder, { recursive: true, force: true }));

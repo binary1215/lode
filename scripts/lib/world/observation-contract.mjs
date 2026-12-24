@@ -20,9 +20,14 @@ export function observationDigest(value) {
 
 function exactFields(value, fields, label) {
   if (!value || typeof value !== "object" || Array.isArray(value)) fail(`${label} must be an object.`, "INVALID_OBSERVATION_INPUT");
-  const expected = [...fields].sort();
-  const actual = Object.keys(value).sort();
-  if (observationCanonicalJson(actual) !== observationCanonicalJson(expected)) fail(`${label} fields are invalid.`, "INVALID_OBSERVATION_INPUT");
+  const missing = fields.filter((field) => !Object.hasOwn(value, field)).sort(),
+    unsupported = Object.keys(value)
+      .filter((field) => !fields.includes(field))
+      .sort();
+  const problems = [missing.length && `missing ${missing.join(", ")}`, unsupported.length && `not supported ${unsupported.slice(0, 10).join(", ")}`].filter(
+    Boolean,
+  );
+  if (problems.length) fail(`${label} fields are invalid: ${problems.join("; ")}.`, "INVALID_OBSERVATION_INPUT");
 }
 
 export function stableKey(value, label = "value", max = 128) {
