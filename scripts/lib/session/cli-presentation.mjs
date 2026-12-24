@@ -1,10 +1,11 @@
 import { resolveOperation } from "../core/lode-operation-contract.mjs";
-import { cliCommand, publicHintText } from "../lode-artifact-composition.mjs";
+import { publicHintText } from "../lode-artifact-composition.mjs";
+import { commandsForReading, runnableCommand } from "../core/cli-launcher.mjs";
 import { runtimeAdditionText } from "../core/refusal-text.mjs";
-import { organizeSelectedWorkBodies, workBodyTuples } from "./session-work-body-organization.mjs";
+import { organizeSelectedWorkBodies, SESSION_TODO_EXPANSION, workBodyTuples } from "./session-work-body-organization.mjs";
 import { isDeepStrictEqual } from "node:util";
 import { formatTerminalGraph, inertTerminalText, terminalBlock } from "../world/terminal-graph.mjs";
-import { formatCodexHookTrust } from "../distribution/codex-hook-trust.mjs";
+import { formatCodexHookTrust, formatCodexHookTrustNotice } from "../distribution/codex-hook-trust.mjs";
 
 const PRODUCT_LABELS = {
   unavailable: "unavailable until Core initialization",
@@ -74,7 +75,7 @@ function integrationNotices(value) {
       lines.push(
         `World/Graph reader (${display(layer.layer)}): ${display(layer.state)}; ${display(layer.reasonCode)}.${
           layer.reasonCode === "STORAGE_VERSION_MISMATCH"
-            ? " Version mismatch, not corrupted storage. Recovery: upgrade Lode, or run world-index on a reader that can read this layout."
+            ? ` Version mismatch, not corrupted storage. Recovery: upgrade Lode, or run ${runnableCommand("world-index <project>")} with a Lode that can read this layout.`
             : ""
         } ${layer.message ? display(layer.message) + " " : ""}Core work continues; inspect only needed projection data with a compatible reader. Details: --json.`,
       );
@@ -206,10 +207,13 @@ export function formatProjectStatus(value, { doctor = false } = {}) {
   const productDecision = product?.state === "review_required" ? "Product candidates need review; ordinary work remains available" : "none for ordinary work";
   const integrityAttention = core?.state === "drifted" || (recovery?.lodeActionRequired ?? recovery?.headActionRequired);
   const notices = integrationNotices(value);
+  const trustNotice = formatCodexHookTrustNotice(value.codexHookTrust);
+  // The views that return early; the full one prints the trust text with its steps.
+  const shortNotices = trustNotice ? [...notices, trustNotice] : notices;
   if (!doctor && !integrityAttention && value.currentProjectDirectionAvailability?.status === "unavailable") {
     return [
       "Lode Session context remains available; current common direction is unavailable. Continue independent work; only direction-dependent effects or publication need Lode follow-up.",
-      ...notices,
+      ...shortNotices,
       ...folder,
       "",
     ].join("\n");
@@ -219,7 +223,7 @@ export function formatProjectStatus(value, { doctor = false } = {}) {
   if (!doctor && value.presentation?.mode === "quiet") {
     return [
       core?.state === "ready" ? "Lode is ready — continue the task." : "Lode is not initialized; ordinary work remains available.",
-      ...notices,
+      ...shortNotices,
       ...folder,
       "",
     ].join("\n");
@@ -227,7 +231,7 @@ export function formatProjectStatus(value, { doctor = false } = {}) {
   if (!doctor && value.presentation?.mode === "notice") {
     return [
       `Lode is ready — ordinary work continues; ${value.attention?.items?.length || 0} optional item(s) are available when relevant.`,
-      ...notices,
+      ...shortNotices,
       ...folder,
       "",
     ].join("\n");
@@ -921,8 +925,7 @@ function quietEmptyTodo(value, work) {
     },
     nextAfterTodoId: null,
     nextScanAfterEvidenceId: null,
-    expansion:
-      "Use session-work-read todo_id for an exact item, after_todo_id for more open items, or scan_todos with after_evidence_id for bounded original pages when index coverage is unknown. Pages do not establish unseen successors are absent.",
+    expansion: SESSION_TODO_EXPANSION,
     scope:
       "Explicit Lode-recorded P3 task revisions, not live activity, user approval or P2 direction. Current constraints/cancellations take precedence. Indexed absence is not completeness.",
   });
@@ -1082,8 +1085,14 @@ No checkpoint, approval or original task effect was created or replayed.\n`;
   }
   text += `Work documents: ${inertTerminalText(documents.status)}. This reports publication, not task completion or approval.\n`;
   if (documents.status === "published") {
-    for (const destination of documents.destinations || [])
-      if (destination.start) text += `Start (${inertTerminalText(destination.id)}): ${inertTerminalText(destination.start)}\n`;
+    for (const destination of documents.destinations || []) {
+      // A page address, or the file's path inside the vault. Stored records are
+      // read here as they are, and a cut never leaves half a character.
+      const views = Array.isArray(destination?.views) ? destination.views : [],
+        url = destination?.result?.url ?? views.find((view) => view?.audience === "human")?.url;
+      if (url && typeof url === "string")
+        text += `Published (${recordedText(destination.id)}): ${compactText(inertTerminalText(url), 1000).replace(/\p{Cs}…$/u, "…")}\n`;
+    }
     return text;
   }
   text += "The original work save remains successful. Do not replay its task effects.\n";
@@ -1785,7 +1794,9 @@ export function formatEarlierDecision({ requestId, answer, withdrawn }) {
       ...decisionQuote(short ? said.slice(0, EARLIER_WORDS).replace(/[\uD800-\uDBFF]$/, "") : said),
     );
   }
-  lines.push(`Read it whole with lode_user_decision_list and request_id ${requestId}, on the command line decision list --request.`);
+  lines.push(
+    `Read it whole with lode_user_decision_list and request_id ${requestId}, on the command line ${runnableCommand("decision list <project>")} --request ${requestId}.`,
+  );
   return lines.join("\n");
 }
 function formatUserDecision(value) {
@@ -1851,9 +1862,11 @@ export function formatMcpToolContent(name, value) {
 }
 
 export function formatCliError(error) {
+  const reason = commandsForReading(String(error?.message || "Unknown error"));
   return (
     "Lode could not complete that step.\n" +
-    terminalBlock("Reason", error?.message || "Unknown error") +
+    terminalBlock("Reason", reason.text) +
+    (reason.note ? `${reason.note}\n` : "") +
     terminalBlock("Code", error?.code || "CLI_ERROR") +
     "Failure is not proof of state change or approval. Details: --json\n"
   );
@@ -1876,12 +1889,12 @@ function directionLines(direction) {
 
 export function formatProjectDirectionRead(value) {
   if (value == null)
-    return "No common Project direction is recorded (not an approved empty direction).\nRecord the user's direction with project-direction-update; the first one needs no --expected-direction.\n";
+    return `No common Project direction is recorded (not an approved empty direction).\nRecord the user's direction with ${runnableCommand("project-direction-update <project>")} --input <file>; the first one needs no --expected-direction.\n`;
   if (!originalObject(value) || typeof value.directionId !== "string") return `${JSON.stringify(value, null, 2)}\n`;
   return `${[
     `Common Project direction ${value.directionId} (previous: ${value.previousDirectionId ?? "none"}).`,
     ...directionLines(value),
-    `To change it: ${cliCommand("project-direction-update <project>")} --input <file> --expected-direction ${value.directionId}.`,
+    `To change it: ${runnableCommand("project-direction-update <project>")} --input <file> --expected-direction ${value.directionId}.`,
     "Full record: --json",
   ].join("\n")}\n`;
 }
@@ -2048,8 +2061,8 @@ function formatWorldSummary(command, value) {
     for (const [key, count] of Object.entries(leftOut.changedPaths)) fact(`Recorded refresh source ${key}`, count);
     lines.push(
       PRINTABLE_ID.test(leftOut.refreshReceiptId)
-        ? `The changed paths are too many for this answer. Read them: ${cliCommand('world-refresh-read "<project>"')} --receipt "${leftOut.refreshReceiptId}" --json`
-        : "The changed paths are too many for this answer. Read them with world-refresh-read and the receipt named in --json.",
+        ? `The changed paths are too many for this answer. Read them: ${runnableCommand('world-refresh-read "<project>"')} --receipt "${leftOut.refreshReceiptId}" --json`
+        : `The changed paths are too many for this answer. Read them with ${runnableCommand("world-refresh-read <project>")} and the receipt named in --json.`,
     );
   }
   const flags = Object.entries(value?.changes || {})
@@ -2096,17 +2109,26 @@ function formatWorldSummary(command, value) {
   if (["refreshed", "unchanged"].includes(value?.receipt?.status) && (postRefresh?.status === "failed" || postRefresh?.status?.startsWith("blocked-")))
     lines.push("World refresh remains recorded; this document outcome does not roll it back. Independent work continues.");
   if (/^document-change-candidate-set-[a-f0-9]{24}$/u.test(postOutcome?.candidateSetId || ""))
-    lines.push(`Read document candidates: ${cliCommand('world-docs-candidates "<project>"')} --candidate-set "${postOutcome.candidateSetId}" --json`);
+    lines.push(`Read document candidates: ${runnableCommand('world-docs-candidates "<project>"')} --candidate-set "${postOutcome.candidateSetId}" --json`);
   fact("Evidence gap", value?.reasonCode);
   fact("Saved result", value?.receiptFile || value?.file || value?.projection?.projectionLocation || projection.projectionLocation);
   fact("Saved post-refresh result", postRefresh?.receiptFile);
+  const misnamed = (value?.sourceDiagnostics || value?.diagnostics)?.changeSetRecords?.misnamed;
+  if (misnamed?.length) {
+    lines.push(
+      `ChangeSet files under another name than their record's id: ${misnamed.length}${misnamed.length > 6 ? " (the first 6; the rest in --json)" : ""}`,
+    );
+    for (const { path, recordId } of misnamed.slice(0, 6))
+      lines.push(`- ${compactText(inertTerminalText(path), 200)} holds ${compactText(inertTerminalText(recordId), 80)}`);
+    lines.push("Take a copy out, or give a renamed file its record's id as its name again. No reader accepts a record under another name.");
+  }
   // An old receipt whose World retention released: say so, not "missing".
   if (value?.status === "released-by-retention") lines.push(value.message + " The receipt and its request still verify by digest.");
   lines.push("Derived evidence only; counts do not prove semantic sufficiency, approval or execution success.");
   const mutating = ["world-index", "world-refresh", "world-docs-build", "world-docs-capture"].includes(command);
   if (mutating)
     lines.push(
-      "Raw output is available with --json on the original command; do not repeat a mutation solely to inspect details. Read-only checks: world-status / world-docs-status --json.",
+      `Raw output is available with --json on the original command; do not repeat a mutation solely to inspect details. Read-only checks: ${runnableCommand("world-status <project> --json")}, and world-docs-status in the same way.`,
     );
   else {
     const id = command === "world-docs-candidates" ? candidate?.candidateSetId : command === "world-refresh-read" ? value?.receipt?.refreshReceiptId : null;
@@ -2114,7 +2136,7 @@ function formatWorldSummary(command, value) {
     lines.push(
       id && !argument
         ? "Full original result: add --json to the original command with its exact arguments."
-        : `${leftOut ? "The other details" : "Full original result"}: lode-agent ${command} "<project>"${argument} --json`,
+        : `${leftOut ? "The other details" : "Full original result"}: ${runnableCommand(`${command} "<project>"`)}${argument} --json`,
     );
   }
   return `${lines.join("\n")}\n`;

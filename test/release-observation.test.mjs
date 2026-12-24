@@ -16,6 +16,7 @@ import { buildTemporalProvenanceGraph, verifyTemporalProvenanceGraph } from "../
 import { ConformanceTriggerRegistry } from "../scripts/lib/runtime/conformance-trigger-adapter.mjs";
 import { queryProjectGraph } from "../scripts/lib/world/project-graph.mjs";
 import { createWholePlanSnapshot } from "../scripts/lib/runtime/execution-lineage.mjs";
+import { readChangeSet, readVcsEvidence } from "../scripts/lib/world/change-set.mjs";
 import { verifyChangeSet, verifyVcsEvidence } from "../scripts/lib/world/change-set-projection.mjs";
 import { formatForVerifiedOwner } from "../scripts/lib/storage/project-storage-format.mjs";
 
@@ -341,7 +342,7 @@ test("fails closed for unapproved, failed, stale-ref, and divergent deployment r
   assert.equal(inspectReleaseObservations({ root }).projection.releases.length, 0);
 });
 
-test("release writer retains the optional current-source readers and durable prefixes on late failure", async (t) => {
+test("release writer checks the optional current-source readers before its first write", async (t) => {
   const { root } = fixture();
   t.after(() => cleanupFixture(root));
   const commit = git(root, ["rev-parse", "HEAD"]);
@@ -353,7 +354,11 @@ test("release writer retains the optional current-source readers and durable pre
   assert.equal(paired.release.vcsEvidenceId, pair.vcsEvidenceId);
   const graph = (await inspectWorldModel({ root })).snapshot.temporalProvenanceGraph;
   assert.ok(graph.edges.some((edge) => edge.type === "DEPLOYS" && edge.from === paired.release.releaseObservationId));
-  const before = inspectReleaseObservations({ root }).projection;
+  const stored = () =>
+    diskSnapshot(root)
+      .filter((entry) => entry.type === "file")
+      .map(({ path, bytes }) => [path, bytes]);
+  const before = stored();
   const missing = `change-set-${"a".repeat(24)}`;
   await assert.rejects(
     observeReleaseState({ root, input: deployment(commit, "missing-pair", { changeSetId: missing, vcsEvidenceId: `vcs-evidence-${"b".repeat(24)}` }) }),
@@ -364,9 +369,104 @@ test("release writer retains the optional current-source readers and durable pre
       return true;
     },
   );
-  const after = inspectReleaseObservations({ root }).projection;
-  assert.equal(after.deploymentResults.length, before.deploymentResults.length + 1);
-  assert.deepEqual(after.releases, before.releases);
+  fs.appendFileSync(path.join(root, "src", "feature.mjs"), "// not indexed yet\n");
+  const unindexed = stored();
+  for (const [overrides, code] of [
+    [{ changeSetId: missing, vcsEvidenceId: pair.vcsEvidenceId }, "CHANGE_SET_NOT_FOUND"],
+    [{ ...pair, vcsEvidenceId: `vcs-evidence-${"b".repeat(24)}` }, "VCS_EVIDENCE_NOT_FOUND"],
+    [{ ...pair, commit: "c".repeat(40) }, "RELEASE_VCS_EVIDENCE_MISMATCH"],
+    [{ commit: "c".repeat(40) }, "RELEASE_COMMIT_NOT_FOUND"],
+    [{ changeSetId: missing, vcsEvidenceId: `vcs-evidence-${"b".repeat(24)}`, status: "failed" }, "CHANGE_SET_NOT_FOUND"],
+    [{ sourceEventKeyDigest: sha("event:pair-success") }, "DIVERGENT_DEPLOYMENT_RESULT_REPLAY"],
+  ])
+    await assert.rejects(observeReleaseState({ root, input: deployment(commit, "refused", overrides) }), { code }, code);
+  assert.deepEqual(stored(), unindexed, "a refused call writes nothing, no World either");
+  fs.writeFileSync(path.join(root, "src", "feature.mjs"), "export const releaseObservation = true;\n");
+  assert.deepEqual(stored(), before);
+  const corrected = await observeReleaseState({ root, input: deployment(commit, "missing-pair", pair) });
+  assert.equal(corrected.status, "release_observed", "the same event with the link corrected is accepted");
+});
+
+test("a result an earlier Lode stored with an unusable link is named, and the corrected event passes once it is gone", async (t) => {
+  const { root, layout } = fixture();
+  t.after(() => cleanupFixture(root));
+  const commit = git(root, ["rev-parse", "HEAD"]);
+  const first = await observeReleaseState({ root, input: deployment(commit, "seed") });
+  const pair = storedPair(root, first.branchStates[0].commitObservation);
+  // The earlier writer stored exactly this record before it looked for the ChangeSet.
+  const { deploymentResultObservationId, deploymentResultObservationHash, ...payload } = first.deploymentResult;
+  const left = identified(
+    { ...payload, ...deployment(commit, "typo", { changeSetId: `change-set-${"a".repeat(24)}`, vcsEvidenceId: pair.vcsEvidenceId }) },
+    "deployment-result-observation",
+    "deploymentResultObservationId",
+    "deploymentResultObservationHash",
+  );
+  const relative = `${layout.directory}/release-observations/deployment-results/${left.deploymentResultObservationId}.json`;
+  fs.writeFileSync(path.join(root, relative), `${JSON.stringify(left, null, 2)}\n`);
+  const corrected = () => observeReleaseState({ root, input: deployment(commit, "typo", pair) });
+  await assert.rejects(corrected, ({ code, message }) => {
+    assert.equal(code, "DIVERGENT_DEPLOYMENT_RESULT_REPLAY");
+    assert.match(message, /cannot be used here \(CHANGE_SET_NOT_FOUND\)/);
+    assert.ok(message.includes(`remove ${relative}, then send the event again`), message);
+    return true;
+  });
+  assert.ok(fs.existsSync(path.join(root, relative)), "Lode removes no record itself");
+  fs.rmSync(path.join(root, relative));
+  assert.equal((await corrected()).status, "release_observed");
+  await buildWorldModel({ root, persist: true });
+});
+
+test("a ChangeSet copied under another id is not that record, and a World build names the release that points to it", async (t) => {
+  const { root, layout } = fixture();
+  t.after(() => cleanupFixture(root));
+  const commit = git(root, ["rev-parse", "HEAD"]);
+  const first = await observeReleaseState({ root, input: deployment(commit, "seed") });
+  const pair = storedPair(root, first.branchStates[0].commitObservation);
+  const alias = { changeSetId: `change-set-${"a".repeat(24)}`, vcsEvidenceId: `vcs-evidence-${"b".repeat(24)}` };
+  const folder = path.join(root, layout.directory, "change-sets");
+  fs.copyFileSync(path.join(folder, "records", `${pair.changeSetId}.json`), path.join(folder, "records", `${alias.changeSetId}.json`));
+  fs.copyFileSync(path.join(folder, "vcs-evidence", `${pair.vcsEvidenceId}.json`), path.join(folder, "vcs-evidence", `${alias.vcsEvidenceId}.json`));
+  assert.throws(
+    () => readChangeSet({ root, changeSetId: alias.changeSetId }),
+    ({ code, message }) => {
+      assert.equal(code, "CHANGE_SET_IDENTITY_MISMATCH");
+      return message.includes(`${alias.changeSetId}.json holds ${pair.changeSetId}`);
+    },
+  );
+  assert.throws(() => readVcsEvidence({ root, vcsEvidenceId: alias.vcsEvidenceId }), { code: "VCS_EVIDENCE_IDENTITY_MISMATCH" });
+  for (const link of [
+    { ...pair, changeSetId: alias.changeSetId },
+    { ...pair, vcsEvidenceId: alias.vcsEvidenceId },
+  ])
+    await assert.rejects(observeReleaseState({ root, input: deployment(commit, "alias", link) }), { code: /_IDENTITY_MISMATCH$/ });
+  assert.equal(inspectReleaseObservations({ root }).projection.deploymentResults.length, 1, "nothing stored");
+  await buildWorldModel({ root, persist: true });
+
+  // What the earlier writer stored for such an alias.
+  const paired = await observeReleaseState({ root, input: deployment(commit, "good", pair) });
+  const resigned = (record, prefix, idField, hashField, change) => {
+    const { [idField]: id, [hashField]: hash, ...payload } = record;
+    return identified({ ...payload, ...change }, prefix, idField, hashField);
+  };
+  const result = resigned(paired.deploymentResult, "deployment-result-observation", "deploymentResultObservationId", "deploymentResultObservationHash", {
+    changeSetId: alias.changeSetId,
+    sourceEventKeyDigest: sha("event:alias"),
+  });
+  const release = resigned(paired.release, "release-observation", "releaseObservationId", "releaseObservationHash", {
+    changeSetId: alias.changeSetId,
+    deploymentResultObservationId: result.deploymentResultObservationId,
+  });
+  const observations = path.join(root, layout.directory, "release-observations");
+  fs.writeFileSync(path.join(observations, "deployment-results", `${result.deploymentResultObservationId}.json`), JSON.stringify(result));
+  const releaseFile = path.join(observations, "releases", `${release.releaseObservationId}.json`);
+  fs.writeFileSync(releaseFile, JSON.stringify(release));
+  await assert.rejects(buildWorldModel({ root, persist: true }), ({ code, message }) => {
+    assert.equal(code, "TEMPORAL_DANGLING_ENDPOINT");
+    assert.ok(message.includes(`${layout.directory}/release-observations/releases/${release.releaseObservationId}.json names ${alias.changeSetId}`), message);
+    return true;
+  });
+  fs.rmSync(releaseFile);
+  await buildWorldModel({ root, persist: true });
 });
 
 test("after-World failure propagates its exact error after all three release records without a final describe", async (t) => {

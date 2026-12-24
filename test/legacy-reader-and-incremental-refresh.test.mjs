@@ -307,7 +307,7 @@ test("a store written by beta.80 commit 6d9f6be stays readable and keeps its sna
     false,
   );
   assert.equal(dryRun.applyAvailable, true);
-  assert.match(dryRun.nextAction, /storage-gc --apply/);
+  assert.match(dryRun.nextAction, /node "[^"]+\/scripts\/lode\.mjs" storage-gc <project> --apply/);
   const refreshed = await refreshWorldModel({ root: projectRoot });
   assert.equal(refreshed.status, "unchanged");
   assert.equal(fs.readFileSync(snapshotFile).equals(snapshotBytes), true);
@@ -385,7 +385,7 @@ test("gc dry-run and apply agree when snapshot backends are present", async (t) 
     false,
   );
   assert.equal(dryRun.applyAvailable, true);
-  assert.match(dryRun.nextAction, /storage-gc --apply/);
+  assert.match(dryRun.nextAction, /node "[^"]+\/scripts\/lode\.mjs" storage-gc <project> --apply/);
   const applied = await applySnapshotGarbageCollection({ root: f.root });
   assert.equal(applied.status, "gc_applied");
   assert.equal(applied.applyAvailable, true);

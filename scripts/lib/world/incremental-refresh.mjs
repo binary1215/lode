@@ -27,6 +27,8 @@ import { canonicalJson, canonicalValue as canonical } from "../core/canonical-js
 import { failWith } from "../core/errors.mjs";
 import { atomicWriteText as atomicWrite } from "../core/fs-atomic.mjs";
 import { readProductModelCanon } from "./product-model.mjs";
+import { openVerifiedWorlds } from "./verified-worlds.mjs";
+import { createWorldModelStoreAdapter } from "./world-model-store.mjs";
 
 export const INCREMENTAL_REFRESH_VERSION = "0.2.0";
 const LEGACY_INCREMENTAL_REFRESH_VERSION = "0.1.0";
@@ -300,7 +302,8 @@ function buildReceipt({ request, previousSnapshot, nextSnapshot, status, inspect
       worldModelId: nextSnapshot.worldModelId,
       sourceSnapshotId: nextSnapshot.temporalProvenanceGraph.sourceSnapshotId,
       graphSnapshotId: nextSnapshot.temporalProvenanceGraph.graphSnapshotId,
-      parentSourceSnapshotIds: nextSnapshot.temporalProvenanceGraph.parentSourceSnapshotIds,
+      // A copy: the caller gets the receipt, and a verified World is frozen.
+      parentSourceSnapshotIds: [...nextSnapshot.temporalProvenanceGraph.parentSourceSnapshotIds],
     },
     observedChanges,
     revisionTransition: suppliedTransition || revisionTransition(previousSnapshot.temporalProvenanceGraph, nextSnapshot.temporalProvenanceGraph),
@@ -549,7 +552,7 @@ export function readIncrementalRefreshRequest({ root = ".", refreshRequestId } =
 // the receipt names. Only the reader of one receipt asks for this; every other
 // caller gets WORLD_MODEL_SNAPSHOT_RELEASED, so none treats a released World as
 // present or verified.
-export async function readIncrementalRefreshReceipt({ root = ".", refreshReceiptId, storeAdapter = null, allowReleased = false } = {}) {
+export async function readIncrementalRefreshReceipt({ root = ".", refreshReceiptId, storeAdapter = null, allowReleased = false, verifiedWorlds = null } = {}) {
   const inspected = readyProject(root);
   const file = receiptFile(inspected.project.projectRoot, refreshReceiptId, inspected.storage);
   if (!fs.existsSync(file)) fail(`Incremental refresh receipt is missing: ${refreshReceiptId}`, "REFRESH_RECEIPT_NOT_FOUND");
@@ -566,7 +569,7 @@ export async function readIncrementalRefreshReceipt({ root = ".", refreshReceipt
   const released = [];
   const snapshotOf = async (worldModelId) => {
     try {
-      return (await readWorldModelSnapshot({ root: inspected.project.projectRoot, worldModelId, storeAdapter })).snapshot;
+      return (await readWorldModelSnapshot({ root: inspected.project.projectRoot, worldModelId, storeAdapter, verifiedWorlds })).snapshot;
     } catch (error) {
       if (error.code !== "WORLD_MODEL_SNAPSHOT_RELEASED") throw error;
       released.push({ worldModelId, releasedAt: error.releasedAt, releaseId: error.releaseId, message: error.message });
@@ -606,9 +609,18 @@ export async function readIncrementalRefreshReceipt({ root = ".", refreshReceipt
 }
 
 export async function inspectIncrementalRefresh({ root = ".", storeAdapter = null } = {}) {
+  const verifiedWorlds = openVerifiedWorlds();
+  try {
+    return await inspectIncrementalRefreshWith({ root, storeAdapter, verifiedWorlds });
+  } finally {
+    verifiedWorlds.close();
+  }
+}
+
+async function inspectIncrementalRefreshWith({ root, storeAdapter, verifiedWorlds }) {
   const inspected = readyProject(root);
   const file = currentFile(inspected.project.projectRoot, inspected.storage);
-  const world = await readWorldModel({ root: inspected.project.projectRoot, storeAdapter });
+  const world = await readWorldModel({ root: inspected.project.projectRoot, storeAdapter, verifiedWorlds });
   if (!fs.existsSync(file))
     return {
       status: "not-refreshed",
@@ -617,8 +629,14 @@ export async function inspectIncrementalRefresh({ root = ".", storeAdapter = nul
     };
   const pointer = verifyIncrementalRefreshPointer(readJson(file, "Incremental refresh pointer"), inspected.storage);
   if (pointer.projectId !== inspected.project.projectId) fail("Incremental refresh pointer belongs to another project.", "REFRESH_PROJECT_MISMATCH");
-  const receipt = (await readIncrementalRefreshReceipt({ root: inspected.project.projectRoot, refreshReceiptId: pointer.refreshReceiptId, storeAdapter }))
-    .receipt;
+  const receipt = (
+    await readIncrementalRefreshReceipt({
+      root: inspected.project.projectRoot,
+      refreshReceiptId: pointer.refreshReceiptId,
+      storeAdapter,
+      verifiedWorlds,
+    })
+  ).receipt;
   if (
     receipt.refreshRequestId !== pointer.refreshRequestId ||
     receipt.next.worldModelId !== pointer.worldModelId ||
@@ -626,7 +644,7 @@ export async function inspectIncrementalRefresh({ root = ".", storeAdapter = nul
   ) {
     fail("Incremental refresh pointer and receipt disagree.", "REFRESH_POINTER_MISMATCH");
   }
-  const freshness = await inspectWorldModel({ root: inspected.project.projectRoot, storeAdapter });
+  const freshness = await inspectWorldModel({ root: inspected.project.projectRoot, storeAdapter, verifiedWorlds });
   return {
     status: world.snapshot.worldModelId === receipt.next.worldModelId && freshness.status === "current" ? "current" : "stale",
     pointerFile: file,
@@ -688,6 +706,7 @@ async function refreshWorldModelLocked({
   gitHistoryAdapter = null,
   runtimeStateAdapter = null,
   writerLease = null,
+  verifiedWorlds = null,
 } = {}) {
   const inspected = readyProject(root);
   const projectRoot = inspected.project.projectRoot;
@@ -713,7 +732,7 @@ async function refreshWorldModelLocked({
   } catch {
     stampBeforeRead = false;
   }
-  const stored = await readWorldModel({ root: projectRoot, storeAdapter });
+  const stored = await readWorldModel({ root: projectRoot, storeAdapter, verifiedWorlds });
   const previousSnapshot = stored.snapshot;
   const request = buildIncrementalRefreshRequest(
     {
@@ -754,6 +773,7 @@ async function refreshWorldModelLocked({
     gitHistoryAdapter,
     runtimeStateAdapter,
     repositoryScanExecution,
+    verifiedWorlds,
   };
   const sameLineagePreview = keepLegacySnapshot
     ? null
@@ -813,8 +833,10 @@ async function refreshWorldModelLocked({
       revisionParentIds,
       expectedWorldModelId: nextPreview.snapshot.worldModelId,
       expectedCurrentWorldModelId: previousSnapshot.worldModelId,
+      requirePreviousWorld: true,
       writerLease,
       refreshInputStampBeforeRead: stampBeforeRead,
+      verifiedWorlds,
     });
     if (
       world.snapshot.worldModelId !== receipt.next.worldModelId ||
@@ -822,6 +844,12 @@ async function refreshWorldModelLocked({
     ) {
       fail("Persisted World Model does not match the verified refresh receipt.", "REFRESH_PERSISTENCE_MISMATCH");
     }
+  }
+  // With changes, the build above compares the pointer before it moves it.
+  if (!requiresRefresh) {
+    const { document } = createWorldModelStoreAdapter({ storage: inspected.storage, projectRoot, adapter: storeAdapter }).readPointer() ?? {};
+    if (canonicalJson(document ?? null) !== canonicalJson(stored.pointer))
+      fail("World Model current pointer changed during refresh; no receipt was recorded.", "REFRESH_POINTER_CONFLICT");
   }
   const receiptEntry = persistImmutable(
     receiptFile(projectRoot, receipt.refreshReceiptId, inspected.storage),
@@ -880,6 +908,7 @@ async function refreshWorldModelLocked({
     },
     diagnostics: {
       repositoryScan: repositoryScanExecution.diagnostics,
+      ...(nextPreview?.sourceDiagnostics.changeSetRecords ? { changeSetRecords: nextPreview.sourceDiagnostics.changeSetRecords } : {}),
       semanticConformance: "validated-by-repository-scan-contract; full-reference equivalence is covered by conformance tests",
     },
   };
@@ -959,6 +988,12 @@ async function fastUnchangedRefresh(options, inspected) {
     skipped: generation.skipped,
   });
   if (!covered) return null;
+  // Changed or removed while the tree was compared: the full path begins with what is there now.
+  try {
+    if (canonicalJson(readJson(worldFile, "World Model pointer")) !== canonicalJson(worldPointer)) return null;
+  } catch {
+    return null;
+  }
   const light = {
     worldModelId: generation.worldModelId,
     files: [],
@@ -1059,52 +1094,62 @@ export async function refreshWorldModel(options = {}) {
       storage: inspected.storage,
     },
     async (writerLease) => {
-      const manualPreflight = preparePostRefreshProjection({
-        projectRoot: inspected.project.projectRoot,
-        projectId: inspected.project.projectId,
-        storage: inspected.storage,
-        graph: { nodes: [], edges: [] },
-        documentProjectionAdapter: options.documentProjectionAdapter || null,
-      });
-      if (manualPreflight.disposition === "manual-deferred") {
-        const fast = await fastUnchangedRefresh(options, inspected);
-        if (fast) {
-          const postRefreshProjection = completePostRefreshProjection({
-            projectRoot: inspected.project.projectRoot,
-            projectId: inspected.project.projectId,
-            storage: inspected.storage,
-            beforeSnapshot: fast.light,
-            afterSnapshot: fast.light,
-            refreshRequest: fast.request,
-            refreshReceipt: fast.receipt,
-            preflight: manualPreflight,
-            documentProjectionAdapter: options.documentProjectionAdapter || null,
-          });
-          return { ...fast.refreshed, postRefreshProjection };
-        }
+      const verifiedWorlds = openVerifiedWorlds({ writerLease });
+      try {
+        return await refreshWorldModelUnderLease({ options, inspected, writerLease, verifiedWorlds });
+      } finally {
+        verifiedWorlds.close();
       }
-      const beforeSnapshot = (await readWorldModel({ root: inspected.project.projectRoot, storeAdapter: options.storeAdapter || null })).snapshot;
-      const preflight = preparePostRefreshProjection({
-        projectRoot: inspected.project.projectRoot,
-        projectId: inspected.project.projectId,
-        storage: inspected.storage,
-        graph: beforeSnapshot.temporalProvenanceGraph,
-        documentProjectionAdapter: options.documentProjectionAdapter || null,
-      });
-      const refreshed = await refreshWorldModelLocked({ ...options, writerLease });
-      const afterSnapshot = (await readWorldModel({ root: inspected.project.projectRoot, storeAdapter: options.storeAdapter || null })).snapshot;
+    },
+  );
+}
+
+async function refreshWorldModelUnderLease({ options, inspected, writerLease, verifiedWorlds }) {
+  const manualPreflight = preparePostRefreshProjection({
+    projectRoot: inspected.project.projectRoot,
+    projectId: inspected.project.projectId,
+    storage: inspected.storage,
+    graph: { nodes: [], edges: [] },
+    documentProjectionAdapter: options.documentProjectionAdapter || null,
+  });
+  if (manualPreflight.disposition === "manual-deferred") {
+    const fast = await fastUnchangedRefresh(options, inspected);
+    if (fast) {
       const postRefreshProjection = completePostRefreshProjection({
         projectRoot: inspected.project.projectRoot,
         projectId: inspected.project.projectId,
         storage: inspected.storage,
-        beforeSnapshot,
-        afterSnapshot,
-        refreshRequest: refreshed.request,
-        refreshReceipt: refreshed.receipt,
-        preflight,
+        beforeSnapshot: fast.light,
+        afterSnapshot: fast.light,
+        refreshRequest: fast.request,
+        refreshReceipt: fast.receipt,
+        preflight: manualPreflight,
         documentProjectionAdapter: options.documentProjectionAdapter || null,
       });
-      return { ...refreshed, postRefreshProjection };
-    },
-  );
+      return { ...fast.refreshed, postRefreshProjection };
+    }
+  }
+  const beforeSnapshot = (await readWorldModel({ root: inspected.project.projectRoot, storeAdapter: options.storeAdapter || null, verifiedWorlds })).snapshot;
+  const preflight = preparePostRefreshProjection({
+    projectRoot: inspected.project.projectRoot,
+    projectId: inspected.project.projectId,
+    storage: inspected.storage,
+    graph: beforeSnapshot.temporalProvenanceGraph,
+    documentProjectionAdapter: options.documentProjectionAdapter || null,
+  });
+  const refreshed = await refreshWorldModelLocked({ ...options, writerLease, verifiedWorlds });
+  // No step has read a new World yet: this reads back and verifies what was written.
+  const afterSnapshot = (await readWorldModel({ root: inspected.project.projectRoot, storeAdapter: options.storeAdapter || null, verifiedWorlds })).snapshot;
+  const postRefreshProjection = completePostRefreshProjection({
+    projectRoot: inspected.project.projectRoot,
+    projectId: inspected.project.projectId,
+    storage: inspected.storage,
+    beforeSnapshot,
+    afterSnapshot,
+    refreshRequest: refreshed.request,
+    refreshReceipt: refreshed.receipt,
+    preflight,
+    documentProjectionAdapter: options.documentProjectionAdapter || null,
+  });
+  return { ...refreshed, postRefreshProjection };
 }

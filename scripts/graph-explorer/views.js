@@ -679,7 +679,7 @@
         pg?.status === "unreadable" ? t("pgUnreadable") : t("pgNotBuilt"),
         pg?.reason && pg.status === "unreadable" ? el("p", { text: pg.reason }) : null,
         el("p", { text: t("pgBuildWith") }),
-        el("pre", { text: pg?.buildCommand || "product-graph-build <project>" }),
+        el("pre", { text: pg?.buildCommand || "lode-agent product-graph-build <project>" }),
       ),
     );
   }

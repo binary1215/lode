@@ -3,6 +3,7 @@ import path from "node:path";
 import zlib from "node:zlib";
 import { atomicCreateArtifact } from "../core/fs-atomic.mjs";
 import { failWith } from "../core/errors.mjs";
+import { sha256Hex } from "../core/digest.mjs";
 
 // Physical snapshot encoding only. IDs and semantic hashes are still verified
 // by the existing World/Graph readers. These are storage bounds, not MCP output
@@ -88,11 +89,10 @@ export function readBoundedSnapshotDescriptor(fd, expectedBytes, maximumBytes) {
   return bytes;
 }
 
-export function readSnapshotFile(file, limits = {}) {
+// The bounded, link-refusing byte read of readSnapshotFile without decoding.
+function readStoredBytes(file, maximum) {
   const stat = fs.lstatSync(file);
   if (!stat.isFile() || stat.isSymbolicLink() || stat.nlink !== 1) fail("Snapshot is not a single regular file.", "UNSAFE_SNAPSHOT_PATH");
-  const compressed = file.endsWith(".json.gz");
-  const maximum = compressed ? (limits.compressedBytes ?? SNAPSHOT_STORAGE_LIMITS.compressedBytes) : (limits.decodedBytes ?? Number.MAX_SAFE_INTEGER);
   if (stat.size > maximum) fail("Snapshot exceeds its storage bound.", "SNAPSHOT_STORAGE_LIMIT");
   const fd = fs.openSync(file, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0));
   try {
@@ -101,12 +101,53 @@ export function readSnapshotFile(file, limits = {}) {
       fail("Snapshot changed before read.", "SNAPSHOT_STORAGE_DRIFT");
     const bytes = readBoundedSnapshotDescriptor(fd, stat.size, maximum);
     if (bytes.length !== stat.size || fs.fstatSync(fd).size !== stat.size) fail("Snapshot changed during read.", "SNAPSHOT_STORAGE_DRIFT");
-    return {
-      bytes,
-      document: !compressed && limits.decodedBytes === undefined ? JSON.parse(bytes.toString("utf8")) : decodeSnapshotBytes(bytes, { ...limits, compressed }),
-    };
+    return bytes;
   } finally {
     fs.closeSync(fd);
+  }
+}
+export function readSnapshotFile(file, limits = {}) {
+  const compressed = file.endsWith(".json.gz");
+  const maximum = compressed ? (limits.compressedBytes ?? SNAPSHOT_STORAGE_LIMITS.compressedBytes) : (limits.decodedBytes ?? Number.MAX_SAFE_INTEGER);
+  const bytes = readStoredBytes(file, maximum);
+  return {
+    bytes,
+    document: !compressed && limits.decodedBytes === undefined ? JSON.parse(bytes.toString("utf8")) : decodeSnapshotBytes(bytes, { ...limits, compressed }),
+  };
+}
+// The bytes of a stored World file, for reading it and for comparing it alike. A plain
+// .json, which older versions wrote, is read whatever its size and however many links it has.
+export function storedFileBytes(file) {
+  return file.endsWith(".json") ? fs.readFileSync(file) : readStoredBytes(file, SNAPSHOT_STORAGE_LIMITS.compressedBytes);
+}
+const fileStamp = (file) => {
+  const { size, mtimeNs, ctimeNs } = fs.lstatSync(file, { bigint: true });
+  return `${size} ${mtimeNs} ${ctimeNs}`;
+};
+// Every file is read again and compared by digest, whatever its size and times. Gives the
+// files with their size and times as compared, or null when one differs.
+export function compareStoredBytes(root, records) {
+  try {
+    const files = [];
+    for (const record of records) {
+      const file = safeSnapshotPath(root, path.join(root, record.path)),
+        stamp = fileStamp(file);
+      if (sha256Hex(storedFileBytes(file)) !== record.digest || fileStamp(file) !== stamp) return null;
+      files.push({ file, stamp });
+    }
+    return files;
+  } catch {
+    return null;
+  }
+}
+// Whether these files have the size, modification time and change time they were compared
+// with. Reads none of them, so a change that shows in none of the three is not seen: one of
+// the same size with the modification time kept, where a file system has no fine change time.
+export function untouchedSince(files) {
+  try {
+    return files.every(({ file, stamp }) => fileStamp(file) === stamp);
+  } catch {
+    return false;
   }
 }
 export function writeStoredSnapshot({ root, jsonFile, document, encoding = "gzip", readDocument = (file) => readSnapshotFile(file).document }) {

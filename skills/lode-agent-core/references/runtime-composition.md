@@ -183,9 +183,11 @@ grant it. An arrangement the user has set up between named conversations is such
 an authorization, within the limits of
 [working under a coordinating conversation](#working-under-a-coordinating-conversation).
 
-1. List same-Project live conversations, read-only, with `lode_conversation_list`.
-   The Host lifecycle registers endpoints; listing never initializes or repairs
-   one, and a registration is local evidence, not Canon or recovery direction.
+1. List same-Project live conversations with `lode_conversation_list`. The list
+   itself is read-only; in OpenCode the plugin registers the calling conversation
+   and writes a caller ticket just before the call. The Host lifecycle registers
+   endpoints; listing never initializes or repairs one, and a registration is
+   local evidence, not Canon or recovery direction.
 2. Send with `lode_conversation_send` only under that authorization, conveying
    the current request, changed scope, decisions, evidence, constraints,
    expected outcome and known gaps. Current corrections and cancellations

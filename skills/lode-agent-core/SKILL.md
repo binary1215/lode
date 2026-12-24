@@ -155,7 +155,8 @@ messaging authority; see
   Notion outcome allows readback only, never a new create; a vault file is settled by its
   exact name and text. `occupiedPath` clears when the person moves that file. See [work documents](../../docs/work-document-projection.md).
 - A `lode_session` (`work_record`) result with document status `lode-selection-required`
-  (`headActionRequired: true`, `userActionRequired: false`) keeps the successful save;
+  (`headActionRequired: true`, `userActionRequired: false`; `head` in a field name
+  means Lode) keeps the successful save;
   finish prepare and publish in the same turn from its returned prior selection and
   `recorded` evidence (or pass `document_selection`), without asking the user.
 - Saving is not execution permission: after a save, effects still need current

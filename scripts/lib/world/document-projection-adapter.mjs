@@ -910,8 +910,9 @@ export function captureDocumentChangeCandidates({ projectRoot, storage, graph, a
       changeType: item.changeType,
       baseContentHash: base?.contentHash || null,
       proposedContentHash: proposed?.contentHash || null,
-      baseContent: base?.content || null,
-      proposedContent: proposed?.content || null,
+      // An emptied page is an edit: its empty text is kept, only a missing page is null.
+      baseContent: base?.content ?? null,
+      proposedContent: proposed?.content ?? null,
       authority: "unreviewed-candidate",
       instructionAuthority: false,
       promotionAuthority: false,
@@ -985,8 +986,8 @@ export function verifyDocumentChangeCandidateSetAgainstPublished({ projectRoot, 
     changeType: item.changeType,
     baseContentHash: expected.get(item.relativePath)?.contentHash || null,
     proposedContentHash: actual.get(item.relativePath)?.contentHash || null,
-    baseContent: expected.get(item.relativePath)?.content || null,
-    proposedContent: actual.get(item.relativePath)?.content || null,
+    baseContent: expected.get(item.relativePath)?.content ?? null,
+    proposedContent: actual.get(item.relativePath)?.content ?? null,
   }));
   const recorded = verified.candidates.map((candidate) => ({
     relativePath: candidate.relativePath,

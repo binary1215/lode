@@ -126,16 +126,23 @@ depends on how Lode was installed:
 
 | Installed with | Run |
 | --- | --- |
-| `scripts/install.ps1` or `scripts/install.sh` | `lode-agent <command>` as written; the installer created that launcher |
+| `scripts/install.ps1` or `scripts/install.sh` | `lode-agent <command>` as written, when the launcher's folder is on your PATH. That is `~/.local/bin`, or the folder you set with `--bin-dir` or `LODE_AGENT_BIN_DIR`; the installer does not change PATH |
 | the Codex or Claude Code marketplace | `node "<plugin-root>/scripts/lode.mjs" <command>`; there is no launcher |
 | nothing, from a source checkout | `node scripts/lode.mjs <command>` in that folder |
 
 `<plugin-root>` is the installed plugin folder. Ask for Lode's status in a conversation:
 the answer names it (`pluginFolder`). A marketplace update can put the plugin in another
-folder, so ask again after an update. Lode's own messages use the same spelling, and
-`lode-agent help` lists the everyday commands, `lode-agent help-all` all of them.
-Commands for managed runs are written `lode-agent managed <command>`. In the older HEAD
-package the names are `head-agent` and `scripts/head.mjs`.
+folder, so ask again after an update. A command that Lode itself gives you runs where
+you got it: it is written `lode-agent <command>` when that starts the same copy of Lode,
+and otherwise `node` with the plugin folder filled in. A longer text may keep the short
+name and say once, after `Command:`, what to type instead. Texts that Lode stores in a
+Project or puts in a shared copy keep the short name, because they name no folder of
+your computer.
+
+`lode-agent help` lists the everyday commands and `lode-agent help-all` nearly all.
+Commands that change managed runs are written `lode-agent managed <command>`;
+`lode-agent managed help-all` lists them too. In the older HEAD package the names are
+`head-agent` and `scripts/head.mjs`.
 
 ### Set up a Project and read its status
 

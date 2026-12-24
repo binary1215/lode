@@ -81,6 +81,11 @@ protocol, 현재 읽는 protocol(`0.4.0`), [`onboarding-migrator.md`](onboarding
 설명합니다. 더 새로운 protocol의 candidate set은 두 버전과 함께 더 새로운 Lode가 읽는다는
 안내로 거절되고, 버전이 없거나 형식이 틀리면 잘못된 필드로 보고됩니다.
 
+상태 protocol `0.1.0`으로 기록된 온보딩에는 migration이 없습니다. 플러그인은 `0.2.0`을
+읽고, 독립 실행 migrator도 `0.2.0`만 받습니다. Lode는 그 기록과 Product Model을 그대로
+둡니다. 그곳에서는 Product와 World 작업을 쓸 수 없고 `status`는 Product에 확인이
+필요하다고 알리며, 다른 작업은 계속할 수 있습니다.
+
 helper를 제거한 뒤에도 정상 status, World, Context, Session recovery와 새 current
 온보딩은 계속 동작합니다. 제품 의미를 변경하려면 provider Lode가
 `lode_onboarding` (`semantic_refresh`) 또는 `onboarding-semantic-refresh`로 fresh current
@@ -271,9 +276,16 @@ confirmation과 exact-target reset evidence는 받지만 credential value는 절
 Activation은 검증되고 재개 가능한 GraphSnapshot delta를 upload하고, local adapter와
 비교하여 완전한 reconstruction 및 bounded traversal equality를 입증한 다음,
 exact-predecessor compare-and-swap으로 remote pointer를 전진시키고 별도의
-content-addressed activation 및 sync receipt를 저장합니다. `world-graph-remote-status`,
-`lode_projection` (`graphdb_projection_status`), `lode_projection` (`graphdb_database_status`)는 credential 또는
-target value를 노출하지 않고 operational state를 보고합니다. initialization 또는
+content-addressed activation 및 sync receipt를 저장합니다. `world-graph-remote-status`와
+`lode_projection` (`graphdb_projection_status`)는 선택한 endpoint, database 이름, secret
+reference 이름을 보여 줍니다. `lode_projection` (`graphdb_database_status`)는 이 셋을
+보여 주지 않습니다. Lode는 어느 응답에도 비밀번호를 넣지 않습니다. 그대로도, 사용자
+이름과 비밀번호를 묶어 보낼 때의 인코딩된 형태로도 넣지 않습니다. database 상태에는
+Lode가 예약한 type에 대해 database 서버가 알려 준 내용도 나오는데, 서버가 둘 중 하나를
+그 안에 되돌려 보내면 그 자리에 `[credential]`이 나옵니다. 한계가 두 가지 있습니다. 네
+글자보다 짧은 비밀번호는 알려 온 값 전체가 비밀번호와 같을 때만 바꿉니다. 비밀번호가
+`STRING`처럼 Lode 자체의 schema 단어와 똑같으면 바꾸지 않습니다. 사용자 이름은 숨기지
+않습니다. initialization 또는
 activation 실패 시 완전한 local graph mirror가 recovery path로 남으며 Product Canon을
 승격할 수 없습니다.
 
