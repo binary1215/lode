@@ -1143,3 +1143,144 @@ test("the time to read tables grows no faster than the text: places of a templat
     readsAs(t, "t.sql"),
   );
 });
+
+// ---------- import 읽기 ----------
+
+const facts = (language) => (text) => analyzeSourceFile(text, language, "a");
+// Several readings in a run, so that the largest sizes take the 100 ms.
+const often = (read) => (text) => {
+  for (let count = 0; count < 5; count += 1) read(text);
+};
+const dependenciesOf = (language) => (text) => extractSourceDependencies(text, language, "a");
+const units = (unit) => (size) => unit.repeat(Math.ceil(size / unit.length));
+const between = (before, unit, after) => (size) => before + units(unit)(size) + after;
+
+for (const [name, textOf, run, compared = false, first = 4000] of [
+  ['JavaScript: many "import" on a line without a "from"', units("import x "), often(facts("javascript")), true],
+  ["JavaScript: blanks and a line break in an import list", between("import {", " ", "\n} from 'm';\n"), often(facts("javascript")), true],
+  // Its time went up with the third power: 4,000 blanks took more than 20 s.
+  ['JavaScript: blanks behind an "import"', between("import ", " ", "x;\n"), often(facts("javascript")), true, 250],
+  ["JavaScript: no-break spaces behind an imported name", between("import a", "\u00a0", "b;\n"), facts("javascript")],
+  ['JavaScript: blanks behind a "from"', between("from", " ", "x;\n"), facts("javascript")],
+  [
+    'JavaScript: many "import" before one line break and blanks',
+    (size) => `${units("import x ")(size / 2)}\n${" ".repeat(size / 2)}y from 'm'`,
+    facts("javascript"),
+  ],
+  ["JavaScript: many import lists that do not close", units("import {"), facts("javascript")],
+  ["JavaScript: many import lists that end at one bracket", between("", "import {a\n", "}\n"), facts("javascript")],
+  ["JavaScript: many import lists before one bracket and blanks", (size) => `${units("import {a, ")(size / 2)}}${" ".repeat(size / 2)}x`, facts("javascript")],
+  ["JavaScript: many comments that do not close in an import list", between("import {", "/* ", "} from 'm';\n"), facts("javascript")],
+  ["JavaScript: many brackets that do not close in an import", between("import ", "{", " from 'm';\n"), facts("javascript")],
+  ["JavaScript: many destructured lists that do not close", units("const {"), facts("javascript")],
+  ["JavaScript: many destructured lists that end at one bracket", between("", "const {a ", "} = 5;\n"), facts("javascript")],
+  ["JavaScript: blanks inside a name of a required list", between("const {a", " ", "b} = require('m');\n"), facts("javascript")],
+  ["Python: blank lines", between("x = 1\n", "\n", "x = 2\n"), dependenciesOf("python")],
+  ["Python: blank lines that end in CRLF", between("x = 1\r\n", "      \r\n", "x = 2\r\n"), facts("python")],
+  ["Python: lone carriage returns", between("x = 1\n", "\r", "import a\n"), facts("python")],
+  ["Python: blanks inside an item of an import list", between("from m import a", " ", "b\n"), facts("python")],
+])
+  test(`the time to read ${name} grows no faster than the text${compared ? "" : " (run, not compared: under 100 ms)"}`, (t) => {
+    assertGrowsNoFaster(t, name, first, (size, turn) => textOf(size) + "\n".repeat(turn), run);
+  });
+
+test("the time to read Python: blank lines with blanks in them grows no faster than the text", (t) => {
+  assertGrowsWithSize(t, "blank lines", () => "       ", 500, often(facts("python")), { end: "import a\n" });
+});
+
+// [specifier, line] of each dependency, [local, imported, specifier] of each binding.
+function importsIn(text, language) {
+  const { dependencies, semanticFacts } = analyzeSourceFile(text, language, "a");
+  return {
+    modules: dependencies.map((item) => [item.specifier, item.line]),
+    names: semanticFacts.bindings.map((item) => [item.local, item.imported, item.specifier]),
+  };
+}
+
+test("a Python import behind blank lines is read with the line its blanks start on", () => {
+  assert.deepEqual(importsIn("import a\n\n\n  \n\nimport b.c as d\nfrom .e import f as g, h\n", "python"), {
+    // "b.c" stands on line 6; the blank lines before it start on line 2.
+    modules: [
+      ["a", 1],
+      ["b.c", 2],
+    ],
+    names: [
+      ["a", "*", "a"],
+      ["d", "*", "b.c"],
+      ["g", "f", ".e"],
+      ["h", "h", ".e"],
+    ],
+  });
+  // A CRLF line starts behind its "\r" already, so "b" is given the line of "a".
+  assert.deepEqual(importsIn("import a\r\nimport b\r\n\r\nimport c\r\n", "python").modules, [
+    ["a", 1],
+    ["b", 1],
+    ["c", 2],
+  ]);
+  assert.deepEqual(importsIn("x = 1\n\f\n\u00a0\nfrom a import b\n", "python").modules, [["a", 2]]);
+  // Behind something else on its line none is read, whatever stands before.
+  assert.deepEqual(importsIn("\n\nx import a\n\\\n y from b import c\n", "python"), { modules: [], names: [] });
+});
+
+test("an item of a Python import list keeps the blanks inside it", () => {
+  assert.deepEqual(importsIn("from m import a   as   b, c   d, e\tas as f\n", "python").names, [
+    ["as f", "e", "m"],
+    ["b", "a", "m"],
+    ["c   d", "c   d", "m"],
+  ]);
+});
+
+test('a JavaScript import on one line is read from its first "from" with a string', () => {
+  const read = (text) => importsIn(text, "javascript").names;
+  assert.deepEqual(read("import a from 'm';\nimport b, { c as d }  from \"n\";\nimport * as e from 'o'\n"), [
+    ["a", "default", "m"],
+    ["b", "default", "n"],
+    ["d", "c", "n"],
+    ["e", "*", "o"],
+  ]);
+  // The clause itself holds no line break; the blanks around it may.
+  assert.deepEqual(read("import\n\n  a\n\n  from\n  'm'\n"), [["a", "default", "m"]]);
+  assert.deepEqual(read("import a\nb from 'm'\n"), []);
+  assert.deepEqual(read("import a; b from 'm'\n"), []);
+  assert.deepEqual(read("import from from 'm'\n"), [["from", "default", "m"]]);
+  // An "import" with no "from" of its own takes that of the next one on the line.
+  assert.deepEqual(read("import {x} import {y} from 'm'\n"), [["x", "x", "m"]]);
+  // With blanks enough for one to be the clause this names nothing, and what
+  // stands in its string is not read either.
+  assert.deepEqual(read("import   from '; import a from 'm'\n"), []);
+  assert.deepEqual(read("import from '; import a from 'm'\n"), [["a", "default", "m"]]);
+  assert.deepEqual(read("import from 'x'; import a from 'm'\n"), [["a", "default", "m"]]);
+});
+
+test("a JavaScript import list over lines is read to its first bracket, and an import inside one that is none is still read", () => {
+  const read = (text) => importsIn(text, "typescript").names;
+  assert.deepEqual(read("import type {\n  a as b, // c\n  d,\n} from 'm';\nimport e, {\n  f\n}from\"n\";\n"), [
+    ["b", "a", "m"],
+    ["d", "d", "m"],
+    ["e", "default", "n"],
+    ["f", "f", "n"],
+  ]);
+  assert.deepEqual(read("import {\nimport *\nas a\nfrom 'm'\n} from 5\n"), [["a", "*", "m"]]);
+  // A line that starts with "import" is no part of the list before it.
+  assert.deepEqual(read("import {\nimport {\n a } from 'm'\n"), [["a", "a", "m"]]);
+  // A quoted name can hold what ends or parts a list.
+  assert.deepEqual(read("import {\n  a, '}' as b, '/* } */' as c,\n  'd, e' as f, 'g' as h\n} from 'm';\n"), [
+    ["a", "a", "m"],
+    ["b", "'}'", "m"],
+    ["c", "'/* } */'", "m"],
+    ["f", "'d, e'", "m"],
+    ["h", "'g'", "m"],
+  ]);
+});
+
+test('a required list is read with its renamed names, and only when "= require(…)" stands behind it', () => {
+  const read = (text) => importsIn(text, "javascript").names;
+  assert.deepEqual(read("const { a, b : c, d  e, f::g } = require( 'm' );\nlet { h } = other;\nvar i = require('n');\n"), [
+    ["a", "a", "m"],
+    ["c", "b", "m"],
+    ["d  e", "d  e", "m"],
+    ["f", "f", "m"],
+    ["i", "*", "n"],
+  ]);
+  assert.deepEqual(read("const { a } = b; const { c } = require('m');\nconst {} = require('n'); let { d"), [["c", "c", "m"]]);
+});
