@@ -1,0 +1,13 @@
+{
+  "protocolVersion": "0.1.0",
+  "kind": "HeadAgentClaudeMarketplaceSnapshot",
+  "marketplaceName": "head-agent-plugin",
+  "pluginName": "head-agent-core",
+  "pluginVersion": "0.3.0-beta.149",
+  "sourceDistributionReleaseId": "release-04612ae5449867e719642107",
+  "sourceRepository": "binary1215/lode",
+  "sourceCommit": "a2b932403f208f79672a1fc966b9f0d9c3a40efc",
+  "projectionContentDigest": "484e4fcd1a10433afb575c780146221b20ace95d83f025b71b251d10a85d84e6",
+  "authorityEffect": "none",
+  "snapshotId": "claude-marketplace-fb7e30ec6325a33cad10d0b7"
+}
