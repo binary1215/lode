@@ -691,22 +691,37 @@ test("a name before a bracket is found with whatever may stand between", () => {
 });
 
 // Whether run(text of n lines) takes time by the number of lines: four times the
-// lines at most about four times as long, never sixteen. The best of three runs
-// each, so that a busy machine does not decide.
+// lines at most about four times as long, never sixteen. The number is raised
+// until the lines take time enough to compare, beyond what one line takes, so
+// neither a small amount nor the cost of a build hides the square. The best of
+// three runs each, so that a busy machine does not decide.
 function assertLinear(name, line, count, run) {
   const spent = (size) => {
     const text = Array.from({ length: size }, (_, index) => line(index)).join("\n") + "\n";
     return Math.min(
-      ...[1, 2, 3].map(() => {
+      // Each run its own text: what is kept from the one before must not help.
+      ...["", "\n", "\n\n"].map((end) => {
         const start = performance.now();
-        run(text);
+        run(text + end);
         return performance.now() - start;
       }),
     );
   };
-  const [small, large] = [spent(count), spent(count * 4)];
-  assert.ok(large < 8 * small + 100, `${name}: ${count} lines ${small.toFixed(0)} ms, ${count * 4} lines ${large.toFixed(0)} ms`);
+  const one = spent(1);
+  let small = spent(count) - one;
+  for (const most = count * 16; small < 25 && count < most; small = spent(count) - one) count *= 2;
+  const large = spent(count * 4) - one;
+  assert.ok(large < 8 * Math.max(small, 25), `${name}: ${count} lines ${small.toFixed(0)} ms, ${count * 4} lines ${large.toFixed(0)} ms`);
 }
+
+test("a long string without a path in it is looked through once", (t) => {
+  assertLinear(
+    "a string",
+    () => "x".repeat(100),
+    100,
+    (text) => build(t, { "a.js": `export const s = "${text.replaceAll("\n", "")}";\n` }),
+  );
+});
 
 test("reading Python imports takes time by the size of the file", () => {
   for (const [name, line] of [

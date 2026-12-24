@@ -2609,8 +2609,9 @@ function extractWithReadLog({ sourceRoot, projectRules }) {
 // JavaScript or TypeScript import "<relative path>" with no bindings. Each
 // gives a reference from the enclosing declaration (or the file) to that
 // file's node; every site is kept for the check list.
-// The extensions of CODE_LANGUAGES.
-const RUN_PATH = /[\w@.\-/]*\.(?:js|mjs|cjs|jsx|ts|tsx|mts|py)$/;
+// The extensions of CODE_LANGUAGES. Looked for from the start of a run of path
+// characters only: from each of them, a long string takes the square of its length.
+const RUN_PATH = /(?<![\w@.\-/])[\w@.\-/]*\.(?:js|mjs|cjs|jsx|ts|tsx|mts|py)$/;
 const SPECIFIER_BEFORE = /(?:\bfrom|\bimport|\bimport\s*\(|\brequire\s*\(|\bexport\s*\*)\s*$/;
 const BARE_IMPORT_BEFORE = /(?:^|[;{}\n])\s*import\s*$/;
 
