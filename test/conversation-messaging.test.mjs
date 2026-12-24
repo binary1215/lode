@@ -2205,4 +2205,17 @@ test("a host ticket is consumed at most once across competing sends", async (t) 
   );
   assert.equal(results.filter((r) => r.status === "fulfilled").length, 1);
   assert.equal(results.find((r) => r.status === "rejected").reason.code, "CONVERSATION_TICKET_CONSUMED_OUTCOME_UNKNOWN");
+  // An array that reads as the used ticket is that ticket, not another one.
+  await assert.rejects(
+    sendProjectConversation({
+      root,
+      environment,
+      to: args.to,
+      body: args.body,
+      hostTicket: [ticket],
+      now: fixedNow,
+      deliver: async () => ({ outcome: "unavailable" }),
+    }),
+    { code: "CONVERSATION_TICKET_CONSUMED_OUTCOME_UNKNOWN" },
+  );
 });

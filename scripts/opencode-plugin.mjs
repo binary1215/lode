@@ -161,11 +161,26 @@ export default {
         watcher = null;
       }
     }
+    // The plugin runs inside the Host, so registering never waits for a lock.
+    const registerNow = (session) => registerOpenCodePresence({ root: lodeRoot(), session, client, environment, lockTimeoutMs: 0 });
     function registerIfMailbox(session) {
       const storage = resolveProjectStorage(lodeRoot());
-      if (!storage || !fs.existsSync(path.join(storage.projectRoot, storage.directory, "messaging"))) return;
-      registerOpenCodePresence({ root: lodeRoot(), session, client, environment });
+      if (!storage || !fs.existsSync(path.join(storage.projectRoot, storage.directory, "messaging"))) return false;
+      registerNow(session);
       watchInbox();
+      return true;
+    }
+    // A session event registers the conversation in the Host-private registry, as
+    // the Claude Code and Codex start Hooks do, also before the Project has a
+    // mailbox. Until then once a minute per conversation is enough: a list calls
+    // a registration recent for two, and each one is a synchronous file write.
+    const registeredAt = new Map();
+    function registerFromEvent(session) {
+      if (registerIfMailbox(session) || !resolveProjectStorage(lodeRoot())) return;
+      if (performance.now() - (registeredAt.get(session.id) ?? -Infinity) < 60_000 || !registerNow(session)) return;
+      registeredAt.delete(session.id);
+      registeredAt.set(session.id, performance.now());
+      while (registeredAt.size > 64) registeredAt.delete(registeredAt.keys().next().value);
     }
     const caller = (id) => ({ runtime: "opencode", nativeSessionId: id, agentId: null });
     function sessionScope(session, id) {
@@ -378,7 +393,7 @@ export default {
         return enqueue(async () => {
           const session = eventType === "session.deleted" ? null : await exactSession(id);
           if (eventType === "session.deleted" ? !sessionScope(deletedInfo, id) : !session) return;
-          if (session) registerIfMailbox(session);
+          if (session) registerFromEvent(session);
           // An idle session takes its own queued mail now. A session whose
           // transform is running is never prompted from inside that transform.
           if (eventType === "session.idle" && session && !activeSessionIds.has(id))

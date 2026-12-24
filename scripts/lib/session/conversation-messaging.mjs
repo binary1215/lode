@@ -2136,7 +2136,7 @@ export async function deliverQueuedOpenCode({
   return results;
 }
 
-export function registerOpenCodePresence({ root, session, client, environment = process.env, now = Date.now } = {}) {
+export function registerOpenCodePresence({ root, session, client, environment = process.env, now = Date.now, lockTimeoutMs = 10_000 } = {}) {
   if (!session || !ID.test(session.id || "")) return null;
   try {
     if (fs.realpathSync(recordedRootSpelling(session.directory || root)) !== fs.realpathSync(root)) return null;
@@ -2147,7 +2147,8 @@ export function registerOpenCodePresence({ root, session, client, environment = 
   const identity = { runtime: "opencode", nativeSessionId: session.id, subagent, agentId: null, parentSessionId: subagent ? session.parentID : null };
   if (!formatAddress(identity)) return null;
   try {
-    return registerConversationPresence({ root, identity, channel: opencodeChannel({ promptAvailable: opencodePromptAvailable(client) }), environment, now });
+    const channel = opencodeChannel({ promptAvailable: opencodePromptAvailable(client) });
+    return registerConversationPresence({ root, identity, channel, environment, now, lockTimeoutMs });
   } catch {
     return null;
   }
