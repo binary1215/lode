@@ -536,6 +536,10 @@ async function applyReviewLocked({
       return { status: "already-applied", currentProjection: "later-canon-preserved", applicationReceipt: existingApplication, reviewDecision: review };
   }
   if (!canonBefore && !canonApplied) fail("Product Canon has a later value; preserve it.", "DOCUMENT_CHANGE_PRODUCT_CANON_DRIFT");
+  // A waiting review may come from a Lode that did not check this. Once the model
+  // is written the loss has happened, and the interrupted application must finish.
+  if (!canonApplied && review.promotionAuthority)
+    assertNothingLostByVersion(currentCanon.model, reviewed.resultingProductModelRevision.document, { waiting: true });
   // A durable reject leaves Canon unchanged. Canon equality cannot distinguish
   // not-started from partially published; the resume primitive checks every
   // file against the reviewed preimage and immutable target instead.
@@ -785,6 +789,24 @@ export async function applyDocumentChangeReview({
   );
 }
 
+// A Product Model of a lower schema version has no place for what only the stored
+// version holds. The approval names the new model alone, so what would go unseen
+// is refused; the stored version without it removes it on purpose.
+function assertNothingLostByVersion(stored, next, { waiting = false } = {}) {
+  if (next.schemaVersion >= stored.schemaVersion || !stored.policies?.length) return;
+  const keys = stored.policies.map((policy) => policy.key),
+    named = keys.slice(0, 10).join(", ") + (keys.length > 10 ? ` and ${keys.length - 10} more` : "");
+  fail(
+    `The resulting Product Model has schemaVersion ${next.schemaVersion}, which cannot hold Policies; accepting it would remove ${keys.length} stored ${keys.length === 1 ? "Policy" : "Policies"}: ${named}. ` +
+      `Nothing was written. ${
+        waiting
+          ? "This earlier review stays unapplied. Change one of the edited pages again, run world-docs-capture and review the new candidate set with"
+          : "Hand in"
+      } a Product Model of schemaVersion ${stored.schemaVersion}: with these policies to keep them, or without them to remove them on purpose.`,
+    "DOCUMENT_CHANGE_PRODUCT_MODEL_VERSION_LOSS",
+  );
+}
+
 export async function reviewDocumentChanges({
   root = ".",
   candidateSetId,
@@ -878,6 +900,7 @@ export async function reviewDocumentChanges({
             "DOCUMENT_CHANGE_CANON_CHANGE_REQUIRED",
           );
         }
+        assertNothingLostByVersion(currentCanon.model, nextModel);
       }
       const review = verifyDocumentChangeReviewDecision(
         buildReviewDecision(

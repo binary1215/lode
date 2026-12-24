@@ -44,19 +44,65 @@ function assertLifecycleTransport(transport) {
   return transport;
 }
 
+const CREDENTIAL_MARK = "[credential]";
+
+// The one gate between what the database server reports and an answer. It takes
+// out every exact occurrence of a secret that Lode holds for the call: the password
+// and the encoded pair of user name and password that it sends. A secret of up to
+// three characters is taken out only where it is the whole reported value; taking
+// it out of ordinary words would tell it. Occurrences that touch or overlap become
+// one mark, so nothing tells a length or leaves a part behind.
+// Lode's own schema words, exactly as Lode spells them, stay: they are the same
+// whatever the credentials are, and a mark inside one would tell what was taken
+// out. For the same reason keys that Lode writes itself never come here. What the
+// gate returns is shown as it is: changing it, its case too, could make a value.
+function serverTextGate(references, ownWords) {
+  const [username, password] = [references?.username, references?.password].map((name) => (name && process.env[name]) || "");
+  const held = password ? [password, Buffer.from(`${username}:${password}`, "utf8").toString("base64")] : [];
+  const within = held.filter((secret) => [...secret].length > 3);
+  const own = new Set(ownWords);
+  const text = (value) => {
+    if (own.has(value)) return value;
+    if (held.includes(value)) return CREDENTIAL_MARK;
+    const spans = [];
+    for (const secret of within) for (let at = value.indexOf(secret); at !== -1; at = value.indexOf(secret, at + 1)) spans.push([at, at + secret.length]);
+    if (!spans.length) return value;
+    let shown = "",
+      end = 0;
+    for (const [from, to] of spans.sort((left, right) => left[0] - right[0])) {
+      if (!shown || from > end) shown += value.slice(end, from) + CREDENTIAL_MARK;
+      end = Math.max(end, to);
+    }
+    return shown + value.slice(end);
+  };
+  const gate = (value) => {
+    if (typeof value === "string") return text(value);
+    if (typeof value === "number") return text(String(value)) === String(value) ? value : text(String(value));
+    if (Array.isArray(value)) return value.map(gate);
+    if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([key, item]) => [text(key), gate(item)]));
+    return value;
+  };
+  return gate;
+}
+
 function normalizedProperties(value) {
   if (!Array.isArray(value)) return new Map();
   const result = new Map();
   for (const property of value) {
     if (!property || typeof property !== "object" || Array.isArray(property) || typeof property.name !== "string" || typeof property.type !== "string")
       continue;
-    result.set(property.name, property.type.toUpperCase());
+    result.set(property.name, property.type);
   }
   return result;
 }
 
-function compatibilityFor(records, storage) {
+function compatibilityFor(records, storage, secretReferenceNames) {
   const reservedSchema = arcadeDbGraphReservedSchemaFor(storage);
+  // Judge what the server sent; show only what came through the gate.
+  const shown = serverTextGate(secretReferenceNames, [
+    ...reservedSchema.flatMap((item) => [item.name, item.type, ...Object.keys(item.properties), ...Object.values(item.properties)]),
+    ...["AVAILABLE", "ONLINE", "VALID"],
+  ]);
   if (!Array.isArray(records)) fail("ArcadeDB schema inspection returned an invalid result.", "ARCADEDB_INVALID_RESPONSE");
   const byName = new Map();
   for (const record of records) {
@@ -91,10 +137,11 @@ function compatibilityFor(records, storage) {
     const observedType = String(observed.type || "").toLowerCase();
     // Bind only metadata used for HEAD's reserved write contract. Array order
     // is immaterial for definitions, but the order of a composite key is not.
-    const fieldEvidence = (value, fields) => Object.fromEntries(fields.map((key) => [key, value?.[key] ?? null]));
+    const fieldEvidence = (value, fields) => Object.fromEntries(fields.map((key) => [key, shown(value?.[key] ?? null)]));
     const sortEvidence = (items) => items.sort((a, b) => canonicalJson(a).localeCompare(canonicalJson(b)));
+    const shownType = shown(String(observed.type || ""));
     const schemaEvidence = {
-      type: observedType,
+      type: shownType,
       indexes: Array.isArray(observed.indexes) ? sortEvidence(observed.indexes.map((index) => fieldEvidence(index, ["properties", "unique", "status"]))) : null,
       properties: Array.isArray(observed.properties)
         ? sortEvidence(
@@ -107,7 +154,7 @@ function compatibilityFor(records, storage) {
     const index = inspectRequiredIndex(observed);
     indexChecks.push({ reservedType: expected.name, ...index, schemaEvidence });
     if (observedType !== expected.type) {
-      conflicts.push({ reservedType: expected.name, field: "type", expected: expected.type, observed: observedType || "missing" });
+      conflicts.push({ reservedType: expected.name, field: "type", expected: expected.type, observed: shownType || "missing" });
       continue;
     }
     const properties = normalizedProperties(observed.properties);
@@ -126,7 +173,7 @@ function compatibilityFor(records, storage) {
       ) {
         conflicts.push({
           reservedType: expected.name,
-          field: `constraint:${property.name}`,
+          field: `constraint:${shown(property.name)}`,
           expected: "head-write-compatible",
           observed: "required-extra-field-or-readonly-head-field",
         });
@@ -136,8 +183,13 @@ function compatibilityFor(records, storage) {
     }
     for (const [propertyName, propertyType] of Object.entries(expected.properties)) {
       if (!properties.has(propertyName)) missingPropertyCount += 1;
-      else if (properties.get(propertyName) !== propertyType) {
-        conflicts.push({ reservedType: expected.name, field: `property:${propertyName}`, expected: propertyType, observed: properties.get(propertyName) });
+      else if (properties.get(propertyName).toUpperCase() !== propertyType) {
+        conflicts.push({
+          reservedType: expected.name,
+          field: `property:${propertyName}`,
+          expected: propertyType,
+          observed: shown(properties.get(propertyName)),
+        });
       }
     }
   }
@@ -256,7 +308,7 @@ export function inspectArcadeDbDatabaseCompatibility({ root = ".", transport = n
   selectedTransport.ready();
   const exists = selectedTransport.databaseExists();
   const compatibility = exists
-    ? compatibilityFor(selectedTransport.readSchemaTypes(), storage)
+    ? compatibilityFor(selectedTransport.readSchemaTypes(), storage, storageSelection.graphdb.secretReferenceNames)
     : {
         conflicts: [],
         unverifiable: [],

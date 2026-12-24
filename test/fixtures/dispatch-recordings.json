@@ -4731,7 +4731,7 @@
    "input": {
     "project_root": "<root>",
     "binding": {
-     "adapter_key": "head.structured-host-observation",
+     "adapter_key": "lode.structured-host-observation",
      "adapter_version": "0.1.0",
      "source_scope_digest": "sample-source_scope_digest",
      "credential_reference_names": [
@@ -4785,7 +4785,7 @@
       {
        "root": "<root>",
        "binding": {
-        "adapterKey": "head.structured-host-observation",
+        "adapterKey": "lode.structured-host-observation",
         "adapterVersion": "0.1.0",
         "sourceScopeDigest": "sample-source_scope_digest",
         "credentialReferenceNames": [
@@ -4848,7 +4848,7 @@
    "input": {
     "project_root": "<root>",
     "binding": {
-     "adapter_key": "head.structured-host-observation",
+     "adapter_key": "lode.structured-host-observation",
      "adapter_version": "0.1.0",
      "source_scope_digest": "sample-source_scope_digest",
      "credential_reference_names": [
@@ -23604,7 +23604,7 @@
    "calls": [],
    "outcome": {
     "error": "Error",
-    "message": "world-refresh-events accepts only sourceKind ci; use lode-agent world-refresh-watch <project> for filesystem events."
+    "message": "world-refresh-events accepts only sourceKind ci; use node \"<plugin>/scripts/lode.mjs\" world-refresh-watch <project> for filesystem events."
    }
   },
   {

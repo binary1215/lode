@@ -4,7 +4,8 @@ import { verifyWorldModelPointerOriginal } from "../world/world-model.mjs";
 import { verifyGraphProjectionPointer } from "../world/graph-projection-adapter.mjs";
 import fs from "node:fs";
 import { formatForVerifiedOwner, resolveProjectStorage } from "../storage/project-storage-format.mjs";
-import { cliCommand, publicHintCall, publicHintText, publicToolName } from "../lode-artifact-composition.mjs";
+import { publicHintCall, publicHintText, publicToolName } from "../lode-artifact-composition.mjs";
+import { runnableCommand } from "../core/cli-launcher.mjs";
 import path from "node:path";
 import { readProjectDirectionView } from "./project-direction-view.mjs";
 import { noteProjectGraphChange, projectGraphIndexPath } from "../world/discovery-index.mjs";
@@ -212,7 +213,7 @@ function hintEntrypoint(operation) {
 
 function contextReadiness({ coreState, productState, onboardingInspection = null }) {
   const entrypoint = {
-    cli: cliCommand("context-prepare <project> --task <exact-task>"),
+    cli: runnableCommand("context-prepare <project> --task <exact-task>"),
     ...hintEntrypoint("lode_context_prepare"),
   };
   if (coreState !== "ready")
@@ -421,18 +422,18 @@ function entrypoint(action, onboardingInspection = null) {
   const worldAbsent = worldIsAbsent(onboardingInspection);
   const entries = {
     initialize_core: {
-      cli: cliCommand("init <project> --runtime <runtimes>"),
+      cli: runnableCommand("init <project> --runtime <runtimes>"),
       mcpTool: publicToolName("lode_project_initialize_or_resume"),
       mcpArguments: { profile: "core" },
     },
     resume_line_ending_repair: {
-      cli: cliCommand("resume <project>"),
+      cli: runnableCommand("resume <project>"),
       mcpTool: publicToolName("lode_project_initialize_or_resume"),
       mcpArguments: { profile: "core" },
       note: "Explicit resume restores the recorded bytes; status never repairs.",
     },
     review_managed_projection_drift: {
-      cli: cliCommand("doctor <project>"),
+      cli: runnableCommand("doctor <project>"),
       mcpTool: publicToolName("lode_project_status"),
       note: "Review each reported managed-file drift before choosing an explicit repair.",
     },
@@ -442,21 +443,21 @@ function entrypoint(action, onboardingInspection = null) {
       note: "Continue the current authorized task using supplied context. Inspect status only for a relevant change or diagnosis.",
     },
     provide_product_evidence: {
-      cli: cliCommand("resume <project> --profile product --input <onboarding.json>"),
+      cli: runnableCommand("resume <project> --profile product --input <onboarding.json>"),
       mcpTool: publicToolName("lode_project_initialize_or_resume"),
       mcpArguments: { profile: "product" },
     },
     review_product_candidates: {
-      cli: cliCommand("onboarding-status <project>"),
+      cli: runnableCommand("onboarding-status <project>"),
       ...hintEntrypoint("lode_onboarding_guide"),
     },
     resume_product_governance: {
-      cli: cliCommand("resume <project> --profile product"),
+      cli: runnableCommand("resume <project> --profile product"),
       mcpTool: publicToolName("lode_project_initialize_or_resume"),
       mcpArguments: { profile: "product" },
     },
     refresh_product_world: {
-      cli: worldAbsent ? cliCommand("world-index <project>") : cliCommand("world-refresh <project>"),
+      cli: worldAbsent ? runnableCommand("world-index <project>") : runnableCommand("world-refresh <project>"),
       worldOperation: worldAbsent ? "rebuild" : "incremental-refresh",
       ...hintEntrypoint("lode_world_refresh"),
       note: `${worldAbsent ? "The derived World is absent; it is built from the files, retained Canon and evidence, and no Product reapproval is needed. " : ""}It can take minutes in a large repository. The MCP tool works in a process of its own and waits up to 45 seconds; if it answers "running", ${publicHintText("lode_incremental_refresh_status")} says later how it ended.`,
@@ -468,7 +469,7 @@ function entrypoint(action, onboardingInspection = null) {
       optionalContextTool: publicHintText("lode_context_prepare"),
     },
     inspect_product_governance: {
-      cli: cliCommand("onboarding-status <project>"),
+      cli: runnableCommand("onboarding-status <project>"),
       ...hintEntrypoint("lode_onboarding_guide"),
     },
   };
@@ -1159,7 +1160,7 @@ async function initializeOrResumeCurrentProject({
   if (before.status === "not_initialized") {
     if (addRuntime)
       fail(
-        `Adding a Host needs an existing Lode Project, and this folder holds none. To create one, name its Hosts instead (${cliCommand("init <project> --runtime <hosts>")}, MCP runtimes). Nothing was created.`,
+        `Adding a Host needs an existing Lode Project, and this folder holds none. To create one, name its Hosts instead (${runnableCommand("init <project> --runtime <hosts>")}, MCP runtimes). Nothing was created.`,
         "NOT_INITIALIZED",
       );
     initialization = initializeProject({ root, pluginRoot, runtimes: runtimes || undefined, installationContext, writeRootInstructionFiles });

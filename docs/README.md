@@ -132,11 +132,17 @@ depends on how Lode was installed:
 
 `<plugin-root>` is the installed plugin folder. Ask for Lode's status in a conversation:
 the answer names it (`pluginFolder`). A marketplace update can put the plugin in another
-folder, so ask again after an update. Lode's own messages use the same spelling, and
+folder, so ask again after an update. A command that Lode itself gives you runs where
+you got it: it is written `lode-agent <command>` when that starts the same copy of Lode,
+and otherwise `node` with the plugin folder filled in. A longer text may keep the short
+name and say once, after `Command:`, what to type instead. Texts that Lode stores in a
+Project or puts in a shared copy keep the short name, because they name no folder of
+your computer.
+
 `lode-agent help` lists the everyday commands and `lode-agent help-all` nearly all.
 Commands that change managed runs are written `lode-agent managed <command>`;
-`lode-agent managed help-all` lists them too. In the older HEAD
-package the names are `head-agent` and `scripts/head.mjs`.
+`lode-agent managed help-all` lists them too. In the older HEAD package the names are
+`head-agent` and `scripts/head.mjs`.
 
 ### Set up a Project and read its status
 

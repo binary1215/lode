@@ -255,7 +255,7 @@ test("storage inspection traces retained history and reports unreferenced bytes 
   assert.equal(report.status, "gc_dry_run");
   assert.equal(report.deletedCount, 0);
   assert.equal(report.applyAvailable, true);
-  assert.match(report.nextAction, /lode-agent storage-gc <project> --apply/);
+  assert.match(report.nextAction, /node "[^"]+\/scripts\/lode\.mjs" storage-gc <project> --apply/);
   assert.equal(
     report.coverage.issues.every((issue) => issue.reasonCode === "TYPED_BACKEND_OBSERVATION_REQUIRED"),
     true,
