@@ -267,6 +267,7 @@ test("every table the plain pattern reads is still read with its columns, wherev
     "the table's comment": (name, text) => `CREATE TABLE ${name} (x INT, y INT) COMMENT='${text}';`,
     "the table's comment, in brackets behind": (name, text) => `CREATE TABLE ${name} (x INT, y INT) ENGINE=InnoDB COMMENT '${text}' UNION=(z);`,
     "a comment between columns": (name, text) => `CREATE TABLE ${name} (x INT ${text}\n, y INT);`,
+    "a comment behind a comma": (name, text) => `CREATE TABLE ${name} (x INT, ${text}\n y INT);`,
     "a comment before the end": (name, text) => `CREATE TABLE ${name} (x INT, y INT ${text}\n);`,
     "a comment behind the columns": (name, text) => `CREATE TABLE ${name} (x INT, y INT) ${text}\n;`,
     "a comment behind the statement": (name, text) => `CREATE TABLE ${name} (x INT, y INT); ${text}\n`,
@@ -320,6 +321,20 @@ test("every table the plain pattern reads is still read with its columns, wherev
     }
   assert.deepEqual(lost, []);
   assert.deepEqual(wrong, []);
+});
+
+test("a column is what stands between the commas of the columns themselves", (t) => {
+  const both = (text, expected) => {
+    assert.deepEqual(tablesOf(build(t, { "t.sql": text })), expected, text);
+    assert.deepEqual(tablesOf(build(t, { "a.js": `export const SQL = ${JSON.stringify(text)};\n` })), expected, text);
+  };
+  // A comment behind a column's comma, beside one before it.
+  both(lines("CREATE TABLE a (", "  x INT, -- the first, the only", "  y INT /* old: q INT, r INT */, # no, not this", "  z INT", ");"), ["a(x y z)"]);
+  both(lines("CREATE TABLE a (", "  x INT -- the first", "  , y INT", ");"), ["a(x y)"]);
+  // Names in brackets and strings are no columns of their own.
+  both("CREATE TABLE a (x TEXT CHECK (x IN (one, two)), y ENUM('p', 'q, r INT'), z DECIMAL(10, 2));", ["a(x y z)"]);
+  both("CREATE TABLE a (x INT, y INT, PRIMARY KEY (x, y), FOREIGN KEY (x, y) REFERENCES b (p, q));", ["a(x y)"]);
+  both("CREATE TABLE a (x TEXT CHECK (x > 1), y TEXT DEFAULT 'one', z INT);", ["a(x y z)"]);
 });
 
 test("a table in a string is read whatever option or comment follows, and the next one too", (t) => {

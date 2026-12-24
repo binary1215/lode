@@ -3262,13 +3262,18 @@ function sqlReader(text, starts, statements, { escapes = false, hash = false }) 
   // The last index of the string or quoted name that starts at index; -1 when it
   // does not end before the next statement's CREATE TABLE (a stray quote).
   let next = 0;
+  // How often a string ended right before a word or a comment ("'it\'s"): a sign that its end
+  // is not one.
+  let odd = 0;
   const string = (index, to) => {
     while (next > 0 && statements[next - 1] > index) next -= 1;
     while (next < statements.length && statements[next] <= index) next += 1;
     const limit = Math.min(statements[next] ?? to, to);
     const quote = text[index];
     for (index += 1; index < limit && text[index] !== quote; index += 1) if (escapes && text[index] === "\\") index += 1;
-    return index < limit ? index : -1;
+    if (index >= limit) return -1;
+    if (/[\w\\(#/`]/.test(text[index + 1] ?? "")) odd += 1;
+    return index;
   };
   const isQuote = (character) => character === "'" || character === '"' || character === "`";
   const isStart = (index) => (text[index] === "C" || text[index] === "c") && starts.has(index);
@@ -3284,6 +3289,12 @@ function sqlReader(text, starts, statements, { escapes = false, hash = false }) 
   };
   return {
     code,
+    // The count of such strings since it was last asked for.
+    takeOdd() {
+      const count = odd;
+      odd = 0;
+      return count;
+    },
     // The index of the ")" that closes the "(" at open, or -1.
     close(open, to) {
       let depth = 0;
@@ -3300,6 +3311,32 @@ function sqlReader(text, starts, statements, { escapes = false, hash = false }) 
         else index = Math.max(index, comment(index));
       }
       return -1;
+    },
+    // The parts between the commas of the columns from open to close, without
+    // comments: no comma in brackets, a string or a comment parts any. null when
+    // a quote is stray.
+    parts(open, close) {
+      const parts = [];
+      let part = "";
+      let depth = 0;
+      for (let index = open + 1; index < close; index += 1) {
+        const character = text[index];
+        const end = isQuote(character) ? string(index, close) : comment(index);
+        if (isQuote(character) && end < 0) return null;
+        if (end >= 0) {
+          part += isQuote(character) ? text.slice(index, end + 1) : " ";
+          index = end;
+        } else if (character === "," && depth === 0) {
+          parts.push(part);
+          part = "";
+        } else {
+          if (character === "(") depth += 1;
+          else if (character === ")") depth -= 1;
+          part += character;
+        }
+      }
+      parts.push(part);
+      return parts;
     },
     // A table's options, from index to the ";" or the next CREATE TABLE. sound:
     // no bracket closes there that did not open there, no quote is stray, and
@@ -3330,7 +3367,8 @@ function sqlReader(text, starts, statements, { escapes = false, hash = false }) 
   };
 }
 
-// Every CREATE TABLE with its columns: { table, body, index }. The columns end
+// Every CREATE TABLE with its columns: { table, columns, index }, columns the
+// texts between their commas. They end
 // at the bracket that closes them, so a table's options never run on into the
 // next statement. SQL dialects differ in what a backslash in a string and a "#"
 // mean, so the text is read each way, and the reading wins whose options are
@@ -3370,6 +3408,7 @@ function createdTables(source, { statements = false } = {}) {
     const open = match.index + match[0].length - 1;
     const to = matches[at + 1 + SQL_READ_ACROSS]?.index ?? text.length;
     const ends = readers.map((reader, index) => {
+      reader.takeOdd();
       const close = reader.close(open, to);
       if (close < 0) return { index, close, rank: 9 };
       const { sound } = reader.options(close + 1, to);
@@ -3378,7 +3417,7 @@ function createdTables(source, { statements = false } = {}) {
       options.lastIndex = after;
       const known = options.test(text);
       // Behind a table's bracket no statement goes on with a quote or a comma.
-      return { index, close, sound, known, rank: (sound ? 0 : 4) + (known ? 0 : /\w/.test(text[after] ?? "") ? 1 : 2) };
+      return { index, close, sound, known, rank: (sound ? 0 : 4) + 2 * reader.takeOdd() + (known ? 0 : /\w/.test(text[after] ?? "") ? 1 : 2) };
     });
     for (const { index, rank } of ends) misfit[index] += rank;
     return { open, to, ends: ends.filter((end) => end.close >= 0) };
@@ -3411,7 +3450,8 @@ function createdTables(source, { statements = false } = {}) {
       const end = /\)\s*(?:;|$|WITHOUT\b|STRICT\b)/i.exec(rest)?.index ?? rest.lastIndexOf(")");
       close = open + (end < 0 ? rest.length : end);
     }
-    tables.push({ table: match[1], body: text.slice(open + 1, close), index: match.index });
+    const columns = (best?.sound && readers[best.index].parts(open, close)) || text.slice(open + 1, close).split(",");
+    tables.push({ table: match[1], columns, index: match.index });
     taken = Math.max(close, Math.min(...readers.map((reader) => reader.options(close + 1, to).reached)));
   }
   return tables;
@@ -3457,8 +3497,8 @@ function outsideFacts({ code, root, files, rules }) {
     const text = readText(root, relative);
     if (text === null) continue;
     const starts = lineStarts(text);
-    for (const { table, body, index } of createdTables(text, { statements: true }))
-      created.push({ table, body, path: relative, line: lineOfStarts(starts, index), from: null });
+    for (const { table, columns, index } of createdTables(text, { statements: true }))
+      created.push({ table, columns, path: relative, line: lineOfStarts(starts, index), from: null });
   }
   for (const [relative, analysis] of code.analyses) {
     const python = analysis.language === "python";
@@ -3519,8 +3559,8 @@ function outsideFacts({ code, root, files, rules }) {
     }
     // Tables made in code strings, and SQL naming tables.
     for (const span of literalSpans(analysis.text, mask, python)) {
-      for (const { table, body } of createdTables(span.body))
-        created.push({ table, body, path: relative, line: line(span.start), from: enclosingCode(code, relative, line(span.start)) });
+      for (const { table, columns } of createdTables(span.body))
+        created.push({ table, columns, path: relative, line: line(span.start), from: enclosingCode(code, relative, line(span.start)) });
       const verb = SQL_VERB.exec(span.body);
       if (verb)
         sqlUses.push({
@@ -3559,7 +3599,7 @@ function outsideLayer({ code, root, files, rules, codeIds }) {
     const id = `db:${table}`;
     if (!known.has(table.toLowerCase())) known.set(table.toLowerCase(), id);
     node(id, { type: "DB", kind: "table", name: table, at: { path: item.path, line: item.line } });
-    for (const part of item.body.split(",")) {
+    for (const part of item.columns) {
       const column = /^\s*["`[]?([A-Za-z_]\w*)/.exec(part)?.[1];
       if (!column || SQL_NOT_COLUMN.test(part.trim())) continue;
       node(`${id}.${column}`, { type: "DB", kind: "column", name: column, table, at: { path: item.path, line: item.line } });
