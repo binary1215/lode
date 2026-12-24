@@ -158,12 +158,12 @@ Windows는 변경이 한꺼번에 많이 생기면 이름 없이 알리며, 새�
 
 ## 읽기 전용 MCP
 
-MCP는 검증 기능만 노출합니다.
+트리거에 대해 MCP는 검증 기능만 노출합니다.
 
 - `lode_projection` (`refresh_trigger_status`);
 - `lode_projection` (`refresh_trigger_delivery`).
 
-MCP는 감시자를 시작하거나, CI 이벤트를 수집하거나, 변경 권한을 획득하거나, 새로 고침을 시작할 수 없습니다.
+MCP는 감시자를 시작하거나 CI 이벤트를 수집할 수 없습니다. 대화에서는 `lode_world` (`refresh`)로 World를 새로 고치며, 이때 둘 다 쓰지 않습니다. [증분 새로 고침](incremental-refresh.md)을 참고하세요.
 
 ## 권한 및 실행 경계
 

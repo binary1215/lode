@@ -4,6 +4,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { resolveProjectStorage, assertProjectStorageUnchanged, formatForVerifiedOwner, relativeProjectArtifact } from "../storage/project-storage-format.mjs";
+import { sameFolder } from "../storage/project-root-spelling.mjs";
 import { ARTIFACT_COMPOSITION } from "../lode-artifact-composition.mjs";
 import { portableMcpDocument } from "../distribution/portable-client-command.mjs";
 import { sessionStatePath, defaultSessionStatePath } from "./session-routing.mjs";
@@ -84,6 +85,15 @@ function normalizeRuntimes(values) {
   return normalized.sort();
 }
 
+// One Host named to be added to an existing Project, or null when none was named.
+export function addedRuntimeName(value) {
+  if (value == null) return null;
+  const name = typeof value === "string" ? value.trim().toLowerCase() : "";
+  if (!SUPPORTED_RUNTIMES.includes(name))
+    fail(`Name one Host to add: ${SUPPORTED_RUNTIMES.join(", ")} (CLI --add-runtime, MCP add_runtime). Nothing was changed.`, "UNSUPPORTED_RUNTIME");
+  return name;
+}
+
 function lodeInstructions() {
   return `# Lode Agent Core project instructions
 
@@ -140,6 +150,7 @@ function withheldInstruction(pathName, projection) {
 }
 function integrationPlan(root, runtimes, storage, installationContext = null, { writeRootInstructionFiles = true } = {}) {
   const integrations = {};
+  const instructionProjection = relativeProjectArtifact(storage, "generated", `${formatForVerifiedOwner(storage).dialect}-instructions.md`);
   let pluginMcpProvided = false;
   if (runtimes.includes("claude")) {
     const instructionFile = path.join(root, "CLAUDE.md");
@@ -159,10 +170,7 @@ function integrationPlan(root, runtimes, storage, installationContext = null, { 
     const claudeStatus = instruction === "managed" && mcp === "managed" ? "managed" : instruction === "withheld" && mcp !== "manual" ? "withheld" : "manual";
     integrations.claude = {
       status: claudeStatus,
-      instruction:
-        instruction === "withheld"
-          ? withheldInstruction("CLAUDE.md", relativeProjectArtifact(storage, "generated/lode-instructions.md"))
-          : { status: instruction, path: "CLAUDE.md" },
+      instruction: instruction === "withheld" ? withheldInstruction("CLAUDE.md", instructionProjection) : { status: instruction, path: "CLAUDE.md" },
       mcp: {
         status: mcp,
         path: ".mcp.json",
@@ -179,7 +187,7 @@ function integrationPlan(root, runtimes, storage, installationContext = null, { 
             reason: pluginMcpProvided
               ? "Claude file ownership is independent of this request's verified plugin MCP access. No future Host access is assumed."
               : "Existing project-owned Claude files were preserved independently.",
-            instructionProjection: relativeProjectArtifact(storage, "generated/lode-instructions.md"),
+            instructionProjection,
             mcpProjection: relativeProjectArtifact(storage, "generated/claude.mcp.json"),
           }
         : {}),
@@ -191,11 +199,11 @@ function integrationPlan(root, runtimes, storage, installationContext = null, { 
       ? {
           status: "manual",
           reason: "Existing project-owned AGENTS.md was preserved.",
-          projection: relativeProjectArtifact(storage, "generated/lode-instructions.md"),
+          projection: instructionProjection,
         }
       : writeRootInstructionFiles
         ? { status: "managed", path: "AGENTS.md" }
-        : withheldInstruction("AGENTS.md", relativeProjectArtifact(storage, "generated/lode-instructions.md"));
+        : withheldInstruction("AGENTS.md", instructionProjection);
   }
   if (runtimes.includes("opencode")) {
     const file = path.join(root, "opencode.json");
@@ -423,16 +431,20 @@ export function managedDriftRefusal(inspected) {
   );
 }
 
+// `addRuntime` names one Host to add to the Project's list. It is recorded, and
+// its files are written, by the rules initialization uses; nothing is removed.
 export function convergeProjectInstallation({
   root = ".",
   pluginRoot,
   runtimes = null,
+  addRuntime = null,
   onValidatedSessionSelection = null,
   installationContext = null,
   writeRootInstructionFiles = false,
 } = {}) {
-  const canonicalPluginRoot = fs.realpathSync(path.resolve(pluginRoot));
-  const packageVersion = packageVersionAt(canonicalPluginRoot);
+  const activePluginRoot = fs.realpathSync(path.resolve(pluginRoot));
+  const packageVersion = packageVersionAt(activePluginRoot);
+  const namedRuntime = addedRuntimeName(addRuntime);
   const inspected = inspectProject(root);
   if (inspected.status === "not_initialized") fail("Lode Agent Core is not initialized.", "NOT_INITIALIZED");
   if (inspected.status !== "ready") {
@@ -449,6 +461,9 @@ export function convergeProjectInstallation({
   const format = formatForVerifiedOwner(storage);
   const manifestFile = path.join(projectRoot, storage.directory, "generated", "manifest.json");
   const manifest = readJson(manifestFile, "Managed manifest");
+  // The same folder with the drive letter in the other case keeps its recorded
+  // spelling, so a resume does not rewrite files for it, as status says.
+  const canonicalPluginRoot = sameFolder(manifest.pluginRoot, activePluginRoot) ? manifest.pluginRoot : activePluginRoot;
   const additions = new Map();
   if (inspected.project.runtimes.includes("claude")) {
     for (const [relative, content] of [
@@ -490,19 +505,68 @@ export function convergeProjectInstallation({
       additions.set(relative, content);
     }
   }
+  const resumeAdds = additions.size > 0;
+  const added = namedRuntime && !inspected.project.runtimes.includes(namedRuntime) ? namedRuntime : null;
+  const currentRuntimes = added ? normalizeRuntimes([...inspected.project.runtimes, added]) : inspected.project.runtimes;
+  const addedIntegration = added
+    ? integrationPlan(projectRoot, [added], storage, installationContext, { writeRootInstructionFiles }).integrations[added]
+    : null;
+  if (added) {
+    const instructions = lodeInstructions();
+    for (const [managedFile, relative, content] of [
+      [added === "claude" && claudePartManaged(addedIntegration, "instruction"), "CLAUDE.md", instructions],
+      [added === "claude" && claudePartManaged(addedIntegration, "mcp"), ".mcp.json", json(claudeMcpProjection(canonicalPluginRoot, projectRoot))],
+      [added === "codex" && addedIntegration.status === "managed", "AGENTS.md", instructions],
+      [added === "opencode" && addedIntegration.status === "managed", "opencode.json", json(opencodeProjection(canonicalPluginRoot, storage, projectRoot))],
+    ]) {
+      if (!managedFile) continue;
+      assertNoSymlinkAncestors(projectRoot, path.join(projectRoot, relative));
+      additions.set(relative, content);
+    }
+  }
+  const runtimeAddition = namedRuntime
+    ? { runtimeAddition: { runtime: namedRuntime, status: added ? "added" : "already-listed", runtimes: currentRuntimes } }
+    : {};
+  const project = structuredClone(inspected.project);
+  if (resumeAdds) {
+    const integration = project.integrations.claude;
+    if (additions.has("AGENTS.md")) project.integrations.codex = { status: "managed", path: "AGENTS.md" };
+    if (additions.has("opencode.json")) project.integrations.opencode = { status: "managed", path: "opencode.json" };
+    if (integration)
+      for (const [part, relative] of [
+        ["instruction", "CLAUDE.md"],
+        ["mcp", ".mcp.json"],
+      ]) {
+        if (additions.has(relative)) integration[part] = { status: "managed", path: relative };
+        else if (!integration[part])
+          integration[part] = {
+            status: claudePartManaged(inspected.project.integrations.claude, part) ? "managed" : "manual",
+            path: relative,
+          };
+        // Preserve explicit withheld/manual/provider-owned state and its reasons
+        // when a different part is added. Absence never implies manual setup.
+      }
+    if (integration)
+      integration.paths = [integration.instruction.status === "managed" && "CLAUDE.md", integration.mcp.status === "managed" && ".mcp.json"].filter(Boolean);
+    if (integration) integration.status = integration.paths.length === 2 ? "managed" : "manual";
+  }
+  if (added) {
+    project.runtimes = currentRuntimes;
+    project.integrations[added] = addedIntegration;
+  }
   // Synchronous optional Host observation AFTER readiness/runtime/identity/input
   // preflight. No existing pure refusal can leave a P5 pending selection.
   if (onValidatedSessionSelection)
     onValidatedSessionSelection({ root: projectRoot, projectId: inspected.project.projectId, sessionId: inspected.state.sessionId });
-  const generatedIgnore = ensureProjectStorageIgnore({ root: projectRoot, storage });
-  if (manifest.pluginRoot === canonicalPluginRoot && manifest.packageVersion === packageVersion && !additions.size) {
+  if (manifest.pluginRoot === canonicalPluginRoot && manifest.packageVersion === packageVersion && !additions.size && !added) {
     return {
       status: "current",
       projectId: inspected.project.projectId,
       sessionId: inspected.state.sessionId,
       pluginRootChanged: false,
       updatedManagedFiles: [],
-      generatedIgnore,
+      generatedIgnore: ensureProjectStorageIgnore({ root: projectRoot, storage }),
+      ...runtimeAddition,
     };
   }
 
@@ -525,44 +589,22 @@ export function convergeProjectInstallation({
     if (claudePartManaged(inspected.project.integrations.claude, "instruction")) addReplacement("CLAUDE.md", lodeInstructions());
     if (inspected.project.integrations.codex?.status === "managed") addReplacement("AGENTS.md", lodeInstructions());
   }
-  if (inspected.project.runtimes.includes("claude")) {
+  if (currentRuntimes.includes("claude")) {
     const projection = json(claudeMcpProjection(canonicalPluginRoot, projectRoot));
     addReplacement(relativeProjectArtifact(storage, "generated", "claude.mcp.json"), projection);
     if (claudePartManaged(inspected.project.integrations.claude, "mcp")) addReplacement(".mcp.json", projection);
   }
-  if (inspected.project.runtimes.includes("opencode")) {
+  if (currentRuntimes.includes("opencode")) {
     const projection = json(opencodeProjection(canonicalPluginRoot, storage, projectRoot));
     addReplacement(relativeProjectArtifact(storage, "generated", "opencode.json"), projection);
     if (inspected.project.integrations.opencode?.status === "managed") addReplacement("opencode.json", projection);
   }
-  if (additions.size) {
-    const project = structuredClone(inspected.project),
-      integration = project.integrations.claude;
-    if (additions.has("AGENTS.md")) project.integrations.codex = { status: "managed", path: "AGENTS.md" };
-    if (additions.has("opencode.json")) project.integrations.opencode = { status: "managed", path: "opencode.json" };
-    if (integration)
-      for (const [part, relative] of [
-        ["instruction", "CLAUDE.md"],
-        ["mcp", ".mcp.json"],
-      ]) {
-        if (additions.has(relative)) integration[part] = { status: "managed", path: relative };
-        else if (!integration[part])
-          integration[part] = {
-            status: claudePartManaged(inspected.project.integrations.claude, part) ? "managed" : "manual",
-            path: relative,
-          };
-        // Preserve explicit withheld/manual/provider-owned state and its reasons
-        // when a different part is added. Absence never implies manual setup.
-      }
-    if (integration)
-      integration.paths = [integration.instruction.status === "managed" && "CLAUDE.md", integration.mcp.status === "managed" && ".mcp.json"].filter(Boolean);
-    if (integration) integration.status = integration.paths.length === 2 ? "managed" : "manual";
-    addReplacement(relativeProjectArtifact(storage, "project.json"), json(project));
-  }
+  if (resumeAdds || added) addReplacement(relativeProjectArtifact(storage, "project.json"), json(project));
   assertProjectStorageUnchanged(storage);
   const manifestBefore = fs.readFileSync(manifestFile);
   const published = new Map();
   const created = new Map();
+  let converged;
   try {
     for (const [relative, content] of additions) {
       const file = path.join(projectRoot, relative);
@@ -581,12 +623,13 @@ export function convergeProjectInstallation({
         afterBytes = Buffer.from(content);
       const expected = manifest.managed.find((item) => item.path === relative);
       if (sha256(beforeBytes) !== expected.sha256) fail(`Installation projection changed: ${relative}`, "PROJECT_NOT_READY");
+      // Noted first: the write can still fail after the file is in place.
+      published.set(file, { before: beforeBytes, after: afterBytes });
       atomicWriteArtifact(file, afterBytes, {
         beforePublish() {
           if (!fs.readFileSync(file).equals(beforeBytes)) fail(`Installation projection changed: ${relative}`, "PROJECT_NOT_READY");
         },
       });
-      published.set(file, { before: beforeBytes, after: afterBytes });
     }
     for (const [file, change] of published) {
       if (!fs.readFileSync(file).equals(change.after)) fail("Installation projection changed after publication.", "MANAGED_PROJECTION_CHANGED_AFTER_WRITE");
@@ -601,17 +644,21 @@ export function convergeProjectInstallation({
       }
     }
     const manifestAfter = Buffer.from(json({ ...manifest, generatedAt: now(), pluginRoot: canonicalPluginRoot, packageVersion, managed }));
+    published.set(manifestFile, { before: manifestBefore, after: manifestAfter });
     atomicWriteArtifact(manifestFile, manifestAfter, {
       beforePublish() {
         if (!fs.readFileSync(manifestFile).equals(manifestBefore)) fail("Installation manifest changed.", "PROJECT_NOT_READY");
       },
     });
-    published.set(manifestFile, { before: manifestBefore, after: manifestAfter });
+    converged = inspectProject(projectRoot);
+    if (converged.status !== "ready") fail("Installation convergence did not produce a ready project.", "INSTALLATION_CONVERGENCE_FAILED");
   } catch (error) {
     // Roll back only our exact after state. A later user edit is not our stage.
     for (const [file, change] of [...published.entries()].reverse()) {
       try {
-        if (!fs.readFileSync(file).equals(change.after)) {
+        const current = fs.readFileSync(file);
+        if (current.equals(change.before)) continue;
+        if (!current.equals(change.after)) {
           error.projectionCleanup = { code: "MANAGED_PROJECTION_CHANGED_AFTER_WRITE", preservedPath: file };
           continue;
         }
@@ -637,8 +684,6 @@ export function convergeProjectInstallation({
       }
     throw error;
   }
-  const converged = inspectProject(projectRoot);
-  if (converged.status !== "ready") fail("Installation convergence did not produce a ready project.", "INSTALLATION_CONVERGENCE_FAILED");
   return {
     status: "converged",
     projectId: converged.project.projectId,
@@ -646,7 +691,8 @@ export function convergeProjectInstallation({
     pluginRootChanged: manifest.pluginRoot !== canonicalPluginRoot,
     packageVersionChanged,
     updatedManagedFiles: [...new Set([...replacements.keys(), ...additions.keys()])].sort(),
-    generatedIgnore,
+    generatedIgnore: ensureProjectStorageIgnore({ root: projectRoot, storage }),
+    ...runtimeAddition,
   };
 }
 
@@ -712,7 +758,7 @@ function projectInspectionResult({ storage, project, state }, { manifest, drift 
     state,
     drift,
     installation: {
-      pluginRoot: manifest.pluginRoot || null,
+      pluginRoot: manifest.pluginRoot ?? null,
       packageVersion: manifest.packageVersion || null,
     },
   };

@@ -106,7 +106,7 @@ function recordIdentity(document) {
     ExecutionContract: "executionContractId",
     ResultPacket: "resultPacketId",
     ConformanceFindingCandidate: "findingId",
-    ConformanceDispositionReceipt: "receiptId",
+    ConformanceDispositionReceipt: "dispositionId",
     ConformanceResolutionCandidate: "resolutionId",
     ChangeSet: "changeSetId",
     ChangeImpactCandidateSet: "candidateSetId",

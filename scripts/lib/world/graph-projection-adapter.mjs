@@ -2376,7 +2376,7 @@ export class ArcadeDbGraphProjectionAdapter {
     if (this.pendingIncrementalSync) {
       const expectedJson = this.pendingPointerBase == null ? null : graphProjectionCanonicalJson(this.pendingPointerBase);
       const pointerJson = graphProjectionCanonicalJson(document);
-      const applied = assertArcadeDbIncrementalSyncTransport(this.transport).writePointerCompareAndSwap(this.projectId, expectedJson, pointerJson);
+      const applied = await assertArcadeDbIncrementalSyncTransport(this.transport).writePointerCompareAndSwap(this.projectId, expectedJson, pointerJson);
       if (!applied) fail("ArcadeDB graph pointer changed during incremental sync.", "ARCADEDB_INCREMENTAL_SYNC_POINTER_CONFLICT");
       const entry = await this.readPointer();
       if (!entry || graphProjectionCanonicalJson(entry.document) !== pointerJson) {

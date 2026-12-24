@@ -73,7 +73,7 @@ node scripts/lode.mjs change-set-vcs-read <project> --vcs-evidence <vcs-evidence
 }
 ```
 
-`beforeWorldModelId`는 선택 사항입니다. 생략하면 core가 ExecutionContract ContextCapsule에 고정된 정확한 World Model을 복구합니다. 현재 post-change World Model은 fresh 상태여야 하고 서로 다른 SourceSnapshot을 포함해야 합니다.
+`beforeWorldModelId`는 선택 사항입니다. 생략하면 core가 ExecutionContract ContextCapsule에 고정된 정확한 World Model을 복구합니다. 값을 준다면 바로 그 World Model을 가리켜야 합니다. 보존된 다른 World Model을 가리키면 `CHANGE_SET_BASE_SNAPSHOT_MISMATCH`로, 보존되지 않은 것을 가리키면 `WORLD_MODEL_SNAPSHOT_MISSING`으로 거부하고 아무것도 기록하지 않습니다. Lode는 graph snapshot을 비교하며, ContextCapsule에 World Model의 hash가 있으면 그것도 비교합니다. 현재 post-change World Model은 fresh 상태여야 하고 서로 다른 SourceSnapshot을 포함해야 합니다.
 
 review input:
 

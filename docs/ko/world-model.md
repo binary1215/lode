@@ -193,7 +193,7 @@ node scripts/lode.mjs world-index <project> --git-log <host-exported-log-file>
 - Obsidian 및 Notion 프로젝션 어댑터;
 - 활성 구조화 브리프 입력을 넘어선 전용 가져온 백로그 어댑터;
 - 자동 부모 추론, 병합 및 충돌 해소;
-- 실행된 라이브 prepared-query 평가, compare-and-swap 게시 및 비 ArcadeDB 전송;
+- 실행된 라이브 prepared-query 평가 및 비 ArcadeDB 전송;
 - 벤치마크를 게이트로 한 그래프/순회/Context 작업의 다른 계산 백엔드 마이그레이션.
 
 향후 저장소는 버전이 지정된 어댑터 계약을 구현하고 동일한 콘텐츠 주소형 스냅샷, 다이제스트 검증, 최신 상태, 범위 및 재구축 가능성 의미를 보존해야 합니다. 원격 그래프 저장소가 순회를 가속할 수는 있지만 유일한 권한이 되거나 시맨틱 식별자를 변경할 수는 없습니다.

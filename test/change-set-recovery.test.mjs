@@ -4,7 +4,14 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 
-import { recordChangeSet, reviewChangeImpact, inspectChangeSets } from "../scripts/lib/world/change-set.mjs";
+import {
+  recordChangeSet,
+  reviewChangeImpact,
+  inspectChangeSets,
+  readChangeImpactCandidateSet,
+  readChangeImpactReviewDecision,
+  readChangeSet,
+} from "../scripts/lib/world/change-set.mjs";
 import {
   verifyChangeSet,
   changeSetCanonicalJson,
@@ -298,6 +305,58 @@ test("reviewed execution changes link exact source and Product revisions without
     graph.nodes.some((node) => node.kind === "DeploymentResultObservation"),
     false,
   );
+});
+
+test("a ChangeSet starts only at the World its Run was pinned to, and a record is read only under its own id", async (t) => {
+  const f = await changeSetFixture(t, "pinned-before"),
+    folder = path.join(f.root, f.layout.directory, "change-sets"),
+    records = () =>
+      fs
+        .readdirSync(folder, { recursive: true, withFileTypes: true })
+        .filter((entry) => entry.isFile())
+        .map((entry) => path.join(entry.parentPath, entry.name))
+        .sort()
+        .map((file) => [file, fs.readFileSync(file, "utf8")]);
+  const { reviewDecision } = await reviewChangeImpact(f.reviewRequest);
+  // Another retained World holds a file that the Run never saw.
+  const other = path.join(f.root, "src", "other.mjs");
+  fs.writeFileSync(other, "export const other = 1;\n");
+  const unrelated = (await buildWorldModel({ root: f.root, persist: true })).snapshot.worldModelId;
+  fs.rmSync(other);
+  await buildWorldModel({ root: f.root, persist: true });
+  const before = records();
+  await assert.rejects(recordChangeSet({ ...f.recordRequest, beforeWorldModelId: unrelated }), ({ code, message }) => {
+    assert.equal(code, "CHANGE_SET_BASE_SNAPSHOT_MISMATCH");
+    return message.includes(unrelated);
+  });
+  assert.deepEqual(records(), before, "nothing recorded");
+  const pinned = await recordChangeSet({ ...f.recordRequest, beforeWorldModelId: f.recorded.changeSet.before.worldModelId });
+  assert.deepEqual(pinned.changeSet.before, f.recorded.changeSet.before);
+  assert.deepEqual(pinned.changeSet.changes, f.recorded.changeSet.changes);
+
+  const alias = "a".repeat(24);
+  for (const [directory, prefix, id, read, code] of [
+    ["records", "change-set", f.recorded.changeSet.changeSetId, (changeSetId) => readChangeSet({ root: f.root, changeSetId }), "CHANGE_SET_IDENTITY_MISMATCH"],
+    [
+      "impact-candidate-sets",
+      "change-impact-candidates",
+      f.recorded.candidateSet.candidateSetId,
+      (candidateSetId) => readChangeImpactCandidateSet({ root: f.root, candidateSetId }),
+      "CHANGE_IMPACT_CANDIDATE_SET_IDENTITY_MISMATCH",
+    ],
+    [
+      "impact-review-decisions",
+      "change-impact-review-decision",
+      reviewDecision.reviewDecisionId,
+      (reviewDecisionId) => readChangeImpactReviewDecision({ root: f.root, reviewDecisionId }),
+      "CHANGE_IMPACT_REVIEW_IDENTITY_MISMATCH",
+    ],
+  ]) {
+    assert.equal(read(id).status, "verified");
+    fs.copyFileSync(path.join(folder, directory, `${id}.json`), path.join(folder, directory, `${prefix}-${alias}.json`));
+    assert.throws(() => read(`${prefix}-${alias}`), { code });
+    assert.equal(read(id).status, "verified");
+  }
 });
 
 test("ChangeSet record 0.3 pins World endpoints while legacy originals and auxiliary contracts stay unchanged", async (t) => {

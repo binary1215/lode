@@ -72,7 +72,7 @@ Minimal recording input:
 }
 ```
 
-`beforeWorldModelId` is optional. When omitted, the core recovers the exact World Model pinned by the ExecutionContract ContextCapsule. The current post-change World Model must be fresh and must contain a different SourceSnapshot.
+`beforeWorldModelId` is optional. When omitted, the core recovers the exact World Model pinned by the ExecutionContract ContextCapsule. When given, it must name exactly that World Model; another retained one is refused with `CHANGE_SET_BASE_SNAPSHOT_MISMATCH`, one that is not retained with `WORLD_MODEL_SNAPSHOT_MISSING`, and nothing is recorded. Lode compares the graph snapshot, and the hash of the World Model too when the ContextCapsule carries it. The current post-change World Model must be fresh and must contain a different SourceSnapshot.
 
 Review input:
 

@@ -135,8 +135,8 @@ const GROUPS = [
   },
   {
     name: "lode_world",
-    summary: "Read or query the derived World model.",
-    actions: ["model", "query"],
+    summary: "Read, query or refresh the derived World model.",
+    actions: ["model", "query", "refresh"],
   },
   {
     name: "lode_projection",

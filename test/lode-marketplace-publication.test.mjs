@@ -264,7 +264,8 @@ test("host-d: actual packaged plugin request omits only its own new MCP file wit
     assert.equal(bareValue.projectAction, "initialized");
     assert.equal(fs.existsSync(path.join(bare, ".mcp.json")), false);
     assert.equal(fs.existsSync(path.join(bare, "CLAUDE.md")), false);
-    const beforePart = JSON.parse(fs.readFileSync(path.join(bare, ".lode/project.json"))).integrations.claude.instruction;
+    const { instruction: beforePart, mcp: bareMcp } = JSON.parse(fs.readFileSync(path.join(bare, ".lode/project.json"))).integrations.claude,
+      bareMcpStatus = bareMcp.status;
     assert.equal(beforePart.status, "withheld");
     convergeProjectInstallation({ root: bare, pluginRoot });
     const afterParts = JSON.parse(fs.readFileSync(path.join(bare, ".lode/project.json"))).integrations.claude;
@@ -272,6 +273,17 @@ test("host-d: actual packaged plugin request omits only its own new MCP file wit
     assert.equal(afterParts.mcp.status, "managed");
     assert.equal(fs.existsSync(path.join(bare, "CLAUDE.md")), false);
     assert.equal(fs.existsSync(path.join(bare, ".mcp.json")), true);
+
+    // Claude Code added to a Project of another Host: the plugin serves it, so no .mcp.json appears.
+    const extended = path.join(root, "extended project");
+    fs.mkdirSync(extended);
+    initializeProject({ root: extended, pluginRoot, runtimes: ["codex"], writeRootInstructionFiles: false });
+    const { sessionId: extendedSession } = JSON.parse(fs.readFileSync(path.join(extended, ".lode/sessions/current.json")));
+    const added = await initialize(call, extended, { sessionId: extendedSession, extra: { runtimes: undefined, add_runtime: "claude" } });
+    assert.equal(added.runtimeAddition.status, "added");
+    const record = JSON.parse(fs.readFileSync(path.join(extended, ".lode/project.json")));
+    assert.deepEqual([record.runtimes, record.integrations.claude.mcp.status], [["claude", "codex"], bareMcpStatus]);
+    assert.deepEqual(fs.readdirSync(extended), [".lode"]);
 
     const other = path.join(root, "other Hook cwd");
     fs.mkdirSync(other);
@@ -495,9 +507,9 @@ test("host-d: verified plugin child rejection precedes Project/P5 reads and cann
     { HEAD_AGENT_OPERATIONAL_STATE_ROOT: operational, LODE_SUBAGENT_WRITE_GUARD: "" },
     async (call) => {
       await call("initialize", { clientInfo: { name: "claude-code", version: "synthetic" } });
-      const invoke = async (target, agentId, router, key) => {
+      const invoke = async (target, agentId, router, key, more = { runtimes: ["claude"] }) => {
         const tool = router ? "lode_tools_call" : "lode_project_initialize_or_resume";
-        const input = { project_root: target, profile: "core", runtimes: ["claude"] };
+        const input = { project_root: target, profile: "core", ...more };
         const args = router ? { name: "lode_project_initialize_or_resume", arguments: input } : input;
         const prepared = await call("tools/call", {
           name: "lode_session_host_request_prepare",
@@ -520,14 +532,16 @@ test("host-d: verified plugin child rejection precedes Project/P5 reads and cann
         false,
         "The instrumented process must exercise valid plugin provenance in its positive control",
       );
-      for (const [index, [target, router]] of [
+      for (const [index, [target, router, more]] of [
         [projectRoot, false],
         [projectRoot, true],
+        [projectRoot, false, { add_runtime: "codex" }],
+        [projectRoot, true, { add_runtime: "codex" }],
         [absentRoot, false],
         [absentRoot, true],
       ].entries()) {
         fs.writeFileSync(log, "");
-        const response = await invoke(target, "fixture-child", router, `fixture-protected-child-${index}`);
+        const response = await invoke(target, "fixture-child", router, `fixture-protected-child-${index}`, more);
         assert(JSON.stringify(response).includes("SUBAGENT_STATE_WRITE_REJECTED"));
         assert.equal(fs.readFileSync(log, "utf8"), "", "Installation optimization must not read protected originals or P5 before the shared rejection");
       }

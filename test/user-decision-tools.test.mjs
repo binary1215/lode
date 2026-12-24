@@ -409,6 +409,10 @@ test("a question asked before is refused with its old answer marked as the earli
     /The earlier occasion does not answer the question now\.\nThe user's words then, as the recording conversation conveyed them:\n {5}\| Yes,\n {5}\| this once\nRead it whole with lode_user_decision_list and request_id user-decision-/,
   );
   assert.deepEqual(snapshot(p.root), before);
+  // Only the whole request counts as the same one: another reason makes a new request.
+  const reasoned = await p.raise({ why_now: "The release is today" });
+  assert.deepEqual([reasoned.persisted, reasoned.request.state], [true, "open"]);
+  assert.notEqual(reasoned.request.requestId, first.request.requestId);
   await assert.rejects(runCommand(["decision", "raise", p.root, "--question", "Ship the export now?", "--session", p.member]), {
     code: "USER_DECISION_ASKED_BEFORE",
     message: /this once/,

@@ -218,7 +218,8 @@ lines.on("line", line => {
         taskKey, pid: process.pid, parentPid: process.ppid, threadId, turnId,
         monotonicNs: process.hrtime.bigint().toString(), wallTimeMs: Date.now(), ports: [] }) + "\n");
       observe("start");
-      const expires = Date.now() + 20000;
+      // Only for a peer that nobody releases; the test decides when a turn ends.
+      const expires = Date.now() + 600000;
       overlapTimer = setInterval(() => {
         if (fs.existsSync(path.join(process.env.CODEX_HOME, "fixture-overlap.release"))) {
           clearInterval(overlapTimer); overlapTimer = null; observe("end"); complete(frame);

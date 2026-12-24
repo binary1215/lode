@@ -163,7 +163,7 @@ test("PROJECT_RUNTIME_MISMATCH has one wording: recorded set, requested set and 
   const f = await project(t);
   const error = await refusal(() => runCommand(["init", f.root, "--runtime", "codex"]));
   assert.equal(error.code, "PROJECT_RUNTIME_MISMATCH");
-  for (const fact of ["runtimes claude", "named codex", "--runtime claude", "no step that changes the runtime set"])
+  for (const fact of ["runtimes claude", "named codex", "--runtime claude", "resume --add-runtime <host>", "no step that removes one"])
     assert.ok(error.message.includes(fact), fact);
   // The copied-Project check gives the same sentence.
   const copy = copied(f);
@@ -269,6 +269,38 @@ test("every --option a usage line names is accepted by its command, so the help 
   }
   assert.ok(checked > 150, `usage lines checked: ${checked}`);
   assert.deepEqual(offered, []);
+});
+
+test("every registered command has a line in the full help", async () => {
+  const { usage } = await import("../scripts/lode.mjs");
+  const { OPERATIONS } = await import("../scripts/lib/session/operation-registry.mjs");
+  const { commandEntry, isManagedMutation } = await import("../scripts/lib/session/managed-maintenance-surface.mjs");
+  const commandsOf = (surface) => new Set(usage({ all: true, surface }).commands.flatMap((line) => commandEntry(line.split(" ").slice(1)).argv[0].split("|")));
+  // A command of the managed surface stands in that surface's full help, every other one in the ordinary full help.
+  const shown = { ordinary: commandsOf("ordinary"), managed: commandsOf("managed-maintenance") };
+  // The help itself (the short help names help-all), another spelling of --version and the earlier name of lode-continuity.
+  const unlisted = ["help", "help-all", "--help", "-h", "version", "head-continuity"];
+  // The command line runs tools-read-chain itself, outside the registered operations.
+  const registered = [...OPERATIONS.flatMap(({ cli }) => (cli ? [cli.command, ...(cli.aliases ?? [])] : [])), "tools-read-chain"];
+  assert.ok(registered.includes("product-graph-sample"));
+  assert.deepEqual(
+    registered.filter((command) => !shown[isManagedMutation(command) ? "managed" : "ordinary"].has(command) && !unlisted.includes(command)),
+    [],
+  );
+});
+
+test("the full help names every question of product-graph-query", async () => {
+  const { usage } = await import("../scripts/lode.mjs");
+  const { OPERATIONS } = await import("../scripts/lib/session/operation-registry.mjs");
+  const { PRODUCT_GRAPH_QUESTIONS } = await import("../scripts/lib/world/product-graph-query.mjs");
+  const { tool } = OPERATIONS.find(({ cli }) => cli?.command === "product-graph-query");
+  const line = usage({ all: true }).commands.find((command) => command.includes("product-graph-query <project>"));
+  const named = line
+    .match(/\[(overview[^\]]*)\]/)[1]
+    .split("|")
+    .map((question) => question.trim().split(" ")[0]);
+  assert.deepEqual(named, PRODUCT_GRAPH_QUESTIONS);
+  assert.deepEqual(tool.inputSchema.properties.question.enum, PRODUCT_GRAPH_QUESTIONS);
 });
 
 test("D3: init names the project-root .mcp.json it writes for the claude runtime", async (t) => {

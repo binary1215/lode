@@ -5,7 +5,7 @@ import test from "node:test";
 import os from "node:os";
 import crypto from "node:crypto";
 import { spawnSync } from "node:child_process";
-import { checkSkips, classify, readLedger, runsInCi } from "../scripts/test-skip-ledger.mjs";
+import { checkSkips, classify, readLedger, runsInCi, suiteFiles } from "../scripts/test-skip-ledger.mjs";
 
 const root = path.resolve(import.meta.dirname, "..");
 const goos = process.platform === "win32" ? "windows" : process.platform;
@@ -104,6 +104,26 @@ test("the workflow still reports every status check that main requires", () => {
   );
 });
 
+// Files whose change no job can notice.
+const PUSH_FILTER_EXEMPT = [".git-blame-ignore-revs"];
+
+test("a push to main that changes any tracked file starts the workflow", () => {
+  const workflow = fs.readFileSync(path.join(root, ".github", "workflows", "go-worker-build-release.yml"), "utf8").replaceAll("\r\n", "\n");
+  const listed = /^ {2}push:\n[\s\S]*?^ {4}paths:\n((?: {6}- "[^"]+"\n)+)/m.exec(workflow);
+  assert.ok(listed, "the push trigger lists its paths");
+  const patterns = [...listed[1].matchAll(/- "([^"]+)"/g)].map(([, pattern]) => pattern);
+  // Only the two forms the list uses: "folder/**" and "*" inside a file name.
+  for (const pattern of patterns) assert.match(pattern, /^(?:[\w./-]+\/\*\*|[\w.*-]+)$/, `this test cannot read the pattern ${pattern}`);
+  const covers = (pattern, file) =>
+    pattern.endsWith("/**") ? file.startsWith(pattern.slice(0, -2)) : new RegExp(`^${pattern.split("*").map(RegExp.escape).join("[^/]*")}$`).test(file);
+  const listing = spawnSync("git", ["ls-files", "-z"], { cwd: root, encoding: "utf8", windowsHide: true, maxBuffer: 16 * 1024 * 1024 });
+  assert.equal(listing.status, 0, listing.stderr);
+  const tracked = listing.stdout.split("\0").filter(Boolean);
+  assert.ok(tracked.includes("package.json"), "git lists the tracked files");
+  const uncovered = tracked.filter((file) => !PUSH_FILTER_EXEMPT.includes(file) && !patterns.some((pattern) => covers(pattern, file)));
+  assert.deepEqual(uncovered, [], "add these to on.push.paths");
+});
+
 test("every workflow job has a time limit and the host jobs run the Go tests before the JavaScript suite", () => {
   const jobs = workflowJobs();
   assert.deepEqual([...jobs.keys()], ["prepare", "javascript", "host_smoke", "test", "build", "release", "marketplace", "claude_marketplace"]);
@@ -153,7 +173,7 @@ test("no test file declares a skip that cannot carry a reason", () => {
       }
     }
   };
-  walk(path.join(root, "test"));
+  for (const folder of ["test", "legacy/onboarding-migrator/test"]) walk(path.join(root, folder));
   assert.deepEqual(offenders, [], 'write { skip: condition && "<class>: reason" } or t.skip("<class>: reason")');
 });
 
@@ -209,11 +229,8 @@ const BODY_DECIDED_SKIPS = {
 };
 
 test("every test declared as skipped for another operating system is on the ledger's list for that system, and no list names another", () => {
-  const files = fs
-    .readdirSync(path.join(root, "test"))
-    .filter((name) => name.endsWith(".test.mjs"))
-    .sort()
-    .map((name) => `test/${name}`);
+  const files = suiteFiles();
+  assert.ok(files.includes("test/npm-test-entrypoint.test.mjs") && files.includes("legacy/onboarding-migrator/test/negative.test.mjs"));
   for (const file of files) {
     // A skip in a body: an other-os literal, the helper that writes one, or a variable, whose class cannot be read here.
     const decided =
@@ -351,6 +368,7 @@ function runnerSandbox(t) {
   fs.writeFileSync(path.join(sandbox, "package.json"), JSON.stringify({ version: "0.3.0-beta.80", type: "module" }));
   fs.mkdirSync(path.join(sandbox, "test", "fixtures"), { recursive: true });
   fs.copyFileSync(path.join(root, "test", "fixtures", "skip-ledger.json"), path.join(sandbox, "test", "fixtures", "skip-ledger.json"));
+  fs.mkdirSync(path.join(sandbox, "legacy", "onboarding-migrator", "test"), { recursive: true });
   // The runner only checks that a fixture is present; these tests never start it.
   const fixture = path.join(sandbox, "fixture");
   const binaryDir = path.join(fixture, "dist", `${goos}-${process.arch}`);
@@ -600,14 +618,17 @@ test("terminal hold", { skip: "native-fixture: LODE_AGENT_TEST_TERMINAL_HOLD_FIX
 test("a full run compares pinned skips with the ledger and prints the tests that moved", (t) => {
   const box = runnerSandbox(t);
   box.write("only.test.mjs", 'import test from "node:test";\ntest("sleeper", { skip: "other-os: elsewhere only" }, () => {});\n');
+  // A full run includes the migrator's tests: this one is listed as well.
+  box.write("../legacy/onboarding-migrator/test/old.test.mjs", 'import test from "node:test";\ntest("old", { skip: "other-os: elsewhere only" }, () => {});\n');
+  const old = "legacy/onboarding-migrator/test/old.test.mjs > old";
   const ledgerFile = path.join(box.sandbox, "test", "fixtures", "skip-ledger.json");
   const ledger = JSON.parse(fs.readFileSync(ledgerFile, "utf8"));
-  ledger.skips = { [process.platform]: { "other-os": ["test/only.test.mjs > sleeper"] } };
+  ledger.skips = { [process.platform]: { "other-os": [old, "test/only.test.mjs > sleeper"] } };
   fs.writeFileSync(ledgerFile, JSON.stringify(ledger));
   const same = box.run([]);
   assert.equal(same.status, 0, same.stderr + same.stdout);
 
-  ledger.skips = { [process.platform]: { "other-os": ["test/only.test.mjs > renamed"] } };
+  ledger.skips = { [process.platform]: { "other-os": [old, "test/only.test.mjs > renamed"] } };
   fs.writeFileSync(ledgerFile, JSON.stringify(ledger));
   const moved = box.run([]);
   assert.equal(moved.status, 1);

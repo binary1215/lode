@@ -48,6 +48,7 @@ import {
   observationCoverageFromMcp,
   observationDescriptorFromMcp,
   observationInputFromMcp,
+  observationTemporalScopeFromMcp,
   preparedRuntimeRead,
   productFeatureResolutionFromMcp,
   requireMcpConfirmation,
@@ -208,7 +209,10 @@ export const OPERATIONS = Object.freeze([
     },
     mcp: {
       // A Project location projection prepared by the session router wins.
-      handle: async (args, { projectLocationProjection }, call) => projectLocationProjection ?? (await call({ root: args.project_root })),
+      handle: async (args, { projectLocationProjection, hostRuntime }, call) =>
+        projectLocationProjection
+          ? (await import("./project-bootstrap.mjs")).withPluginFolder(projectLocationProjection)
+          : await call({ root: args.project_root, ...(hostRuntime ? { hostRuntime } : {}) }),
     },
     impl: () => import("./project-bootstrap.mjs").then((module) => module.inspectProjectExperience),
   },
@@ -370,7 +374,7 @@ export const OPERATIONS = Object.freeze([
     cli: {
       command: "init",
       aliases: ["resume"],
-      flags: ["copied-project", "input", "instruction-integration", "profile", "runtime", "write-root-instructions"],
+      flags: ["add-runtime", "copied-project", "input", "instruction-integration", "profile", "runtime", "write-root-instructions"],
       handle: async (context) => {
         const { root, options, projectSessionRoute, pluginRoot, inputJson, command } = context;
         // CLI resume resumes a Project; it does not create one (user decision
@@ -405,6 +409,7 @@ export const OPERATIONS = Object.freeze([
           projectSessionRoute,
           pluginRoot,
           runtimes: options.runtime?.split(","),
+          addRuntime: options["add-runtime"] ?? null,
           profile: options.profile || "core",
           copiedProject: options["copied-project"] ?? null,
           instructionIntegration: options["instruction-integration"] ?? null,
@@ -446,6 +451,13 @@ export const OPERATIONS = Object.freeze([
             maxItems: 3,
             uniqueItems: true,
             items: { type: "string", enum: ["claude", "codex", "opencode"] },
+            description: "The Hosts a new Project is set up for. On resume leave it out or repeat the recorded list; add_runtime adds one.",
+          },
+          add_runtime: {
+            type: "string",
+            enum: ["claude", "codex", "opencode"],
+            description:
+              "Resume only: add this one Host to the Hosts the Project is set up for, when the user wants it. Run it as its own step, without the product profile or instruction_integration. Writes the Project's own record and creates only files that are missing; never changes an existing root file. No step removes a Host.",
           },
           mode: {
             type: "string",
@@ -2832,7 +2844,7 @@ export const OPERATIONS = Object.freeze([
     tool: {
       name: "lode_user_decision_update",
       description:
-        "Record a question the user has to decide, or what became of it. Recording is not asking: the user sees the question only when a conversation presents it or when they open a view. Record one when the question must outlive this conversation's context or goes to another conversation; a question asked and answered in the same exchange needs none. action raise takes question and optionally why_now, options, recommendation, can_continue, waiting_work, decision_class, to, supersedes. Every other action takes request_id and follows (chainEnd in the last answer) and: presented (optional together) after you put it to the user; answered with user_words, the user's own words complete and unchanged, and optional recorder_note; coordinator_answered with answer and reason for a choice the coordinating conversation made itself, never for the user's; withdrawn with reason; waiting_work with the new full list. If raise is refused because the question was asked before and is no longer open, do not retry: a new occasion or a changed mind is a new request that names the earlier one in supersedes, and so is the way out of state conflict. A decision Lode takes only from the user's current reply is decision_class protected: only the raising Session records its answer, and its own operation still carries it out. The record is evidence, grants no permission and is an ordinary file in the Project folder: no secrets.",
+        "Record a question the user has to decide, or what became of it. Recording is not asking: the user sees the question only when a conversation presents it or when they open a view. Record one when the question must outlive this conversation's context or goes to another conversation; a question asked and answered in the same exchange needs none. action raise takes question and optionally why_now, options, recommendation, can_continue, waiting_work, decision_class, to, supersedes. Every other action takes request_id and follows (chainEnd in the last answer) and: presented (optional together) after you put it to the user; answered with user_words, the user's own words complete and unchanged, and optional recorder_note; coordinator_answered with answer and reason for a choice the coordinating conversation made itself, never for the user's; withdrawn with reason; waiting_work with the new full list. Raising the same request again, word for word, returns it while it is open and is refused afterwards: do not retry then. The same question with another why_now or other options is recorded as a new request. A new occasion or a changed mind is a new request that names the earlier one in supersedes, and so is the way out of state conflict. A decision Lode takes only from the user's current reply is decision_class protected: only the raising Session records its answer, and its own operation still carries it out. The record is evidence, grants no permission and is an ordinary file in the Project folder: no secrets.",
       inputSchema: {
         type: "object",
         properties: {
@@ -3770,7 +3782,7 @@ export const OPERATIONS = Object.freeze([
     tool: {
       name: "lode_incremental_refresh_status",
       description:
-        "Read and digest-verify the latest explicit incremental refresh receipt, World Model binding, freshness, and active-execution drift without triggering refresh or changing authority.",
+        "Say whether a World refresh or rebuild is running and how the last one started from a conversation ended; read and digest-verify the latest refresh receipt, World Model binding, freshness, and active-execution drift. Starts no refresh and changes no authority.",
       inputSchema: {
         type: "object",
         properties: { project_root: { type: "string", minLength: 1 } },
@@ -3780,7 +3792,54 @@ export const OPERATIONS = Object.freeze([
     },
     mcp: { args: (args) => [{ root: args.project_root }] },
     cli: { command: "world-refresh-status", flags: [], args: ({ root }) => [{ root }] },
-    impl: () => import("../world/incremental-refresh.mjs").then((module) => module.inspectIncrementalRefresh),
+    impl: () => import("../runtime/world-refresh-run.mjs").then((module) => module.inspectWorldRefresh),
+  },
+  {
+    // The CLI's world-refresh and world-index run the same code in their own process.
+    name: "lode_world_refresh",
+    tool: {
+      name: "lode_world_refresh",
+      description:
+        "Refresh the World, Lode's derived model of the repository, from the files as they are now, or build it when there is none. Can take minutes in a large repository. It runs in its own process: status running means it is not done yet, and lode_incremental_refresh_status then tells how it ended. The three lists are optional and need an existing World.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          project_root: { type: "string", minLength: 1 },
+          expected_changed_paths: {
+            type: "array",
+            maxItems: 1000,
+            items: { type: "string", minLength: 1 },
+            description: "The exact paths you expect to have changed. If others changed, the refresh is refused and the World stays as it was.",
+          },
+          trigger_evidence_ids: {
+            type: "array",
+            maxItems: 100,
+            items: { type: "string", minLength: 1 },
+            description: "Ids of the evidence that made you refresh, kept in the receipt.",
+          },
+          parent_source_snapshot_ids: {
+            type: "array",
+            maxItems: 16,
+            items: { type: "string", minLength: 1 },
+            description: "Further source snapshots this state comes from, for example after a merge.",
+          },
+        },
+        required: ["project_root"],
+        additionalProperties: false,
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    },
+    mcp: {
+      args: (args) => [
+        {
+          root: args.project_root,
+          expectedChangedPaths: args.expected_changed_paths ?? null,
+          triggerEvidenceIds: args.trigger_evidence_ids ?? [],
+          parentSourceSnapshotIds: args.parent_source_snapshot_ids ?? [],
+        },
+      ],
+    },
+    impl: () => import("../runtime/world-refresh-run.mjs").then((module) => module.startWorldRefresh),
   },
   {
     name: "lode_incremental_refresh_receipt",
@@ -5154,7 +5213,7 @@ export const OPERATIONS = Object.freeze([
           descriptor: observationDescriptorFromMcp(args.descriptor),
           input: {
             subject: args.subject,
-            temporalScope: { observedAt: args.temporal_scope.observed_at, start: args.temporal_scope.start, end: args.temporal_scope.end },
+            temporalScope: observationTemporalScopeFromMcp(args.temporal_scope),
             inputObservationIds: args.input_observation_ids,
             algorithm: args.algorithm,
             coverage: observationCoverageFromMcp(args.coverage),
