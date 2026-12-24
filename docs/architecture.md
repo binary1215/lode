@@ -9,7 +9,7 @@ The plugin is organized as thin provider distributions around a provider-neutral
   -> skills/lode-agent-core       human/agent operating contract
   -> .mcp.json                    MCP server: reads and changes, each operation checked by Core
   -> scripts/lode.mjs             command line for the same Core
-       -> scripts/lib/session/lode-core   project canon and projections
+       -> scripts/lib/session/lode-core   project records and projections
        -> scripts/lib/session/session-routing independent logical Session routing
        -> scripts/lib/session/project-direction common current user direction
        -> scripts/lib/world/project-graph bounded graph-first discovery
@@ -217,9 +217,9 @@ Canonical sources -> Snapshot -> Lode EvidenceNeeds -> verified packing/budget -
        +--------------------------------------------------------+
 ```
 
-The world model and capsules are materialized views. They must be rebuildable from evidence and project canon. `Snapshot`, `Evidence`, `Claim`, `Decision`, `Unknown`, and `ContextCapsule` are the semantic boundary; storage technology remains replaceable.
+The world model and capsules are materialized views. They must be rebuildable from evidence and the Project's records. `Snapshot`, `Evidence`, `Claim`, `Decision`, `Unknown`, and `ContextCapsule` are the semantic boundary; storage technology remains replaceable.
 
-Compiler unavailability is an adapter-level fail-open condition. Identity drift, canon drift, invalid knowledge, or Capsule digest mismatch is a core fail-closed condition.
+Compiler unavailability is an adapter-level fail-open condition. Identity drift, drift in the files Lode manages, invalid knowledge, or Capsule digest mismatch is a core fail-closed condition.
 
 ## Execution Lineage plane
 
@@ -279,7 +279,7 @@ conversation entry reuse this contract when recovery has a current pointer; the
 no-pointer fast path stays a cheap ordinary-work fact. CLI and typed MCP expose
 the full diagnosis on demand.
 
-Lode binds Runs to verified contracts, converts completion into a ResultPacket, builds a deterministic minimum Fresh Lode review projection, and requires that exact projection for the manual Lode ReviewDecision. `revise` and `expand` require a ReviewDecision-linked next WholePlanSnapshot before another Run. Candidate knowledge and Lode recommendations remain authority-free. Exact optional WorkspaceHost attachment is active only after P2 restore; general provider resume/stream, broader runtime controls, and authorized knowledge-promotion surfaces are not implemented.
+Lode binds Runs to verified contracts, converts completion into a ResultPacket, builds a deterministic minimum Fresh Lode review projection, and requires that exact projection for the manual Lode ReviewDecision. `revise` and `expand` require a ReviewDecision-linked next WholePlanSnapshot before another Run. Candidate knowledge and Lode recommendations remain authority-free. Exact optional WorkspaceHost attachment is active only after P2 restore; general provider resume/stream, broader runtime controls, and authorized knowledge-promotion surfaces are not implemented. [Conversation messaging](conversation-messaging.md) can resume a registered Codex thread, only to deliver a message.
 
 ## Repository World Model plane
 

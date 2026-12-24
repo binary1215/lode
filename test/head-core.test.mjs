@@ -1,17 +1,21 @@
 import { readFixtureSnapshot, writeFixtureSnapshot } from "./helpers/snapshot-storage-fixture.mjs";
 import assert from "node:assert/strict";
 import { arcadeDbGraphReservedSchemaFor } from "../scripts/lib/world/graph-projection-adapter.mjs";
+import { inspectArcadeDbDatabaseCompatibility } from "../scripts/lib/world/arcadedb-database-lifecycle.mjs";
 import { arcadeDbRequiredKeysFor } from "../scripts/lib/world/arcadedb-schema-contract.mjs";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
+import { once } from "node:events";
+import { Worker } from "node:worker_threads";
 import test from "node:test";
 import { initializeProject, convergeProjectInstallation, inspectProject, inspectRuntimeAdapters } from "../scripts/lib/head-core.mjs";
 import { seedLegacyProject } from "./helpers/legacy-project-fixture.mjs";
 import { coreEntryGuidance } from "../scripts/lib/session/lode-entry-guidance.mjs";
 import { ARTIFACT_COMPOSITION, publicToolName } from "../scripts/lib/lode-artifact-composition.mjs";
+import { runnableCommand } from "../scripts/lib/core/cli-launcher.mjs";
 import { formatForVerifiedOwner } from "../scripts/lib/storage/project-storage-format.mjs";
 import { createRecoveryCheckpoint } from "../scripts/lib/session/compaction-recovery.mjs";
 import { compileContext, readContextCapsule } from "../scripts/lib/session/context-compiler.mjs";
@@ -86,7 +90,11 @@ import {
   verifyGraphProjectionAdapterConformance,
 } from "../scripts/lib/world/graph-projection-adapter.mjs";
 import { buildPreparedTraversalCostEvidence, verifyPreparedTraversalCostEvidence } from "../scripts/lib/world/prepared-traversal-benchmark.mjs";
-import { activateArcadeDbGraphProjection, inspectArcadeDbGraphProjectionStatus } from "../scripts/lib/world/graphdb-projection-activation.mjs";
+import {
+  activateArcadeDbGraphProjection,
+  inspectArcadeDbCredentialPreflight,
+  inspectArcadeDbGraphProjectionStatus,
+} from "../scripts/lib/world/graphdb-projection-activation.mjs";
 import { inspectOnboarding, readOnboardingCandidateSet, startOnboarding } from "../scripts/lib/session/onboarding.mjs";
 import {
   DOCUMENT_PROJECTION_ADAPTER_VERSION,
@@ -573,7 +581,7 @@ test("defaults to the constitutional core without activating Product or Graph go
       repositoryEvidence: "requires-explicit-product-world",
       worldModelId: null,
       entrypoint: {
-        cli: `${ARTIFACT_COMPOSITION.identity}-agent context-prepare <project> --task <exact-task>`,
+        cli: runnableCommand("context-prepare <project> --task <exact-task>"),
         mcpTool: publicToolName("head_context"),
         mcpArguments: { action: "prepare" },
       },
@@ -3056,6 +3064,41 @@ class MockArcadeDbTransport {
   }
 }
 
+test("a graph activation waits for its own pointer swap, and a lost swap is a conflict whenever its answer comes", async (t) => {
+  const root = temporaryProject();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  fs.writeFileSync(path.join(root, "service.mjs"), "export function serve() { return true; }\n");
+  initializeProject({ root, pluginRoot, runtimes: ["codex"] });
+  const storage = inspectProject(root).storage;
+  const { projectId } = (
+    await startOnboarding({
+      root,
+      mode: "existing",
+      storage: {
+        mode: "graphdb",
+        endpoint: "https://graph.example.test",
+        database: "head_agent",
+        secretReferenceNames: { username: "HEAD_GRAPHDB_USERNAME", password: "HEAD_GRAPHDB_PASSWORD" },
+      },
+    })
+  ).storageSelection;
+  const activate = (answer) => {
+    const transport = new MockArcadeDbTransport({ storage });
+    const swap = transport.writePointerCompareAndSwap.bind(transport);
+    transport.writePointerCompareAndSwap = (...args) => answer(() => swap(...args));
+    return { transport, result: activateArcadeDbGraphProjection({ root, transport }) };
+  };
+  const late = () => new Promise((resolve) => setTimeout(resolve, 100));
+  for (const lost of [() => false, async () => false, () => late().then(() => false)]) {
+    const { transport, result } = activate(lost);
+    await assert.rejects(result, { code: "ARCADEDB_ACTIVATION_STAGE_ATOMIC_POINTER_TRANSITION:ARCADEDB_INCREMENTAL_SYNC_POINTER_CONFLICT" });
+    assert.equal(transport.readPointer(projectId), null);
+  }
+  const { transport, result } = activate((swap) => late().then(swap));
+  assert.equal((await result).status, "verified-active");
+  assert.notEqual(transport.readPointer(projectId), null);
+});
+
 test("activates an ArcadeDB projection only after adapter-neutral conformance and keeps local recovery", async (t) => {
   const root = temporaryProject();
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
@@ -3220,6 +3263,38 @@ test("activates an ArcadeDB projection only after adapter-neutral conformance an
   await assert.rejects(() => conflictAdapter.writePointer(externallyAdvancedPointer), { code: "ARCADEDB_INCREMENTAL_SYNC_POINTER_CONFLICT" });
   assert.equal(conflictTransport.readPointer(onboarding.storageSelection.projectId), JSON.stringify(externallyAdvancedPointer));
 
+  // The HTTP transport answers this swap with a promise: the adapter waits for
+  // it, and a conflict or failure that arrives late is not taken for success.
+  for (const [outcome, code] of [
+    ["applied", null],
+    ["conflict", "ARCADEDB_INCREMENTAL_SYNC_POINTER_CONFLICT"],
+    ["failed", "ARCADEDB_WRITE_OUTCOME_UNKNOWN"],
+  ]) {
+    const lateTransport = new MockArcadeDbTransport({ storage });
+    const swap = lateTransport.writePointerCompareAndSwap.bind(lateTransport);
+    lateTransport.writePointerCompareAndSwap = async (...args) => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      if (outcome === "failed") throw Object.assign(new Error("late failure"), { code });
+      return swap(...args);
+    };
+    const lateAdapter = new ArcadeDbGraphProjectionAdapter({
+      storage,
+      storageSelection: onboarding.storageSelection,
+      transport: lateTransport,
+      topologyRequired: true,
+      incrementalSyncRequired: true,
+    });
+    await lateAdapter.writeSnapshot(preActivationGraph.graphSnapshotId, preActivationGraph);
+    if (outcome === "conflict") lateTransport.pointers.set(onboarding.storageSelection.projectId, JSON.stringify(externallyAdvancedPointer));
+    if (code) {
+      await assert.rejects(() => lateAdapter.writePointer(externallyAdvancedPointer), { code }, outcome);
+      assert.equal(lateAdapter.takeCompletedIncrementalSync(), null, outcome);
+    } else {
+      assert.deepEqual((await lateAdapter.writePointer(externallyAdvancedPointer)).document, externallyAdvancedPointer);
+      assert.deepEqual(lateAdapter.takeCompletedIncrementalSync().pointerAfter, externallyAdvancedPointer);
+    }
+  }
+
   const conflictingPartialTransport = new MockArcadeDbTransport({ storage });
   const conflictingNode = JSON.parse(JSON.stringify(preActivationGraph.nodes[0]));
   conflictingNode.freshness = "stale";
@@ -3366,6 +3441,217 @@ test("activates an ArcadeDB projection only after adapter-neutral conformance an
   tampered.activationStatus = "authority";
   fs.writeFileSync(receipt.activationFile, JSON.stringify(tampered));
   assert.throws(() => inspectArcadeDbGraphProjectionActivation({ projectRoot: root, storage }), { code: "ARCADEDB_ACTIVATION_DIGEST_MISMATCH" });
+});
+
+// A database server that adds the credentials it received to every answer. Given
+// the stored data it answers the reads; otherwise it refuses in the way asked for.
+// It runs in a worker because the status reads block this thread while they wait.
+const ECHO_SERVER = `
+const { parentPort } = require("node:worker_threads");
+let mode, paths = [], fill;
+const rows = (command, params, data) => {
+  const page = (field, id) => data[field].filter((row) => row[id] > params.afterId).slice(0, 50);
+  if (command.includes("schema:types")) return JSON.parse(fill(JSON.stringify(data.types)));
+  if (command.startsWith("SELECT pointerJson")) return [{ pointerJson: data.pointerJson }];
+  if (command.startsWith("SELECT documentJson")) return [{ documentJson: data.documentJson }];
+  if (command.startsWith("SELECT topologyJson")) return [{ topologyJson: data.topologyJson }];
+  if (command.startsWith("SELECT nodeJson")) return page("nodes", "nodeId");
+  if (command.startsWith("SELECT edgeJson")) return page("edges", "edgeId");
+  throw new Error("unexpected query: " + command);
+};
+const server = require("node:http").createServer(async (request, response) => {
+  let body = "";
+  for await (const chunk of request) body += chunk;
+  paths.push(request.url);
+  const sent = request.headers.authorization || "",
+    token = sent.replace(/^Basic /, ""),
+    pair = Buffer.from(token, "base64").toString("utf8"),
+    echo = sent + " " + pair;
+  // Repeats the received values where a stored text has a place for them.
+  fill = (text) => text.replaceAll("{header}", sent).replaceAll("{username}", pair.split(":")[0]).replaceAll("{password}", pair.split(":")[1]);
+  if (mode === "text") return response.end(echo);
+  const json = (status, value) => {
+    response.writeHead(status, { "Content-Type": "application/json", "X-Echo": echo });
+    response.end(JSON.stringify({ ...value, user: echo }));
+  };
+  if (typeof mode === "number") return json(mode, { result: [{ name: echo, type: echo }], error: echo, detail: echo, exception: echo });
+  if (request.url.startsWith("/api/v1/ready")) return json(200, {});
+  if (request.url.startsWith("/api/v1/exists/")) return json(200, { result: true });
+  const { command, params } = JSON.parse(body);
+  json(200, { result: rows(command, params, mode) });
+});
+server.listen(0, "127.0.0.1", () => parentPort.postMessage(server.address().port));
+parentPort.on("message", (next) => { if (next) mode = next; parentPort.postMessage(paths); paths = []; });
+`;
+
+test("the GraphDB status answers show the selected target and never a credential value", async (t) => {
+  const root = temporaryProject();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  fs.writeFileSync(path.join(root, "service.mjs"), "export function serve() { return true; }\n");
+  initializeProject({ root, pluginRoot, runtimes: ["codex"] });
+  await buildWorldModel({ root });
+  const server = new Worker(ECHO_SERVER, { eval: true });
+  t.after(() => server.terminate());
+  const [port] = await once(server, "message");
+  // Sets what the server does next and returns the paths asked for since the last time.
+  const echo = async (mode = null) => {
+    server.postMessage(mode);
+    return (await once(server, "message"))[0];
+  };
+
+  const names = { username: "HEAD_GRAPHDB_USERNAME", password: "HEAD_GRAPHDB_PASSWORD" },
+    values = { username: "credential-value-user", password: "credential-value-password" },
+    previous = Object.values(names).map((name) => [name, process.env[name]]);
+  t.after(() => previous.forEach(([name, value]) => (value === undefined ? delete process.env[name] : (process.env[name] = value))));
+  for (const key of Object.keys(names)) process.env[names[key]] = values[key];
+  const forbidden = [values.password, Buffer.from(`${values.username}:${values.password}`).toString("base64")],
+    target = [`http://127.0.0.1:${port}`, "selected_database", ...Object.values(names)];
+  // The whole answer or the whole error, whichever the read gives.
+  const read = async (name, call) => {
+    let answer, text;
+    try {
+      answer = await call();
+      text = JSON.stringify(answer);
+    } catch (error) {
+      answer = { status: error.code };
+      text = JSON.stringify([error.message, error.stack, String(error.cause), { ...error }]);
+    }
+    for (const value of forbidden) assert.ok(!text.includes(value), `${name} shows a credential value`);
+    return { status: answer.status, shown: target.filter((value) => text.includes(value)) };
+  };
+  const mock = new MockArcadeDbTransport({ storage: inspectProject(root).storage }),
+    projection = (transport) => () => inspectArcadeDbGraphProjectionStatus({ root, transport });
+
+  assert.deepEqual(await read("not configured", projection(mock)), { status: "not-configured", shown: [] });
+  await startOnboarding({
+    root,
+    mode: "existing",
+    storage: { mode: "graphdb", endpoint: target[0], database: target[1], secretReferenceNames: names },
+  });
+  assert.deepEqual(await read("before activation", projection(mock)), { status: "pending-activation", shown: target });
+  await activateArcadeDbGraphProjection({ root, transport: mock });
+  assert.deepEqual(await read("active", projection(mock)), { status: "verified-active-current", shown: target });
+  for (const failureCode of ["ARCADEDB_TRANSPORT_UNAVAILABLE", "ARCADEDB_AUTHENTICATION_FAILED"])
+    await read(failureCode, projection(new MockArcadeDbTransport({ storage: inspectProject(root).storage, failureCode })));
+
+  // The real transport reads the values and sends them; the server sends them back.
+  const remote = async (name, mode) => {
+    await echo(mode);
+    const reads = [];
+    for (const command of ["world-graph-remote-status", "world-graph-remote-database-status"]) {
+      reads.push(await read(`${command}, ${name}`, () => runCommand([command, root])));
+      assert.ok((await echo()).length > 0, `${command} reached the server`);
+    }
+    return reads;
+  };
+  const [[key, pointerJson]] = mock.pointers,
+    snapshotKey = `${key}:${JSON.parse(pointerJson).graphSnapshotId}`,
+    stored = mock.topologies.get(snapshotKey),
+    byId = (values, json, id) => values.map((value) => ({ [json]: value, [id]: JSON.parse(value)[id] })).sort((a, b) => (a[id] < b[id] ? -1 : 1));
+  const data = {
+    types: mock.readSchemaTypes(),
+    pointerJson,
+    documentJson: mock.snapshots.get(snapshotKey),
+    topologyJson: stored.topologyJson,
+    nodes: byId(stored.nodeJsons, "nodeJson", "nodeId"),
+    edges: byId(stored.edgeJsons, "edgeJson", "edgeId"),
+  };
+  assert.deepEqual(await remote("working", data), [
+    { status: "verified-active-current", shown: target },
+    { status: "compatible-complete-reserved-schema", shown: [] },
+  ]);
+  assert.equal((await runCommand(["world-graph-remote-status", root])).projection.adapter.fallbackUsed, false, "read from the server, not from the local copy");
+
+  // What the server reports about Lode's types is shown, except the values.
+  const types = structuredClone(data.types),
+    [first, second] = types,
+    long = "x".repeat(4090);
+  first.type = "{password}";
+  second.properties[0].type = "{password}";
+  second.properties.push(
+    { name: "{password} twice {password}", type: "STRING", mandatory: true },
+    { name: "note", type: "STRING", regexp: `${long}{password}${long}`, max: "user {password}", min: "{header}" },
+  );
+  assert.deepEqual((await remote("repeating", { ...data, types }))[1], { status: "incompatible-reserved-schema", shown: [] });
+  const repeated = await runCommand(["world-graph-remote-database-status", root]),
+    conflict = (reservedType, field, expected, observed) => ({ reservedType, field, expected, observed });
+  assert.deepEqual(
+    repeated.conflicts.sort((left, right) => (left.field < right.field ? -1 : 1)),
+    [
+      conflict(second.name, "constraint:[credential] twice [credential]", "head-write-compatible", "required-extra-field-or-readonly-head-field"),
+      conflict(second.name, `property:${second.properties[0].name}`, "STRING", "[credential]"),
+      conflict(first.name, "type", "document", "[credential]"),
+    ],
+  );
+  const note = repeated.indexChecks.find((item) => item.reservedType === second.name).schemaEvidence.properties.find((item) => item.name === "note");
+  assert.deepEqual([note.regexp, note.max, note.min], [`${long}[credential]${long}`, "user [credential]", "Basic [credential]"]);
+
+  // Values that are also Lode's own words, a part of them or numbers change no
+  // judgement, and nothing of a value is left where two of them overlap.
+  const audited = (username, password, reported = data.types) => {
+      Object.assign(process.env, { [names.username]: username, [names.password]: password });
+      const transport = Object.assign(Object.create(mock), { readSchemaTypes: () => reported });
+      return inspectArcadeDbDatabaseCompatibility({ root, storage: inspectProject(root).storage, transport });
+    },
+    plain = audited("user-a", "password-a");
+  assert.equal(plain.status, "compatible-complete-reserved-schema");
+  // The keys of the answer are Lode's own, too: an honest server gets one answer.
+  const evidence = plain.indexChecks[0].schemaEvidence,
+    keys = [evidence, evidence.properties[0], evidence.indexes[0]].flatMap(Object.keys);
+  assert.ok(["min", "readOnly", "status", "indexes"].every((key) => keys.includes(key)));
+  for (const [username, password] of [["project", "STRING"], ["root", "document"], ["", ""], ...keys.map((key) => [key, `${key}-password`])])
+    assert.deepEqual(audited(username, password), plain, username);
+  // No change of case makes a value out of what the server sent, and only the
+  // exact spelling of one of Lode's own words is left as it is.
+  const cased = structuredClone(data.types);
+  cased[0].type = "SECRET-PW-1";
+  cased[1].properties[0].type = "upper-pw-9";
+  cased[1].properties.push({ name: "PROJECTID", type: "STRING", mandatory: true });
+  for (const password of ["secret-pw-1", "UPPER-PW-9", "SECRET-PW-1", "upper-pw-9", "PROJECTID"]) {
+    const audit = audited("user-a", password, cased);
+    assert.equal(audit.status, "incompatible-reserved-schema");
+    assert.ok(!JSON.stringify(audit).includes(password), password);
+  }
+  // Without a held value nothing is taken out, not even the encoded ":".
+  const unheld = structuredClone(data.types);
+  unheld[0].properties.push({ name: "xOg==y", type: "INTEGER", min: 7 });
+  const numbered = structuredClone(data.types);
+  numbered[0].properties.push({ name: "zabcdez", type: "INTEGER", max: 123456, min: 7 });
+  const shownProperty = (audit) =>
+    audit.indexChecks.find((item) => item.reservedType === numbered[0].name).schemaEvidence.properties.find((item) => item.min === 7);
+  numbered[0].properties.at(-1).name = "zababababz";
+  assert.equal(shownProperty(audited("user-a", "abab", numbered)).name, "z[credential]z");
+  // A password of one to three characters is taken out only as a whole value: a
+  // hole in an ordinary word would tell it. The user name is not a secret.
+  Object.assign(numbered[0].properties.at(-1), { max: "abc", regexp: "é😀b", name: "xabcy" });
+  for (const [password, max, regexp] of [
+    ["abc", "[credential]", "é😀b"],
+    ["é😀b", "abc", "[credential]"],
+    ["a", "abc", "é😀b"],
+  ]) {
+    const property = shownProperty(audited("xabc", password, numbered));
+    assert.deepEqual([property.name, property.max, property.regexp], ["xabcy", max, regexp]);
+  }
+  Object.assign(numbered[0].properties.at(-1), { max: 100, regexp: "1000" });
+  assert.deepEqual(Object.values(shownProperty(audited("1", "100", numbered))).slice(-2), ["[credential]", "1000"]);
+  numbered[0].properties.at(-1).max = 123456;
+  assert.equal(shownProperty(audited("user-a", "123456", numbered)).max, "[credential]");
+  assert.equal(shownProperty(audited("", "", unheld)).name, "xOg==y");
+  Object.assign(process.env, { [names.username]: values.username, [names.password]: values.password });
+
+  assert.deepEqual(await remote("refused", 401), [
+    { status: "ARCADEDB_AUTHENTICATION_FAILED", shown: [] },
+    { status: "ARCADEDB_AUTHENTICATION_FAILED", shown: [] },
+  ]);
+  assert.deepEqual(await remote("failing", 500), [
+    { status: "verified-active-current", shown: target },
+    { status: "ARCADEDB_TRANSPORT_UNAVAILABLE", shown: [] },
+  ]);
+  for (const mode of [200, "text"]) assert.deepEqual((await remote(`unreadable, ${mode}`, mode))[1].shown, []);
+  const preflight = await read("preflight", () => inspectArcadeDbCredentialPreflight({ root, storage: inspectProject(root).storage }));
+  assert.deepEqual(preflight, { status: "credential-references-available", shown: Object.values(names) });
+  await server.terminate();
+  await read("remote status, no server", () => runCommand(["world-graph-remote-status", root]));
 });
 
 test("renders deterministic Markdown projections and captures edits as non-authoritative candidates", async (t) => {

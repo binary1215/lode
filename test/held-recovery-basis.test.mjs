@@ -12,7 +12,7 @@ import { runCommand } from "../scripts/lode.mjs";
 import { createHeadSession } from "../scripts/lib/session/session-routing.mjs";
 // First-use bundle 3.3: the refusal now names where the basis id comes from.
 const BASIS_REQUIRED =
-  /^Expected recovery basis id is required: read it with lode_checkpoint_basis \(CLI checkpoint-basis\), or take it from the last created sync/;
+  /^Expected recovery basis id is required: read it with lode_checkpoint_basis \(node "[^"]+\/scripts\/lode\.mjs" checkpoint-basis <project>\), or take it from the last created sync/;
 
 // 4-D part (b), user decision 4-2 (a): a Host-verified caller may omit
 // expected_recovery_basis_id on lode_checkpoint_sync. Explicit ids, unverified

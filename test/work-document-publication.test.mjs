@@ -738,6 +738,24 @@ test("real async MCP/CLI retry retains rich selection; new cancellation requests
   fs.writeFileSync(inputFile, JSON.stringify(input));
   const cliRetry = await runCommand(["session-work-record", root, "--session", sessionId, "--input", inputFile]);
   assert.equal(cliRetry.writes, 0);
+  // Both texts say where the document is, as --json carries it.
+  const published = cliRetry.documentProjection.destinations.map(({ id, result }) => `Published (${id}): ${result.url}\n`).join("");
+  assert.match(published, /^Published \(vault\): .+\.md\n$/);
+  assert.ok(formatCliResult("session-work-record", cliRetry).endsWith(published), formatCliResult("session-work-record", cliRetry));
+  assert.ok(lastText.endsWith(published), lastText);
+  const shown = (destination) =>
+    formatCliResult("session-work-record", { ...cliRetry, documentProjection: { ...cliRetry.documentProjection, destinations: [destination] } })
+      .split("\n")
+      .filter((line) => line.startsWith("Published"));
+  assert.deepEqual(shown({ id: "vault", status: "current", layout: "old-layout", views: [{ audience: "human", url: "Lode/p/old.md" }] }), [
+    "Published (vault): Lode/p/old.md",
+  ]);
+  const [line, ...rest] = shown({ id: "a\nb", result: { url: `x\ny\u001b[31m${"z".repeat(5000)}` } });
+  assert.deepEqual(rest, [], "one line");
+  assert.ok(line.startsWith("Published (a b): x y\\u001b[31mzzz") && line.length < 1100, line);
+  for (const views of [null, [null], "text", [{ audience: "human", url: { page: 1 } }]]) assert.deepEqual(shown({ id: "vault", views }), []);
+  assert.deepEqual(shown(null), []);
+  for (const lead of ["", "x"]) assert.ok(shown({ id: "vault", result: { url: lead + "😀".repeat(800) } })[0].isWellFormed(), "no half character");
   assert.equal(cliRetry.documentProjection.projectionId, manual.projectionId);
   const cancelledInput = {
     ...input,

@@ -11,7 +11,7 @@
   -> skills/lode-agent-core       human/agent operating contract
   -> .mcp.json                    MCP server: reads and changes, each operation checked by Core
   -> scripts/lode.mjs             command line for the same Core
-       -> scripts/lib/session/lode-core   project canon and projections
+       -> scripts/lib/session/lode-core   project records and projections
        -> scripts/lib/session/session-routing independent logical Session routing
        -> scripts/lib/session/project-direction common current user direction
        -> scripts/lib/world/project-graph bounded graph-first discovery
@@ -177,9 +177,9 @@ Canonical sources -> Snapshot -> Lode EvidenceNeeds -> verified packing/budget -
        +--------------------------------------------------------+
 ```
 
-World Model과 Capsules는 구체화된 뷰입니다. 증거와 Project Canon으로부터 재구축할 수 있어야 합니다. `Snapshot`, `Evidence`, `Claim`, `Decision`, `Unknown` 및 `ContextCapsule`은 의미 경계이며, 스토리지 기술은 교체 가능한 상태로 유지됩니다.
+World Model과 Capsules는 구체화된 뷰입니다. 증거와 Project의 기록으로부터 재구축할 수 있어야 합니다. `Snapshot`, `Evidence`, `Claim`, `Decision`, `Unknown` 및 `ContextCapsule`은 의미 경계이며, 스토리지 기술은 교체 가능한 상태로 유지됩니다.
 
-Compiler를 사용할 수 없는 상황은 어댑터 수준의 fail-open 조건입니다. ID 드리프트, Canon 드리프트, 유효하지 않은 지식 또는 Capsule 다이제스트 불일치는 Core의 fail-closed 조건입니다.
+Compiler를 사용할 수 없는 상황은 어댑터 수준의 fail-open 조건입니다. ID 드리프트, Lode가 관리하는 파일의 드리프트, 유효하지 않은 지식 또는 Capsule 다이제스트 불일치는 Core의 fail-closed 조건입니다.
 
 ## Execution Lineage plane
 
@@ -218,7 +218,7 @@ ResultPacket 누락은 구별됩니다. 프로젝트 준비도와 대화 진입�
 계약을 재사용하고, pointer가 없는 fast path는 저비용 일반 작업 사실로 남습니다. CLI와
 typed MCP는 요청 시 전체 진단을 노출합니다.
 
-Lode는 Run을 검증된 계약에 바인딩하고, 완료를 ResultPacket으로 변환하며, 결정론적인 최소 Fresh Lode 검토 프로젝션을 구성하고, 수동 Lode ReviewDecision에 그 정확한 프로젝션을 요구합니다. `revise`와 `expand`는 다른 Run에 앞서 ReviewDecision에 연결된 다음 WholePlanSnapshot을 요구합니다. 후보 지식과 Lode 권고에는 계속 권한이 없습니다. 정확한 선택적 WorkspaceHost 연결은 P2 복원 후에만 활성화됩니다. 일반 공급자 resume/stream, 더 광범위한 런타임 제어 및 권한이 부여된 지식 승격 표면은 구현되어 있지 않습니다.
+Lode는 Run을 검증된 계약에 바인딩하고, 완료를 ResultPacket으로 변환하며, 결정론적인 최소 Fresh Lode 검토 프로젝션을 구성하고, 수동 Lode ReviewDecision에 그 정확한 프로젝션을 요구합니다. `revise`와 `expand`는 다른 Run에 앞서 ReviewDecision에 연결된 다음 WholePlanSnapshot을 요구합니다. 후보 지식과 Lode 권고에는 계속 권한이 없습니다. 정확한 선택적 WorkspaceHost 연결은 P2 복원 후에만 활성화됩니다. 일반 공급자 resume/stream, 더 광범위한 런타임 제어 및 권한이 부여된 지식 승격 표면은 구현되어 있지 않습니다. [대화 메시지](conversation-messaging.md) 기능은 등록된 Codex thread를 재개할 수 있지만, 메시지를 전달할 때만 그렇게 합니다.
 
 ## Repository World Model plane
 

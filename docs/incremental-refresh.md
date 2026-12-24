@@ -116,7 +116,9 @@ An active Run is not stopped or mutated by refresh. Its Run record, ExecutionCon
 - whether drift exists;
 - the required Lode choice: continue with pinned inputs, recompile, revise, or cancel.
 
-A pending ResultPacket likewise remains frozen for Fresh Lode review. Refresh evidence may inform review, but cannot rewrite the result or its accepted execution inputs.
+A Run can start before there is a World. Its Capsule then names no SourceSnapshot, so there is nothing to compare: `pinnedSourceSnapshotId` is null, and `driftDetected` is true because a World exists now that the Run did not have.
+
+A pending ResultPacket likewise remains frozen for Fresh Lode review. The refresh compares nothing for it: both pinned identities are null, and `driftDetected` is always true, also when nothing changed. Refresh evidence may inform review, but cannot rewrite the result or its accepted execution inputs.
 
 ## Immutable artifacts
 
@@ -207,6 +209,37 @@ How a refresh ended is known only on the computer where it ran. On another compu
 On Windows the refresh ends when the server of the conversation ends, for example when the application is closed. On Linux and macOS it goes on, unless the application ends every process the server started. An interrupted refresh leaves what an interrupted command leaves, and the next one on the same computer takes over its lock.
 
 Project status names a refresh only for a Project whose Product onboarding is ready. In other Projects it says nothing about a missing or outdated World; the refresh works there all the same.
+
+## How often the stored World is checked
+
+A refresh that finds everything as the last one left it takes the fast path described under Purpose at the top of this document. It does not read the stored World: it compares the names, sizes and times of the snapshot files with those recorded when the World was last written or verified. Damage that keeps a file's size and time is therefore not noticed by such a refresh.
+
+Every other refresh needs the stored World at several steps. It reads and verifies that World in full once. At each later step it reads the stored files again and compares their digests with what it verified, whatever their sizes and times say. If anything differs, or the refresh no longer holds its lock, the step reads and verifies in full and refuses what is damaged. The new World is always read back and verified after it was written.
+
+What was verified is forgotten when the refresh ends. The next refresh that does not take the fast path, and every other operation that reads the World, verifies it in full again. Reading the refresh status works the same way within that one read.
+
+Some Worlds are verified in full at every step:
+
+- **A World in the Git snapshot store.**
+- **A World recorded under a folder that is not known as this Project's own**, as in an adopted copy. After a move that Lode recorded, the earlier folder is known as the Project's own.
+- **A World from a custom store adapter.** That is every adapter object other than Lode's own file store, including one of a class that extends it and one of its class with a method replaced.
+
+Right before a refresh moves the pointers to the new World, it compares two things once more:
+
+- **The pointer to the current World.** If it names another World than the one the refresh works from, or was otherwise rewritten while the new World was being stored, the refresh ends with `REFRESH_POINTER_CONFLICT`. A refresh that found no changes compares the pointer too, before it writes its receipt. Two changes are not refused. One made at the very start, before the refresh has settled on the World it works from, is taken up. A rewrite during the scan that still names the same World is replaced by the pointer to the new World, if there are changes.
+- **The stored files of the previous World.** If they differ, that World is read and verified in full again, and its files are compared once more. If it is damaged or missing, the refresh is refused. If its files keep changing although it still verifies, the refresh gives up after three comparisons with `SNAPSHOT_STORAGE_DRIFT`. Setting a file's times or making a hard link to it counts as a change too, as some backup programs do. Try again when nothing else touches these files.
+
+The stored files are compared by digest before the refresh waits for the short Project lock under which the pointers move. That wait can be long when something else holds the lock. Under the lock, only the size, the modification time and the change time of each file are compared with those it had at the digest. From the digest on, a change is therefore noticed only if it shows in one of these three. NTFS records the change time, so there a rewrite of the same size is noticed even when the modification time was set back. Where a file system has no change time or only a coarse one, as FAT, exFAT and some network shares may, a change that keeps the size and the modification time is not noticed.
+
+A refresh refused by one of these comparisons has moved no pointer and written no receipt. Its refresh request, the files of the new World and those of its graph may already be stored; nothing points to them.
+
+Not every file is covered by the second comparison. A custom store adapter names no files, so none are compared. Of a World in the Git snapshot store, only the bundle files outside that store are compared. An explicit rebuild (`world-index`) and the application of a document review do not make this comparison. If the previous World is already missing when they begin to store the new one, they go on without it. With Lode's own store they check, before either pointer moves, that each snapshot file the new World pointer names is there, can be read and holds that World. If not, they are refused, and no pointer has moved.
+
+A short moment remains between the last look under the lock and the end of the refresh. This is what happens when something other than Lode changes these files in it, or changed them unnoticed after the digest:
+
+- **A bundle file of the previous World is damaged or removed.** The refresh succeeds and the new World is complete. The next operation that reads the previous World reports it.
+- **The snapshot file of the previous World is damaged or removed.** The refresh is refused, usually with `INVALID_WORLD_MODEL_STORE_DOCUMENT` for a damaged file and `SNAPSHOT_POINTER_TARGET_MISSING` for a missing one; other kinds of damage can give another error. By then the graph pointer has moved to the new graph, and the World pointer still names the previous World. The message says that the graph was published and that the publication of the World pointer failed or is uncertain. If the file is gone, `world-index` builds a new World. A damaged file is refused there too: put back an intact copy, or move the damaged file away and run `world-index`.
+- **The pointer to the current World is changed.** A refresh with changes may replace it with its own, or end with `REFRESH_POINTER_CONFLICT` after both pointers had moved; the message then says that the new World was published. A refresh without changes may still answer `unchanged`; asking for the status afterwards gives `stale`.
 
 ## Failure policy
 

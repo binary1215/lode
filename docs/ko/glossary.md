@@ -14,7 +14,7 @@ Lode가 도구 결과, Skill, 이 문서들에서 쓰는 용어의 짧은 정의
 | Capsule | ContextCapsule: 하나의 정확한 작업을 위해 선택한 맥락을 재현 가능하게 내용 주소로 묶은 것입니다. 선택 맥락 인계, 지속 Run, 복구에만 준비하고 기본은 파일을 직접 읽는 것입니다. | [Context Compiler](context-compiler.md) |
 | Canon | Product Canon: 승인된 제품 의미와 정책(P1)입니다. 정확한 현재 후보에 대한 명시적 사용자 ReviewDecision으로만 바뀌며, 그래프, 결과, 메시지는 스스로 승격되지 않습니다. `.lode/` 아래의 다른 기록은 Lode가 관리하지만 Canon은 아닙니다. | [Product Model](product-model.md), [권한 평면](authority-plane-contract.md) |
 | World | Repository World Model: 저장소에서 파생한 코드 구조(파일, 심볼, import, 호출)의 재구성 가능한 뷰입니다. 맥락과 영향 조회의 증거이지 정본이나 지시 권한이 아닙니다. | [World Model](world-model.md) |
-| Product | `profile: "product"`로 활성화하는, 검토된 제품 의미(Feature, Policy, Metric)를 위한 선택적 거버넌스 계층입니다. Core 작업, 그래프 탐색, 복구는 이것 없이 동작합니다. | [Product Model](product-model.md), [온보딩](onboarding.md) |
+| Product | `profile: "product"`로 활성화하는, 검토된 제품 의미(기능, 요구사항, 정책)를 위한 선택적 거버넌스 계층입니다. Core 작업, 그래프 탐색, 복구는 이것 없이 동작합니다. | [Product Model](product-model.md), [온보딩](onboarding.md) |
 | Host | 내 컴퓨터에서 대화를 실행하는 클라이언트: Claude Code, Codex, OpenCode입니다. 네이티브 세션 식별, 훅, 위임을 제공하지만 Host의 성공이나 가용성은 Lode 권한을 주지 않습니다. | [Session 작업 맥락과 Host 연속성](session-work-context.md), [런타임 어댑터](runtime-adapters.md) |
 | Provider(공급자) | Host와 그 모델을 제공하는 회사나 서비스입니다. 공급자 대화나 공급자 세션은 Host 자체의 채팅이며, Lode의 복구는 여기에 의존하지 않습니다. | [헌법](lode-constitution.md) |
 | 행위자로서의 Lode | 대화에서 Lode의 규칙에 따라 일하는 에이전트입니다(공급자의 모델이 한다는 점을 강조할 때는 "provider Lode"). Fresh Lode는 대화가 아니라 저장된 기록에서 시작하는 검토입니다. | [헌법](lode-constitution.md), [실행 계보](execution-lineage.md) |
@@ -46,12 +46,13 @@ Lode가 만드는 기록은 각각 한 평면에 속합니다. 평면은 그 기
 | Product Operating Loop | 다음에 무엇을 할지에 관한 신호, 가설, 제안과 그 결과입니다 | `product-signal-record` | [Product Operating Loop](product-operating-loop.md) |
 | Feature 매핑 | Product Model의 기능에서 코드와 테스트로 이어지는, 검토된 연결입니다 | `feature-mapping-review` | [Feature 매핑](feature-mapping.md) |
 
-운영 루프 명령의 결과에 나오는 `productGraph` 필드는 제품 그래프가 아니라 World에 들어간
-Product Model 부분을 뜻합니다.
+운영 루프 명령의 결과에 나오는 `productGraph` 필드는 제품 그래프가 아니라 World에서 이
+기록들을 보여 주는 부분을 뜻합니다.
 
 ## 아직 `head`라고 적힌 이름
 
 Lode의 이전 이름은 HEAD입니다. 이전 Project와 클라이언트가 계속 동작하도록 결과와 기록의
 일부 이름을 그대로 두었습니다. `headActionRequired`(사용자가 아니라 Lode가 할 일이 있음),
-`fresh-logical-head`, `headSessionBinding`, `exact-head-proposed`, `actor: "head"`가 그렇습니다.
-모두 `head`는 Lode를 뜻합니다.
+`nextHeadAction`(Lode가 다음에 할 일), `fresh-logical-head`, `headSessionBinding`이 그렇습니다.
+모두 `head`는 Lode를 뜻합니다. Conformance 처리를 기록할 때 `actor`는 `lode`이며,
+이전 값 `head`도 그대로 쓸 수 있습니다.
