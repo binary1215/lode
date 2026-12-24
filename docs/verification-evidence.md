@@ -5,9 +5,10 @@ replay, and isolation of unrelated work. Passing tests do not disprove an untest
 counterexample. Reproduced failures need behavioral regressions, including
 competing processes and interrupted writes at authority and consumption boundaries.
 
-The annotated Context test supplies a known graph anchor. It measures preservation
-of supplied evidence and exclusion of unrelated carriers. It does not measure
-whether provider Lode discovers that anchor, reads the source body, or correctly
+The Context tests that use a graph anchor supply a known one. They check that the
+requested relation comes back with its graph identity and without a reported gap,
+and one of them that an anchor of another Project is refused. They do not measure
+whether an agent finds that anchor by itself, reads the source body, or correctly
 implements the task. Newcomer and conversational verifiers drive public CLI/MCP
 operations with fixtures; they do not establish natural-language task success.
 
@@ -20,8 +21,9 @@ npm run measure:context-diagnostics
 npm run measure:context-diagnostics -- --project C:\path\to\project --task "Inspect the requested change" --iterations 5
 ```
 
-The report separates read-only, mutation, and missing hints. Catalog size is UTF-8
-serialized bytes, not model token cost. Static import cycles indicate coupling,
+The report counts the tools Lode lists by default by their read-only hint: true,
+false, missing or invalid. Catalog size is the UTF-8 serialized bytes of that
+list, not model token cost. Static import cycles indicate coupling,
 not an observed runtime failure.
 
 With a project and task, it measures the first preview and repeated previews in
@@ -47,11 +49,13 @@ these outcomes. Current fixtures do not prove general superiority or task succes
 
 ## CI and publication
 
-Directory-level triggers cover source, tests, native code, docs, and distribution
-inputs. The complete JavaScript suite is an independent prerequisite for release
-and both marketplaces. Cross-builds prepare target bytes; Windows and macOS jobs
-separately execute installation, doctor, native supervision, owned-process
-cleanup, rollback, and uninstall smoke.
+Every pull request to `main` starts the workflow. A push to `main` starts it when
+the push changes source, tests, native code, docs, or distribution inputs. The
+complete JavaScript suite is an independent prerequisite for release and both
+marketplaces. Cross-builds prepare target bytes. The Windows and macOS jobs run
+the Go tests and the complete JavaScript suite there, and then execute
+installation, doctor, native supervision, owned-process cleanup, rollback, and
+uninstall smoke; release and both marketplaces wait for them too.
 
 CI results, local Windows results, cross-builds, actual marketplace installation,
 and live provider behavior are separate evidence. A configured job is not a
@@ -68,7 +72,6 @@ approval; digests and confirmation flags do not authenticate a human.
 
 Fixture tests establish reproducibility and transition behavior. They do not
 establish Lode's evidence-discovery rate or end-to-end coding accuracy.
-See [verification evidence and local diagnostics](verification-evidence.md).
 
 ```powershell
 npm test
@@ -78,12 +81,16 @@ npm run verify:codex-marketplace
 npm run verify:claude-marketplace
 ```
 
-Native sources additionally support `go test ./...` and `go vet ./...` from the
-corresponding module directories. JavaScript remains the semantic reference;
-native backends are advertised only after fixture-driven conformance and
-integrity verification.
+The Go sources are one module, `native/lode-agent-worker`; run `go test ./...` and
+`go vet ./...` there. Repository scanning exists only in JavaScript. For ArcadeDB
+query batches Lode uses the native bridge when the installed copy passes its
+integrity check, and the JavaScript bridge when no native one is installed for the
+system; a copy that fails the check is an error. CI compares the answers of the two
+bridges on Linux x64 only.
 
 ## Coverage computation comparison
+
+This section is a record written for 0.3.0-beta.73 on 2026-10-31. No script in the repository repeats these measurements, and they do not describe later versions.
 
 The selected-fragment coverage index replaces repeated scans with per-render field and array-index buckets. It changes calculation cost, not retrieval, selected content, context bounds, authority or persistence. The baseline and candidate received the same originals and budgets.
 

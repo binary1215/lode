@@ -2,15 +2,15 @@
 
 # 검증이 증명하는 범위
 
-Core 테스트는 정확한 식별자, 현재 상태 검증, 허용된 전이, 재시도, 무관한 작업의
-격리를 검사합니다. 기존 검사의 통과로 미검증 반례를 부정할 수는 없습니다.
+Core 테스트는 정확한 식별자, 현재 상태 검증, 허용된 전이, 같은 요청의 반복,
+무관한 작업의 격리를 검사합니다. 기존 검사의 통과로 미검증 반례를 부정할 수는 없습니다.
 재현된 결함마다 행동 회귀 검사가 필요하며, 권위 게시와 일회성 소비 경계에서는
 프로세스 경쟁과 중단된 쓰기도 검사합니다.
 
-정답 주석이 있는 Context 테스트는 알려진 graph anchor를 입력합니다. 이는
-전달받은 증거의 보존과 무관한 carrier 제외를 측정합니다. provider Lode가
-anchor를 발견했는지, 본문을 읽었는지, 작업을 정확히 구현했는지는 측정하지
-않습니다. 신규 사용자 및 대화형 검증기는 fixture로 공개 CLI/MCP를 호출하므로
+graph anchor를 쓰는 Context 테스트는 알려진 anchor를 입력합니다. 요청한 관계가
+graph 식별자와 함께 빠진 근거 없이 돌아오는지 검사하고, 그중 하나는 다른 Project의
+anchor가 거절되는지도 검사합니다. agent가 스스로 그 anchor를 찾는지, 본문을 읽는지,
+작업을 정확히 구현하는지는 측정하지 않습니다. 신규 사용자 및 대화형 검증기는 fixture로 공개 CLI/MCP를 호출하므로
 자연어 대화에서의 실제 작업 성공을 입증하지 않습니다.
 
 ## 로컬 진단
@@ -22,8 +22,9 @@ npm run measure:context-diagnostics
 npm run measure:context-diagnostics -- --project C:\path\to\project --task "Inspect the requested change" --iterations 5
 ```
 
-보고서는 읽기 전용, 변경, 누락된 hint를 구분합니다. catalog 크기는 UTF-8
-직렬화 바이트이며 모델 token 비용이 아닙니다. 정적 import 순환은 결합도를
+보고서는 Lode가 기본으로 나열하는 도구를 읽기 전용 hint에 따라 참, 거짓, 누락,
+잘못된 값으로 나누어 셉니다. catalog 크기는 그 목록의 UTF-8 직렬화 바이트이며 모델
+token 비용이 아닙니다. 정적 import 순환은 결합도를
 보여주지만 관측된 런타임 실패는 아닙니다.
 
 프로젝트와 작업이 있으면 한 프로세스에서 첫 preview와 반복 preview를
@@ -48,15 +49,17 @@ provider/model, 저장소 revision, 작업, 권한, 외부 의존성 조건에�
 
 ## CI와 게시
 
-디렉터리 단위 trigger는 소스, 테스트, native 코드, 문서, 배포 입력을 포함합니다.
-전체 JavaScript suite는 release와 두 marketplace의 독립적인 선행 조건입니다.
-Cross-build는 대상 실행 파일을 준비하며, Windows와 macOS 작업은 별도로 설치,
-doctor, native 감독, 소유 프로세스 정리, rollback과 uninstall smoke를 실행합니다.
+`main`으로 보내는 pull request는 모두 workflow를 시작합니다. `main`에 푸시할 때는
+소스, 테스트, native 코드, 문서, 배포 입력이 바뀌면 시작합니다. 전체 JavaScript suite는
+release와 두 marketplace의 독립적인 선행 조건입니다. Cross-build는 대상 실행 파일을
+준비합니다. Windows와 macOS 작업은 그 운영체제에서 Go 테스트와 전체 JavaScript suite를
+실행한 다음 설치, doctor, native 감독, 소유 프로세스 정리, rollback과 uninstall smoke를
+실행합니다. release와 두 marketplace는 이 작업도 기다립니다.
 
 CI 결과, 로컬 Windows 결과, cross-build, 실제 marketplace 설치, live provider
 동작은 각각 별도의 증거입니다. 작업 구성이 존재한다는 것만으로 통과한 실행이
 되지는 않습니다. 선택적인 native 또는 live-provider 경로에 fixture나 opt-in이
-없으면 이를 공개하고 통과로 집계하지 않습니다.
+없으면 이를 반드시 밝혀야 하며 통과로 집계하면 안 됩니다.
 
 <a id="source-verification"></a>
 
@@ -68,7 +71,6 @@ Core는 신뢰하는 로컬 호출자가 전달한 결정의 정확한 대상과
 
 Fixture 테스트는 재현성과 상태 전이를 입증합니다. Lode의 증거 발견률이나
 전체 코딩 작업의 정확성을 입증하지는 않습니다.
-[검증 증거와 로컬 진단](verification-evidence.md)을 참고하세요.
 
 ```powershell
 npm test
@@ -78,12 +80,15 @@ npm run verify:codex-marketplace
 npm run verify:claude-marketplace
 ```
 
-네이티브 소스는 해당 모듈 디렉터리에서 `go test ./...`와 `go vet ./...`도
-지원합니다. JavaScript는 의미적 기준 구현으로 유지됩니다. 네이티브
-백엔드는 픽스처 기반 적합성 검사와 무결성 검증을 통과한 뒤에만 사용 가능한
-기능으로 표시됩니다.
+Go 소스는 `native/lode-agent-worker` 모듈 하나이며, 그 폴더에서 `go test ./...`와
+`go vet ./...`를 실행합니다. 저장소 스캔은 JavaScript 구현만 있습니다. ArcadeDB 조회
+묶음에는 설치된 네이티브 bridge가 무결성 검사를 통과하면 그것을 쓰고, 해당 시스템용
+네이티브 bridge가 설치되어 있지 않으면 JavaScript bridge를 씁니다. 검사에 실패한
+파일은 오류로 처리합니다. 두 bridge의 답은 CI가 Linux x64에서만 비교합니다.
 
 ## Coverage 계산 비교
+
+이 절은 2026-10-31에 0.3.0-beta.73을 두고 적은 기록입니다. 저장소에는 이 측정을 되풀이하는 스크립트가 없으며, 이후 버전을 설명하지 않습니다.
 
 선택된 fragment의 coverage index는 반복 탐색 대신 한 render 안의 필드·배열 index별 묶음을 사용합니다. 계산 비용만 바꾸며 검색, 선택 내용, 맥락 상한, 권한과 저장 방식은 바꾸지 않습니다. 기존 방식과 후보에는 같은 원문과 예산을 제공했습니다.
 
