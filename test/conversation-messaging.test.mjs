@@ -1282,22 +1282,32 @@ test("a blocked OpenCode prompt does not deliver the same message twice", async 
   assert.equal(finished.length, 1);
 });
 
+// For a child process: every way to read a process start time fails, as when the
+// query runs out of time, and is counted.
+const noStartTime = `
+    import childProcess from "node:child_process";
+    import { syncBuiltinESMExports } from "node:module";
+    let startTimeQueries = 0;
+    const readFileSync = fs.readFileSync;
+    fs.readFileSync = (file, ...rest) => {
+      if (!/^\\/proc\\/\\d+\\/stat$/.test(String(file))) return readFileSync(file, ...rest);
+      startTimeQueries += 1;
+      throw Object.assign(new Error("no start time"), { code: "EACCES" });
+    };
+    childProcess.spawnSync = () => {
+      startTimeQueries += 1;
+      return { status: null, stdout: "", error: Object.assign(new Error("timed out"), { code: "ETIMEDOUT" }) };
+    };
+    syncBuiltinESMExports();
+`;
+
 test("an owner recognises its own delivery when its process start time cannot be read", async (t) => {
   const { root, environment } = isolated(t);
   // A child process, because this one may already have cached its start time.
-  // Every way to read a start time fails there, as when the query runs out of time.
   const script = `
     import fs from "node:fs";
     import path from "node:path";
-    import childProcess from "node:child_process";
-    import { syncBuiltinESMExports } from "node:module";
-    const readFileSync = fs.readFileSync;
-    fs.readFileSync = (file, ...rest) => {
-      if (/^\\/proc\\/\\d+\\/stat$/.test(String(file))) throw Object.assign(new Error("no start time"), { code: "EACCES" });
-      return readFileSync(file, ...rest);
-    };
-    childProcess.spawnSync = () => ({ status: null, stdout: "", error: Object.assign(new Error("timed out"), { code: "ETIMEDOUT" }) });
-    syncBuiltinESMExports();
+    ${noStartTime}
     const { processStartId } = await import(${JSON.stringify(new URL("../scripts/lib/core/process-exists.mjs", import.meta.url).href)});
     const messaging = await import(${JSON.stringify(new URL("../scripts/lib/session/conversation-messaging.mjs", import.meta.url).href)});
     const root = ${JSON.stringify(root)};
@@ -1343,6 +1353,31 @@ test("an owner recognises its own delivery when its process start time cannot be
   assert.equal(result.code, 0, result.err);
   const delivered = { state: "delivered", handedToHost: true, start: null };
   assert.deepEqual(JSON.parse(result.out), { own: null, prompts: 2, finished: 1, later: 1, records: [delivered, delivered] });
+});
+
+test("one Hook asks for its own start time once, also when there is no answer", async (t) => {
+  const { root, environment } = isolated(t);
+  register(root, environment, caller("codex", "codex-batch"), { kind: "codex-next-prompt" }, Date.now);
+  const bodies = [1, 2, 3, 4, 5, 6].map((index) => "batch " + index);
+  for (const body of bodies) {
+    const queued = await sendProjectConversation({ root, environment, caller: caller("claude", "claude-batch"), to: "codex:codex-batch", body, waitMs: 0 });
+    assert.equal(queued.state, "queued");
+  }
+  const script = `
+    import fs from "node:fs";
+    import path from "node:path";
+    ${noStartTime}
+    const { prepareStopInjection } = await import(${JSON.stringify(new URL("../scripts/lib/session/conversation-messaging.mjs", import.meta.url).href)});
+    const root = ${JSON.stringify(root)};
+    const stop = prepareStopInjection({ runtime: "codex", event: { hook_event_name: "Stop", cwd: root, session_id: "codex-batch" }, environment: ${JSON.stringify(environment)} });
+    stop.commit();
+    const archive = path.join(root, ".lode", "messaging", "archive");
+    const records = fs.readdirSync(archive, { recursive: true }).filter((name) => name.endsWith(".json")).map((name) => JSON.parse(readFileSync(path.join(archive, name), "utf8")));
+    process.stdout.write(JSON.stringify({ asked: startTimeQueries, handed: records.filter((record) => record.handedToHost).map((record) => record.body).sort(), starts: records.filter((record) => record.claim.start).length }));
+  `;
+  const result = await runNode(script, environment);
+  assert.equal(result.code, 0, result.err);
+  assert.deepEqual(JSON.parse(result.out), { asked: 1, handed: bodies, starts: 0 });
 });
 
 test("a clock three minutes behind does not delete another conversation", async (t) => {
@@ -1852,7 +1887,7 @@ test("a tracked messaging gitignore is not rewritten", (t) => {
   assert.doesNotMatch(git(["status", "--porcelain"]).stdout, /messaging\/\.gitignore/);
 });
 
-test("darwin process birth uses UTC and caches only its own successful birth", async () => {
+test("darwin process birth uses UTC and asks for its own birth once", async () => {
   const { processBirth: isolatedBirth } = await import("../scripts/lib/session/native-session-process.mjs?darwin-cache-fixture");
   const calls = [];
   const first = isolatedBirth(process.pid, {

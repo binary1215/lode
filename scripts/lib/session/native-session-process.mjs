@@ -79,7 +79,9 @@ export function processBirth(pid, { platform = process.platform, spawnSyncImpl =
     const text = String(result?.stdout || "").trim();
     value = result?.status === 0 && /^\d+$/u.test(text) ? `windows-filetime-${text}` : null;
   }
-  if (pid === process.pid && value !== null) birthCache.set(key, value);
+  // The own start time never changes, so it is asked once. A failed answer is
+  // kept too: asking again for every message of a batch would use up a Hook's time.
+  if (pid === process.pid) birthCache.set(key, value);
   return value;
 }
 // The query text never contains this line (a test checks it).
