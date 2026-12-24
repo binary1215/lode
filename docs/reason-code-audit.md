@@ -1,13 +1,9 @@
 # Reason code audit
 
 Surveyed: 2026-11-12, on 0.3.0-beta.115 (`main` b466613). All counts and
-the list of documented codes were taken again for 0.3.0-beta.148, which adds
-six codes: four for ChangeSet and VCS evidence records, one for a document change
-that would remove stored Policies unseen, and one for a storage cleanup whose
-question about the drive was answered too late. They were taken once more for the
-change after it, which adds a code for a watched Project folder that is gone and
-removes the code for the deleted ArcadeDB retry option. The script does not count
-this report itself.
+the list of documented codes were taken again for 0.3.0-beta.149, which adds
+one code: for a document change review that would remove stored Policies without
+an explicit list. The script does not count this report itself.
 
 This audit counts, for every reason code in `REASON_CODES`
 (`scripts/lib/core/errors.mjs`), what uses the code itself rather than its
@@ -44,18 +40,18 @@ candidate to check, not a proven unused one.
 
 | Measure | Codes |
 | --- | --- |
-| Listed in `REASON_CODES` | 2,616 |
+| Listed in `REASON_CODES` | 2,617 |
 | Consumed in shipped code or Go | 391 |
-| — compared directly | 174 |
+| — compared directly | 173 |
 | — covered by a prefix branch | 20 |
 | — only keyed in a map | 25 |
-| — only listed in an array or `Set` | 182 |
+| — only listed in an array or `Set` | 183 |
 | — named in Go sources | 5 |
-| Documented in English docs or skills | 71 (10 in skills) |
-| Asserted by tests or verifiers | 914 |
-| **Quiet** | **2,197** (84%) |
-| — quiet but asserted by a test | 634 |
-| — quiet and never asserted | 1,563 |
+| Documented in English docs or skills | 73 (10 in skills) |
+| Asserted by tests or verifiers | 913 |
+| **Quiet** | **2,196** (84%) |
+| — quiet but asserted by a test | 632 |
+| — quiet and never asserted | 1,564 |
 | With a legacy `HEAD_*` spelling still carried | 121 |
 
 **Prefix branches.** Four prefixes branch on a group of codes:
@@ -77,21 +73,21 @@ The area is the code's first word. Areas with at least 20 codes:
 
 | Area | Codes | Consumed | Documented | Quiet | Quiet, tested |
 | --- | --- | --- | --- | --- | --- |
-| `INVALID_*` | 574 | 59 | 5 | 513 | 100 |
+| `INVALID_*` | 574 | 59 | 5 | 513 | 99 |
 | `CODEX_*` | 180 | 13 | 0 | 167 | 71 |
 | `PROJECT_*` | 127 | 41 | 5 | 83 | 25 |
 | `PRODUCT_*` | 123 | 20 | 12 | 98 | 25 |
 | `RUNTIME_*` | 92 | 11 | 1 | 81 | 29 |
-| `ARCADEDB_*` | 82 | 12 | 0 | 70 | 16 |
-| `DOCUMENT_*` | 79 | 7 | 3 | 71 | 11 |
+| `ARCADEDB_*` | 83 | 12 | 0 | 71 | 15 |
+| `DOCUMENT_*` | 80 | 8 | 6 | 69 | 11 |
 | `ONBOARDING_*` | 75 | 8 | 3 | 67 | 11 |
 | `WORKER_*` | 61 | 18 | 0 | 43 | 24 |
 | `SESSION_*` | 48 | 18 | 2 | 30 | 15 |
 | `SNAPSHOT_*` | 46 | 13 | 3 | 31 | 16 |
 | `SOURCE_*` | 45 | 23 | 0 | 22 | 7 |
-| `REFRESH_*` | 42 | 2 | 3 | 39 | 3 |
 | `UNSUPPORTED_*` | 42 | 6 | 0 | 36 | 8 |
 | `CLAUDE_*` | 41 | 1 | 0 | 40 | 10 |
+| `REFRESH_*` | 41 | 1 | 2 | 39 | 3 |
 | `CHANGE_*` | 37 | 3 | 1 | 34 | 5 |
 | `GRAPH_*` | 34 | 2 | 2 | 30 | 12 |
 | `WORK_*` | 34 | 7 | 3 | 26 | 6 |
@@ -121,7 +117,7 @@ Quiet codes by last word:
 | (`INVALID_*` prefix) | 513 |
 | `MISMATCH` | 389 |
 | `CONFLICT` | 103 |
-| `INVALID` | 90 |
+| `INVALID` | 91 |
 | `REQUIRED` | 85 |
 | `ERROR` | 85 |
 | `MISSING` | 65 |
@@ -132,44 +128,45 @@ Quiet codes by last word:
 
 ## Documented codes
 
-These 71 codes are named in English docs or skills (10 in skills), so an agent
+These 73 codes are named in English docs or skills (10 in skills), so an agent
 may branch on them:
 - `CHAIN_BUILD_CHANGED`, `CHAIN_TOOL_NOT_CHAINABLE`,
   `CHAIN_TOOL_REFUSED`, `CHANGE_SET_BASE_SNAPSHOT_MISMATCH`
 - `COMPUTE_OUTPUT_LIMIT`, `CONFORMANCE_RESOLUTION_STALE`,
   `CONVERSATION_ENTRY_BASIS_CHANGED`, `CONVERSATION_NOT_SENT`
-- `DIVERGENT_DEPLOYMENT_RESULT_REPLAY`, `DOCUMENT_CHANGE_PRODUCT_MODEL_VERSION_LOSS`,
-  `DOCUMENT_CHANGE_PROJECTION_LIMIT`, `DOCUMENT_PROJECTION_UNREVIEWED_DRIFT`
-- `GC_FILESYSTEM_ANSWER_LATE`, `GRAPH_PROJECTION_STALE`,
-  `GRAPH_SNAPSHOT_RECEIPT_SELF_REFERENCE`, `INVALID_SESSION_INPUT`
-- `INVALID_SESSION_WORK_EVIDENCE`, `INVALID_SNAPSHOT_COMPOSITION`,
-  `INVALID_TOOL_ARGUMENTS`, `INVALID_WORLD_MODEL_STORE_DOCUMENT`
-- `LOCAL_MUTATION_CLEANUP_FAILED`, `LOCAL_WORKER_BACKEND_UNAVAILABLE`,
-  `LOCAL_WORKER_EFFORT_UNAVAILABLE`, `LOCAL_WORKER_RUNTIME_MODEL_MISMATCH`
-- `LOCAL_WORKER_RUNTIME_UNRESOLVED`, `MANAGED_OPERATION_NOT_ON_DEFAULT_SURFACE`,
-  `NATIVE_HOOK_DIRECT_INGRESS_REQUIRED`, `NATIVE_HOOK_INGRESS_REQUIRED`
-- `NOT_INITIALIZED`, `NO_PENDING_REVIEW`,
-  `ONBOARDING_PRODUCT_CANON_CONFLICT`, `ONBOARDING_PRODUCT_CANON_DRIFT`
-- `ONBOARDING_PRODUCT_SUCCESSOR_UNVERIFIABLE`, `OPERATION_REMOVED`,
-  `PRODUCT_GRAPH_BUILD_STALE`, `PRODUCT_GRAPH_CHECK_FOLDER_INVALID`
-- `PRODUCT_GRAPH_CHECK_LIMIT`, `PRODUCT_GRAPH_CHECK_TARGET_MISSING`,
-  `PRODUCT_GRAPH_CHECK_WRITE_FAILED`, `PRODUCT_GRAPH_NODE_NOT_FOUND`
-- `PRODUCT_GRAPH_NOT_BUILT`, `PRODUCT_GRAPH_NOT_REPRODUCIBLE`,
-  `PRODUCT_GRAPH_QUERY_BASIS_CHANGED`, `PRODUCT_GRAPH_RUN_LIMIT`
-- `PRODUCT_GRAPH_RUN_TARGET_MISSING`, `PRODUCT_GRAPH_SOURCE_TOO_LARGE`,
-  `PROJECT_DOCUMENT_TARGET_NOT_PREPARED`, `PROJECT_GRAPH_RECORD_LIMIT`
-- `PROJECT_NOT_READY`, `PROJECT_RELOCATION_AVAILABLE`,
-  `PROJECT_RELOCATION_PENDING`, `RECOVERY_BASIS_NOT_HELD`
-- `REFRESH_POINTER_CONFLICT`, `REFRESH_WATCHED_FOLDER_GONE`,
-  `REFRESH_WRITER_BUSY`, `RUNTIME_ADAPTER_CONTROL_NOT_ENABLED`
-- `RUN_RESULT_LEGACY_INTEGRATION_PENDING`, `SESSION_PATH_ESCAPE`,
-  `SESSION_SELECTION_LOST`, `SINGLE_SESSION_ENTRY_AVAILABLE`
-- `SNAPSHOT_GIT_EXECUTABLE_UNAVAILABLE`, `SNAPSHOT_POINTER_TARGET_MISSING`,
-  `SNAPSHOT_STORAGE_DRIFT`, `STORAGE_VERSION_MISMATCH`
-- `WORK_DOCUMENT_CONFIGURATION_CHANGED`, `WORK_DOCUMENT_NAME_OCCUPIED`,
-  `WORK_DOCUMENT_RECORD_TAMPER`, `WORLD_MODEL_CANON_BASIS_CONFLICT`
-- `WORLD_MODEL_NOT_BUILT`, `WORLD_MODEL_SNAPSHOT_MISSING`,
-  `WORLD_MODEL_SNAPSHOT_RELEASED`
+- `DIVERGENT_DEPLOYMENT_RESULT_REPLAY`, `DOCUMENT_CHANGE_ALREADY_REVIEWED`,
+  `DOCUMENT_CHANGE_POLICY_REMOVAL_NOT_EXPLICIT`, `DOCUMENT_CHANGE_PRODUCT_MODEL_VERSION_LOSS`
+- `DOCUMENT_CHANGE_PROJECTION_LIMIT`, `DOCUMENT_CHANGE_WORLD_MODEL_STALE`,
+  `DOCUMENT_PROJECTION_UNREVIEWED_DRIFT`, `GC_FILESYSTEM_ANSWER_LATE`
+- `GRAPH_PROJECTION_STALE`, `GRAPH_SNAPSHOT_RECEIPT_SELF_REFERENCE`,
+  `INVALID_SESSION_INPUT`, `INVALID_SESSION_WORK_EVIDENCE`
+- `INVALID_SNAPSHOT_COMPOSITION`, `INVALID_TOOL_ARGUMENTS`,
+  `INVALID_WORLD_MODEL_STORE_DOCUMENT`, `LOCAL_MUTATION_CLEANUP_FAILED`
+- `LOCAL_WORKER_BACKEND_UNAVAILABLE`, `LOCAL_WORKER_EFFORT_UNAVAILABLE`,
+  `LOCAL_WORKER_RUNTIME_MODEL_MISMATCH`, `LOCAL_WORKER_RUNTIME_UNRESOLVED`
+- `MANAGED_OPERATION_NOT_ON_DEFAULT_SURFACE`, `NATIVE_HOOK_DIRECT_INGRESS_REQUIRED`,
+  `NATIVE_HOOK_INGRESS_REQUIRED`, `NOT_INITIALIZED`
+- `NO_PENDING_REVIEW`, `ONBOARDING_PRODUCT_CANON_CONFLICT`,
+  `ONBOARDING_PRODUCT_CANON_DRIFT`, `ONBOARDING_PRODUCT_SUCCESSOR_UNVERIFIABLE`
+- `OPERATION_REMOVED`, `PRODUCT_GRAPH_BUILD_STALE`,
+  `PRODUCT_GRAPH_CHECK_FOLDER_INVALID`, `PRODUCT_GRAPH_CHECK_LIMIT`
+- `PRODUCT_GRAPH_CHECK_TARGET_MISSING`, `PRODUCT_GRAPH_CHECK_WRITE_FAILED`,
+  `PRODUCT_GRAPH_NODE_NOT_FOUND`, `PRODUCT_GRAPH_NOT_BUILT`
+- `PRODUCT_GRAPH_NOT_REPRODUCIBLE`, `PRODUCT_GRAPH_QUERY_BASIS_CHANGED`,
+  `PRODUCT_GRAPH_RUN_LIMIT`, `PRODUCT_GRAPH_RUN_TARGET_MISSING`
+- `PRODUCT_GRAPH_SOURCE_TOO_LARGE`, `PROJECT_DOCUMENT_TARGET_NOT_PREPARED`,
+  `PROJECT_GRAPH_RECORD_LIMIT`, `PROJECT_NOT_READY`
+- `PROJECT_RELOCATION_AVAILABLE`, `PROJECT_RELOCATION_PENDING`,
+  `RECOVERY_BASIS_NOT_HELD`, `REFRESH_POINTER_CONFLICT`
+- `REFRESH_WRITER_BUSY`, `RUNTIME_ADAPTER_CONTROL_NOT_ENABLED`,
+  `RUN_RESULT_LEGACY_INTEGRATION_PENDING`, `SESSION_PATH_ESCAPE`
+- `SESSION_SELECTION_LOST`, `SINGLE_SESSION_ENTRY_AVAILABLE`,
+  `SNAPSHOT_GIT_EXECUTABLE_UNAVAILABLE`, `SNAPSHOT_POINTER_TARGET_MISSING`
+- `SNAPSHOT_STORAGE_DRIFT`, `STORAGE_VERSION_MISMATCH`,
+  `WORK_DOCUMENT_CONFIGURATION_CHANGED`, `WORK_DOCUMENT_NAME_OCCUPIED`
+- `WORK_DOCUMENT_RECORD_TAMPER`, `WORLD_MODEL_CANON_BASIS_CONFLICT`,
+  `WORLD_MODEL_NOT_BUILT`, `WORLD_MODEL_SNAPSHOT_MISSING`
+- `WORLD_MODEL_SNAPSHOT_RELEASED`
 
 ## Merge candidates
 
@@ -177,14 +174,14 @@ These are proposals for the merge decision, not changes. Every candidate keeps
 the human-readable message. Under design 4.6, the old code is still returned in
 a separate response field for two minor versions.
 
-1. **Keep as is.** Keep all 391 consumed codes and the 71 documented ones. Inside
+1. **Keep as is.** Keep all 391 consumed codes and the 73 documented ones. Inside
    the four prefix-branch groups, keep at least the prefix.
-2. **First candidates.** These are the 1,563 quiet codes that no test asserts.
+2. **First candidates.** These are the 1,564 quiet codes that no test asserts.
    Group each area's codes by their last word into one area code, for example
    `PRODUCT_*_MISMATCH` → `PRODUCT_MISMATCH` and `CODEX_*_INVALID` →
    `CODEX_INVALID`. No test needs to change; only the registry list and the emit
    sites do.
-3. **Second candidates.** These are the 634 quiet codes that tests assert. They
+3. **Second candidates.** These are the 632 quiet codes that tests assert. They
    are the same kind of grouping, but each test assertion has to move to the area
    code or the old-code field.
 4. **`INVALID_*` (574).** This is the largest family and mostly input or record
