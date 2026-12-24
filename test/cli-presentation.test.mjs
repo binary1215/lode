@@ -10,6 +10,7 @@ test("cleanup presentation separates zero success, yield, unsupported, preserved
     ["gc_yielded", 0, "SNAPSHOT_COLLECTION_INVALIDATED", /yielded to other Project work/],
     ["gc_preserved", 0, "UNSUPPORTED_GC_PLATFORM", /unsupported on this platform/],
     ["gc_preserved", 0, "SNAPSHOT_GC_REFERENCE_COVERAGE_INCOMPLETE", /did not complete/],
+    ["gc_preserved", 0, "GC_FILESYSTEM_ANSWER_LATE", /did not complete/],
     ["gc_preserved", 0, "EACCES", /did not complete/],
     ["gc_partial", 1, "EIO", /partial; reported effects already occurred/],
   ];
@@ -69,6 +70,7 @@ import {
   formatSessionRestore,
   formatSessionWorkContext,
 } from "../scripts/lib/session/cli-presentation.mjs";
+import { runnableCommand } from "../scripts/lib/core/cli-launcher.mjs";
 
 function repeatedWorkFixture() {
   const common = {
@@ -454,7 +456,7 @@ test("World and document CLI summaries bound human output while preserving the r
   assert(text.includes("World: stale"));
   assert(text.includes("fileCount: 9000"));
   assert(text.includes("94 more in --json"));
-  assert(text.includes('lode-agent world-status "<project>" --json'));
+  assert(text.includes(`${runnableCommand('world-status "<project>"')} --json`));
   assert(!text.includes("do-not-dump-original"));
   assert.equal(JSON.stringify(world), before);
   const docs = {
@@ -537,7 +539,7 @@ test("World refresh summary reads actual nested receipt changes and separate blo
     assert(output.length < 3000);
     if (candidate) {
       assert(output.includes(candidateSetId));
-      assert(output.includes(`lode-agent world-docs-candidates "<project>" --candidate-set "${candidateSetId}" --json`));
+      assert(output.includes(`${runnableCommand('world-docs-candidates "<project>"')} --candidate-set "${candidateSetId}" --json`));
       assert(output.includes("independent work continues"));
     } else assert(!output.includes("world-docs-candidates"));
     assert(!output.includes("World: failed"));

@@ -13,6 +13,7 @@ import {
   sha,
   verifySessionWorkEvidenceOriginal,
 } from "./session-work-evidence-original.mjs";
+import { SESSION_TODO_EXPANSION } from "./session-work-body-organization.mjs";
 
 // A separate selection over the same immutable P3 originals, independent of
 // recent-work ranking. The existing replaceable index supplies hints only.
@@ -184,8 +185,7 @@ export function readSessionWorkTodos(
       },
       nextAfterTodoId: items.length && omitted.length ? items.at(-1).todoId : null,
       nextScanAfterEvidenceId: candidates.length > inspected.length ? inspected.at(-1) : null,
-      expansion:
-        "Use session-work-read todo_id for an exact item, after_todo_id for more open items, or scan_todos with after_evidence_id for bounded original pages when index coverage is unknown. Pages do not establish unseen successors are absent.",
+      expansion: SESSION_TODO_EXPANSION,
     };
   } catch (error) {
     return {

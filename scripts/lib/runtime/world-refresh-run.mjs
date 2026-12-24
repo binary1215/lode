@@ -5,7 +5,8 @@ import { fileURLToPath } from "node:url";
 import { failWith } from "../core/errors.mjs";
 import { atomicWriteText } from "../core/fs-atomic.mjs";
 import { sha256Hex } from "../core/digest.mjs";
-import { cliCommand, publicHintCall, publicHintText } from "../lode-artifact-composition.mjs";
+import { publicHintCall, publicHintText } from "../lode-artifact-composition.mjs";
+import { runnableCommand } from "../core/cli-launcher.mjs";
 import { resolveProjectStorage } from "../storage/project-storage-format.mjs";
 import { inspectRefreshWriterLease, withRefreshWriterLease } from "../world/refresh-writer-lease.mjs";
 import { resolveRuntimeOperationalStateRoot } from "./runtime-execution-lease.mjs";
@@ -178,7 +179,7 @@ export function boundedRefreshAnswer(answer) {
   if (!answer.receipt || JSON.stringify(answer).length <= WORLD_REFRESH_ANSWER_CHARACTERS) return answer;
   const { observedChanges, ...receipt } = answer.receipt,
     { refreshReceiptId } = receipt,
-    action = `Read them with ${publicHintText("lode_incremental_refresh_receipt")}, receipt ${refreshReceiptId}, or on the command line with ${cliCommand(`world-refresh-read <project> --receipt ${refreshReceiptId}`)}.`;
+    action = `Read them with ${publicHintText("lode_incremental_refresh_receipt")}, receipt ${refreshReceiptId}, or on the command line with ${runnableCommand(`world-refresh-read <project> --receipt ${refreshReceiptId}`)}.`;
   return {
     ...answer,
     receipt,

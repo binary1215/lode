@@ -1,3 +1,8 @@
+import { publicHintText } from "../lode-artifact-composition.mjs";
+
+// Written by session-work-todo.mjs. The text view compares an empty list with exactly this text to leave it out.
+export const SESSION_TODO_EXPANSION = `Use ${publicHintText("lode_session_work_read")} with todo_id for an exact item, after_todo_id for more open items, or scan_todos with after_evidence_id for bounded original pages when index coverage is unknown. Pages do not establish unseen successors are absent.`;
+
 // P4 presentation over already returned bodies only. No reads, selection,
 // persistence, inferred activity, transitive ancestry or semantic classification.
 const SCOPE =

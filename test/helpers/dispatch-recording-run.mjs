@@ -29,6 +29,7 @@ const PASS_THROUGH = new Map([
   ["removed-names", null],
   ["managed-maintenance-surface", null],
   ["mcp-argument-validation", null],
+  ["cli-launcher", null],
   ["lode-artifact-composition", null],
   ["subagent-write-guard", null],
   ["lode-entry-guidance", null],

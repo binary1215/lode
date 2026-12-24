@@ -124,16 +124,22 @@ Host 연동에서 안내 대화 없이 같은 결정론적 Core 동작을 실행
 
 | 설치 방법 | 실행 |
 | --- | --- |
-| `scripts/install.ps1` 또는 `scripts/install.sh` | 적힌 대로 `lode-agent <command>`. 설치 스크립트가 이 런처를 만듭니다 |
+| `scripts/install.ps1`이나 `scripts/install.sh` | 런처가 있는 폴더가 PATH에 있으면 적힌 대로 `lode-agent <command>`. 그 폴더는 `~/.local/bin`이거나 `--bin-dir` 또는 `LODE_AGENT_BIN_DIR`로 정한 폴더이며, 설치 스크립트는 PATH를 바꾸지 않습니다 |
 | Codex나 Claude Code 마켓플레이스 | `node "<plugin-root>/scripts/lode.mjs" <command>`. 런처가 없습니다 |
 | 설치하지 않고 받은 소스 폴더 | 그 폴더에서 `node scripts/lode.mjs <command>` |
 
 `<plugin-root>`는 설치된 플러그인 폴더입니다. 대화에서 Lode의 상태를 물으면 답에 이 폴더가
 나옵니다(`pluginFolder`). 마켓플레이스 업데이트로 플러그인 폴더가 바뀔 수 있으니 업데이트한
-뒤에는 다시 확인하세요. Lode가 보여 주는 안내도 같은 표기를 씁니다. 자주 쓰는 명령은
-`lode-agent help`, 전체 명령은 `lode-agent help-all`로 볼 수 있습니다. 관리형 실행 명령은
-`lode-agent managed <command>`로 적습니다. 이전 HEAD 패키지에서는 이름이 `head-agent`와
-`scripts/head.mjs`입니다.
+뒤에는 다시 확인하세요. Lode가 직접 알려 주는 명령은 그 자리에서 실행됩니다. 짧은 이름이
+같은 Lode를 실행하면 `lode-agent <command>`로, 아니면 플러그인 폴더를 채운 `node` 형태로
+적습니다. 긴 글에서는 짧은 이름을 그대로 쓰고, 대신 입력할 내용을 `Command:` 뒤에 한 번
+적기도 합니다. Lode가 Project에 저장하거나 공유용 사본에 넣는 글은 이 컴퓨터의 폴더를
+드러내지 않도록 짧은 이름만 씁니다.
+
+자주 쓰는 명령은 `lode-agent help`, 거의 모든 명령은 `lode-agent help-all`로 볼 수
+있습니다. 관리형 실행을 바꾸는 명령은 `lode-agent managed <command>`로 적으며,
+`lode-agent managed help-all`은 이 명령까지 보여 줍니다. 이전 HEAD 패키지에서는 이름이
+`head-agent`와 `scripts/head.mjs`입니다.
 
 ### Project를 준비하고 상태 보기
 
