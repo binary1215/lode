@@ -400,6 +400,17 @@ test("a column is what stands between the commas of the columns themselves", (t)
     ["a(x y)", "c(m n)", "tmp(k l)"],
   );
   both(lines("CREATE TABLE a (", "  x INT -- the first", "  , y INT", ");"), ["a(x y)"]);
+  // Words no dialect has as columns are none, where the plain pattern reads them too.
+  both(lines("CREATE TABLE a (", "  x INT, -- the first, the only", "  y INT", ");"), ["a(x y)"]);
+  // MySQL has two minus signs in a "--" with no blank behind it, and runs what
+  // stands in "/*! */"; from there on the plain pattern's names stay.
+  both(lines("CREATE TABLE a (x INT DEFAULT 5 --3, y INT", ", z INT);"), ["a(x y z)"]);
+  both(lines("CREATE TABLE a (x INT DEFAULT 5 -- 3, y INT", ", z INT);"), ["a(x z)"]);
+  both(lines("CREATE TABLE a (x INT DEFAULT 5 --", ", z INT);"), ["a(x z)"]);
+  both("CREATE TABLE a (x INT /*!40101 NOT NULL */ /*!50100 , y INT */, z INT);", ["a(x y z)"]);
+  both("CREATE TABLE a (x INT /*M!100100 , y INT */, z INT);", ["a(x y z)"]);
+  both("CREATE TABLE a (x INT /* , y INT */, z INT);", ["a(x z)"]);
+  both("CREATE TABLE a (x INT /* one, two */ /*! , y INT */, z INT);", ["a(x y z)"]);
   // Names in brackets and strings are no columns of their own.
   both("CREATE TABLE a (x TEXT CHECK (x IN (one, two)), y ENUM('p', 'q, r INT'), z DECIMAL(10, 2));", ["a(x y z)"]);
   both("CREATE TABLE a (x INT, y INT, PRIMARY KEY (x, y), FOREIGN KEY (x, y) REFERENCES b (p, q));", ["a(x y)"]);
@@ -518,6 +529,20 @@ test("a CREATE TABLE in a comment of another table is none unless the plain patt
     "a(x y z)",
     "a_older(x)",
   ]);
+  // Its columns end where the plain pattern ends them, not at the end of the other's.
+  both(
+    lines(
+      "CREATE TABLE a (",
+      "-- CREATE TABLE a_old (p INT",
+      "-- );",
+      "-- CREATE TABLE a_older (q INT",
+      "-- );",
+      "  x INT,",
+      "  y INT);",
+      "CREATE TABLE b (z INT);",
+    ),
+    ["a(x y)", "a_older(q)", "b(z)"],
+  );
   // Many of them.
   const old = Array.from({ length: 150 }, () => ", y INT -- was: CREATE TABLE a_old (q INT)");
   both(lines("CREATE TABLE a (", "  x INT", ...old, ", z INT", ");", "CREATE TABLE b (z INT);"), ["a(x y z)", "b(z)"]);
@@ -987,12 +1012,15 @@ test("the time to look for a path in a long string grows no faster than the stri
 
 for (const [name, line] of [
   ["lists that do not close", () => "from m import (a"],
-  ["lists that do not close, with comments", () => "from m import (a, # ("],
+  ["lists that do not close, with comments (run, not compared: under 100 ms)", () => "from m import (a, # ("],
   ["lines that go on", () => "import a, \\"],
-  ["comments in a list that closes", (index) => (index ? "  a, # one (two)" : "from m import (") + (index % 50 === 49 ? "\n)\nfrom m import (" : "")],
+  [
+    "comments in a list that closes (run, not compared: under 100 ms)",
+    (index) => (index ? "  a, # one (two)" : "from m import (") + (index % 50 === 49 ? "\n)\nfrom m import (" : ""),
+  ],
   ["several on a line", () => "from m import a; import b; from n import (c)"],
-  ["lists that do not close, behind another statement", () => "pass; import (a"],
-  ["lists that do not close, behind a form feed", () => "\f from m import (a"],
+  ["lists that do not close, behind another statement (run, not compared: under 100 ms)", () => "pass; import (a"],
+  ["lists that do not close, behind a form feed (run, not compared: under 100 ms)", () => "\f from m import (a"],
 ])
   test(`the time to read Python imports grows no faster than the file: ${name}`, (t) => {
     assertGrowsWithSize(t, name, line, 2000, (text) => {
@@ -1013,7 +1041,7 @@ for (const [name, line] of [
   ],
   ["comments behind the word that do not close", (index) => (index ? "" : "import {\n") + "import /* a"],
 ])
-  test(`the time to read JavaScript imports grows no faster than the file: ${name}`, (t) => {
+  test(`the time to read JavaScript imports grows no faster than the file: ${name} (run, not compared: under 100 ms)`, (t) => {
     assertGrowsWithSize(t, name, line, 1000, (text) => extractSemanticSourceFacts(text, "typescript"));
   });
 
@@ -1114,24 +1142,28 @@ for (const [name, line] of [
   ["templates that do not close, as types", (index) => `const f${index}: \`\${a`],
   ["class fields of string types, with comments", (index) => `${index ? "" : "class C {\n"}f${index}: 'a' | 'b' /* c */ // d`],
 ])
-  test(`the time to read types beside strings, templates and comments grows no faster than the file: ${name}`, (t) => {
+  test(`the time to read types beside strings, templates and comments grows no faster than the file: ${name} (run, not compared: under 100 ms)`, (t) => {
     assertGrowsWithSize(t, name, line, 1000, (text) => analyzeSourceFile(text, "typescript", "a.tsx", { maxSymbols: 1000 }));
   });
 
 for (const [name, line, joined] of [
-  ["tables with options", (index) => `CREATE TABLE t (x INT) COMMENT='u\\'s ${index}';`],
-  ["a comment that never ends", () => "CREATE TABLE t (x INT) /* y"],
-  ["comments behind brackets that never close", () => "-- CREATE TABLE t (x"],
+  ["tables with options (run, not compared: under 100 ms)", (index) => `CREATE TABLE t (x INT) COMMENT='u\\'s ${index}';`],
+  ["a comment that never ends (run, not compared: under 100 ms)", () => "CREATE TABLE t (x INT) /* y"],
+  ["comments behind brackets that never close (run, not compared: under 100 ms)", () => "-- CREATE TABLE t (x"],
   ["commented-out tables in open columns", () => "CREATE TABLE t (x -- CREATE TABLE q (y);"],
-  ["bracket names that do not close, on one line", () => "CREATE TABLE t (x INT, [", " "],
+  ["bracket names that do not close, on one line (run, not compared: under 100 ms)", () => "CREATE TABLE t (x INT, [", " "],
   ["tables in comments, with nothing behind", () => "-- it's]); ]'\\ CREATE TABLE t ( )"],
-  ["signs that can be operators, on one line", (index) => `${index ? "" : "CREATE TABLE t ("}x INT DEFAULT 5 # 3, y INT DEFAULT $n$ # (1),`, " "],
+  [
+    "signs that can be operators, on one line (run, not compared: under 100 ms)",
+    (index) => `${index ? "" : "CREATE TABLE t ("}x INT DEFAULT 5 # 3, y INT DEFAULT $n$ # (1),`,
+    " ",
+  ],
 ])
   test(`the time to read tables grows no faster than the text: ${name}`, (t) => {
     assertGrowsWithSize(t, name, line, joined ? 500 : 1500, readsAs(t, "t.sql"), { join: joined ?? "\n" });
   });
 
-test("the time to read tables grows no faster than the text: commented-out tables on one line before blank lines", (t) => {
+test("the time to read tables grows no faster than the text: commented-out tables on one line before blank lines (run, not compared: under 100 ms)", (t) => {
   // From each of the comments the blank lines behind them all were passed over.
   const table = "NOT NULL)`CREATE TABLE t (x INT);--";
   assertGrowsNoFaster(
@@ -1143,7 +1175,7 @@ test("the time to read tables grows no faster than the text: commented-out table
   );
 });
 
-test("the time to read tables grows no faster than the text: places of a template before a run of comments", (t) => {
+test("the time to read tables grows no faster than the text: places of a template before a run of comments (run, not compared: under 100 ms)", (t) => {
   // Each of the places was looked back at over all of the comment lines.
   const places = (text) => Array.from({ length: 16 }, (_, index) => text(`$a${index}$`)).join("");
   assertGrowsNoFaster(
@@ -1155,6 +1187,31 @@ test("the time to read tables grows no faster than the text: places of a templat
     readsAs(t, "t.sql"),
   );
 });
+
+for (const [name, commented] of [
+  ["that do not close", (index) => `-- CREATE TABLE old${index} (q INT\n`],
+  ["that end like a statement", (index) => `-- CREATE TABLE old${index} (q INT\n-- );\n`],
+])
+  test(`a table with 200 commented-out tables ${name} takes less than three times as long to read as without them`, (t) => {
+    // Each of them was read on to the end of the table around it, a fixed factor
+    // that no comparison of sizes shows.
+    const run = readsAs(t, "t.sql");
+    const columns = Array.from({ length: 8000 }, (_, index) => `c${index} INT,\n`).join("");
+    const old = Array.from({ length: 200 }, (_, index) => commented(index)).join("");
+    const least = (before) => {
+      const took = [];
+      for (let turn = 1; turn <= 3; turn += 1) {
+        const text = `CREATE TABLE t (\n${before}${columns}m TEXT DEFAULT 'a\\'', # b\nz INT);${"\n".repeat(turn)}`;
+        const start = performance.now();
+        run(text);
+        took.push(performance.now() - start);
+      }
+      return Math.min(...took);
+    };
+    least("");
+    const [without, within] = [least(""), least(old)];
+    assert.ok(within < 3 * without, `without them ${without.toFixed(0)} ms, with them ${within.toFixed(0)} ms`);
+  });
 
 // ---------- import 읽기 ----------
 
