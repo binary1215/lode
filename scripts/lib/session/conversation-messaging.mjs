@@ -1066,15 +1066,16 @@ export function openCodeListCallerMark({ root, session, environment = process.en
 }
 
 function markedListCaller({ project, hostTicket, records, environment, now }) {
-  if (!TICKET_ID.test(hostTicket || "")) return null;
+  // The argument's type is the caller's choice, and a one-element array would pass the pattern.
+  if (typeof hostTicket !== "string" || !TICKET_ID.test(hostTicket)) return null;
   const directory = environment?.LODE_CONVERSATION_DIRECTORY;
   if (directory && path.resolve(directory) !== project.root) return null;
   let key;
   try {
     key = ticketKey(environment, project.root, false);
-  } catch (error) {
-    if (["CONVERSATION_TICKET_KEY_INVALID", "CONVERSATION_TICKET_KEY_CHANGED"].includes(error.code)) return null;
-    throw error;
+  } catch {
+    // Whatever stops the key read, the list still answers, without a caller.
+    return null;
   }
   if (!key) return null;
   const given = Buffer.from(hostTicket, "hex");
@@ -1909,7 +1910,7 @@ export function listProjectConversations({
       ? {}
       : {
           callerNotice:
-            "Lode cannot tell which conversation asks: the Host did not name it, or it is not registered yet. If it is registered, it is one of the rows below.",
+            "Lode cannot tell which conversation asks: the Host did not name it, or it is not registered. If conversations are listed, it may be one of them.",
         }),
     conversations: listed.map((item) => ({ ...publicConversation(item.record, item.live), session: sessionOf(item.record) })),
     omitted: Math.max(0, rows.length - CONVERSATION_LIMITS.maxList),

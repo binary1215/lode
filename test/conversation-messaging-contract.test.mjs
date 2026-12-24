@@ -190,6 +190,41 @@ test("a list mark names its caller for a short time only, in its own Project, an
   assert.equal(self(mark, { caller: who("claude", "asker") })?.address, "claude:asker");
 });
 
+test("a list answers without a caller when the mark is not one or the Host key cannot be read", async (t) => {
+  const f = fixture(t);
+  const session = { id: "ses_one", directory: f.root };
+  assert.ok(registerOpenCodePresence({ root: f.root, session, client: {}, environment: f.environment }));
+  const mark = openCodeListCallerMark({ root: f.root, session, environment: f.environment });
+  // The MCP caller chooses the argument's type; an array turns into a valid-looking string.
+  for (const value of [[mark], [[mark]], 1, true, {}, [], mark.toUpperCase(), mark + "\n"]) {
+    const response = await dispatch(
+      { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "lode_conversation_list", arguments: { project_root: f.root, host_ticket: value } } },
+      { hostEnvironment: f.environment },
+    );
+    assert.equal(response.error, undefined);
+    assert.equal(response.result.structuredContent.self, null);
+    assert.deepEqual(
+      response.result.structuredContent.conversations.map((row) => row.address),
+      ["opencode:ses_one"],
+    );
+  }
+
+  const list = () => listProjectConversations({ root: f.root, environment: f.environment, hostTicket: mark });
+  assert.equal(list().self?.address, "opencode:ses_one");
+  const key = path.join(conversationHostDirectory(f.environment, f.root), "key");
+  const open = fs.openSync;
+  t.mock.method(fs, "openSync", (file, ...rest) => {
+    if (file === key) throw Object.assign(new Error("synthetic refusal"), { code: "EACCES" });
+    return open(file, ...rest);
+  });
+  assert.equal(list().self, null);
+  assert.match(list().callerNotice, /cannot tell which conversation asks/);
+  t.mock.restoreAll();
+  fs.writeFileSync(key, Buffer.alloc(64, 0xff));
+  assert.equal(list().self, null);
+  assert.deepEqual(fs.readFileSync(key), Buffer.alloc(64, 0xff));
+});
+
 test("generic sender heartbeat preserves each verified rich channel and registration generation", async (t) => {
   const f = fixture(t);
   f.register(who("codex", "receiver"));
