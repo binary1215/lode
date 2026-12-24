@@ -329,12 +329,39 @@ test("a column is what stands between the commas of the columns themselves", (t)
     assert.deepEqual(tablesOf(build(t, { "a.js": `export const SQL = ${JSON.stringify(text)};\n` })), expected, text);
   };
   // A comment behind a column's comma, beside one before it.
-  both(lines("CREATE TABLE a (", "  x INT, -- the first, the only", "  y INT /* old: q INT, r INT */, # no, not this", "  z INT", ");"), ["a(x y z)"]);
+  both(lines("CREATE TABLE a (", "  x INT, -- the first, the only", "  y INT /* old: q INT, r INT */, # no", "  z INT", ");"), ["a(x y z)"]);
+  // Not every SQL means a comment by "#": a name behind a comma there stays.
+  both(lines("CREATE TABLE a (", "  x INT, # no, not", "  y INT", ");"), ["a(not x y)"]);
   both(lines("CREATE TABLE a (", "  x INT -- the first", "  , y INT", ");"), ["a(x y)"]);
   // Names in brackets and strings are no columns of their own.
   both("CREATE TABLE a (x TEXT CHECK (x IN (one, two)), y ENUM('p', 'q, r INT'), z DECIMAL(10, 2));", ["a(x y z)"]);
   both("CREATE TABLE a (x INT, y INT, PRIMARY KEY (x, y), FOREIGN KEY (x, y) REFERENCES b (p, q));", ["a(x y)"]);
   both("CREATE TABLE a (x TEXT CHECK (x > 1), y TEXT DEFAULT 'one', z INT);", ["a(x y z)"]);
+});
+
+test("an odd quote in a dollar string, a bracket name or a q'[...]' takes no column", (t) => {
+  const texts = {
+    "x TEXT DEFAULT $$it's$$, y INT, z TEXT DEFAULT $$don't$$, w INT": "w x y z",
+    "x TEXT DEFAULT $q$it's$q$, y INT, z TEXT DEFAULT $q$a, b) (c$q$, w INT": "w x y z",
+    "[user's id] INT, y INT, [owner's id] INT, w INT": "owner user w y",
+    "x TEXT DEFAULT q'[it's]', y INT, z TEXT DEFAULT nq'!don't!', w INT": "w x y z",
+    "x TEXT DEFAULT 'c:\\', y INT, z TEXT DEFAULT q'{it's}'": "x y z",
+    "x TEXT DEFAULT 'it''s', y INT, z TEXT DEFAULT 'don''t', w INT": "w x y z",
+    "x TEXT DEFAULT $$#fff$$, y INT,\n z INT": "x y z",
+    "x TEXT DEFAULT $$)$$,\n y INT,\n z INT": "x y z",
+    // What only looks like one.
+    "x INT[], y TEXT[] DEFAULT ARRAY['a','b'], z INT [3], w TEXT DEFAULT '$$', v INT": "v w x y z",
+  };
+  const ends = [") -- x;\n;", ") PARTITION BY RANGE (x);", ");"];
+  const cases = Object.entries(texts).flatMap(([columns, expected]) => ends.map((end) => ({ columns, end, expected })));
+  const sql = cases.map(({ columns, end }, at) => `CREATE TABLE a${at} (${columns}${end}\nCREATE TABLE b${at} (k INT -- one\n, l INT, m INT\n);`);
+  for (const found of readTexts(t, sql))
+    for (const [at, { expected }] of cases.entries())
+      assert.deepEqual(
+        [`a${at}`, `b${at}`].map((name) => found.get(name)?.columns.join(" ")),
+        [expected, "k l m"],
+        sql[at],
+      );
 });
 
 test("a table in a string is read whatever option or comment follows, and the next one too", (t) => {
@@ -774,4 +801,6 @@ test("reading tables takes time by the size of the text", (t) => {
     ["commented-out tables in open columns", () => "CREATE TABLE t (x -- CREATE TABLE q (y);"],
   ])
     assertLinear(name, line, 3000, (text) => build(t, { "t.sql": text }));
+  const onOneLine = (text) => build(t, { "t.sql": text.replaceAll("\n", " ") });
+  assertLinear("bracket names that do not close, on one line", () => "CREATE TABLE t (x INT, [", 1000, onOneLine);
 });
