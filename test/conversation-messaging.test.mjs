@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { spawn, spawnSync } from "node:child_process";
+import childProcess, { spawn, spawnSync } from "node:child_process";
+import { syncBuiltinESMExports } from "node:module";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
@@ -338,8 +339,16 @@ test("three clients are listed with addresses and current reachability inside is
   assert.equal(listed.desktop.opencode.delivery, "queue");
   assert.deepEqual(listed.conversations.map((row) => [row.address, row.runtime, row.reachable, row.delivery]).sort(), [
     ["codex:codex-live", "codex", true, "next-prompt"],
-    ["opencode:ses_live", "opencode", true, "async"],
+    ["opencode:ses_live", "opencode", true, "next-prompt"],
   ]);
+  // OpenCode's watcher starts only when there is an inbox to watch.
+  const openCodeRow = () => {
+    const row = listProjectConversations({ root, caller: claude, environment, now: fixedNow }).conversations.find((item) => item.runtime === "opencode");
+    return [row.delivery, row.evidence];
+  };
+  assert.deepEqual(openCodeRow(), ["next-prompt", "opencode-no-inbox-yet"]);
+  fs.mkdirSync(path.join(root, ".lode", "messaging", "inbox"), { recursive: true });
+  assert.deepEqual(openCodeRow(), ["async", "opencode-plugin-watch"]);
   assert.equal(
     listed.conversations.some((row) => row.address === listed.self.address),
     false,
@@ -1272,6 +1281,69 @@ test("a blocked OpenCode prompt does not deliver the same message twice", async 
   assert.equal(finished.length, 1);
 });
 
+test("an owner recognises its own delivery when its process start time cannot be read", async (t) => {
+  const { root, environment } = isolated(t);
+  // A child process, because this one may already have cached its start time.
+  // Every way to read a start time fails there, as when the query runs out of time.
+  const script = `
+    import fs from "node:fs";
+    import path from "node:path";
+    import childProcess from "node:child_process";
+    import { syncBuiltinESMExports } from "node:module";
+    const readFileSync = fs.readFileSync;
+    fs.readFileSync = (file, ...rest) => {
+      if (/^\\/proc\\/\\d+\\/stat$/.test(String(file))) throw Object.assign(new Error("no start time"), { code: "EACCES" });
+      return readFileSync(file, ...rest);
+    };
+    childProcess.spawnSync = () => ({ status: null, stdout: "", error: Object.assign(new Error("timed out"), { code: "ETIMEDOUT" }) });
+    syncBuiltinESMExports();
+    const { processStartId } = await import(${JSON.stringify(new URL("../scripts/lib/core/process-exists.mjs", import.meta.url).href)});
+    const messaging = await import(${JSON.stringify(new URL("../scripts/lib/session/conversation-messaging.mjs", import.meta.url).href)});
+    const root = ${JSON.stringify(root)};
+    const environment = ${JSON.stringify(environment)};
+    let open, finish;
+    const opened = new Promise((resolve) => (open = resolve));
+    const gate = new Promise((resolve) => (finish = resolve));
+    let prompts = 0;
+    const client = {
+      session: {
+        get() {},
+        async prompt() {
+          prompts += 1;
+          if (prompts === 1) {
+            open();
+            await gate;
+          }
+          return { data: { id: "msg_" + prompts } };
+        },
+      },
+    };
+    messaging.registerOpenCodePresence({ root, session: { id: "ses_owner", directory: root }, client, environment });
+    const caller = { runtime: "claude", nativeSessionId: "claude-owner", agentId: null, subagent: false, parentSessionId: null };
+    const send = (body) => messaging.sendProjectConversation({ root, environment, caller, to: "opencode:ses_owner", body, waitMs: 0 });
+    const pump = () => messaging.deliverQueuedOpenCode({ root, client, directory: root, environment });
+    const first = await send("first");
+    const running = pump();
+    await opened;
+    // Both the send (retention) and the second pick-up (recovery) look at the claim that is still being delivered.
+    const second = await send("second");
+    const later = await pump();
+    finish();
+    const finished = await running;
+    const archive = path.join(root, ".lode", "messaging", "archive");
+    const records = [first, second].map(({ id }) => {
+      const slot = fs.readdirSync(archive).find((name) => fs.existsSync(path.join(archive, name, id + ".json")));
+      const record = slot ? JSON.parse(readFileSync(path.join(archive, slot, id + ".json"), "utf8")) : null;
+      return record && { state: record.state, handedToHost: record.handedToHost, start: record.claim.start ?? null };
+    });
+    process.stdout.write(JSON.stringify({ own: processStartId(process.pid), prompts, finished: finished.length, later: later.length, records }));
+  `;
+  const result = await runNode(script, environment);
+  assert.equal(result.code, 0, result.err);
+  const delivered = { state: "delivered", handedToHost: true, start: null };
+  assert.deepEqual(JSON.parse(result.out), { own: null, prompts: 2, finished: 1, later: 1, records: [delivered, delivered] });
+});
+
 test("a clock three minutes behind does not delete another conversation", async (t) => {
   const { root, environment } = isolated(t);
   register(root, environment, caller("codex", "codex-peer"), { kind: "codex-next-prompt" }, Date.now);
@@ -1640,6 +1712,23 @@ test("a mismatched Linux start id is reclaimed and an unverified live pid expire
   const inflight = path.join(root, ".lode", "messaging", "inflight", slot, queued.id + ".json");
   const mismatched = JSON.parse(fs.readFileSync(inflight, "utf8"));
   delete mismatched.externalAttempt; // Pre-attempt abandoned claim.
+  // The claim of another live process: a process knows its own claims without
+  // comparing start times. The Windows query for that process is answered here,
+  // so how long the real one takes decides nothing.
+  const other = spawn(process.execPath, ["--eval", "setInterval(() => {}, 1000)"], { stdio: "ignore", windowsHide: true });
+  t.after(() => other.kill());
+  if (process.platform === "win32") {
+    const real = childProcess.spawnSync; // The imported name follows the replacement.
+    t.mock.method(childProcess, "spawnSync", (file, args, options) =>
+      args?.at(-1)?.includes(`'ProcessId = ${other.pid}'`) ? { status: 0, stdout: "2" } : real(file, args, options),
+    );
+    syncBuiltinESMExports();
+    t.after(() => {
+      t.mock.restoreAll();
+      syncBuiltinESMExports();
+    });
+  }
+  mismatched.claim.pid = other.pid;
   mismatched.claim.start = "1";
   mismatched.claim.at = new Date(Date.now() - 60_000).toISOString();
   fs.writeFileSync(inflight, JSON.stringify(mismatched));
@@ -1654,7 +1743,7 @@ test("a mismatched Linux start id is reclaimed and an unverified live pid expire
   const unverified = JSON.parse(fs.readFileSync(unverifiedFile, "utf8"));
   delete unverified.externalAttempt; // Separate pre-attempt unverified-owner expiration.
   delete unverified.claim.start;
-  unverified.claim.pid = process.pid;
+  unverified.claim.pid = other.pid;
   unverified.claim.at = new Date(Date.now() - 30 * 60 * 60 * 1000).toISOString();
   fs.writeFileSync(unverifiedFile, JSON.stringify(unverified));
   const again = prepareHookInjection({ runtime: "codex", event: { hook_event_name: "UserPromptSubmit", cwd: root, session_id: "codex-start" }, environment });
