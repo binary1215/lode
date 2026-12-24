@@ -202,12 +202,17 @@ export function renderMemory({ root = ".", scopes = ["project", "session"], sess
       lines.push(`${memory.path} was not used: ${memory.unusable.reason}.`);
       continue;
     }
-    if (!memory.items.length) continue;
+    if (!memory.items.length && !state.tooLong) continue;
     lines.push(scope === "project" ? "Project memory:" : `Session memory${sessionNote && ` ${sessionNote}`}:`);
     memory.items.forEach((item, index) => {
       if (!item.delivered) return;
       lines.push(state.items[index].segment.line + (item.ageDays > MEMORY_AGE_NOTICE_DAYS ? ` (${item.ageDays} days old)` : ""));
     });
+    // A person's own notes in the file are no item and need no word; an item that is not given does.
+    if (state.tooLong)
+      lines.push(
+        `(${state.tooLong} more in ${memory.path} ${state.tooLong === 1 ? "is" : "are"} not shown: one ${scope} memory item may have ${memory.limits.itemCharacters} characters.)`,
+      );
     if (memory.itemsOutsideLimit) lines.push(`(${memory.itemsOutsideLimit} more in ${memory.path} are outside the limit and not shown.)`);
   }
   return lines.length ? [HEADING, ...lines].join("\n") : "";

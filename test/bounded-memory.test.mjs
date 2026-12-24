@@ -161,6 +161,25 @@ test("a file pushed over the limit delivers the leading part, says how many are 
   assert.equal(p.list({ scope: "project" }).itemsOutsideLimit, 2);
 });
 
+test("an item line over the limit for one item is named at the start; a person's own notes are not", (t) => {
+  const p = project(t);
+  fs.writeFileSync(p.files.project, ["my own heading", item(1), sized(2, 251), item(3)].join("\n") + "\n");
+  fs.writeFileSync(p.files.session, [sized(1, 301), sized(2, 400)].join("\n") + "\n");
+  assert.deepEqual(p.render().split("\n").slice(1), [
+    "Project memory:",
+    item(1),
+    item(3),
+    "(1 more in .lode/memory.md is not shown: one project memory item may have 250 characters.)",
+    "Session memory:",
+    "(2 more in .lode/sessions/memory.md are not shown: one session memory item may have 300 characters.)",
+  ]);
+  // The line is no reason to refuse an item that fits.
+  assert.equal(p.add({ scope: "project", text: "a", basis: "b" }).item.id, "m4");
+  fs.writeFileSync(p.files.project, "my own heading\n");
+  fs.rmSync(p.files.session);
+  assert.equal(p.render(), "");
+});
+
 test("an unusable file is reported, delivers nothing of its own and is never written", (t) => {
   const p = project(t),
     cases = [

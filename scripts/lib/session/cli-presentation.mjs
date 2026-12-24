@@ -1616,6 +1616,23 @@ function formatProductGraph(value) {
   return `${text}\n구조화된 결과:\n${JSON.stringify(structured)}\n`;
 }
 
+// What an export is about to carry, shown before anything is written. The --json form holds the same whole.
+const EXPORT_NOTICE_ORIGINALS = 20;
+export function formatExportScope(scope) {
+  const lines = [scope.message, scope.sourceNotice],
+    { mode, references } = scope.retainedSourceOriginals,
+    leftOut = references.filter((reference) => reference.status !== "included-verified-retained-original");
+  if (mode === "refs-only") lines.push(`Cited originals: their contents stay behind, as asked. References that travel: ${references.length}.`);
+  else if (leftOut.length) {
+    lines.push(`Cited originals that stay behind: ${leftOut.length} of ${references.length}.`);
+    for (const reference of leftOut.slice(0, EXPORT_NOTICE_ORIGINALS)) lines.push(`- ${recordedText(reference.path)} (${recordedText(reference.reasonCode)})`);
+    if (leftOut.length > EXPORT_NOTICE_ORIGINALS) lines.push(`- and ${leftOut.length - EXPORT_NOTICE_ORIGINALS} more; --json names them all.`);
+  }
+  if (scope.memoryFilesIncluded) lines.push(`Memory files that travel: ${scope.memoryFilesIncluded.map(recordedText).join(", ")}.`);
+  if (scope.userDecisionsIncluded) lines.push(scope.userDecisionsIncluded.notice, `Requests: ${scope.userDecisionsIncluded.requestIds.join(", ")}.`);
+  return `${lines.join("\n")}\n`;
+}
+
 // One memory layer: how full it is, then the items as they are in the file.
 export function formatMemoryLayer(layer) {
   const { limits, used, remaining } = layer;
