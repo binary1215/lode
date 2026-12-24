@@ -47,6 +47,10 @@ The exact input shape is:
 
 `changeSetId` and `vcsEvidenceId` are optional but must be supplied together. When present, Core verifies that the exact `VcsEvidence` belongs to the exact `ChangeSet` and contains the deployed commit before projecting `DEPLOYS`.
 
+A call is checked completely before anything is written. A refused call, for example one that names a ChangeSet that does not exist, leaves no record and no new World; correct it and send the same event again.
+
+Earlier versions of Lode stored the deployment result before they checked the link. A corrected event then still fails with `DIVERGENT_DEPLOYMENT_RESULT_REPLAY`, and the refusal names the file that holds the earlier result. Lode does not remove it, because it cannot tell whether that event was wrong or its ChangeSet file is missing from this copy of the Project. If the new event corrects the old one, remove the named file and send the event again.
+
 ## Graph projection
 
 The P4 graph adds `BranchStateObservation`, `DeploymentResultObservation`, and `ReleaseObservation` nodes. It uses `AT_REVISION`, `OBSERVED_ON`, `EVIDENCED_BY`, and optional `DEPLOYS` relations. The `GitCommit` node is reconstructed from a digest-verified commit observation embedded in the P3 branch state, so the graph remains rebuildable without consulting live Git history.

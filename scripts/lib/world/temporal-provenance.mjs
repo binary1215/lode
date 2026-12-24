@@ -1,5 +1,5 @@
 import { RELATION_IDENTITY_VERSION, temporalRelationIdentity } from "./temporal-relation-identity.mjs";
-import { familyFormatForOriginal, formatForVerifiedOwner } from "../storage/project-storage-format.mjs";
+import { familyFormatForOriginal, formatForVerifiedOwner, relativeProjectArtifact } from "../storage/project-storage-format.mjs";
 import { onboardingCandidateProducerReviewDecisionId, verifyOnboardingGraphProjectionInput } from "../session/onboarding-projection.mjs";
 import { verifyFeatureMappingProjectionInput } from "./feature-mapping-projection.mjs";
 import { verifyChangeSetProjectionInput } from "./change-set-projection.mjs";
@@ -3105,6 +3105,11 @@ function appendReleaseObservationProjection({ projectId, sourceSnapshotId, proje
     ]);
     for (const branchId of release.branchStateObservationIds)
       add("OBSERVED_ON", release.releaseObservationId, branchId, [release.releaseObservationId, branchId]);
+    if (release.changeSetId && nodeById.get(release.changeSetId)?.kind !== "ChangeSet")
+      fail(
+        `Release observation ${relativeProjectArtifact(storage, "release-observations", "releases")}/${release.releaseObservationId}.json names ${release.changeSetId}, which is not a ChangeSet of this Project. Put that ChangeSet's file back, or take the release file out, then build the World again.`,
+        "TEMPORAL_DANGLING_ENDPOINT",
+      );
     if (release.changeSetId)
       add("DEPLOYS", release.releaseObservationId, release.changeSetId, [release.releaseObservationId, release.changeSetId, release.vcsEvidenceId]);
   }

@@ -49,6 +49,10 @@ Git ref 이동만 발생하면 `BranchStateObservation`만 생성됩니다. 실�
 
 `changeSetId`와 `vcsEvidenceId`는 선택 사항이지만 함께 제공해야 합니다. 제공되면 Core는 P4에 `DEPLOYS`를 투영하기 전에 정확한 `VcsEvidence`가 정확한 `ChangeSet`에 속하고 배포된 commit을 포함하는지 검증합니다.
 
+호출은 무엇이든 쓰기 전에 전부 검사합니다. 존재하지 않는 ChangeSet을 가리키는 호출처럼 거부된 호출은 기록도 새 World도 남기지 않으므로, 고쳐서 같은 event를 다시 보내면 됩니다.
+
+예전 버전의 Lode는 연결을 확인하기 전에 deployment result를 저장했습니다. 그런 결과가 남아 있으면 고친 event도 여전히 `DIVERGENT_DEPLOYMENT_RESULT_REPLAY`로 실패하며, 이때 거부 메시지가 이전 결과가 든 파일의 이름을 알려 줍니다. 그 event가 틀렸던 것인지, 아니면 ChangeSet 파일이 이 Project 사본에 없을 뿐인지 Lode가 구분할 수 없으므로 직접 지우지 않습니다. 새 event가 이전 것을 바로잡는 것이라면 그 파일을 지우고 event를 다시 보내세요.
+
 ## Graph projection
 
 P4 graph는 `BranchStateObservation`, `DeploymentResultObservation`, `ReleaseObservation` node를 추가합니다. `AT_REVISION`, `OBSERVED_ON`, `EVIDENCED_BY`, 선택적 `DEPLOYS` relation을 사용합니다. `GitCommit` node는 P3 branch state에 포함된 digest-verified commit observation에서 재구축되므로 live Git history를 조회하지 않아도 graph를 다시 만들 수 있습니다.
