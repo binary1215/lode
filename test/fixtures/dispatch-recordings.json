@@ -23656,6 +23656,7 @@
      "args": [
       {
        "root": "<root>",
+       "onNotice": "$function:onNotice",
        "debounceMs": "$undefined",
        "maxEvents": "$undefined"
       }
@@ -23683,6 +23684,7 @@
      "args": [
       {
        "root": "<root>",
+       "onNotice": "$function:onNotice",
        "debounceMs": null,
        "maxEvents": 3
       }
