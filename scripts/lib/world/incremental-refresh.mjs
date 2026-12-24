@@ -908,6 +908,7 @@ async function refreshWorldModelLocked({
     },
     diagnostics: {
       repositoryScan: repositoryScanExecution.diagnostics,
+      ...(nextPreview?.sourceDiagnostics.changeSetRecords ? { changeSetRecords: nextPreview.sourceDiagnostics.changeSetRecords } : {}),
       semanticConformance: "validated-by-repository-scan-contract; full-reference equivalence is covered by conformance tests",
     },
   };

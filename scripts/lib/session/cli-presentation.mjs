@@ -2020,6 +2020,15 @@ function formatWorldSummary(command, value) {
   fact("Evidence gap", value?.reasonCode);
   fact("Saved result", value?.receiptFile || value?.file || value?.projection?.projectionLocation || projection.projectionLocation);
   fact("Saved post-refresh result", postRefresh?.receiptFile);
+  const misnamed = (value?.sourceDiagnostics || value?.diagnostics)?.changeSetRecords?.misnamed;
+  if (misnamed?.length) {
+    lines.push(
+      `ChangeSet files under another name than their record's id: ${misnamed.length}${misnamed.length > 6 ? " (the first 6; the rest in --json)" : ""}`,
+    );
+    for (const { path, recordId } of misnamed.slice(0, 6))
+      lines.push(`- ${compactText(inertTerminalText(path), 200)} holds ${compactText(inertTerminalText(recordId), 80)}`);
+    lines.push("Take a copy out, or give a renamed file its record's id as its name again. No reader accepts a record under another name.");
+  }
   // An old receipt whose World retention released: say so, not "missing".
   if (value?.status === "released-by-retention") lines.push(value.message + " The receipt and its request still verify by digest.");
   lines.push("Derived evidence only; counts do not prove semantic sufficiency, approval or execution success.");

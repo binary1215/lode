@@ -1734,7 +1734,11 @@ async function buildWorldModelLocked({
       projectId: project.projectId,
       currentProductModelId: productCanon.model.productModelId,
     });
-  const changeSetProjection = changeSetProjectionInput || loadChangeSetProjection({ storage, projectRoot: project.projectRoot, projectId: project.projectId });
+  const misnamedChangeSetRecords = [];
+  const changeSetProjection =
+    changeSetProjectionInput ||
+    loadChangeSetProjection({ storage, projectRoot: project.projectRoot, projectId: project.projectId, misnamed: misnamedChangeSetRecords });
+  const changeSetRecords = misnamedChangeSetRecords.length ? { changeSetRecords: { misnamed: misnamedChangeSetRecords } } : {};
   const documentChangeProjection =
     documentChangeProjectionInput || loadDocumentChangeProjection({ storage, projectRoot: project.projectRoot, projectId: project.projectId });
   if (
@@ -2094,6 +2098,7 @@ async function buildWorldModelLocked({
         compute: selectedRepositoryScanExecution.diagnostics,
         sourceRelationEvidence: sourceRelationResult.diagnostics,
         codeAnalysis: { reused: codeAnalysisReused, inputBasis: codeAnalysisInputBasis },
+        ...changeSetRecords,
       },
     };
 
@@ -2318,6 +2323,7 @@ async function buildWorldModelLocked({
       runtimeState: externalRuntimeResult.diagnostics,
       sourceRelationEvidence: sourceRelationResult.diagnostics,
       codeAnalysis: { reused: codeAnalysisReused, inputBasis: codeAnalysisInputBasis },
+      ...changeSetRecords,
     },
   };
 }
