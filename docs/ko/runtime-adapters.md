@@ -199,12 +199,6 @@ wave 변경은 기존 authorization, lease, lineage와 effect 검사를 모두 �
 기록·상태·대기·결과 조회와 정확한 소유 취소는 일반 경로에 남고 라우팅 자체가
 권한을 부여하지 않습니다.
 
-Operating-lane 권고 `0.2.0`은 `executionLane`과 권한 결정을 분리합니다.
-자격 증명 사용만으로 Authority를 요구하지 않으며, 승인 범위의 외부 효과나
-일회성 독립 검토만으로 Run을 요구하지 않습니다. 의존 결과, 중대한·비가역 효과,
-복구 분기가 있으면 Run을 권합니다. `authorizationStatus`는 판단 정보일 뿐
-허가가 아닙니다. 기존 런타임 권한은 그대로이며 Session에 외부 쓰기를 허용하지 않습니다.
-
 기존 dispatch/execute/read/wait는 idle Session ExecutionAuthorization도 받습니다.
 CLI `managed worker-execute --input <file>`에는 승인 당시와 정확히 같은 `sessionRequest`만
 전달합니다. Run·WholePlan·contract·필수 영속 Capsule을 만들지 않습니다. MCP
@@ -215,7 +209,7 @@ Lode는 결과를 증거로 소비하며 `worker-apply`와 Wave는 Run 전용입
 과거 read/wait는 동일 계보와 무결성을 검증하되 현재 active Run을 강제하지 않습니다.
 생성·실행에는 여전히 최신 범위가 필요하며 구버전 Run dispatch 재시도는 원본을 보존합니다.
 
-런타임 어댑터 계약 `0.1.0`은 v0.6 공급자 중립 경계를 확립합니다. Runtime-machine-discovery 프로토콜 `0.1.0`은 현재 호스트에서 읽기 전용 실행 파일 탐색을 추가하고, runtime-version-evidence 프로토콜 `0.1.0`은 세션을 만들지 않는 제한된 직접 버전 호출을 추가하며, runtime-protocol-evidence 프로토콜 `0.2.0`은 고정된 공급자별 도움말 표면과 정확한 일회성 옵션 집합을 관찰하고, runtime-project-binding 프로토콜 `0.1.0`은 이러한 관찰 결과를 정식 Lode 프로젝트 및 Session ID에 결속합니다. Execution-authorization 프로토콜 `0.3.0`은 `scope.kind: session | run`과 선택적인 정확한 `provider/model` 선택을 담는 하나의 봉투를 추가합니다. execution-lease 프로토콜 `0.3.0`은 내구성 있는 소비/해제 증거를 운영 소유자 상태와 분리합니다. process-supervisor 프로토콜 `0.1.0`과 매니페스트 `0.3.0`(schema `2`), event-envelope `0.1.0`, structured-result `0.1.0`, lifecycle-receipt `0.6.0`, ResultPacket-draft `0.5.0`은 공통 수명 주기 경계를 통과해 범위를 전달합니다. Claude Code, Codex, OpenCode 일회성 어댑터는 동일한 네이티브 하위 프로세스 트리 감독자와 호출 기록 코어를 공유합니다. 세 어댑터 모두 결정론적 Session/Run 권한 부여, 수명 주기, 이벤트, 결과 및 공급자별 프로토콜 fixture 적합성을 통과합니다. Codex와 OpenCode는 완료된 실제 Session/Run 증거도 보존합니다. 이 일회성 실행 경로에서 Claude Code는 fixture로만 확인했습니다. Claude 제안 worker는 다른 경로이며 [Claude 새 patch 제안 backend](runtime-adapters.md#claude-새-patch-제안-backend)에서 설명합니다. 새 프로세스를 통한 Codex에서 OpenCode로의 아티팩트 복구도 통과합니다. Lode는 정확히 권한이 부여된 모델과 임시 권한/프라이버시 오버레이만 제공합니다. 공급자 인증과 라우팅은 계속 공급자가 소유합니다. Lode는 공급자 패키지를 합성하지도, 구성된 endpoint를 다시 쓰지도 않습니다. 일반 위임은 Host가 소유하며 선택적 endpoint 연결은 현재 Host snapshot으로 확인합니다. 자체 역할 mail과 전달 bridge는 제거되었습니다. 공급자별 실행 codec은 Host adapter 경계 뒤에 두며 실효 OS·도구 권한 강제에는 신뢰된 연결 backend가 필요합니다. 특정 host 앱의 socket·pane·TUI 통합은 Core 밖에 둡니다. 공급자 resume과 일반 런타임 제어는 계속 비활성화되어 있습니다.
+런타임 어댑터 계약 `0.1.0`은 v0.6 공급자 중립 경계를 확립합니다. Runtime-machine-discovery 프로토콜 `0.1.0`은 현재 호스트에서 읽기 전용 실행 파일 탐색을 추가하고, runtime-version-evidence 프로토콜 `0.1.0`은 세션을 만들지 않는 제한된 직접 버전 호출을 추가하며, runtime-protocol-evidence 프로토콜 `0.2.0`은 고정된 공급자별 도움말 표면과 정확한 일회성 옵션 집합을 관찰하고, runtime-project-binding 프로토콜 `0.1.0`은 이러한 관찰 결과를 정식 Lode 프로젝트 및 Session ID에 결속합니다. Execution-authorization 프로토콜 `0.3.0`은 `scope.kind: session | run`과 선택적인 정확한 `provider/model` 선택을 담는 하나의 봉투를 추가합니다. execution-lease 프로토콜 `0.3.0`은 내구성 있는 소비/해제 증거를 운영 소유자 상태와 분리합니다. process-supervisor 프로토콜 `0.1.0`과 매니페스트 `0.3.0`(schema `2`), event-envelope `0.1.0`, structured-result `0.1.0`, lifecycle-receipt `0.6.0`, ResultPacket-draft `0.5.0`은 공통 수명 주기 경계를 통과해 범위를 전달합니다. Claude Code, Codex, OpenCode 일회성 어댑터는 동일한 네이티브 하위 프로세스 트리 감독자와 호출 기록 코어를 공유합니다. 세 어댑터 모두 결정론적 Session/Run 권한 부여, 수명 주기, 이벤트, 결과 및 공급자별 프로토콜 fixture 적합성을 통과합니다. Codex와 OpenCode는 완료된 실제 Session/Run 증거도 보존합니다. 이 일회성 실행 경로에서 Claude Code는 fixture로만 확인했습니다. Claude 제안 worker는 다른 경로이며 [Claude 새 patch 제안 backend](runtime-adapters.md#claude-새-patch-제안-backend)에서 설명합니다. 새 프로세스를 통한 Codex에서 OpenCode로의 아티팩트 복구도 통과합니다. Lode는 정확히 권한이 부여된 모델과 임시 권한/프라이버시 오버레이만 제공합니다. 공급자 인증과 라우팅은 계속 공급자가 소유합니다. Lode는 공급자 패키지를 합성하지도, 구성된 endpoint를 다시 쓰지도 않습니다. 일반 위임은 Host가 소유하며 선택적 endpoint 연결은 현재 Host snapshot으로 확인합니다. 자체 역할 mail과 전달 bridge는 제거되었습니다. 공급자별 실행 codec은 Host adapter 경계 뒤에 두며 실효 OS·도구 권한 강제에는 신뢰된 연결 backend가 필요합니다. 특정 host 앱의 socket·pane·TUI 통합은 Core 밖에 둡니다.
 
 Supervisor manifest는 프로세스 감독과 파일 효과 진입점을 함께 선언합니다.
 Schema `2` / manifest `0.3.0`은 그대로 유지되는 supervisor protocol `0.1.0`과
@@ -328,9 +322,9 @@ checkpoint를 만들지 않으며, Fresh Lode 검토와 명시적 통합은 별�
 
 공통 `RuntimeStructuredResult`는 제한된 `outcome`, evidence statement, `planDelta`, `impactRadius`, verification statement 및 명시적 Unknown을 전달합니다. Codex wire schema는 response 형태를 만드는 데 필요한 portable root-object, required-property, closed-object, scalar, enum, array 및 item subset만 의도적으로 사용합니다. dialect declaration과 type별 length/item constraint는 생략합니다. 이는 공급자 compatibility를 product semantics와 분리합니다. decoding 후에도 공급자 중립 validator는 non-empty field, 64-item list limit, field별 byte limit, 128 KiB total result limit, plan delta와 impact radius를 비워 두어야 한다는 Session rule을 강제합니다. 별도의 JSONL event별 limit 기본값은 2 MiB이고, 호출자가 선택한 더 작은 total stdout limit으로 상한이 정해지며, 8 MiB default total stdout budget으로부터 독립적으로 제한됩니다. raw JSONL과 공급자 message는 project-lineage transcript artifact가 아니라 Host-local P5 output spool 데이터로 남습니다. 공급자 중립 invocation-record core는 콘텐츠에서 파생된 event envelope, lifecycle receipt 및 structured ResultPacket draft만 authorization별 record 아래에 저장합니다. Recovery는 persisted authorization, runtime, project, Lode Session, scope, receipt, event set 및 draft를 하나의 lineage로 검증한 뒤 반환합니다. draft, receipt 및 선택적 verified Run application은 `runtime-invocation-result`와 read-only `lode_runtime` (`invocation_result`) MCP tool을 통해 사용할 수 있습니다. `runtime-invocation-apply-run-result`는 단일 provider draft를 canonical Run lineage로 연결하는 bridge입니다. 여러 결과는 [worker 통합](worker-context-integration.md)과 동일한 기존 Run finish·review 경계를 사용합니다. verified authorization에서 ResultPacket runtime evidence를 파생하며, conforming runtime adapter가 재사용할 수 있습니다. structured result의 absolute project 또는 operational root는 invocation boundary에서 실패합니다.
 
-결정론적 lifecycle verifier는 lease consumption 전 invocation-surface drift rejection, model-selection digest binding, invalid selection rejection, legacy authorization compatibility, portable wire shape, 보존된 semantic bound, privacy-reduced provider diagnostic 및 provider authority 보존을 입증합니다. Claude Code, Codex, OpenCode protocol fixture는 fixed argument, authorized stdin, provider event decoding, immutable recording, CLI/MCP read 및 OS-enforced process-tree cleanup을 입증합니다. 별도의 integrity-verified `lode-agent-supervisor`는 공급자 subtree를 kill-on-close가 설정된 Windows Job Object 또는 격리된 POSIX process group에 할당합니다. native helper manifest digest와 bounded cleanup fact만 durable evidence에 들어갑니다. 실제 Codex 및 OpenCode Run은 각각 정확한 격리 파일을 만들고 다시 읽었으며, protected fixture를 보존하고, native descendant cleanup을 검증하고, canonical ResultPacket 하나를 적용하고, Fresh Lode review를 완료했습니다. 별도의 recovery E2E는 Codex를 완료하고, project root와 이전 Lode authorization ID만으로 새 프로세스를 시작하며, artifact에서 canonical Project/Lode Session을 재구축하고, Git, GraphDB 또는 persisted provider-session identity 없이 OpenCode fixture invocation을 완료합니다. 일반 공급자 resume, durable hidden-session restoration, stream, provider-session messaging 및 TUI scraping은 계속 사용할 수 없습니다. P2-first optional exact Lode attachment, exact-owned-tree one-shot interrupt/close 및 authority-free role coordination은 아래의 별도 host boundary를 사용합니다.
+결정론적 lifecycle verifier는 lease consumption 전 invocation-surface drift rejection, model-selection digest binding, invalid selection rejection, legacy authorization compatibility, portable wire shape, 보존된 semantic bound, privacy-reduced provider diagnostic 및 provider authority 보존을 입증합니다. Claude Code, Codex, OpenCode protocol fixture는 fixed argument, authorized stdin, provider event decoding, immutable recording, CLI/MCP read 및 OS-enforced process-tree cleanup을 입증합니다. 별도의 integrity-verified `lode-agent-supervisor`는 공급자 subtree를 kill-on-close가 설정된 Windows Job Object 또는 격리된 POSIX process group에 할당합니다. native helper manifest digest와 bounded cleanup fact만 durable evidence에 들어갑니다. 실제 Codex 및 OpenCode Run은 각각 정확한 격리 파일을 만들고 다시 읽었으며, protected fixture를 보존하고, native descendant cleanup을 검증하고, canonical ResultPacket 하나를 적용하고, Fresh Lode review를 완료했습니다. 별도의 recovery E2E는 Codex를 완료하고, project root와 이전 Lode authorization ID만으로 새 프로세스를 시작하며, artifact에서 canonical Project/Lode Session을 재구축하고, Git, GraphDB 또는 persisted provider-session identity 없이 OpenCode fixture invocation을 완료합니다. P2-first optional exact Lode attachment, exact-owned-tree one-shot interrupt/close 및 authority-free role coordination은 아래의 별도 host boundary를 사용합니다.
 
-추적되는 lifecycle verifier는 provider model execution이 아닌 deterministic capability fixture와 fixed Node execution fixture를 사용합니다. 세 runtime identity 모두의 Session 및 Run scope, authorization runtime에서 공급자별 fixture mode 파생, Session-request drift rejection, model binding, local reversible workspace-write authorization, pre-start consumption, sequential 및 in-flight replay rejection, tamper detection, release inspection, bounded stdin, JSONL validation, exact-child exit, timeout/caller-cancellation termination, Run contract action enforcement 및 scope-correct review requirement를 입증합니다. 별도의 provider-replacement verifier는 새 프로세스를 통한 artifact-only Codex-to-OpenCode recovery proof를 추가합니다. Optional P2-first exact Lode attachment는 활성 상태입니다. 일반 provider resume/stream 및 더 광범위한 runtime control은 계속 비활성화되어 있습니다.
+추적되는 lifecycle verifier는 provider model execution이 아닌 deterministic capability fixture와 fixed Node execution fixture를 사용합니다. 세 runtime identity 모두의 Session 및 Run scope, authorization runtime에서 공급자별 fixture mode 파생, Session-request drift rejection, model binding, local reversible workspace-write authorization, pre-start consumption, sequential 및 in-flight replay rejection, tamper detection, release inspection, bounded stdin, JSONL validation, exact-child exit, timeout/caller-cancellation termination, Run contract action enforcement 및 scope-correct review requirement를 입증합니다. 별도의 provider-replacement verifier는 새 프로세스를 통한 artifact-only Codex-to-OpenCode recovery proof를 추가합니다.
 
 ## 선택 작업 폴더 Codex Host 연결과 선택적 fork
 
@@ -536,7 +530,7 @@ Fork·원본 session 재사용·범용 RPC 경로가 아니며 server의 행동 
 필요합니다. Config echo나 호출자 JSON은 capability가 아니며 합성 transport가
 actual-provider 연결로 승격될 수 없습니다.
 
-이는 **소스에 고정된 backend 후보**이며 설치 환경의 E2E 지원 검증 완료가 아닙니다.
+이 backend는 감사한 소스 하나에 고정되어 있으며 **설치 환경에서 E2E로 검증하지 않았습니다**.
 2026-09-23 개발 검증에서는 승인된 모델 호출 네 번 중 하나도 사용하지 않았습니다.
 이는 해당 시험의 허용량이지 제품 제한이 아닙니다. 로컬 계약 시험과 한정 범위 검토는
 backend 전체의 수용 판정이 아닙니다. 고정한 설치 실행 파일의 모델 없는 검사는
@@ -627,7 +621,7 @@ claude --print --output-format stream-json --verbose --no-session-persistence
 의미는 검증하지 않으며 어떤 값이 있는지는 Claude Code가 정합니다. 요청했을 때만, 그리고
 설치된 도움말에 `--effort`가 보일 때만 전달합니다. 그렇지 않으면 effort를 조용히 빼지 않고
 `LOCAL_WORKER_EFFORT_UNAVAILABLE`로 준비를 거부합니다. Codex 작업자는
-위의 새 patch 제안 backend 후보를 보십시오. 두 runtime 모두 요청한 effort를 준비
+위의 Codex 새 patch 제안 backend를 보십시오. 두 runtime 모두 요청한 effort를 준비
 기록·계획·승인·실행 결과에 모델과 함께 기록하고, effort가 다르면 다른 작업입니다. effort를 주지 않으면 아무것도 달라지지 않습니다.
 
 `--dangerously-skip-permissions`는 절대 쓰지 않습니다. 선택한 파일은 입력으로
@@ -701,11 +695,11 @@ provider는 거기에 자기 기록을 보관합니다. Lode 자신이 home에 �
 것은, 합성 home 아래에서 Lode 경로 전체(준비, 시작, 분리 실행 job과 그 supervisor,
 patch 읽기, 통합)를 모델 없이 실행했을 때 그 home이 비어 있었던 것으로 확인했습니다.
 
-이것은 **모델 없는 fixture로 검증한 backend 후보**입니다. 준비, CLI와 stdio MCP를
+이 backend는 **모델 없는 fixture**로 검증했습니다. 범위는 준비, CLI와 stdio MCP를
 통한 시작, 같은 순간에 실행 중임을 측정한 Claude worker 두 개, Codex와 Claude
 worker를 섞은 wave와 두 제안의 통합, 취소, 시간 초과, 제안 기준 밖의 결과, 구성
 이탈, 준비와 시작 사이의 실행 파일 변경, 정책 종류에 맞지 않는 실행기, PATH와
-`CLAUDE_CODE_EXECPATH`를 통한 실행 파일 탐색, runtime 규칙과 그 거부, 한 번 관측한 시작을 재현한 로그인 없음을 다룹니다. 분리 실행은 Codex와 같이
+`CLAUDE_CODE_EXECPATH`를 통한 실행 파일 탐색, runtime 규칙과 그 거부, 한 번 관측한 시작을 재현한 로그인 없음입니다. 분리 실행은 Codex와 같이
 Windows에서만 합니다.
 
 실제 실행은 한 번, 2026-12-02에 Windows에서 Claude Code 2.1.330과 `claude-haiku-4-5`로
@@ -742,7 +736,7 @@ worker launcher를 제공하지 않습니다.
 
 ## 권한 및 ID 경계
 
-런타임 capability는 절대 authorization을 부여하지 않습니다. 모든 제어 작업은 유효한 Session 또는 Run `ExecutionAuthorization`, 정확한 project binding, caller identity, owned-process evidence, resource limit 및 cleanup으로 제한되어야 합니다. Run scope만 accepted ExecutionContract와 ResultPacket/ReviewDecision lineage를 요구합니다.
+런타임 capability는 절대 authorization을 부여하지 않습니다. 일회성 호출과 worker 호출은 유효한 Session 또는 Run `ExecutionAuthorization`, 정확한 project binding, caller identity, owned-process evidence, resource limit 및 cleanup으로 제한됩니다. 일회성 실행을 interrupt하거나 close하려면 그 실행의 control token이 필요합니다. Host attachment는 Project, Session, role, project root에 결속됩니다. Run scope만 accepted ExecutionContract와 ResultPacket/ReviewDecision lineage를 요구합니다.
 
 Lode Session 및 Run ID는 계속 canonical project identity입니다. Provider session ID는 P5 operational reference로 남으며, Lode identity를 대체하거나 core semantic identity에 들어갈 수 없습니다. original provider process와 provider session이 사라진 경우에도 verified Lode artifact에서 복구할 수 있어야 합니다. Probe·event·lifecycle 투영은 raw provider session ID·명령·endpoint·transcript·credential·출력·live process identity를 제외합니다. Retained worker authorization은 선택 입력과 저장소 상대 소스 경로를 의도적으로 P3 근거에 보존하며 raw transport·이력은 Host-local P5에 둡니다. 어느 쪽도 P2 방향이 되지 않습니다.
 
@@ -800,15 +794,13 @@ environment opt-in이 없으면 provider invocation을 만들기 전에 실패�
 
 adapter verifier는 deterministic contract identity, Claude Code/Codex/OpenCode coverage, Windows/macOS/Linux matrix, current-host discovery, version 및 protocol-evidence schema, canonical project/Session capability binding, disabled static-adapter control method, authority-escalation rejection, tamper rejection 및 privacy boundary를 입증합니다. supervisor verifier는 남아 있는 grandchild가 있는 실제 provider fixture를 대상으로 Windows Job Object normal-exit, cancellation, token-fenced bounded interrupt 및 token-fenced bounded close cleanup을 입증합니다. CI는 Linux에서 POSIX process-group implementation을 compile하고 run하며 모든 release target을 cross-build합니다. lifecycle verifier는 세 runtime 모두에서 두 authorization scope, Session-request 및 model binding, Run/contract/Capsule binding, durable single consumption 및 release, sequential/concurrent replay rejection, bounded event, provider-neutral record recovery, provider-specific protocol-fixture validation, native-supervised protocol extraction, timeout, caller cancellation, scope-correct write policy 및 live provider 없이 transcript-free result drafting을 입증합니다. provider-replacement verifier는 runtime change를 가로지르는 fresh-process artifact recovery를 입증합니다. child creation을 거부하는 sandbox는 runtime absence 또는 successful execution으로 오인되는 대신 명시적 operational failure를 냅니다.
 
-## Lode가 provider runtime으로 하지 않는 일
+## AgentRuntimeAdapter가 하지 않는 일
 
-Lode는 설치된 runtime을 찾고, 버전과 도움말 표면을 관찰하고, Project와 Session에 결속하고, 자체 일회성 호출을 실행하며, 자신이 시작한 프로세스만 interrupt하거나 close합니다. 다음은 하지 않습니다.
+`AgentRuntimeAdapter`는 provider runtime을 기술하고 확인합니다. `start`, `resume`, `stream`, `interrupt`, `close`는 `RUNTIME_ADAPTER_CONTROL_NOT_ENABLED`로 거부합니다. provider session에 메시지를 보내거나, 구독하거나, session을 복원하는 작업은 없으며, 터미널 화면을 읽지 않습니다.
 
-- `AgentRuntimeAdapter`로 provider session을 start, resume, stream, interrupt 또는 close하지 않습니다. 이 method들은 `RUNTIME_ADAPTER_CONTROL_NOT_ENABLED`로 거부합니다.
-- 숨겨진 provider session을 복원하지 않으며, `AgentRuntimeAdapter`로 메시지를 보내거나 구독하지 않습니다.
-- provider의 터미널 화면을 읽지 않습니다.
+Lode의 다른 부분은 각자의 한계 안에서 provider 프로세스와 session을 다룹니다. 일회성 실행과 제안 worker는 위에서 설명한 대로 자기 것을 시작하고, [대화 메시징](conversation-messaging.md)은 메시지를 전달하려고 등록된 Codex thread를 resume할 수 있습니다.
 
-나중에 추가되는 제어 작업도 다음 규칙을 지킵니다. provider session 결속은 운영 정보로만 남습니다. canon, `ReviewDecision`, instruction, promotion 권한을 갖지 않습니다. resume과 stream은 프로세스 종료를 session 제어로 재사용하지 않고 별도의 protocol을 갖습니다. 실패하더라도 Session 요청 ID, 또는 Run의 plan, Capsule, contract ID를 근거와 함께 보존합니다. `RuntimeStateAdapter` export는 한 시점의 근거이며 제어 권한을 주지 않습니다.
+나중에 이 어댑터에 추가되는 제어 작업은 유효한 Session 또는 Run `ExecutionAuthorization`으로 제한되어야 하며 다음 규칙을 지킵니다. provider session 결속은 운영 정보로만 남습니다. canon, `ReviewDecision`, instruction, promotion 권한을 갖지 않습니다. resume과 stream은 프로세스 종료를 session 제어로 재사용하지 않고 별도의 protocol을 갖습니다. 실패하더라도 Session 요청 ID, 또는 Run의 plan, Capsule, contract ID를 근거와 함께 보존합니다. `RuntimeStateAdapter` export는 한 시점의 근거이며 제어 권한을 주지 않습니다.
 
 ## 선택적 Host capacity admission
 

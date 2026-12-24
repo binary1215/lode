@@ -29,7 +29,7 @@ E2E test or an effective-policy verifier. Missing backend enforcement, incomplet
 policy observations from the provider API and host sandbox setup are distinct
 issues. Completing sandbox setup alone does not make this adapter available.
 
-A separate `fresh-selected-patch-proposal` backend candidate asks a fresh Codex
+A separate `fresh-selected-patch-proposal` backend asks a fresh Codex
 worker for **patch data only**. It does not grant tools or file-write authority,
 and does not establish the missing selected-exec/native-fork guarantees. Its
 source-pinned runtime recipe is connected to the built-in local Host through

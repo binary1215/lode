@@ -30,7 +30,7 @@ Codex runtime에서 확인했지만 모델 worker E2E 시험이나 실효 정책
 Backend의 강제 기능 미구현, provider API의 불완전한 정책 관측, Host sandbox
 설정은 서로 다른 문제입니다. Sandbox 설정만 완료한다고 어댑터가 활성화되지는 않습니다.
 
-별도의 `fresh-selected-patch-proposal` backend 후보는 새 Codex worker에게
+별도의 `fresh-selected-patch-proposal` backend는 새 Codex worker에게
 **patch 데이터만** 요청합니다. 도구나 파일 쓰기 권한을 주지 않으며, 부족한
 selected-exec/native-fork 보장을 대신 증명하지도 않습니다. 소스에 고정된 runtime
 구성은 `worker-prepare` / `lode_bounded_worker` (`prepare`)와 기존 start 작업을 통해

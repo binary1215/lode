@@ -84,11 +84,12 @@ Stale observations and their metadata are excluded. A Capsule can request expans
 `RuntimeStateAdapter` remains observation-only. Claude Code, Codex, and OpenCode
 one-shot Session and Run execution, caller fencing, at-most-once leases, and
 native descendant ownership are active through the separate Runtime Adapter
-contracts. These capabilities do not widen this import adapter into a control
-plane.
+contracts. All three have deterministic protocol fixtures; on this one-shot path
+only Codex and OpenCode also have live model-call evidence. These capabilities do
+not widen this import adapter into a control plane.
 
-What Lode does not do with a provider session is listed once, in
-[Runtime adapters](runtime-adapters.md#what-lode-does-not-do-with-a-provider-runtime).
+What `AgentRuntimeAdapter` does not do is described in
+[Runtime adapters](runtime-adapters.md#what-agentruntimeadapter-does-not-do).
 P2-first optional exact Lode attachment and exact-owned
 one-shot interrupt/close belong to the separate active host/runtime boundaries,
 not this observation adapter.
