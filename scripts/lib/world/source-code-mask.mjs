@@ -19,9 +19,11 @@ export function codeMaskKind(extension) {
 // string, template, block comment or ${...}: its state may have been inverted
 // earlier (a regex or JSX text it did not recognise), so the caller should not
 // rely on the mask for that file.
+// ends, a Map, takes the end (just behind it) of every string, template and
+// comment of JavaScript text by its start, so no reader needs a lexer of its own.
 export const TEMPLATE_EXPRESSION_OPEN = 2;
 
-export function codeMask(text, kind) {
+export function codeMask(text, kind, ends = null) {
   const mask = new Uint8Array(text.length).fill(1);
   mask.trusted = true;
   const blank = (from, to) => mask.fill(0, from, Math.min(to, text.length));
@@ -62,8 +64,9 @@ export function codeMask(text, kind) {
   }
   if (kind !== "javascript") return mask;
   // Stack of template-literal expression depths: each entry counts open
-  // braces inside one ${...}.
+  // braces inside one ${...}; and where those templates start.
   const expressions = [];
+  const templates = [];
   let previous = "";
   const regexAllowedAfter = "(,=:[!&|?{};+-*%<>~^";
   // Keywords after which "/" starts a regular expression, not a division.
@@ -81,6 +84,7 @@ export function codeMask(text, kind) {
     if (character === "/" && text[index + 1] === "/") {
       const end = text.indexOf("\n", index);
       blank(index, end < 0 ? text.length : end);
+      ends?.set(index, end < 0 ? text.length : end);
       index = end < 0 ? text.length : end - 1;
       continue;
     }
@@ -88,6 +92,7 @@ export function codeMask(text, kind) {
       const end = text.indexOf("*/", index + 2);
       if (end < 0) mask.trusted = false;
       blank(index, end < 0 ? text.length : end + 2);
+      ends?.set(index, end < 0 ? text.length : end + 2);
       index = end < 0 ? text.length : end + 1;
       continue;
     }
@@ -96,6 +101,7 @@ export function codeMask(text, kind) {
       while (end < text.length && text[end] !== character && text[end] !== "\n") end += text[end] === "\\" ? 2 : 1;
       if (end >= text.length) mask.trusted = false;
       blank(index, end + 1);
+      ends?.set(index, Math.min(text.length, text[end] === "\n" ? end : end + 1));
       index = end;
       previous = character;
       continue;
@@ -116,7 +122,7 @@ export function codeMask(text, kind) {
     }
     if (character === "`" || (character === "}" && expressions.length && expressions.at(-1) === 0)) {
       // Template text runs to the closing backtick or the next ${.
-      if (character === "}") expressions.pop();
+      const start = character === "}" ? (expressions.pop(), templates.pop()) : index;
       let end = index + 1;
       while (end < text.length && text[end] !== "`" && !(text[end] === "$" && text[end + 1] === "{")) end += text[end] === "\\" ? 2 : 1;
       if (end >= text.length) mask.trusted = false;
@@ -125,9 +131,15 @@ export function codeMask(text, kind) {
         mask[end] = TEMPLATE_EXPRESSION_OPEN;
         mask[end + 1] = TEMPLATE_EXPRESSION_OPEN;
         expressions.push(0);
+        templates.push(start);
         index = end + 1;
-      } else index = end;
-      previous = "`";
+        // A "/" first in the hole starts a regular expression.
+        previous = "{";
+      } else {
+        ends?.set(start, Math.min(text.length, end + 1));
+        index = end;
+        previous = "`";
+      }
       continue;
     }
     if (character === "{" && expressions.length) expressions[expressions.length - 1] += 1;

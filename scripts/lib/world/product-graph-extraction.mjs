@@ -4,7 +4,7 @@
 // clock, and no absolute path enters the result.
 import fs from "node:fs";
 import path from "node:path";
-import { analyzeSourceFile, classifySourcePath, methodDefinitionSites, PYTHON_IMPORT_LIST, signatureSites } from "./source-analysis.mjs";
+import { analyzeSourceFile, classifySourcePath, pythonImportSpans, signatureSites } from "./source-analysis.mjs";
 import { REPOSITORY_SCAN_EXCLUDED_DIRECTORIES } from "./repository-scan.mjs";
 import { BUILT_IN_UI_MARKERS, BUILT_IN_UI_PATTERNS } from "./product-graph-ui-patterns.mjs";
 import { codeMask, codeMaskKind } from "./source-code-mask.mjs";
@@ -532,15 +532,20 @@ function buildCodeLayer(sourceRoot, files, excludes, projectGlobals = null) {
     const text = readText(sourceRoot, relative);
     if (text === null) continue;
     const language = CODE_LANGUAGES[path.posix.extname(relative).toLowerCase()];
-    const { maskedText, classBodies, bracketPartners, rangeFallbacks, ...analysis } = analyzeSourceFile(text, language, path.posix.basename(relative), {
-      maxSymbols: 10_000,
-      withCallIndexes: true,
-      withMaskedText: true,
-    });
+    const { maskedText, classBodies, bracketPartners, rangeFallbacks, methodSites, symbolRanges, ...analysis } = analyzeSourceFile(
+      text,
+      language,
+      path.posix.basename(relative),
+      {
+        maxSymbols: 10_000,
+        withCallIndexes: true,
+        withMaskedText: true,
+      },
+    );
     assignSymbolIds(relative, analysis.symbols);
     const starts = lineStarts(text);
     if (rangeFallbacks) rangeFallbackFiles.push({ file: relative, count: rangeFallbacks });
-    const sites = language === "python" ? [] : methodDefinitionSites(maskedText, text, bracketPartners ?? undefined);
+    const sites = methodSites;
     const signatures =
       language === "python"
         ? []
@@ -599,6 +604,7 @@ function buildCodeLayer(sourceRoot, files, excludes, projectGlobals = null) {
         heldNames,
       ),
       heldNames,
+      rangeOf: new Map(analysis.symbols.map((symbol, index) => [symbol, symbolRanges[index]])),
       ...analysis,
       semanticFacts: { ...analysis.semanticFacts, calls },
     });
@@ -1187,6 +1193,7 @@ function buildCodeLayer(sourceRoot, files, excludes, projectGlobals = null) {
             (!caller || (symbol.endLine ?? symbol.line) - symbol.line < (caller.endLine ?? caller.line) - caller.line)
           )
             caller = symbol;
+        caller = neighbourAt(analysis, caller, call.index);
         if (call.callee === "import" && analysis.language !== "python") {
           const item = dynamicByLine.get(call.line)?.shift();
           if (item) {
@@ -1507,22 +1514,17 @@ function kindsByName(analysis) {
 
 // At a class or object literal level the scan also names what a method
 // declares inside itself (const visit = () => {…} in run() is A.visit): such a
-// name is seen only from inside that same member, so it counts when one
-// member's lines hold both the use and the declaration. A member of its own is
-// never a bare name inside another member.
-function declaredInSameMember(analysis, prefix, target, line, below = false) {
-  const lastLine = (symbol) => symbol.endLine ?? symbol.line;
-  return analysis.symbols.some(
-    (member) =>
-      member !== target &&
-      member.scopePath === prefix &&
-      (member.kind === "function" || member.kind === "binding") &&
-      member.line <= line &&
-      line <= lastLine(member) &&
-      member.line <= target.line &&
-      lastLine(target) <= lastLine(member) &&
-      (!below || member.line < target.line),
-  );
+// name is seen only from inside that same member, so it counts when one member
+// holds both the use, at index, and the declaration. A member of its own is
+// never a bare name inside another member. By position, not by line: members
+// can share one.
+function declaredInSameMember(analysis, prefix, target, index) {
+  const [targetStart, targetEnd] = analysis.rangeOf.get(target);
+  return analysis.symbols.some((member) => {
+    if (member === target || member.scopePath !== prefix || (member.kind !== "function" && member.kind !== "binding")) return false;
+    const [start, end] = analysis.rangeOf.get(member);
+    return start <= index && index < end && start <= targetStart && targetEnd <= end && (start < targetStart || targetEnd < end);
+  });
 }
 
 function enclosingClass(analysis, qualifiedName) {
@@ -1590,7 +1592,7 @@ function resolveCall(relative, analysis, call, bindings, context) {
       // no declaration of its own; a class has kind class.
       const kind = kinds.get(prefix);
       if (kind === "function" || kind === "binding" || (language === "python" && kind === "class" && length === scope.length)) return outcome;
-      if (found(relative, `${prefix}.${name}`).some((target) => declaredInSameMember(analysis, prefix, target, call.line))) return outcome;
+      if (found(relative, `${prefix}.${name}`).some((target) => declaredInSameMember(analysis, prefix, target, call.index))) return outcome;
     }
     return null;
   };
@@ -2803,20 +2805,16 @@ const IDENTIFIER = /[A-Za-z_$][\w$]*/g;
 const NOT_VALUE_BEFORE =
   /(?:\b(?:function|class|const|let|var|new|import|export|from|as|def|extends|implements|typeof|instanceof|delete|void|interface|type|enum|namespace|lambda|global|nonlocal|async|await)\s+|\.\s*|<\s*|@\s*|\*\s*)$/;
 const TYPE_BEFORE = /(?::|\bsatisfies)\s*$/;
-// Statements whose names are not uses: import lines, export lists, Python imports.
-const NAME_STATEMENTS = Object.freeze({
-  javascript: [
-    /\bimport\b[^;]*?\bfrom\b|\bimport\s*\{[^}]*\}|\bimport\s+[\w$]+\s*,?/g,
-    /\bexport\s*\{[^}]*\}/g,
-    // const { a, b } = require(...) / await import(...): an import by another spelling.
-    // Written as a string: the repository's code lexer (scripts/codemods/js-scan.mjs)
-    // does not read this one as a regex literal.
-    new RegExp("\\b(?:const|let|var)\\s*\\{[^}]*\\}\\s*=\\s*(?:await\\s+)?(?:require|import)\\s*\\(", "g"),
-  ],
-  // The whole statement: a list in brackets over lines, and lines continued
-  // with a backslash, to a ";" or the end of its last line.
-  python: [new RegExp(String.raw`(?:^|;)[ \t]*(?:from\s+[\w.]+\s+)?import\b(?:[ \t]*${PYTHON_IMPORT_LIST})?(?:[^\n\\;]|\\(?:\r?\n)?)*`, "gm")],
-});
+// Statements whose names are not uses, as pythonImportSpans for Python: import
+// lines, export lists.
+const NAME_STATEMENTS = [
+  /\bimport\b[^;]*?\bfrom\b|\bimport\s*\{[^}]*\}|\bimport\s+[\w$]+\s*,?/g,
+  /\bexport\s*\{[^}]*\}/g,
+  // const { a, b } = require(...) / await import(...): an import by another spelling.
+  // Written as a string: the repository's code lexer (scripts/codemods/js-scan.mjs)
+  // does not read this one as a regex literal.
+  new RegExp("\\b(?:const|let|var)\\s*\\{[^}]*\\}\\s*=\\s*(?:await\\s+)?(?:require|import)\\s*\\(", "g"),
+];
 
 // The innermost declaration of every line of a file, made once: larger
 // declarations are painted first, so the smallest holding a line wins (ties
@@ -2834,6 +2832,25 @@ function innermostByLine(analysis) {
   return (line) => analysis.lineOwner[line] ?? null;
 }
 
+// The function or binding whose text holds index, where symbol is what holds its
+// line: itself, or of the ones beside it in the same scope the one that shares
+// the line and holds the text ("run() {...} stop() {...}").
+function neighbourAt(analysis, symbol, index) {
+  const range = analysis.rangeOf.get(symbol);
+  if (!range || index === undefined || (range[0] <= index && index < range[1])) return symbol;
+  if (!analysis.textOwner) {
+    analysis.textOwner = new Int32Array(analysis.text.length);
+    const size = ({ 1: [start, end] }) => end - start;
+    [...analysis.rangeOf]
+      .map(([item, range], at) => [at, range, item])
+      .filter(([, , item]) => item.kind === "function" || item.kind === "binding")
+      .sort((a, b) => size(b) - size(a))
+      .forEach(([at, [start, end]]) => analysis.textOwner.fill(at + 1, start, end));
+  }
+  const owner = analysis.symbols[analysis.textOwner[index] - 1];
+  return owner?.scopePath === symbol.scopePath ? owner : symbol;
+}
+
 function valueUses(code) {
   const sites = [];
   let plain = 0,
@@ -2846,9 +2863,8 @@ function valueUses(code) {
     const mask = maskOfAnalysis(analysis);
     if (!mask.trusted) continue;
     const view = viewOfAnalysis(analysis, "strict");
-    const skip = [];
-    for (const pattern of NAME_STATEMENTS[python ? "python" : "javascript"])
-      for (const match of view.matchAll(pattern)) skip.push([match.index, match.index + match[0].length]);
+    const skip = python ? pythonImportSpans(view) : [];
+    for (const pattern of python ? [] : NAME_STATEMENTS) for (const match of view.matchAll(pattern)) skip.push([match.index, match.index + match[0].length]);
     // Identifiers come in index order: one pointer over the sorted spans.
     skip.sort((a, b) => a[0] - b[0]);
     let skipAt = 0;
@@ -2857,11 +2873,12 @@ function valueUses(code) {
       for (let at = skipAt; at < skip.length && skip[at][0] <= index; at += 1) if (index < skip[at][1]) return true;
       return false;
     };
-    const symbolAt = innermostByLine(analysis);
+    const byLine = innermostByLine(analysis);
+    const symbolAt = (index) => neighbourAt(analysis, byLine(lineOfStarts(analysis.starts, index)), index);
     const accept = (target) => target && VALUE_KINDS.has(target.kind);
     const add = (index, target, kind) => {
       const line = lineOfStarts(analysis.starts, index);
-      const from = symbolAt(line);
+      const from = symbolAt(index);
       const fromId = from ? symbolId(relative, from) : relative;
       if (fromId === target.id) return;
       sites.push({ from: fromId, to: target.id, path: relative, line });
@@ -2871,16 +2888,15 @@ function valueUses(code) {
     // The innermost declaration's scope chain, for a nested name. A class
     // member is not visible by its bare name.
     // Neither is a member of an object literal, whose name has no declaration
-    // of its own. Of both, only what the same member declares inside itself is;
-    // of a class, on a line below the member's first, for members can share one.
+    // of its own. Of both, only what the same member declares inside itself is.
     const kinds = kindsByName(analysis);
-    const nested = (line, name) => {
-      const scope = symbolAt(line)?.qualifiedName?.split(".") || [];
+    const nested = (name, index) => {
+      const scope = symbolAt(index)?.qualifiedName?.split(".") || [];
       for (let length = scope.length; length >= 1; length -= 1) {
         const owner = scope.slice(0, length).join(".");
         const kind = kinds.get(owner);
         const target = code.unique(relative, `${owner}.${name}`);
-        if (target && ((kind && kind !== "class") || declaredInSameMember(analysis, owner, target, line, kind === "class"))) return target;
+        if (target && ((kind && kind !== "class") || declaredInSameMember(analysis, owner, target, index))) return target;
       }
       return null;
     };
@@ -2898,10 +2914,9 @@ function valueUses(code) {
       if (member) {
         const tail = rest.slice(member[0].length);
         if (/^\s*(?:\(|\?\.\s*\(|`|=(?![=>])|\.)/.test(tail) || NOT_VALUE_BEFORE.test(before) || (typed && TYPE_BEFORE.test(before))) continue;
-        const line = lineOfStarts(analysis.starts, index);
         let target = null;
         if (name === (python ? "self" : "this")) {
-          const owner = enclosingClass(analysis, symbolAt(line)?.qualifiedName);
+          const owner = enclosingClass(analysis, symbolAt(index)?.qualifiedName);
           target = owner ? code.unique(relative, `${owner}.${member[1]}`) : null;
         } else if (!bindingAt(analysis.facts, index, name)) {
           const head = code.unique(relative, name) || code.resolveName(relative, name);
@@ -2917,8 +2932,7 @@ function valueUses(code) {
       if (NOT_VALUE_BEFORE.test(before) || (typed && TYPE_BEFORE.test(before))) continue;
       // A parameter or local holds whatever it is given: not resolved.
       if (bindingAt(analysis.facts, index, name)) continue;
-      const line = lineOfStarts(analysis.starts, index);
-      const target = nested(line, name) || code.resolveName(relative, name);
+      const target = nested(name, index) || code.resolveName(relative, name);
       if (accept(target)) add(index, target, "plain");
     }
   }

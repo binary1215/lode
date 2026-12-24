@@ -519,6 +519,24 @@ test("a name a class's method declares inside itself is what it means there, as 
   const oneLine = (text) => build(t, { "c.js": `export function run() { return 2; }\n${text}` }).edges.filter((edge) => edge.startsWith("callback "));
   assert.deepEqual(oneLine("export class C {\n  run() { return 1; } stop(list) {\n    return list.map(run);\n  }\n}\n"), ["callback c.js#C.stop -> c.js#run"]);
   assert.deepEqual(oneLine("export class C { run() { return 1; } stop(list) { return list.map(run); } }\n"), ["callback c.js#C -> c.js#run"]);
+  // The other way round, and by a call: the member behind starts on the line.
+  assert.deepEqual(oneLine("export class C {\n  stop(list) {\n    return list.map(run);\n  } run() { return 1; }\n}\n"), ["callback c.js#C.stop -> c.js#run"]);
+  assert.deepEqual(oneLine("export class C {\n  stop = (list) => {\n    return list.map(run);\n  }; run = () => 1;\n}\n"), [
+    "callback c.js#C.stop -> c.js#run",
+  ]);
+  const calls = (text) => build(t, { "c.js": `export function run() { return 2; }\n${text}` }).edges.filter((edge) => edge.startsWith("call "));
+  assert.deepEqual(calls("export class C {\n  stop(list) {\n    return run(list);\n  } run() { return 1; }\n}\n"), ["call c.js#C.stop -> c.js#run"]);
+  // Whose the use is, of two members on one line.
+  assert.deepEqual(calls("export class C {\n  stop() { return run(); } go() { return 1; }\n}\n"), ["call c.js#C.stop -> c.js#run"]);
+  assert.deepEqual(calls("export class C {\n  go() { return 1; } stop() { return run(); }\n}\n"), ["call c.js#C.stop -> c.js#run"]);
+  assert.deepEqual(oneLine("export class C {\n  go() { return 1; } stop(list) { return list.map(run); }\n}\n"), ["callback c.js#C.stop -> c.js#run"]);
+  // A method's own function, declared on the method's first line.
+  assert.deepEqual(oneLine("export class C {\n  stop(list) { const inner = () => 1;\n    return list.map(inner);\n  }\n}\n"), [
+    "callback c.js#C.stop -> c.js#C.inner",
+  ]);
+  assert.deepEqual(oneLine("export class C {\n  stop(list) { const run = () => 1;\n    return list.map(run);\n  }\n}\n"), [
+    "callback c.js#C.stop -> c.js#C.run",
+  ]);
   assert.deepEqual(oneLine("export class C {\n  run() { return 1; }\n  stop(list) {\n    return list.map(run);\n  }\n}\n"), [
     "callback c.js#C.stop -> c.js#run",
   ]);
@@ -750,12 +768,12 @@ function assertLinear(name, line, count, run) {
 
 test("the comments of a Python import list that does not close are each read once", () => {
   // Read in more than one way, eight such lines took over a minute, and each
-  // more ten times that: few enough here to fail and not to hang.
+  // more ten times that: enough here to fail on any machine.
   const text = (count) => lines('"""', "from mylib import (Thing,", "    Other, ...", ...Array(count).fill("# note note"), '"""', "import os");
   const start = performance.now();
-  assert.deepEqual(imported(text(7)), ["mylib", "os"]);
+  assert.deepEqual(imported(text(8)), ["mylib", "os"]);
   assert.ok(performance.now() - start < 2000);
-  assert.deepEqual(imported(text(7)), imported(text(1)));
+  assert.deepEqual(imported(text(8)), imported(text(1)));
 });
 
 test("a long string without a path in it is looked through once", (t) => {
@@ -772,13 +790,60 @@ test("reading Python imports takes time by the size of the file", () => {
     ["lists that do not close", () => "from m import (a"],
     ["lists that do not close, with comments", () => "from m import (a, # ("],
     ["lines that go on", () => "import a, \\"],
+    // Linear before the list was read by hand too: a guard.
     ["comments in a list that closes", (index) => (index ? "  a, # one (two)" : "from m import (") + (index % 50 === 49 ? "\n)\nfrom m import (" : "")],
     ["several on a line", () => "from m import a; import b; from n import (c)"],
+    ["lists that do not close, behind another statement", () => "pass; import (a"],
+    ["lists that do not close, behind a form feed", () => "\f from m import (a"],
   ])
     assertLinear(name, line, 2000, (text) => {
       extractSourceDependencies(text, "python");
       extractSemanticSourceFacts(text, "python");
     });
+});
+
+test("names in Python imports are told from uses in time by the size of the file", (t) => {
+  for (const [name, line] of [
+    ["lists that do not close", () => "from m import (a"],
+    ["lists that do not close, behind another statement", () => "pass; import (a"],
+  ])
+    assertLinear(name, line, 1000, (text) => build(t, { "u.py": text }));
+});
+
+test("a class field typed by a template is read whatever stands in the file's templates", (t) => {
+  const members = [
+    "export class K {",
+    "  fmt: Fmt | `none` = (x: string) => { return esc(x); };",
+    "  tag: Fmt | `n-${string}` = function (x: string) { return esc(x); };",
+    "  plain: Fmt = (x: string) => { return esc(x); };",
+    "}",
+  ];
+  const head = ["type Fmt = any; const ok = 1, u = '';", "export function esc(x: string) { return x; }"];
+  for (const template of [
+    'x ${"s".replace(/{/g, "(")} y',
+    'x ${"s".replace(/"/g, "")} y',
+    "x ${/^https?:\\/\\//.test(u)} y",
+    "x ${/`/.test(u)} y",
+    "it's ${u /* } ` */} {",
+  ]) {
+    const noise = Array.from({ length: 40 }, (_, index) => `export const a${index} = ok ? esc("s") : \`${template}\`;`);
+    for (const order of [
+      [...head, ...noise, ...members],
+      [...head, ...members, ...noise],
+    ]) {
+      const { edges } = build(t, { "a.ts": lines(...order, "export const all = [1].map(esc);") });
+      assert.deepEqual(
+        edges.filter((edge) => edge.includes("a.ts#K.") && edge.startsWith("call ")),
+        ["fmt", "plain", "tag"].map((name) => `call a.ts#K.${name} -> a.ts#esc`),
+        template,
+      );
+      // Uses as values are read too: the file's lexer ends where the file does.
+      assert.ok(
+        edges.some((edge) => edge.startsWith("callback ") && edge.endsWith("-> a.ts#esc")),
+        template,
+      );
+    }
+  }
 });
 
 test("reading types beside strings, templates and comments takes time by the size of the file", () => {
@@ -802,5 +867,6 @@ test("reading tables takes time by the size of the text", (t) => {
   ])
     assertLinear(name, line, 3000, (text) => build(t, { "t.sql": text }));
   const onOneLine = (text) => build(t, { "t.sql": text.replaceAll("\n", " ") });
+  // A guard: at this size the plain pattern does not show the square either.
   assertLinear("bracket names that do not close, on one line", () => "CREATE TABLE t (x INT, [", 1000, onOneLine);
 });

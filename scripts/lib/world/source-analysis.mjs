@@ -8,11 +8,11 @@ function compareText(left, right) {
 
 function analysisContext(text, language) {
   const indexes = new Map();
-  templates = noTemplates();
   return {
     text,
     language,
     masked: null,
+    tokenEnds: null,
     readConfidence: null,
     declarations: null,
     methodSites: null,
@@ -104,7 +104,8 @@ function maskNonCode(text, language) {
 
 function maskedReading(text, language) {
   if (!["javascript", "typescript"].includes(language)) return { masked: quoteScanMask(text, language), readConfidence: "full" };
-  const mask = codeMask(text, "javascript");
+  const tokenEnds = new Map();
+  const mask = codeMask(text, "javascript", tokenEnds);
   const fallback = mask.trusted ? null : quoteScanMask(text, language);
   // Regex offsets and text[index] use UTF-16 code units, including lone surrogates.
   const output = text.split("");
@@ -114,7 +115,7 @@ function maskedReading(text, language) {
     const code = (mask[index] && mask[index] !== TEMPLATE_EXPRESSION_OPEN) || (fallback !== null && fallback[index] !== " ");
     if (!code) output[index] = " ";
   }
-  return { masked: output.join(""), readConfidence: mask.trusted ? "full" : "reduced" };
+  return { masked: output.join(""), readConfidence: mask.trusted ? "full" : "reduced", tokenEnds };
 }
 
 // The plain quote scan: Python masking, and the fallback for JavaScript text
@@ -427,7 +428,8 @@ const NOT_TYPE_WORDS = new Set([
 //   that is not a type literal gives -1.
 // - "assign" (a binding's annotation): the index of a top-level "=" not
 //   followed by ">"; a "{" that is not a type literal gives -1.
-function typeEnd(masked, text, brackets, index, until) {
+function typeEnd(masked, source, brackets, index, until) {
+  const { text } = source;
   let newline = false;
   // The last token at depth 0: an operator character, "=>", a word, or the
   // closer of a group skipped whole.
@@ -442,7 +444,7 @@ function typeEnd(masked, text, brackets, index, until) {
       // A comment or a string is blank in the masked text: a string is a token.
       // Anything else blanked there (the "}" that ends a template's ${...}, a
       // regular expression) stands in no type.
-      const token = blankedToken(text, index);
+      const token = blankedToken(source, index);
       if (!token) return -1;
       if (token.string) {
         if (complete()) return -1;
@@ -497,91 +499,26 @@ function typeEnd(masked, text, brackets, index, until) {
 
 // The first code character from index on, or -1 when a string stands before it
 // (a quoted name of the next member: blank in the masked text).
-function codeAfter(masked, text, index) {
+function codeAfter(masked, source, index) {
   for (; index < masked.length && isBlank(masked[index]); index += 1) {
-    if (isBlank(text[index])) continue;
-    const token = text[index] === "/" ? blankedToken(text, index) : null;
-    if (!token) return -1;
+    if (isBlank(source.text[index])) continue;
+    const token = blankedToken(source, index);
+    if (!token || token.string) return -1;
     index = token.end - 1;
   }
   return index;
 }
 
-// The comment or string that starts at index of the text (its first character):
-// { string, end }, end just after it, or null for anything else. As in the
-// shared lexer, a string in ' or " ends at its line, and a template runs over
-// the ${...} in it, with whatever strings and templates those hold.
-function blankedToken(text, index) {
-  const until = (mark, from) => {
-    const end = text.indexOf(mark, from);
-    return end < 0 ? text.length : end;
-  };
-  if (text.startsWith("//", index)) return { string: false, end: until("\n", index) };
-  if (text.startsWith("/*", index)) return { string: false, end: Math.min(text.length, until("*/", index + 2) + 2) };
-  const quote = text[index];
-  if (quote === "`") return { string: true, end: templateEnd(text, index) };
-  if (quote !== "'" && quote !== '"') return null;
-  let end = index + 1;
-  while (end < text.length && text[end] !== quote && text[end] !== "\n") end += text[end] === "\\" ? 2 : 1;
-  return { string: true, end: Math.min(text.length, text[end] === "\n" ? end : end + 1) };
-}
-
-// Just after the template literal that starts at index of the text. The ends of
-// the templates in it are kept for the text last asked about: with one that does
-// not close, each of many would be read to the text's end again. In text with no
-// one way to read it, where a template's end is asked about as a start too, a
-// template counts as not closed once the text was read TEMPLATE_READS times.
-const TEMPLATE_READS = 8;
-const noTemplates = (text = "") => ({ text, ends: new Map(), left: TEMPLATE_READS * text.length });
-let templates = noTemplates();
-function templateEnd(text, index) {
-  if (templates.text !== text) templates = noTemplates(text);
-  const { ends } = templates;
-  if (!ends.has(index)) {
-    const end = templates.left > 0 ? readTemplate(text, index, ends) : text.length;
-    ends.set(index, end);
-    templates.left -= end - index;
-  }
-  return ends.get(index);
-}
-
-function readTemplate(text, index, ends) {
-  // What is open around index: "`" for a template, a number for a ${...} (the
-  // count of braces open in it); and where those templates start.
-  const open = ["`"];
-  const starts = [index];
-  for (index += 1; index < text.length; index += 1) {
-    const inside = open.length - 1;
-    const character = text[index];
-    if (open[inside] === "`") {
-      if (character === "\\") index += 1;
-      else if (character === "`") {
-        open.pop();
-        ends.set(starts.pop(), index + 1);
-        if (!open.length) return index + 1;
-      } else if (character === "$" && text[index + 1] === "{") {
-        open.push(0);
-        index += 1;
-      }
-    } else if (character === "`") {
-      open.push("`");
-      starts.push(index);
-    } else if (character === "{") open[inside] += 1;
-    else if (character === "}") {
-      if (open[inside] === 0) open.pop();
-      else open[inside] -= 1;
-    } else {
-      const token = blankedToken(text, index);
-      if (token) index = token.end - 1;
-    }
-  }
-  for (const start of starts) ends.set(start, text.length);
-  return text.length;
+// The comment or string that starts at index of the source, as the shared lexer
+// read it: { string, end }, end just after it, or null for anything else.
+function blankedToken({ text, ends }, index) {
+  const end = ends.get(index);
+  return end === undefined ? null : { string: text[index] !== "/", end };
 }
 
 // The header after a function's name (index just after the name):
 // { status: "body", open } | { status: "none" } | { status: "unclosed" }.
-function functionHeader(masked, text, brackets, index) {
+function functionHeader(masked, source, brackets, index) {
   index = skipBlanks(masked, index);
   if (masked[index] === "<") {
     index = skipAngles(masked, brackets, index);
@@ -592,7 +529,7 @@ function functionHeader(masked, text, brackets, index) {
   let after = skipBlanks(masked, brackets[index] + 1);
   if (masked[after] === "{") return { status: "body", open: after };
   if (masked[after] === ":") {
-    const open = typeEnd(masked, text, brackets, after + 1, "body");
+    const open = typeEnd(masked, source, brackets, after + 1, "body");
     return open >= 0 ? { status: "body", open } : { status: "none" };
   }
   return { status: "none" };
@@ -606,23 +543,23 @@ const BINDING_START = /\b(?:export\s+)?(?:const|let|var)\s+([A-Za-z_$][\w$]*)(?=
 // after "=>"), { kind: "unclosed" } when its parameter list does not close, or
 // { kind: "other" }. Reads "[: Type] = [async] [<T>] (params) [: R] =>",
 // "= [async] param =>" and "= [async] function [*] [inner] (…)".
-function bindingValue(masked, text, brackets, index) {
+function bindingValue(masked, source, brackets, index) {
   index = skipBlanks(masked, index);
   if (masked[index] === ":") {
     // A type annotation runs to its own "=" (not part of "=>"). An annotation
     // without an initializer never borrows a later "=": a top-level "," or a
     // statement on the next line ends it.
-    index = typeEnd(masked, text, brackets, index + 1, "assign");
+    index = typeEnd(masked, source, brackets, index + 1, "assign");
     if (index < 0) return { kind: "other" };
   }
   if (masked[index] !== "=" || masked[index + 1] === "=" || masked[index + 1] === ">") return { kind: "other" };
-  return functionValue(masked, text, brackets, index + 1);
+  return functionValue(masked, source, brackets, index + 1);
 }
 
 // What a value is, read from index (just after its "=" or ":"): the answers of
 // bindingValue. A value that starts with a bracket group and is no arrow
 // ("(() => {…})()") is { kind: "other", group: true }.
-function functionValue(masked, text, brackets, index) {
+function functionValue(masked, source, brackets, index) {
   index = skipBlanks(masked, index);
   const word = (at) => /^[A-Za-z_$][\w$]*/.exec(masked.slice(at, at + 64))?.[0] || "";
   if (word(index) === "async" && /[\s(<]/.test(masked[index + 5] || "")) {
@@ -635,7 +572,7 @@ function functionValue(masked, text, brackets, index) {
     if (masked[after] === "*") after = skipBlanks(masked, after + 1);
     const inner = word(after);
     if (inner) after += inner.length;
-    const header = functionHeader(masked, text, brackets, after);
+    const header = functionHeader(masked, source, brackets, after);
     return header.status === "unclosed" ? { kind: "unclosed" } : { kind: "function", header };
   }
   if (masked[index] === "<") {
@@ -647,7 +584,7 @@ function functionValue(masked, text, brackets, index) {
     if (brackets[index] < 0) return { kind: "unclosed" };
     let after = skipBlanks(masked, brackets[index] + 1);
     if (masked[after] === ":") {
-      after = typeEnd(masked, text, brackets, after + 1, "arrow");
+      after = typeEnd(masked, source, brackets, after + 1, "arrow");
       if (after < 0) return { kind: "other", group: true };
     }
     return masked[after] === "=" && masked[after + 1] === ">" ? { kind: "arrow", arrowEnd: after + 2 } : { kind: "other", group: true };
@@ -708,7 +645,7 @@ function codeBetween(masked, text, brackets, index, end) {
   return true;
 }
 
-export function methodDefinitionSites(masked, text, brackets = bracketPartners(masked)) {
+function methodDefinitionSites(masked, source, brackets) {
   const sites = [];
   const braces = bracePartners(masked);
   for (const match of masked.matchAll(/(?<![\w$.@#])(#?)([A-Za-z_$][\w$]*)(?:\s*<[^<>()\n]*>)?\s*\(/g)) {
@@ -722,10 +659,10 @@ export function methodDefinitionSites(masked, text, brackets = bracketPartners(m
     while (isBlank(masked[after])) after += 1;
     if (masked[after] === ":") {
       // A TypeScript return type: "): Type {", read as a function's (0.3.4).
-      after = typeEnd(masked, text, brackets, after + 1, "body");
+      after = typeEnd(masked, source, brackets, after + 1, "body");
       if (after < 0) continue;
     }
-    if (masked[after] !== "{" || !codeBetween(masked, text, brackets, close + 1, after)) continue;
+    if (masked[after] !== "{" || !codeBetween(masked, source.text, brackets, close + 1, after)) continue;
     const bodyClose = braces[after];
     if (bodyClose < 0) continue;
     sites.push({ nameIndex: startIndex + match[1].length, startIndex, name: match[1] + match[2], open: after, close: bodyClose });
@@ -867,6 +804,7 @@ function javascriptMembers(text, masked, declarations, classOpens, sites, contex
     masked,
     literalCandidates.map((match) => match.index),
   );
+  const source = sourceOf(context);
   const literalOpens = new Map();
   for (const match of literalCandidates) if (depths.get(match.index) === 0) literalOpens.set(match.index + match[0].length - 1, match[1]);
   const brackets = partnersOf(context, masked);
@@ -876,7 +814,8 @@ function javascriptMembers(text, masked, declarations, classOpens, sites, contex
   // code character behind the name, or null when no member starts there.
   // oldPattern is the reading before this one: it stays for a parameter list
   // that does not close, a function whose body is not found, and a value in
-  // brackets ("cache = (() => {…})()"), as it does for a binding.
+  // brackets ("cache = (() => {…})()"), as it does for a binding, and in a file
+  // the lexer cannot trust, where a string may end anywhere.
   let braces = null;
   const functionsIn = (open, namePattern, valueOf, oldPattern) => {
     braces ??= bracePartners(masked);
@@ -891,14 +830,14 @@ function javascriptMembers(text, masked, declarations, classOpens, sites, contex
       if (!/[\w$#]/.test(masked[index])) continue;
       namePattern.lastIndex = index;
       const name = /[\w$.#]/.test(masked[index - 1]) ? null : namePattern.exec(masked)?.[0];
-      const after = name ? codeAfter(masked, text, index + name.length) : -1;
+      const after = name ? codeAfter(masked, source, index + name.length) : -1;
       const value = after >= 0 ? valueOf(index, after) : null;
       const before = found.length;
       if (value?.kind === "arrow") {
         const body = skipBlanks(masked, value.arrowEnd);
         found.push({ index, name, open: masked[body] === "{" ? body : -1, valueEnd: value.arrowEnd });
       } else if (value?.header?.status === "body") found.push({ index, name, open: value.header.open, valueEnd: value.header.open });
-      else if (value && (value.kind !== "other" || value.group)) {
+      else if (value && (value.kind !== "other" || value.group || context.readConfidence === "reduced")) {
         oldPattern.lastIndex = index;
         const old = oldPattern.exec(masked);
         if (old) {
@@ -925,7 +864,7 @@ function javascriptMembers(text, masked, declarations, classOpens, sites, contex
     for (const member of functionsIn(
       open,
       /[A-Za-z_$][\w$]*/y,
-      (index, after) => (masked[after] === ":" && afterBraceOrComma(index) ? functionValue(masked, text, brackets, after + 1) : null),
+      (index, after) => (masked[after] === ":" && afterBraceOrComma(index) ? functionValue(masked, source, brackets, after + 1) : null),
       /[A-Za-z_$][\w$]*\s*:\s*(?:async\s*)?(?:function\b|\([^)]*\)\s*=>|[A-Za-z_$][\w$]*\s*=>)/y,
     ))
       keyMembers.push({ ...member, literal });
@@ -946,7 +885,7 @@ function javascriptMembers(text, masked, declarations, classOpens, sites, contex
       /#?[A-Za-z_$][\w$]*/y,
       (index, after) => {
         if (masked[after] === "?" || masked[after] === "!") after = skipBlanks(masked, after + 1);
-        return (masked[after] === ":" || masked[after] === "=") && startsMember(masked, index) ? bindingValue(masked, text, brackets, after) : null;
+        return (masked[after] === ":" || masked[after] === "=") && startsMember(masked, index) ? bindingValue(masked, source, brackets, after) : null;
       },
       /#?[A-Za-z_$][\w$]*\s*(?::[^=;{}()]+)?=\s*(?:async\s*)?(?:function\b|\([^)]*\)\s*=>|[A-Za-z_$][\w$]*\s*=>)/y,
     ))
@@ -1030,6 +969,7 @@ function javascriptDeclarations(text, masked, maxSymbols, includeRanges = false,
   ];
   const declarations = [];
   const brackets = partnersOf(context, masked);
+  const source = sourceOf(context);
   // Declarations that kept the old reading because their parameter list did not close (2.6).
   context.rangeFallbacks ??= 0;
   // Body "{" of each class declaration, by the declaration's start.
@@ -1047,9 +987,9 @@ function javascriptDeclarations(text, masked, maxSymbols, includeRanges = false,
       let matchEnd = startIndex + match[0].length;
       let boundedOpen = -1;
       let header = null;
-      if (kind === "function") header = functionHeader(masked, text, brackets, matchEnd);
+      if (kind === "function") header = functionHeader(masked, source, brackets, matchEnd);
       else if (kind === "binding") {
-        const value = bindingValue(masked, text, brackets, matchEnd);
+        const value = bindingValue(masked, source, brackets, matchEnd);
         if (value.kind === "function") header = value.header;
         else if (value.kind === "arrow") {
           matchEnd = value.arrowEnd;
@@ -1148,8 +1088,11 @@ function markdownDeclarations(text, maxSymbols, context) {
 }
 
 function methodSites(context, masked) {
-  return (context.methodSites ??= methodDefinitionSites(masked, context.text, partnersOf(context, masked)));
+  return (context.methodSites ??= methodDefinitionSites(masked, sourceOf(context), partnersOf(context, masked)));
 }
+
+// The text and where its strings, templates and comments end (once masked).
+const sourceOf = (context) => ({ text: context.text, ends: context.tokenEnds });
 
 function maskedText(context) {
   if (context.masked === null) Object.assign(context, maskedReading(context.text, context.language));
@@ -1227,22 +1170,49 @@ function pythonStatementRest(text, start) {
 
 // Whether the line at index starts with "from" or "import".
 function startsPythonImport(text, index) {
-  const start = /[ \t]*(?:from|import)\b/y;
+  const start = /[^\S\n]*(?:from|import)\b/y;
   start.lastIndex = index;
   return start.test(text);
 }
 
-// An import list in brackets, over lines: a ")" in a comment ("a,  # first
-// (old)") does not close it, and it holds no line that starts a statement. A
-// comment matches whole or not at all: read in parts too, the lines of a list
-// that does not close would be tried in every way.
-export const PYTHON_IMPORT_LIST = String.raw`\((?:[^)#\n]|#[^\n]*(?![^\n])|\n(?![ \t]*(?:from|import)\b))*\)`;
+// Reads the import lists in brackets of a text, asked for in order, each at a
+// bracket that is code: the index behind the list that opens at start, or start
+// when none closes. A ")" in a comment ("a,  # first (old)") does not close it,
+// and it holds no line that starts a statement. From any code of the list read
+// last the rest reads the same, so no text is read twice.
+function pythonLists(text) {
+  let last = { from: 0, to: -1, end: -1 };
+  const read = (start) => {
+    for (let index = start + 1; index < text.length; index += 1) {
+      if (text[index] === ")") return { from: start, to: index, end: index + 1 };
+      if (text[index] === "#") index = text.indexOf("\n", index);
+      if (index < 0) break;
+      if (text[index] === "\n" && startsPythonImport(text, index + 1)) return { from: start, to: index, end: -1 };
+    }
+    return { from: start, to: text.length, end: -1 };
+  };
+  return (start) => {
+    if (text[start] !== "(") return start;
+    if (start < last.from || start > last.to) last = read(start);
+    return last.end < 0 ? start : last.end;
+  };
+}
 
-// The index behind the import list that opens at start; start when none closes.
-function pythonListEnd(text, start) {
-  const list = new RegExp(PYTHON_IMPORT_LIST, "y");
-  list.lastIndex = start;
-  return list.test(text) ? list.lastIndex : start;
+// The import statements of a Python text, [start, end) of each: with a list in
+// brackets over lines, and lines continued with a backslash, to a ";" or the end
+// of its last line.
+export function pythonImportSpans(text) {
+  const spans = [];
+  const listEnd = pythonLists(text);
+  const head = /(?:^|;)[ \t]*(?:from\s+[\w.]+\s+)?import\b[ \t]*/gm;
+  const rest = /(?:[^\n\\;]|\\(?:\r?\n)?)*/y;
+  for (let match = head.exec(text); match; match = head.exec(text)) {
+    rest.lastIndex = listEnd(head.lastIndex);
+    rest.exec(text);
+    spans.push([match.index, rest.lastIndex]);
+    head.lastIndex = rest.lastIndex;
+  }
+  return spans;
 }
 
 // The import statements behind a ";" on the line of another one ("import a;
@@ -1251,9 +1221,10 @@ function pythonListEnd(text, start) {
 // string that does not close on the line nothing is read.
 function pythonImportsBehind(text) {
   const behind = [];
+  const listEnd = pythonLists(text);
   for (const match of text.matchAll(/^[ \t]*(?:from\s+[.A-Za-z_][\w.]*\s+)?import\b[ \t]*/gm)) {
     const start = match.index + match[0].length;
-    const rest = pythonStatementRest(text, pythonListEnd(text, start));
+    const rest = pythonStatementRest(text, listEnd(start));
     const code = rest.replace(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'/g, " ").split(/["']/)[0];
     for (const part of code.split(";").slice(1)) if (/^\s*(?:from|import)\s/.test(part)) behind.push({ text: part.trim(), index: match.index });
   }
@@ -1321,10 +1292,11 @@ function extractImportBindings(text, language) {
   } else if (language === "python") {
     // "from m import a, b as c", also a parenthesised list over lines and a
     // line continued with a backslash. Comments are dropped.
-    for (const statement of [text, ...pythonImportsBehind(text).map((item) => item.text)])
+    for (const statement of [text, ...pythonImportsBehind(text).map((item) => item.text)]) {
+      const listEnd = pythonLists(statement);
       for (const match of statement.matchAll(/^\s*from\s+([.A-Za-z_][\w.]*)\s+import[ \t]+/gm)) {
         const start = match.index + match[0].length;
-        const end = pythonListEnd(statement, start);
+        const end = listEnd(start);
         const clause =
           end > start ? statement.slice(start + 1, end - 1).replace(/#[^\n]*/g, " ") : pythonStatementRest(statement, start).split(";")[0].replace(/^\(/, "");
         for (const item of clause.split(",")) {
@@ -1332,6 +1304,7 @@ function extractImportBindings(text, language) {
           if (parts[0]) add(parts[1] || parts[0], parts[0], match[1]);
         }
       }
+    }
     for (const { specifier, alias } of pythonImportedModules(text)) add(alias || specifier.split(".")[0], "*", specifier, true);
   }
   return bindings.sort(
@@ -1452,6 +1425,9 @@ export function analyzeSourceFile(
     // declarations that kept the old range reading (0.3.4).
     result.bracketPartners = context.brackets || null;
     result.rangeFallbacks = context.rangeFallbacks || 0;
+    result.methodSites = context.methodSites || [];
+    // Where each symbol starts and ends, for those lines more than one share.
+    result.symbolRanges = context.declarations.slice(0, maxSymbols).map(({ startIndex, endIndex }) => [startIndex, endIndex]);
   }
   return result;
 }
