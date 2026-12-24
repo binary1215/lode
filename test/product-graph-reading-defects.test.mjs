@@ -204,6 +204,55 @@ const PLAIN_CREATE = /\bCREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?["`[]?([A-Za-z
 
 const plainTables = (text) =>
   new Map([...text.matchAll(PLAIN_CREATE)].map((match) => [match[1], match[2].split(",").map((part) => /^\s*["`[]?([A-Za-z_]\w*)/.exec(part)?.[1])]));
+// The indexes of the text that are code at the level of a table's columns, from
+// behind its bracket on, as one dialect reads it. Written for the tests alone, one
+// character after the other. A reading that a quote or bracket keeps open has what
+// it read up to there.
+const DIALECT_SIGNS = ["escapes", "hash", "dollars", "tags", "nested", "lone", "minus", "runs", "oracle"];
+const DIALECTS = Array.from({ length: 2 ** DIALECT_SIGNS.length }, (_, bits) =>
+  Object.fromEntries(DIALECT_SIGNS.map((sign, index) => [sign, Boolean(bits & (1 << index))])),
+);
+function columnPlaces(text, open, dialect) {
+  const places = new Set();
+  let [depth, square] = [1, 0];
+  for (let index = open; index < text.length && depth; index += 1) {
+    if (depth === 1 && !square) places.add(index);
+    const rest = text.slice(index);
+    const tag = /[\w$]/.test(text[index - 1] ?? "") ? null : /^\$(?:[A-Za-z_]\w*)?\$/.exec(rest)?.[0];
+    // How much of the text a comment, a string or a bracket name takes.
+    let taken = null;
+    if (/^--/.test(rest) && !(dialect.minus && /^--[^\0-\x20]/.test(rest))) taken = (dialect.lone ? /^[^\n\r]*/ : /^[^\n]*/).exec(rest)[0];
+    else if (dialect.hash && rest[0] === "#") taken = /^[^\n]*/.exec(rest)[0];
+    else if (dialect.runs && /^\/\*M?!/.test(rest)) index += 1;
+    else if (/^\/\*/.test(rest)) {
+      let [open, end] = [1, 2];
+      for (; open && end < rest.length; end += 1) {
+        if (rest.startsWith("*/", end)) [open, end] = [open - 1, end + 1];
+        else if (dialect.nested && rest.startsWith("/*", end)) [open, end] = [open + 1, end + 1];
+      }
+      taken = rest.slice(0, end);
+    } else if (tag && (tag === "$$" ? dialect.dollars : dialect.tags)) {
+      const end = rest.indexOf(tag, tag.length);
+      if (end < 0) break;
+      taken = rest.slice(0, end + tag.length);
+    } else if (dialect.oracle && rest[0] === "'" && /(?:^|[^\w$])n?q$/i.test(text.slice(0, index)) && /^'[^\s\w']/.test(rest)) {
+      const end = rest.indexOf(`${{ "[": "]", "(": ")", "{": "}", "<": ">" }[rest[1]] ?? rest[1]}'`, 2);
+      if (end < 0) break;
+      taken = rest.slice(0, end + 2);
+    } else if (/^['"`]/.test(rest)) {
+      let end = 1;
+      while (end < rest.length && rest[end] !== rest[0]) end += dialect.escapes && rest[end] === "\\" ? 2 : 1;
+      if (end >= rest.length) break;
+      taken = rest.slice(0, end + 1);
+    } else if (!/[\w\])[]/.test(text[index - 1] ?? "")) taken = /^\[(?!\s*['"\d\]])[^\]\n]*['"`(][^\]\n]*\]/.exec(rest)?.[0] ?? null;
+    if (taken) index += taken.length - 1;
+    else if (rest[0] === "(") depth += 1;
+    else if (rest[0] === ")") depth -= 1;
+    else if (rest[0] === "[") square += 1;
+    else if (rest[0] === "]") square = Math.max(0, square - 1);
+  }
+  return places;
+}
 // Every text as a .sql file and as a code string, in one build each:
 // found(index, inCode) gives the tables of one text, by name, with their columns.
 function readTexts(t, texts) {
@@ -324,6 +373,66 @@ test("every table the plain pattern reads is still read with its columns, wherev
   assert.deepEqual(wrong, []);
 });
 
+test("a name that one dialect has as a column stays, in every table and whatever stands around it", (t) => {
+  const columns = {
+    // MySQL runs the first two, and reads the third as two minus signs.
+    "x INT /*!50100 , y INT */, z INT": "x y z",
+    "x INT /*M!100100 , y INT */, z INT": "x y z",
+    "x INT DEFAULT 5 --3, y INT\n, z INT": "x y z",
+    "x INT DEFAULT 5 --\u00a03, y INT\n, z INT": "x y z",
+    // Comments in comments, in PostgreSQL and SQL Server and elsewhere.
+    "x INT /* was /* int */ don't drop */,\n y INT /* was /* text */ the users' key */,\n z INT": "x y z",
+    "x INT /* /* one */ and /* two */ it's, a */, y INT": "x y",
+    "$$key INT, y INT, $$hash INT, z INT": "y z",
+    "x INT DEFAULT $$, y INT, z INT DEFAULT $$": "x y z",
+    "x INT -- one (\r, y INT -- two )\r, z INT": "x y z",
+    // A string or comment everywhere.
+    "x TEXT DEFAULT 'a, b', /* c, d */ y INT, -- e, f\n z INT": "x y z",
+    "x DECIMAL(5, a), y INT DEFAULT f(1, b), z INT": "x y z",
+  };
+  const around = {
+    alone: ["", ";", []],
+    "with an option": ["", " ENGINE=InnoDB;", []],
+    "with an option, before a table": ["", " ENGINE=InnoDB;\nCREATE TABLE after (q INT);", ["after(q)"]],
+    "behind a table with an option": ["CREATE TABLE before (id INT) ENGINE=InnoDB;\n", ";", ["before(id)"]],
+    "between two with options": [
+      "CREATE TABLE before (id INT) ENGINE=InnoDB;\n",
+      " ENGINE=InnoDB;\nCREATE TABLE after (q INT) ENGINE=InnoDB;",
+      ["after(q)", "before(id)"],
+    ],
+  };
+  for (const [place, [before, after, others]] of Object.entries(around))
+    for (const [text, names] of Object.entries(columns)) {
+      const sql = `${before}CREATE TABLE a (${text})${after}\n`;
+      assert.deepEqual(tablesOf(build(t, { "t.sql": sql })), [`a(${names})`, ...others].sort(), `${place}: ${sql}`);
+      assert.deepEqual(
+        tablesOf(build(t, { "a.js": `export const SQL = ${JSON.stringify(sql)};\n` })),
+        [`a(${names})`, ...others].sort(),
+        `in code, ${place}: ${sql}`,
+      );
+    }
+});
+
+test("a CREATE TABLE in a string of a table's columns is none, and takes no column", (t) => {
+  for (const [text, expected] of [
+    ["CREATE TABLE migrations (id INT, sql_text TEXT DEFAULT 'see f(x) first; CREATE TABLE x (a INT', note TEXT);\n", ["migrations(id note sql_text)"]],
+    ["CREATE TABLE a (id INT, s TEXT DEFAULT 'it''s; CREATE TABLE x (a INT, b INT', note TEXT) ENGINE=InnoDB;\n", ["a(id note s)"]],
+    // A stray quote is no string: the table behind it stays.
+    [
+      "CREATE TABLE a (x TEXT DEFAULT 'oops) ENGINE=InnoDB;\nCREATE TABLE b (y TEXT DEFAULT 'it') ENGINE=InnoDB;\nCREATE TABLE c (z INT);\n",
+      ["a(x)", "b(y)", "c(z)"],
+    ],
+  ])
+    assert.deepEqual(tablesOf(build(t, { "t.sql": text })), expected, text);
+});
+
+test("a table keeps its columns with more than 200 commented-out tables in it", (t) => {
+  for (const count of [199, 201, 300]) {
+    const old = Array.from({ length: count }, (_, index) => `-- CREATE TABLE old${index} (q INT\n`).join("");
+    assert.deepEqual(tablesOf(build(t, { "t.sql": `CREATE TABLE a (\n${old}x INT, -- one, two\ny INT);\n` })), ["a(x y)"], `${count}`);
+  }
+});
+
 test("a column is what stands between the commas of the columns themselves", (t) => {
   const both = (text, expected) => {
     assert.deepEqual(tablesOf(build(t, { "t.sql": text })), expected, text);
@@ -336,8 +445,8 @@ test("a column is what stands between the commas of the columns themselves", (t)
   both(lines("CREATE TABLE a (", "  x INT, # no", "  y INT", ");"), ["a(x y)"]);
   both(lines("CREATE TABLE a (", "  x INT, # no, not", "  y INT", ");"), ["a(not x y)"]);
   both(lines("CREATE TABLE a (", "  x INT, # was (y INT);", "  z INT # one, two", ");"), ["a(x z)"]);
-  both(lines("CREATE TABLE a (", "  x INT, # don't, never", "  y INT, # it's, [ok", "  z INT", ");"), ["a(never ok x y z)"]);
-  both(lines("CREATE TABLE a (x INT# the user's, one", ", y INT);"), ["a(one x y)"]);
+  both(lines("CREATE TABLE a (", "  x INT, # don't, never", "  y INT, # it's, [ok", "  z INT", ");"), ["a(ok x y z)"]);
+  both(lines("CREATE TABLE a (x INT# the user's, one", ", y INT);"), ["a(x y)"]);
   // Not at the end of a column's name, in a "#{", or where the columns would not close.
   both("CREATE TABLE a (serial# INT, line# INT, z INT, PRIMARY KEY (serial#, line#));", ["a(line serial z)"]);
   both(lines("CREATE TABLE a (x INT DEFAULT #{v}, y INT,", " z INT);"), ["a(x y z)"]);
@@ -386,7 +495,7 @@ test("a column is what stands between the commas of the columns themselves", (t)
     ['x INT DEFAULT $t$[2],\n  y "T" DEFAULT -$t$, z INT', "x y z"],
     ["x INT DEFAULT $fn$(1), -- one\n  y public.num DEFAULT $fn$, z INT", "x y z"],
     // A string all the same: what the plain pattern reads in it, and no more.
-    ["x TEXT DEFAULT $q$a, b$q$, y TEXT DEFAULT $q$-- c, d$q$, z TEXT DEFAULT $q$/* e$q$, w INT", "b d w x y z"],
+    ["x TEXT DEFAULT $q$a, b$q$, y TEXT DEFAULT $q$-- c, d$q$, z TEXT DEFAULT $q$/* e$q$, w INT", "b w x y z"],
   ])
     both(`CREATE TABLE a (${columns});`, [`a(${expected})`]);
   both(
@@ -419,7 +528,7 @@ test("a column is what stands between the commas of the columns themselves", (t)
   both("CREATE TABLE a (x TEXT CHECK (x > 1), y TEXT DEFAULT 'one', z INT);", ["a(x y z)"]);
 });
 
-test("columns the plain pattern reads stay, whatever a #, a $name$ or a quote among them can mean", (t) => {
+test("columns the plain pattern reads stay where a dialect has them, whatever a #, a $name$ or a quote among them can mean", (t) => {
   const texts = [];
   // Two readings, one of them right: each of the three columns stays.
   for (const [columns, names] of [
@@ -451,7 +560,16 @@ test("columns the plain pattern reads stay, whatever a #, a $name$ or a quote am
       // Each text alone: what stands behind the end of its own is the next one's.
       const plain = plainTables(at ? JSON.stringify(sql[index]).slice(1, -1) : sql[index]).get(`t${index}`) ?? [];
       const read = found.get(`t${index}`)?.columns ?? [];
-      for (const name of new Set([...plain, ...names])) if (name && !read.includes(name)) lost.push(`${at ? "code" : ".sql"} ${name}: ${sql[index]}`);
+      const isColumn = (name) => {
+        const open = sql[index].indexOf("(") + 1;
+        const behindCommas = [...sql[index].matchAll(/(?<=[,(]\s*)["`[]?([A-Za-z_]\w*)/g)].filter((match) => match[1] === name);
+        return DIALECTS.some((dialect) => {
+          const places = columnPlaces(sql[index], open, dialect);
+          return behindCommas.some((match) => places.has(match.index));
+        });
+      };
+      for (const name of new Set([...plain, ...names]))
+        if (name && !read.includes(name) && (names.includes(name) || isColumn(name))) lost.push(`${at ? "code" : ".sql"} ${name}: ${sql[index]}`);
     }
   assert.deepEqual(lost, []);
 });
@@ -1206,23 +1324,27 @@ for (const [name, commented] of [
 ])
   test(`a table with 200 commented-out tables ${name} takes less than three times as long to read as without them`, (t) => {
     // Each of them was read on to the end of the table around it, a fixed factor
-    // that no comparison of sizes shows.
+    // that no comparison of sizes shows. Compared at the first size that takes 100 ms
+    // without them.
     const run = readsAs(t, "t.sql");
-    const columns = Array.from({ length: 8000 }, (_, index) => `c${index} INT,\n`).join("");
     const old = Array.from({ length: 200 }, (_, index) => commented(index)).join("");
-    const least = (before) => {
-      const took = [];
-      for (let turn = 1; turn <= 3; turn += 1) {
-        const text = `CREATE TABLE t (\n${before}${columns}m TEXT DEFAULT 'a\\'', # b\nz INT);${"\n".repeat(turn)}`;
-        const start = performance.now();
-        run(text);
-        took.push(performance.now() - start);
-      }
-      return Math.min(...took);
+    const textOf = (before, count, turn) => `CREATE TABLE t (\n${before}${"c INT,\n".repeat(count)}m TEXT DEFAULT 'a\\'', # b\nz INT);${"\n".repeat(turn)}`;
+    let turn = 0;
+    const least = (count, ...befores) => {
+      const took = befores.map(() => Infinity);
+      for (let done = 0; done < 3; done += 1)
+        for (const [at, before] of befores.entries()) {
+          const text = textOf(before, count, (turn += 1));
+          const start = performance.now();
+          run(text);
+          took[at] = Math.min(took[at], performance.now() - start);
+        }
+      return took;
     };
-    least("");
-    const [without, within] = [least(""), least(old)];
-    assert.ok(within < 3 * without, `without them ${without.toFixed(0)} ms, with them ${within.toFixed(0)} ms`);
+    let count = 8000;
+    while (least(count, "")[0] < 100 && textOf(old, count * 2, 0).length < 1000000) count *= 2;
+    const [without, within] = least(count, "", old);
+    assert.ok(within < 3 * without, `${count} columns: without them ${without.toFixed(0)} ms, with them ${within.toFixed(0)} ms`);
   });
 
 // ---------- import 읽기 ----------

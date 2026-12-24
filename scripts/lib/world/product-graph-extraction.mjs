@@ -3255,9 +3255,6 @@ const SQL_TYPED_COLUMN = new RegExp(`,${SQL_TYPED}|\\b(?:PRIMARY\\s+KEY|NOT\\s+N
 const SQL_TABLE_END = /\)\s*(?:;|$|WITHOUT\b|STRICT\b)/gi;
 // A statement that starts behind another one's end.
 const SQL_NEXT_CREATE = /;\s*CREATE\s+TABLE\b/i;
-// The most other CREATE TABLEs one table's columns hold (in their comments and
-// strings), so that a file of many tables is not each of them once more.
-const SQL_READ_ACROSS = 200;
 
 // The CREATE TABLEs with an end of a statement's bracket somewhere behind them,
 // each looked for behind the end of the one before, with the index of that
@@ -3317,29 +3314,50 @@ function dollarMarks(text) {
   };
 }
 
-// The next place of a mark in the text from an index on, or the end of the text.
-// ESCAPE is a backslash before a quote or another one; with unescaped, a place
-// behind an odd count of backslashes is none. Reading goes back for the next table,
-// so each mark's places are listed once.
-const ESCAPE = "\\";
+// The next place of a mark in the text from an index on, or the end of the text;
+// with unescaped, a place behind an odd count of backslashes is none. Reading goes
+// back for the next table, so each mark's places are listed once.
 function placeFinder(text) {
   const lists = [new Map(), new Map()];
+  let pairs;
   const isEscaped = (index) => {
     const end = index;
     while (text[index - 1] === "\\") index -= 1;
     return (end - index) % 2 === 1;
   };
   return (mark, index, unescaped = false) => {
-    const known = lists[Number(unescaped)];
-    if (!known.has(mark)) {
+    const known = mark.length === 2 && mark[1] === "'" ? (pairs ??= pairsBefore(text)) : lists[Number(unescaped)];
+    if (known !== pairs && !known.has(mark)) {
       const places = [];
-      for (let at = text.indexOf(mark); at >= 0; at = text.indexOf(mark, at + 1))
-        if (mark === ESCAPE ? isQuote(text[at + 1]) || text[at + 1] === "\\" : !unescaped || !isEscaped(at)) places.push(at);
-      known.set(mark, places);
+      for (let at = text.indexOf(mark); at >= 0; at = text.indexOf(mark, at + 1)) if (!unescaped || !isEscaped(at)) places.push(at);
+      known.set(mark, { places: Int32Array.from(places), near: 0 });
     }
-    const places = known.get(mark);
-    return places[firstFrom(places, index, (place) => place)] ?? text.length;
+    const list = known.get(mark);
+    if (!list) return text.length;
+    list.near = placeFrom(list.places, index, list.near);
+    return list.places[list.near] ?? text.length;
   };
+}
+// The number of the first of the places (ascending) from an index on, looked for at
+// near first: most often it is that one or the one behind.
+function placeFrom(places, index, near) {
+  for (const last = near + 2; near < last && near <= places.length; near += 1)
+    if (!(places[near] < index)) {
+      if (near === 0 || places[near - 1] < index) return near;
+      break;
+    }
+  return firstFrom(places, index, (place) => place);
+}
+// The places of each character with a "'" behind it, any of which can end a "q'",
+// listed at once.
+function pairsBefore(text) {
+  const pairs = new Map();
+  for (let at = text.indexOf("'", 1); at >= 0; at = text.indexOf("'", at + 1)) {
+    const pair = text.slice(at - 1, at + 1);
+    if (!pairs.has(pair)) pairs.set(pair, { places: [], near: 0 });
+    pairs.get(pair).places.push(at - 1);
+  }
+  return pairs;
 }
 const isQuote = (character) => character === "'" || character === '"' || character === "`";
 
@@ -3352,42 +3370,33 @@ function markPlaces(text, starts) {
     if (character === "-" || character === "/" ? text[index + 1] === (character === "-" ? "-" : "*") : SQL_MARKS.has(character)) places.push(index);
     else if ((character === "C" || character === "c") && starts.has(index)) places.push(index);
   }
-  return places;
+  return Int32Array.from(places);
 }
-const SQL_MARKS = new Set("'\"`$[();#");
+const SQL_MARKS = new Set("'\"`$[]();#");
+// Whether the "'" at index is the one of a "q'[", with what can end it behind it.
+const opensOracle = (text, index) =>
+  text[index] === "'" && /(?:^|[^\w$])n?q$/i.test(text.slice(Math.max(0, index - 3), index)) && /[^\s\w']/.test(text[index + 1] ?? "");
+const oracleEnd = (text, index) => `${{ "[": "]", "(": ")", "{": "}", "<": ">" }[text[index + 1]] ?? text[index + 1]}'`;
 
 // Reads SQL text as one dialect does. escapes: a backslash in a string escapes
 // the next character; hash: "#" starts a comment (both MySQL), where others have
 // it as an operator ("DEFAULT 5 # 3"); places: $name$ is a place of a template,
 // not one end of a string, wherever it can be. starts holds the index of every CREATE TABLE,
 // statements (ascending) those that begin a line or stand behind a ";",
-// marks what markPlaces, nextPlace what placeFinder gives.
-function sqlReader(text, starts, statements, dollars, marks, nextPlace, { escapes = false, hash = false, places = false }) {
+// marks what markPlaces, nextPlace what placeFinder gives, numbers eight lists as
+// long as marks and one more, to keep what is read of them.
+function sqlReader(text, starts, statements, dollars, marks, nextPlace, numbers, { escapes = false, hash = false, places = false }) {
   const lineEnd = (index) => nextPlace("\n", index);
   const blockEnd = (index) => nextPlace("*/", index);
   // Whether the "#" at index starts a comment: not the end of a column's name
   // ("serial# INT") or a "#>" or "#{".
   const isHash = (index) =>
     text[index] === "#" && !/[>{]/.test(text[index + 1] ?? "") && !/[,(\n.]\s*[\w$]+$/.test(text.slice(Math.max(0, index - 100), index));
-  // Where the first mark stands that another dialect reads otherwise, or
-  // Infinity: up to there all of them read the same.
-  let unsure = Infinity;
-  const unsureFrom = (index) => (unsure = Math.min(unsure, index));
-  // The last index of the comment that starts at index, or -1 when none does. In
-  // MySQL "--" with no blank behind it is two minus signs, and it runs what stands
-  // in "/*! */" (MariaDB in "/*M! */" too).
+  // The last index of the comment that starts at index, or -1 when none does.
   const comment = (index) => {
-    if (text.startsWith("--", index)) {
-      if (/\S/.test(text[index + 2] ?? "")) unsureFrom(index);
-      return lineEnd(index);
-    }
-    if (text.startsWith("/*", index)) {
-      if (/^M?!/.test(text.slice(index + 2, index + 4))) unsureFrom(index);
-      return blockEnd(index + 2) + 1;
-    }
-    if (!isHash(index)) return -1;
-    unsureFrom(index);
-    return hash ? lineEnd(index) : -1;
+    if (text.startsWith("--", index)) return lineEnd(index);
+    if (text.startsWith("/*", index)) return blockEnd(index + 2) + 1;
+    return hash && isHash(index) ? lineEnd(index) : -1;
   };
   // The last index of the string or quoted name that starts at index; -1 when it
   // does not end before the next statement's CREATE TABLE (a stray quote).
@@ -3398,11 +3407,7 @@ function sqlReader(text, starts, statements, dollars, marks, nextPlace, { escape
   const string = (index, to) => {
     const end = nextPlace(text[index], index + 1, escapes);
     if (end >= limitAt(index, to)) return -1;
-    if (nextPlace(ESCAPE, index + 1) < end) unsureFrom(index);
-    if (/[\w\\(#/`]/.test(text[end + 1] ?? "") || opensOracle(end)) {
-      odd += 1;
-      unsureFrom(index);
-    }
+    if (/[\w\\(#/`]/.test(text[end + 1] ?? "") || opensOracle(text, end)) odd += 1;
     return end;
   };
   // Whether the text from index to end is whole by itself: no string or comment in
@@ -3425,15 +3430,12 @@ function sqlReader(text, starts, statements, dollars, marks, nextPlace, { escape
   // $$it's$$, $tag$it's$tag$, [user's id] and q'[it's]'. Where such a one does not
   // end, its first character means nothing. [ ] holds a list of values too: so
   // read where what stands between is whole SQL by itself.
-  const opensOracle = (index) =>
-    text[index] === "'" && /(?:^|[^\w$])n?q$/i.test(text.slice(Math.max(0, index - 3), index)) && /[^\s\w']/.test(text[index + 1] ?? "");
   const quoted = (index, to) => {
     const character = text[index];
     if (character === "$") {
       const tag = /[\w$]/.test(text[index - 1] ?? "") ? "" : dollars.at(index);
       const end = tag ? dollars.next(tag, index + tag.length) : -1;
       if (end < 0 || end >= limitAt(index, to)) return null;
-      if (tag.length > 2) unsureFrom(index);
       const last = end + tag.length - 1;
       if (tag.length === 2 || !places) return last;
       // A short value that holds no comma or an odd quote is a string among the
@@ -3452,19 +3454,11 @@ function sqlReader(text, starts, statements, dollars, marks, nextPlace, { escape
       SQL_BRACKETS.lastIndex = index;
       if (/[\w\])[]/.test(text[index - 1] ?? "") || !SQL_BRACKETS.test(text)) return null;
       const end = SQL_BRACKETS.lastIndex - 1;
-      if (readsAlone(index + 1, end)) {
-        // A "$$" in a list can start a string that goes on behind it, in a name not.
-        if (text.slice(index, end).includes("$$")) unsureFrom(index);
-        return null;
-      }
-      if (text.slice(index, end).includes(",")) unsureFrom(index);
-      return end;
+      return readsAlone(index + 1, end) ? null : end;
     }
-    if (opensOracle(index)) {
-      const mark = `${{ "[": "]", "(": ")", "{": "}", "<": ">" }[text[index + 1]] ?? text[index + 1]}'`;
-      const end = nextPlace(mark, index + 2);
+    if (opensOracle(text, index)) {
+      const end = nextPlace(oracleEnd(text, index), index + 2);
       if (end < limitAt(index, to)) return end + 1;
-      unsureFrom(index);
     }
     return isQuote(character) ? string(index, to) : null;
   };
@@ -3498,26 +3492,23 @@ function sqlReader(text, starts, statements, dollars, marks, nextPlace, { escape
   // lies ahead of it, is kept, by the number of the mark: marks.length stands for
   // the end of the text, and 0 for what is not read yet.
   const count = marks.length;
-  const numbers = () => new Int32Array(count + 1);
-  // The mark that follows. A stray quote and a CREATE TABLE end the reading.
-  const next = numbers();
-  // The end of the string or comment that starts there, 0 where none does, or -1
-  // where the reading ends; the first place in it that can be read otherwise,
-  // plus 1, or 0; whether it is an odd string.
-  const [ends, doubts, odds] = [numbers(), numbers(), new Uint8Array(count + 1)];
+  for (const list of numbers) list.fill(0);
+  const [next, ends, odds, closes, oddsIn, stops, oddsTo, lows] = numbers;
+  // next: the mark that follows. A stray quote and a CREATE TABLE end the reading.
+  // ends: the end of the string or comment that starts there, 0 where none does, or
+  // -1 where the reading ends; odds: whether it is an odd string.
   const follow = (mark) => {
     if (next[mark]) return next[mark];
     const at = marks[mark];
-    [unsure, odd] = [Infinity, 0];
+    odd = 0;
     const string = isStart(at) ? -1 : quoted(at, text.length);
     const end = string ?? ("();".includes(text[at]) ? -1 : comment(at));
-    [ends[mark], doubts[mark], odds[mark]] = [string === -1 ? -1 : Math.max(end, 0), unsure < Infinity ? unsure + 1 : 0, odd];
-    return (next[mark] = string === -1 ? count : end < 0 ? mark + 1 : markAt(end + 1));
+    [ends[mark], odds[mark]] = [string === -1 ? -1 : Math.max(end, 0), odd];
+    return (next[mark] = string === -1 ? count : end < 0 ? mark + 1 : placeFrom(marks, end + 1, mark + 1));
   };
   const markAt = (index) => firstFrom(marks, index, (place) => place);
-  // The ")" of a bracket opened before the mark, plus 1, or -1 when it does not
-  // close; and up to there the first doubt and the count of odd strings.
-  const [closes, doubtsIn, oddsIn] = [numbers(), numbers(), numbers()];
+  // closes: the ")" of a bracket opened before the mark, plus 1, or -1 when it does
+  // not close; oddsIn: up to there the count of odd strings.
   const closeFrom = (first) => {
     const ahead = [];
     for (let mark = first, depth = 0; depth >= 0 && mark < count; mark = follow(mark)) {
@@ -3536,20 +3527,17 @@ function sqlReader(text, starts, statements, dollars, marks, nextPlace, { escape
       else if (character === "(" && closes[then] > 0) {
         const behind = next[closes[then] - 1];
         closes[mark] = closes[behind];
-        doubtsIn[mark] = doubtsIn[then] || doubtsIn[behind];
         oddsIn[mark] = oddsIn[then] + oddsIn[behind];
       } else {
         closes[mark] = character === "(" ? -1 : closes[then];
-        doubtsIn[mark] = doubts[mark] || doubtsIn[then];
         oddsIn[mark] = odds[mark] + oddsIn[then];
       }
     }
     return closes[first];
   };
-  // The first ";", CREATE TABLE or stray quote from the mark on, plus 1; and up to
-  // there the end of the last string or comment, the count of odd strings, and how
-  // many brackets close that did not open there (as a number below 0).
-  const [stops, reached, oddsTo, lows] = [numbers(), numbers(), numbers(), numbers()];
+  // stops: the first ";", CREATE TABLE or stray quote from the mark on, plus 1; up
+  // to there oddsTo, the count of odd strings, and lows, how many brackets close that
+  // did not open there (as a number below 0).
   const stopFrom = (first) => {
     const ahead = [];
     stops[count] = count + 1;
@@ -3565,7 +3553,6 @@ function sqlReader(text, starts, statements, dollars, marks, nextPlace, { escape
       const then = next[mark];
       const character = ends[mark] ? "" : text[marks[mark]];
       stops[mark] = stops[then];
-      reached[mark] = reached[then] || ends[mark];
       oddsTo[mark] = odds[mark] + oddsTo[then];
       lows[mark] = Math.min(0, lows[then] + (character === "(" ? 1 : character === ")" ? -1 : 0));
     }
@@ -3574,12 +3561,11 @@ function sqlReader(text, starts, statements, dollars, marks, nextPlace, { escape
   return {
     code,
     // The columns behind the "(" at open, or null when it does not close: close,
-    // the index of its ")"; unsure, where the first mark in them stands that can
-    // be read otherwise, or Infinity; odd, the count of their odd strings.
+    // the index of its ")"; odd, the count of their odd strings.
     columns(open) {
       const first = markAt(open + 1);
       const last = closeFrom(first);
-      return last < 0 ? null : { close: marks[last - 1], unsure: doubtsIn[first] ? doubtsIn[first] - 1 : Infinity, odd: oddsIn[first] };
+      return last < 0 ? null : { close: marks[last - 1], odd: oddsIn[first] };
     },
     // The parts between the commas of the columns from open to close, without
     // comments: { from, text }, from just behind the comma before. No comma in
@@ -3613,17 +3599,158 @@ function sqlReader(text, starts, statements, dollars, marks, nextPlace, { escape
     // A table's options, from index to the ";" or the next CREATE TABLE. sound:
     // no bracket closes there that did not open there, no quote is stray, and
     // what follows the ";" can start a statement; odd: the count of their odd
-    // strings; reached: the index of the end of their last string or comment, or 0.
+    // strings.
     options(index) {
       const first = markAt(index);
       const last = stopFrom(first);
       const at = marks[last] ?? text.length;
       const isEnd = text[at] === ";";
       const goesOn = isEnd && /[,)'"`\\]/.test(text[code(at + 1)] ?? "");
-      return { sound: !lows[first] && !goesOn && (isEnd || last === count || isStart(at)), odd: oddsTo[first], reached: reached[first] };
+      return { sound: !lows[first] && !goesOn && (isEnd || last === count || isStart(at)), odd: oddsTo[first] };
     },
   };
 }
+
+// The places where a name can be a column of the table that opens at open, in any
+// dialect. Where two of them read a mark in two ways the reading goes on both ways,
+// so what is a comment, a string or a value in brackets in all of them is all that
+// is left out. Two ways that meet go on as one, whatever was read before, but for
+// $$: a text has strings of it or none.
+// - A backslash before a quote ends a string or does not; so does what ends a
+//   "q'[".
+// - "#", $$ and $name$ start a comment or string or mean nothing; so does "--"
+//   with no blank behind it, "/*!" and "/*M!" (MySQL and MariaDB run that text).
+// - A "/*" in a comment is one more to close or is not; a lone CR ends a line or
+//   does not; a "[" starts a name or a list.
+// nameIn(from, to) is given each span of code at the level of the columns, up to the
+// index to; the reading goes on to the end of the options, or with isInside only up
+// to there. A CREATE TABLE (matches) before ownTo belongs to this table, unless
+// isEnded has it: where a dialect ends this table before it, its columns are this
+// one's too. Another one ends the reading where it is in no string or comment.
+// budget.steps are the steps that are left for the file. Gives { close, taken }: the
+// first ")" that closes the columns, or -1, and up to where every dialect has the
+// CREATE TABLEs in a string or comment of this table; or null, out of steps.
+function walkColumns(text, { open, to, ownTo, isInside, matches, isEnded, nameIn }, marks, dollars, nextPlace, budget) {
+  const BEHIND = -1;
+  // From where on the names before a mark are known.
+  const named = new Map();
+  const lastOwn = matches[firstFrom(matches, ownTo, (match) => match.index) - 1].index;
+  // The first ")" that closes the columns; the end of the last string or comment
+  // in the options; the first place where the next table can start.
+  let [close, reached, limit] = [Infinity, 0, Infinity];
+  // The states at each mark that is still to read: the depth, or BEHIND the
+  // columns, the count of open square brackets, and what $$ is (0 while not known,
+  // 1 a string, 2 nothing). order holds those marks, the next one last.
+  const waiting = new Map();
+  const order = [];
+  const goOn = (from, near, depth, square, dollar) => {
+    const mark = placeFrom(marks, from, near);
+    const at = marks[mark] ?? text.length;
+    if (depth === 1 && !square && from <= to && from < (named.get(mark) ?? Infinity)) {
+      nameIn(from, Math.min(at, to, (named.get(mark) ?? Infinity) - 1));
+      named.set(mark, from);
+    }
+    if (mark >= marks.length || (at >= limit && (depth === BEHIND || at >= to)) || (at >= to && isInside)) return;
+    if (!waiting.has(mark)) {
+      waiting.set(mark, []);
+      let place = order.length;
+      while (place > 0 && order[place - 1] < mark) place -= 1;
+      budget.steps -= (order.length - place) >> 4;
+      order.splice(place, 0, mark);
+    }
+    const states = waiting.get(mark);
+    budget.steps -= states.length >> 3;
+    if (!states.some((state) => state[0] === depth && state[1] === square && state[2] === dollar)) states.push([depth, square, dollar]);
+  };
+  // Whether a string from first to last can be one: one that takes the next table
+  // in, and that a word touches, is the text between two others.
+  const isWhole = (first, last) => {
+    if (last >= text.length) return false;
+    if (/[\s(,='"`neqxb]/i.test(text[first - 1]) && /^(?:[\s,);|'"`]|::|$)/.test(text.slice(last + 1, last + 3))) return true;
+    return (matches[firstFrom(matches, Math.max(first, ownTo), (match) => match.index)]?.index ?? Infinity) > last;
+  };
+  // Where the text can go on behind the string, comment or sign at a mark.
+  const waysFrom = (at) => {
+    const character = text[at];
+    const ways = [];
+    const line = () => {
+      const last = nextPlace("\n", at);
+      const lone = nextPlace("\r", at);
+      if (lone < last - 1) ways.push(lone + 1);
+      ways.push(last + 1);
+    };
+    const string = (last) => {
+      if (isWhole(at, last)) ways.push(last + 1);
+    };
+    if (isQuote(character)) {
+      const last = nextPlace(character, at + 1);
+      const unescaped = nextPlace(character, at + 1, true);
+      string(last);
+      if (unescaped !== last) string(unescaped);
+      if (opensOracle(text, at)) string(nextPlace(oracleEnd(text, at), at + 2) + 1);
+    } else if (character === "-") {
+      line();
+      if (/[^\0-\x20]/.test(text[at + 2] ?? "")) ways.push(at + 2);
+    } else if (character === "#") {
+      line();
+      ways.push(at + 1);
+    } else if (character === "/") {
+      const first = nextPlace("*/", at + 2);
+      ways.push(first + 2);
+      if (/^M?!/.test(text.slice(at + 2, at + 4))) ways.push(at + 3);
+      let last = first;
+      let inner = nextPlace("/*", at + 2);
+      for (let depth = 1; inner < last && last < text.length && budget.steps > 0;) {
+        for (; inner < last; depth += 1, budget.steps -= 1) inner = nextPlace("/*", inner + 2);
+        for (; last < inner && last < text.length && depth > 1; depth -= 1) last = nextPlace("*/", last + 2);
+      }
+      if (last !== first) ways.push(last + 2);
+    } else if (character === "[") {
+      const end = nextPlace("]", at);
+      SQL_BRACKETS.lastIndex = at;
+      // Without a sign in it a name is read as a list is.
+      if (end <= at + 129 && !/[\w\])[]/.test(text[at - 1]) && /['"`()#$/-]/.test(text.slice(at, end)) && SQL_BRACKETS.test(text)) ways.push(end + 1);
+      if (end >= to) ways.push(at + 1);
+    } else ways.push(at + 1);
+    return ways;
+  };
+  goOn(open + 1, 0, 1, 0, 0);
+  while (order.length) {
+    const mark = order.pop();
+    const at = marks[mark];
+    const character = text[at];
+    const states = waiting.get(mark);
+    waiting.delete(mark);
+    named.delete(mark);
+    if ((budget.steps -= states.length) < 0) return null;
+    const tag = character === "$" && !/[\w$]/.test(text[at - 1] ?? "") ? dollars.at(at) : "";
+    const tagEnd = tag ? dollars.next(tag, at + tag.length) : -1;
+    const tagged = tagEnd >= 0 && isWhole(at, tagEnd + tag.length - 1) ? tagEnd + tag.length : 0;
+    const ways = "()]Cc".includes(character) ? [] : waysFrom(at);
+    for (const [depth, square, dollar] of states) {
+      const step = (from, state = depth, squares = square, dollarIs = dollar) => goOn(from, mark + 1, state, squares, dollarIs);
+      if (character === "C" || character === "c") {
+        if (at < ownTo && !isEnded(at)) step(at + 1, Math.max(depth, 0));
+        else if (at < ownTo && depth === BEHIND) step(at + 1);
+        else if (at >= ownTo) limit = Math.min(limit, at);
+      } else if (character === "(") step(at + 1, depth === BEHIND ? BEHIND : depth + 1);
+      else if (character === ")") {
+        if (depth === 1) close = Math.min(close, at);
+        step(at + 1, depth > 1 ? depth - 1 : BEHIND, depth > 1 ? square : 0);
+      } else if (character === "]") step(at + 1, depth, Math.max(0, square - 1));
+      else if (character === ";" && depth === BEHIND && at > lastOwn) limit = Math.min(limit, at);
+      else {
+        if (depth === BEHIND && !"[;".includes(character)) reached = Math.max(reached, tagged, ...ways.map((from) => Math.min(from, text.length)));
+        if (tagged && !(tag === "$$" && dollar === 2)) step(tagged, depth, square, tag === "$$" ? 1 : dollar);
+        for (const from of ways) if (!(tag === "$$" && dollar === 1 && tagged)) step(from, depth, square, tag === "$$" && tagged ? 2 : dollar);
+        if (character === "[" && nextPlace("]", at) < to) step(at + 1, depth, depth === BEHIND ? 0 : square + 1);
+      }
+    }
+  }
+  return { close: close < Infinity ? close : -1, taken: Math.min(limit, Math.max(reached, close < Infinity ? close : 0)) };
+}
+// A name as the plain pattern reads it, from behind a comma on.
+const SQL_NAME_BEHIND = /(\s*)["`[]?[A-Za-z_]/y;
 
 // Every CREATE TABLE with its columns: { table, columns, index }, columns the
 // texts between their commas. They end at the bracket that closes them, so a
@@ -3631,22 +3758,20 @@ function sqlReader(text, starts, statements, dollars, marks, nextPlace, { escape
 // what a backslash in a string and a "#" mean, and two $name$ are a string or two
 // places of a template, so the text is read each way, and the reading wins whose
 // options are sound and known, then sound; of two alike, the one that fits the
-// whole text better. No column is lost to that choice: behind the first such
-// mark among the columns every name the plain pattern reads (to the first ")" that
-// ends a statement, parted at every comma) stays, what is none in it too. Before
-// it, what every dialect has in a comment, a string or brackets is dropped. When none is sound (a quote no reading understands), the
-// columns run on to the first ")" that ends a statement, unless that is the next
-// table's. A CREATE TABLE inside a table's own columns, or in a string or comment
-// of its options by every reading, is none, unless endedTables finds it; then its
-// columns end there. A code
-// string comes as it is written, so its "\n" is the line end that closes a "--"
-// comment and its "\\" is one backslash.
+// whole text better. No name is lost to that choice: behind a comma every one
+// that stands where a column can, in any dialect (walkColumns), is a column too.
+// When no reading is sound, those are the columns; when no dialect closes them
+// either (a quote none understands), they run on to the first ")" that ends a
+// statement, unless that is the next table's, and are parted at every comma. A CREATE TABLE inside a table's own columns, or in a string or
+// comment of its options by every reading, is none, unless endedTables finds it;
+// then its columns end there. A code string comes as it is written, so its "\n" is
+// the line end that closes a "--" comment and its "\\" is one backslash.
 function createdTables(source, { statements = false } = {}) {
   const tables = [];
   const text = statements
     ? source
     : source.replace(/((?:\\\\)+)|\\(.)/gs, (escape, pairs, character) =>
-        pairs ? pairs.slice(pairs.length / 2).padStart(pairs.length) : ({ n: "\n ", r: "  ", t: "  " }[character] ?? escape),
+        pairs ? pairs.slice(pairs.length / 2).padStart(pairs.length) : ({ n: "\n ", r: "\r ", t: "  " }[character] ?? escape),
       );
   const matches = [...text.matchAll(SQL_CREATE)];
   if (!matches.length) return tables;
@@ -3658,8 +3783,11 @@ function createdTables(source, { statements = false } = {}) {
     while (index > 0 && " \t\r".includes(text[index - 1])) index -= 1;
     return index === 0 || text[index - 1] === "\n" || text[index - 1] === ";";
   };
-  const begins = matches.map((match) => match.index).filter(beginsStatement);
-  const lastEnd = [...text.matchAll(SQL_TABLE_END)].at(-1)?.index ?? -1;
+  const indexes = matches.map((match) => match.index);
+  const begins = indexes.filter(beginsStatement);
+  const behindEnd = indexes.filter((index) => /;\s*$/.test(text.slice(Math.max(0, index - 20), index)));
+  const tableEnds = Array.from(text.matchAll(SQL_TABLE_END), (match) => match.index);
+  const lastEnd = tableEnds.at(-1) ?? -1;
   const dollars = dollarMarks(text);
   const readings = [{}];
   if (text.includes("\\")) readings.push({ escapes: true });
@@ -3667,7 +3795,6 @@ function createdTables(source, { statements = false } = {}) {
   if (dollars.tagged) readings.push(...readings.map((reading) => ({ ...reading, places: true })));
   const marks = markPlaces(text, starts);
   const nextPlace = placeFinder(text);
-  const readers = readings.map((reading) => sqlReader(text, starts, begins, dollars, marks, nextPlace, reading));
   // Whether the columns from open to close have one with a type.
   let typed;
   const isTyped = (open, close) => {
@@ -3676,14 +3803,22 @@ function createdTables(source, { statements = false } = {}) {
     return SQL_TYPED_FIRST.test(text) || typed[firstFrom(typed, open + 1, (place) => place)] < close;
   };
   // Where each reading ends each table's columns, and how well that fits: the
-  // lower the rank the better. misfit adds the ranks of a reading up.
-  const misfit = readers.map(() => 0);
-  const endsOf = matches.map((match, at) => {
-    const open = match.index + match[0].length - 1;
-    const to = matches[at + 1 + SQL_READ_ACROSS]?.index ?? text.length;
-    const ends = readers.map((reader, index) => {
-      const { close, unsure, odd } = reader.columns(open) ?? { close: to };
-      if (close >= to) return { index, close: -1, rank: 9 };
+  // lower the rank the better. misfit adds the ranks of a reading up. What a reading
+  // keeps of the marks (numbers) the next one writes over: columns and options are
+  // asked here only.
+  const opens = matches.map((match) => match.index + match[0].length - 1);
+  const endsOf = matches.map(() => []);
+  const misfit = [];
+  const numbers = Array.from({ length: 8 }, () => new Int32Array(marks.length + 1));
+  const readers = readings.map((reading, index) => {
+    const reader = sqlReader(text, starts, begins, dollars, marks, nextPlace, numbers, reading);
+    misfit[index] = 0;
+    for (const [at, open] of opens.entries()) {
+      const { close, odd } = reader.columns(open) ?? {};
+      if (close === undefined) {
+        misfit[index] += 9;
+        continue;
+      }
       const { sound, odd: oddBehind } = reader.options(close + 1);
       const after = reader.code(close + 1);
       const options = statements || isTyped(open, close) ? SQL_AFTER_COLUMNS : SQL_AFTER_NAMES;
@@ -3692,25 +3827,40 @@ function createdTables(source, { statements = false } = {}) {
       SQL_GOES_ON_COLUMN.lastIndex = after;
       const goesOn = after === text.length || SQL_GOES_ON_COLUMN.test(text);
       // Behind a table's bracket no statement goes on with a quote or a comma.
-      return { index, close, sound, known, unsure, rank: (sound ? 0 : 4) + 2 * (odd + oddBehind) + (known ? 0 : goesOn ? 2 : 1) };
-    });
-    for (const { index, rank } of ends) misfit[index] += rank;
-    return { open, to, ends: ends.filter((end) => end.close >= 0) };
+      const rank = (sound ? 0 : 4) + 2 * (odd + oddBehind) + (known ? 0 : goesOn ? 2 : 1);
+      misfit[index] += rank;
+      endsOf[at].push({ index, close, sound, known, rank });
+    }
+    return reader;
   });
+  numbers.length = 0;
   // Up to where the text belongs to the table before.
   let taken = 0;
+  const budget = { steps: 4 * marks.length + 10000 };
+  // The names of each table that a dialect can have as its columns.
+  const namesOf = [];
+  // Adds the names that stand in the text from start to end to names, a Map from
+  // the place of each to the place behind the comma before it.
+  const addNames = (names, open, start, end) => {
+    let from = start;
+    while (from > open + 1 && /\s/.test(text[from - 1])) from -= 1;
+    if (from > open + 1 && text[from - 1] !== ",") from = nextPlace(",", start) + 1;
+    for (; from <= end; from = nextPlace(",", from) + 1) {
+      SQL_NAME_BEHIND.lastIndex = from;
+      const blanks = SQL_NAME_BEHIND.exec(text)?.[1].length ?? -1;
+      if (blanks >= 0 && from + blanks >= start && from + blanks <= end) names.set(from + blanks, from);
+    }
+  };
   for (const [at, match] of matches.entries()) {
     if (match.index < taken && !ended.has(match.index)) continue;
-    const { open, to } = endsOf[at];
+    const open = opens[at];
     // A reading that takes a next statement in, where another ends before it, is none.
-    const first = Math.min(...endsOf[at].ends.filter((end) => end.sound).map((end) => end.close));
-    const next = endsOf[at].ends.some((end) => end.close > first)
-      ? matches.slice(at + 1, at + 1 + SQL_READ_ACROSS).find(({ index }) => index > first && /;\s*$/.test(text.slice(Math.max(0, index - 20), index)))
-      : null;
+    const first = Math.min(...endsOf[at].filter((end) => end.sound).map((end) => end.close));
+    const next = behindEnd[firstFrom(behindEnd, Math.max(first, match.index) + 1, (place) => place)];
     // One in the text of the table before is there for its plain end only: what a
     // reading has behind that end is the other table's.
-    const last = match.index < taken ? ended.get(match.index) : (next?.index ?? Infinity);
-    const own = endsOf[at].ends.filter((end) => end.close <= last);
+    const last = match.index < taken ? ended.get(match.index) : (next ?? Infinity);
+    const own = endsOf[at].filter((end) => end.close <= last);
     // The plain end of the columns, unless it is the next statement's.
     const endFrom = (from) => {
       const end = ended.get(match.index) ?? -1;
@@ -3726,8 +3876,18 @@ function createdTables(source, { statements = false } = {}) {
         left.close - right.close,
     );
     if (best && !best.known && !statements && lastEnd < open) continue;
+    // The plain pattern reads on to the first ")" that ends a statement.
+    const to = tableEnds[firstFrom(tableEnds, open, (place) => place)] ?? text.length;
+    const isInside = match.index < taken;
+    const names = new Map();
+    const nameIn = (start, end) => addNames(names, open, start, end);
+    const isEnded = (index) => ended.has(index);
+    const walk = (ownTo, last = to) => walkColumns(text, { open, to: last, ownTo, isInside, matches, isEnded, nameIn }, marks, dollars, nextPlace, budget);
+    // Without a sound reading a mix of them can end the columns.
+    const mixed = best?.sound ? null : walk(Math.max(taken, open), isInside ? to : text.length);
     let close = best?.close ?? -1;
-    if (!best?.sound) close = Math.max(close, endFrom(best ? close : open));
+    if (mixed?.close >= 0) close = mixed.close;
+    else if (!best?.sound) close = Math.max(close, endFrom(best ? close : open));
     if (close < 0) {
       if (lastEnd < open) continue;
       const rest = text.slice(open, matches[at + 1]?.index);
@@ -3742,22 +3902,32 @@ function createdTables(source, { statements = false } = {}) {
       const known = new Set(parts.map((part) => part.from));
       for (const part of readers[other.index].parts(open, close) ?? []) if (!known.has(part.from) && SQL_COLUMN_WITH_TYPE.test(part.text)) parts.push(part);
     }
-    const columns = parts ? parts.sort((left, right) => left.from - right.from).map((part) => part.text) : text.slice(open + 1, close).split(",");
-    // Up to the first mark that can be read in two ways every reading is the same;
-    // from there on none may lose what the plain pattern reads, up to the next
-    // statement's CREATE TABLE.
-    if (plain.has(match.index) && (!parts || best.unsure < Infinity)) {
-      const end = plain.get(match.index);
-      const next = end > close ? SQL_NEXT_CREATE.exec(text.slice(close, end)) : null;
-      const names = new Set(columns.map((column) => SQL_COLUMN.exec(column)?.[1]));
-      let from = open + 1;
-      for (const column of text.slice(from, next ? close + next.index : end).split(",")) {
-        if ((!parts || from > best.unsure) && !names.has(SQL_COLUMN.exec(column)?.[1])) columns.push(column);
-        from += column.length + 1;
-      }
-    }
+    const isMixed = mixed?.close >= 0;
+    const columns = parts
+      ? parts.sort((left, right) => left.from - right.from).map((part) => part.text)
+      : isMixed
+        ? []
+        : text.slice(open + 1, close).split(",");
     tables.push({ table: match[1], columns, index: match.index });
-    taken = Math.max(taken, close, Math.min(...readers.map((reader) => reader.options(close + 1).reached)));
+    taken = Math.max(taken, close);
+    if (!isMixed) names.clear();
+    const read = isMixed ? mixed : walk(taken);
+    taken = Math.max(taken, read?.taken ?? 0);
+    // Without a sound reading, or out of steps, every name is one, up to the next
+    // statement's CREATE TABLE.
+    if (!read || (!parts && !isMixed)) nameIn(open + 1, Math.min(to, behindEnd[firstFrom(behindEnd, open, (place) => place)] ?? to));
+    namesOf.push({ names, close });
+  }
+  // What stands behind the columns and the start of another table is read from that
+  // one's bracket.
+  for (const [index, { columns }] of tables.entries()) {
+    const known = new Set(columns.map((column) => SQL_COLUMN.exec(column)?.[1]));
+    const { names, close } = namesOf[index];
+    for (const [at, from] of [...names].sort((left, right) => left[0] - right[0])) {
+      if (at > Math.max(close, tables[index + 1]?.index ?? Infinity)) continue;
+      const column = text.slice(from, nextPlace(",", from));
+      if (!known.has(SQL_COLUMN.exec(column)?.[1])) columns.push(column);
+    }
   }
   return tables;
 }
