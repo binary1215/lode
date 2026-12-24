@@ -1350,6 +1350,7 @@ function buildCodeLayer(sourceRoot, files, excludes, projectGlobals = null) {
     analyses,
     rangeFallbackFiles,
     nodes,
+    found,
     unique,
     resolveName,
     resolveMember,
@@ -1594,7 +1595,9 @@ function resolveCall(relative, analysis, call, bindings, context) {
       // no declaration of its own; a class has kind class.
       const kind = kinds.get(prefix);
       if (kind === "function" || kind === "binding" || (language === "python" && kind === "class" && length === scope.length)) return outcome;
-      if (found(relative, `${prefix}.${name}`).some((target) => declaredInSameMember(analysis, prefix, target, call.index))) return outcome;
+      // Two members can each declare one of that name.
+      const own = found(relative, `${prefix}.${name}`).filter((target) => declaredInSameMember(analysis, prefix, target, call.index));
+      if (own.length) return own.length === 1 ? { target: own[0] } : outcome;
     }
     return null;
   };
@@ -2898,7 +2901,9 @@ function valueUses(code) {
         const owner = scope.slice(0, length).join(".");
         const kind = kinds.get(owner);
         const target = code.unique(relative, `${owner}.${name}`);
-        if (target && ((kind && kind !== "class") || declaredInSameMember(analysis, owner, target, index))) return target;
+        if (target && kind && kind !== "class") return target;
+        const own = code.found(relative, `${owner}.${name}`).filter((item) => declaredInSameMember(analysis, owner, item, index));
+        if (own.length === 1) return own[0];
       }
       return null;
     };

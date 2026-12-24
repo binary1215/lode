@@ -540,6 +540,26 @@ test("a name a class's method declares inside itself is what it means there, as 
   assert.deepEqual(inMethod("const inner = () => 1;", "return list.map(inner);"), ["callback c.js#C.stop -> c.js#C.inner"]);
   assert.deepEqual(inMethod("const inner = () => 1;", "return inner();"), ["call c.js#C.stop -> c.js#C.inner"]);
   assert.deepEqual(inMethod("function inner() { return 1; }", "return list.map(inner);"), ["callback c.js#C.stop -> c.js#C.inner"]);
+  // Two methods each declare one of that name: each means its own.
+  const two = lines(
+    "export class C {",
+    "  go() {",
+    "    const inner = () => 1;",
+    "    return inner();",
+    "  }",
+    "  stop(list) {",
+    "    const inner = () => 2;",
+    "    return list.map(inner);",
+    "  }",
+    "  end() {",
+    "    return inner();",
+    "  }",
+    "}",
+  );
+  assert.deepEqual(
+    build(t, { "c.js": two }).edges.filter((edge) => /^call(back)? /.test(edge)),
+    ["call c.js#C.go -> c.js#C.inner~1", "callback c.js#C.stop -> c.js#C.inner~2"],
+  );
   // Another member of the class is not what its bare name means, also when both
   // stand on one line: there the module's own is.
   const oneLine = (text) => build(t, { "c.js": `export function run() { return 2; }\n${text}` }).edges.filter((edge) => edge.startsWith("callback "));
