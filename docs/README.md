@@ -126,7 +126,7 @@ depends on how Lode was installed:
 
 | Installed with | Run |
 | --- | --- |
-| `scripts/install.ps1` or `scripts/install.sh` | `lode-agent <command>` as written; the installer created that launcher |
+| `scripts/install.ps1` or `scripts/install.sh` | `lode-agent <command>` as written, when `~/.local/bin` is on your PATH; the installer creates the launcher there and does not change PATH |
 | the Codex or Claude Code marketplace | `node "<plugin-root>/scripts/lode.mjs" <command>`; there is no launcher |
 | nothing, from a source checkout | `node scripts/lode.mjs <command>` in that folder |
 

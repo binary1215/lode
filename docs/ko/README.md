@@ -124,7 +124,7 @@ Host 연동에서 안내 대화 없이 같은 결정론적 Core 동작을 실행
 
 | 설치 방법 | 실행 |
 | --- | --- |
-| `scripts/install.ps1` 또는 `scripts/install.sh` | 적힌 대로 `lode-agent <command>`. 설치 스크립트가 이 런처를 만듭니다 |
+| `scripts/install.ps1`이나 `scripts/install.sh` | `~/.local/bin`이 PATH에 있으면 적힌 대로 `lode-agent <command>`. 설치 스크립트는 그 폴더에 런처를 만들고 PATH는 바꾸지 않습니다 |
 | Codex나 Claude Code 마켓플레이스 | `node "<plugin-root>/scripts/lode.mjs" <command>`. 런처가 없습니다 |
 | 설치하지 않고 받은 소스 폴더 | 그 폴더에서 `node scripts/lode.mjs <command>` |
 

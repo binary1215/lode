@@ -92,7 +92,7 @@ Inspect recorded reasons and cited source differences in the [recorded context v
 
 ### Connect product intent to code and tests
 
-Trace reviewed product concepts to files, symbols and tests, then inspect suggested change impacts. Inferred meaning stays a candidate until the user accepts it. See [Feature mapping](docs/feature-mapping.md). To write down what users do and what the system does in response, and see where the two do not meet, see [Using the product graph](docs/product-graph-usage.md).
+Trace reviewed product concepts to files, symbols and tests, then inspect suggested change impacts. Inferred meaning stays a candidate until the user accepts it. See [Feature mapping](docs/feature-mapping.md). To set what your documents say a user does beside what the code does, and see where the two do not meet, see [Using the product graph](docs/product-graph-usage.md).
 
 ### Additional benefits
 
@@ -272,7 +272,8 @@ lode-agent --version
 ```
 
 The installer stages a content-verified release in the current user's data
-directory and writes launchers to `~/.local/bin`. It does not edit a shell
+directory and writes launchers to `~/.local/bin`. `lode-agent` is found by name only
+when that folder is on your PATH; the installer does not add it. It does not edit a shell
 profile, a Codex cache, remote GraphDB, or an existing project before the
 explicit `--project` initialization step.
 The example selects Codex only; replace `codex` with `claude` or `opencode` for

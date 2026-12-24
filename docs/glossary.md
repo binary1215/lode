@@ -39,14 +39,13 @@ The full contract is in [authority planes](authority-plane-contract.md).
 
 | Name | What it is | Commands | Read |
 | --- | --- | --- | --- |
-| Product graph | documents you write about what a user does and what the system does, turned into a graph that shows where the two do not meet | `product-graph-build`, `product-graph-check` | [Using the product graph](product-graph-usage.md) |
+| Product graph | a graph that sets the documents you write about what a user does beside what Lode reads from the code about what the system does, and shows where the two do not meet | `product-graph-build`, `product-graph-check` | [Using the product graph](product-graph-usage.md) |
 | Product Model | approved features, requirements and policies: the Product Canon | `onboarding-review` | [Product Model](product-model.md) |
 | Product Operating Loop | signals, hypotheses and initiative proposals about what to do next, and what came of them | `product-signal-record` | [Product Operating Loop](product-operating-loop.md) |
 | Feature mapping | reviewed links from a feature of the Product Model to code and tests | `feature-mapping-review` | [Feature mapping](feature-mapping.md) |
 
-In the results of the operating loop's commands the field `productGraph`, like the
-heading "Product Graph boundary" in its document, means the Product Model's part of
-the World, not the product graph.
+In the results of the operating loop's commands the field `productGraph` means the
+Product Model's part of the World, not the product graph.
 
 ## Names that still say `head`
 
