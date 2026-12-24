@@ -80,13 +80,15 @@ function normalizeRelativePath(value, label) {
   return normalized;
 }
 
-function ignoredPath(relativePath, managedRootFiles, storage = null) {
-  const segments = relativePath.split("/");
+// A folder's name is compared without case, as the scan does. Batches stored before it was so may
+// hold paths below a folder spelled otherwise; those stay readable (`stored`).
+function ignoredPath(relativePath, managedRootFiles, storage = null, { stored = false } = {}) {
+  const segments = (stored ? relativePath : relativePath.toLowerCase()).split("/");
   const ownedManagementSubtree = formatForVerifiedOwner(storage).dialect === "lode" && managedRootFiles.includes(".lode") && relativePath.startsWith(".lode/");
   return segments.some((segment) => EXCLUDED_DIRECTORIES.has(segment)) || managedRootFiles.includes(relativePath) || ownedManagementSubtree;
 }
 
-function normalizeTriggerEvent(event, index, managedRootFiles, storage = null) {
+function normalizeTriggerEvent(event, index, managedRootFiles, storage = null, options = {}) {
   assertFields(event, ["kind", "operation", "path", "evidenceId"], `events[${index}]`);
   if (!EVENT_KINDS.has(event.kind)) fail(`events[${index}].kind is unsupported.`, "INVALID_REFRESH_TRIGGER_EVENT");
   const operation = normalizeOperation(event.operation, `events[${index}].operation`);
@@ -96,7 +98,7 @@ function normalizeTriggerEvent(event, index, managedRootFiles, storage = null) {
     return { event: { kind: "project-signal", operation, path: null, evidenceId }, ignored: false };
   }
   const relativePath = normalizeRelativePath(event.path, `events[${index}].path`);
-  if (ignoredPath(relativePath, managedRootFiles, storage)) return { event: null, ignored: true };
+  if (ignoredPath(relativePath, managedRootFiles, storage, options)) return { event: null, ignored: true };
   return { event: { kind: "path-hint", operation, path: relativePath, evidenceId }, ignored: false };
 }
 
@@ -248,7 +250,7 @@ export function verifyRefreshTriggerBatch(batch, expectedOwner = null) {
   if (!Array.isArray(batch.events) || batch.events.length > MAX_REFRESH_EVENT_LIMIT)
     fail("Refresh trigger batch events are invalid.", "INVALID_REFRESH_TRIGGER_BATCH");
   const normalizedEvents = batch.events.map((event, index) => {
-    const normalized = normalizeTriggerEvent(event, index, []);
+    const normalized = normalizeTriggerEvent(event, index, [], null, { stored: true });
     if (normalized.ignored || !normalized.event) fail("Persisted trigger events cannot be excluded paths.", "INVALID_REFRESH_TRIGGER_BATCH");
     return normalized.event;
   });

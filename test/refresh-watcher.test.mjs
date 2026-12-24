@@ -7,7 +7,15 @@ import path from "node:path";
 import test from "node:test";
 
 import { initializeProject, inspectProject } from "../scripts/lib/head-core.mjs";
-import { createFileSystemRefreshWatcher, DebouncedRefreshTriggerQueue, runFileSystemRefreshWatcher } from "../scripts/lib/world/refresh-trigger.mjs";
+import {
+  buildRefreshTriggerBatch,
+  createFileSystemRefreshWatcher,
+  DebouncedRefreshTriggerQueue,
+  runFileSystemRefreshWatcher,
+  verifyRefreshTriggerBatch,
+} from "../scripts/lib/world/refresh-trigger.mjs";
+import { sha256Hex } from "../scripts/lib/core/digest.mjs";
+import { canonicalJson } from "../scripts/lib/core/canonical-json.mjs";
 import { withRefreshWriterLease } from "../scripts/lib/world/refresh-writer-lease.mjs";
 import { buildWorldModel, inspectWorldModel } from "../scripts/lib/world/world-model.mjs";
 
@@ -178,6 +186,27 @@ test("a change reported without a name starts a refresh only when the source fil
   assert.equal(await after("src/watched.mjs"), "unchanged", "a named change is always looked at");
   // A name that is no path of the Project says no more than that something changed.
   assert.equal(await after("../elsewhere.mjs"), "nothing done");
+  await watcher.close();
+  for (const late of [null, "src/watched.mjs", "../elsewhere.mjs"]) report(late);
+  assert.equal(watcher.status().bufferedEventCount, 0, "what comes after the end is passed over");
+});
+
+test("a folder the scan leaves out is left out in any spelling, and an older batch that names one stays readable", (t) => {
+  const { projectId, storage } = projectWithSource(t);
+  const hint = (name) => ({ kind: "path-hint", operation: "change", path: name, evidenceId: null });
+  const build = (names) => buildRefreshTriggerBatch({ projectId, sourceKind: "filesystem", events: names.map(hint) }, storage);
+  const batch = build(["Build/out.mjs", "src/Node_Modules/x.mjs", "src/Builder/x.mjs"]);
+  assert.deepEqual(
+    batch.events.map((event) => event.path),
+    ["src/Builder/x.mjs"],
+  );
+  assert.deepEqual(batch.eventSummary.discardedReasons, [{ reason: "excluded-or-managed-path", count: 2 }]);
+
+  const { triggerBatchId, triggerBatchHash, ...older } = structuredClone(build(["src/Builder/x.mjs"]));
+  older.events[0].path = "Build/out.mjs";
+  const hash = sha256Hex(canonicalJson(older));
+  const stored = { ...older, triggerBatchId: `refresh-trigger-batch-${hash.slice(0, 24)}`, triggerBatchHash: hash };
+  assert.equal(verifyRefreshTriggerBatch(stored), stored);
 });
 
 test("after a refresh that failed, changes without a name are tried again, but not without a pause", async (t) => {
@@ -214,14 +243,17 @@ test("the watcher ends when the file watcher itself breaks", async (t) => {
 
 test("the watcher ends once when the Project folder is gone", async (t) => {
   // Windows names the removed folder itself, over and over; elsewhere the files in it are named.
-  for (const reported of ["the folder", "a file in it"]) {
+  for (const reported of ["the folder", "a file in it", "both"]) {
     const { root } = projectWithSource(t);
     const notices = [];
     const { made: running, report } = reportedWatcher(() =>
       runFileSystemRefreshWatcher({ root, debounceMs: 25, armAttemptLimit: 0, onNotice: (notice) => notices.push(notice) }),
     );
     fs.rmSync(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
-    for (let count = 0; count < 1000; count += 1) report(reported === "the folder" ? path.toNamespacedPath(root) : "src/watched.mjs", "rename");
+    for (let count = 0; count < 1000; count += 1) {
+      if (reported !== "the folder") report("src/watched.mjs", "rename");
+      if (reported !== "a file in it") report(path.toNamespacedPath(root), "rename");
+    }
     const summary = await inTime(`the end after ${reported}`, running);
     assert.equal(summary.signal, "WATCHER_ERROR");
     assert.equal(summary.errorCount, 1);

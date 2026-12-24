@@ -66,7 +66,7 @@ Batch construction:
 - records bounded overflow as `event-limit-exceeded` and forces a full rescan;
 - excludes timer duration, arrival timestamps, backend record IDs, and process identity from semantic batch identity.
 
-Events under `.lode`, `.git`, dependency/vendor trees, build outputs, and caches do not schedule a refresh by themselves. This prevents the trigger artifacts written under `.lode` from recursively triggering the watcher. If excluded events arrive beside a real project event, their dropped count remains visible in the batch evidence.
+Events under `.lode`, `.git`, dependency/vendor trees, build outputs, and caches do not schedule a refresh by themselves. Folder names are compared without case, as the scan does. This prevents the trigger artifacts written under `.lode` from recursively triggering the watcher. If excluded events arrive beside a real project event, their dropped count remains visible in the batch evidence.
 
 The queue serializes deliveries in arrival-batch order. A second batch may accumulate while the first scan runs, but two deliveries from one queue never execute concurrently.
 
