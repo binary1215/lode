@@ -2027,7 +2027,9 @@ function formatWorldSummary(command, value) {
     );
     for (const { path, recordId } of misnamed.slice(0, 6))
       lines.push(`- ${compactText(inertTerminalText(path), 200)} holds ${compactText(inertTerminalText(recordId), 80)}`);
-    lines.push("Take a copy out, or give a renamed file its record's id as its name again. No reader accepts a record under another name.");
+    lines.push(
+      "Take a copy out, or give a renamed file its record's id as its name again. The project graph and the ChangeSet commands accept no record under another name; this World holds the record all the same.",
+    );
   }
   // An old receipt whose World retention released: say so, not "missing".
   if (value?.status === "released-by-retention") lines.push(value.message + " The receipt and its request still verify by digest.");

@@ -439,4 +439,12 @@ test("a record copied under another name is not cited by the project graph and i
   assert.deepEqual((await buildWorldModel({ root: f.root, persist: true })).sourceDiagnostics.changeSetRecords, {
     misnamed: [{ path: renamed, recordId: decision.id }],
   });
+
+  // A file that is no record at all is named, not stumbled over.
+  const notes = `${decision.folder}/notes.json`;
+  fs.writeFileSync(path.join(f.root, notes), "{}\n");
+  await assert.rejects(
+    buildWorldModel({ root: f.root, persist: true }),
+    (error) => error.code === "INVALID_CHANGE_SET_ARTIFACT" && error.message.includes(notes),
+  );
 });
