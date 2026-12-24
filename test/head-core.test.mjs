@@ -1,6 +1,7 @@
 import { readFixtureSnapshot, writeFixtureSnapshot } from "./helpers/snapshot-storage-fixture.mjs";
 import assert from "node:assert/strict";
 import { arcadeDbGraphReservedSchemaFor } from "../scripts/lib/world/graph-projection-adapter.mjs";
+import { inspectArcadeDbDatabaseCompatibility } from "../scripts/lib/world/arcadedb-database-lifecycle.mjs";
 import { arcadeDbRequiredKeysFor } from "../scripts/lib/world/arcadedb-schema-contract.mjs";
 import crypto from "node:crypto";
 import fs from "node:fs";
@@ -3446,10 +3447,10 @@ test("activates an ArcadeDB projection only after adapter-neutral conformance an
 // It runs in a worker because the status reads block this thread while they wait.
 const ECHO_SERVER = `
 const { parentPort } = require("node:worker_threads");
-let mode, paths = [];
+let mode, paths = [], fill;
 const rows = (command, params, data) => {
   const page = (field, id) => data[field].filter((row) => row[id] > params.afterId).slice(0, 50);
-  if (command.includes("schema:types")) return data.types;
+  if (command.includes("schema:types")) return JSON.parse(fill(JSON.stringify(data.types)));
   if (command.startsWith("SELECT pointerJson")) return [{ pointerJson: data.pointerJson }];
   if (command.startsWith("SELECT documentJson")) return [{ documentJson: data.documentJson }];
   if (command.startsWith("SELECT topologyJson")) return [{ topologyJson: data.topologyJson }];
@@ -3462,7 +3463,11 @@ const server = require("node:http").createServer(async (request, response) => {
   for await (const chunk of request) body += chunk;
   paths.push(request.url);
   const sent = request.headers.authorization || "",
-    echo = sent + " " + Buffer.from(sent.replace(/^Basic /, ""), "base64").toString("utf8");
+    token = sent.replace(/^Basic /, ""),
+    pair = Buffer.from(token, "base64").toString("utf8"),
+    echo = sent + " " + pair;
+  // Repeats the received values where a stored text has a place for them.
+  fill = (text) => text.replaceAll("{header}", sent).replaceAll("{username}", pair.split(":")[0]).replaceAll("{password}", pair.split(":")[1]);
   if (mode === "text") return response.end(echo);
   const json = (status, value) => {
     response.writeHead(status, { "Content-Type": "application/json", "X-Echo": echo });
@@ -3555,6 +3560,53 @@ test("the GraphDB status answers show the selected target and never a credential
     { status: "compatible-complete-reserved-schema", shown: [] },
   ]);
   assert.equal((await runCommand(["world-graph-remote-status", root])).projection.adapter.fallbackUsed, false, "read from the server, not from the local copy");
+
+  // What the server reports about Lode's types is shown, except the values.
+  const types = structuredClone(data.types),
+    [first, second] = types,
+    long = "x".repeat(4090);
+  first.type = "{username}";
+  second.properties[0].type = "{password}";
+  second.properties.push(
+    { name: "{password} twice {password}", type: "STRING", mandatory: true },
+    { name: "note", type: "STRING", regexp: `${long}{password}${long}`, max: "{username}:{password}", min: "{header}" },
+  );
+  assert.deepEqual((await remote("repeating", { ...data, types }))[1], { status: "incompatible-reserved-schema", shown: [] });
+  const repeated = await runCommand(["world-graph-remote-database-status", root]),
+    conflict = (reservedType, field, expected, observed) => ({ reservedType, field, expected, observed });
+  assert.deepEqual(
+    repeated.conflicts.sort((left, right) => (left.field < right.field ? -1 : 1)),
+    [
+      conflict(second.name, "constraint:[credential] twice [credential]", "head-write-compatible", "required-extra-field-or-readonly-head-field"),
+      conflict(second.name, `property:${second.properties[0].name}`, "STRING", "[CREDENTIAL]"),
+      conflict(first.name, "type", "document", "[credential]"),
+    ],
+  );
+  const note = repeated.indexChecks.find((item) => item.reservedType === second.name).schemaEvidence.properties.find((item) => item.name === "note");
+  assert.deepEqual([note.regexp, note.max, note.min], [`${long}[credential]${long}`, "[credential]:[credential]", "Basic [credential]"]);
+
+  // Values that are also Lode's own words, a part of them or numbers change no
+  // judgement, and nothing of a value is left where two of them overlap.
+  const audited = (username, password, reported = data.types) => {
+      Object.assign(process.env, { [names.username]: username, [names.password]: password });
+      const transport = Object.assign(Object.create(mock), { readSchemaTypes: () => reported });
+      return inspectArcadeDbDatabaseCompatibility({ root, storage: inspectProject(root).storage, transport });
+    },
+    plain = audited("user-a", "password-a");
+  assert.equal(plain.status, "compatible-complete-reserved-schema");
+  for (const [username, password] of [
+    ["project", "STRING"],
+    ["root", "document"],
+  ])
+    assert.deepEqual(audited(username, password), plain);
+  const numbered = structuredClone(data.types);
+  numbered[0].properties.push({ name: "zabcdez", type: "INTEGER", max: 123456, min: 7 });
+  const shownProperty = (audit) =>
+    audit.indexChecks.find((item) => item.reservedType === numbered[0].name).schemaEvidence.properties.find((item) => item.min === 7);
+  assert.equal(shownProperty(audited("abc", "cde", numbered)).name, "z[credential]z");
+  assert.equal(shownProperty(audited("user-a", "123456", numbered)).max, "[credential]");
+  Object.assign(process.env, { [names.username]: values.username, [names.password]: values.password });
+
   assert.deepEqual(await remote("refused", 401), [
     { status: "ARCADEDB_AUTHENTICATION_FAILED", shown: [] },
     { status: "ARCADEDB_AUTHENTICATION_FAILED", shown: [] },
