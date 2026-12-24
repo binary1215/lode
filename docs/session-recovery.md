@@ -364,7 +364,7 @@ and ordinary Host failures do not force managed execution.
 lode-agent checkpoint <project> --summary <text> [--next <text>]
 lode-agent checkpoint-basis <project>
 lode-agent checkpoint-diagnose <project>
-lode-agent checkpoint-sync <project> --input <direction.json>
+lode-agent checkpoint-sync <project> --input <checkpoint.json>
 lode-agent session-restore <project> [--checkpoint <checkpoint-id>]
 lode-agent session-continue <project> --runtime <claude|codex|opencode> [--checkpoint <checkpoint-id>]
 lode-agent managed worker-dispatch <project> --authorization <authorization-id> --role <developer|coder|reviewer>
