@@ -1,5 +1,6 @@
 import { resolveOperation } from "../core/lode-operation-contract.mjs";
 import { publicHintText } from "../lode-artifact-composition.mjs";
+import { runtimeAdditionText } from "../core/refusal-text.mjs";
 import { organizeSelectedWorkBodies, workBodyTuples } from "./session-work-body-organization.mjs";
 import { isDeepStrictEqual } from "node:util";
 import { formatTerminalGraph, inertTerminalText, terminalBlock } from "../world/terminal-graph.mjs";
@@ -39,6 +40,9 @@ function compactText(value, maxLength = 180) {
   return text.length <= maxLength ? text : `${text.slice(0, maxLength - 1)}…`;
 }
 
+// A value from a Project file, which can arrive with a repository: one bounded line.
+const recordedText = (value) => compactText(inertTerminalText(value), 240);
+
 function formatBudget(value) {
   return Number.isFinite(value) ? Number(value).toLocaleString("en-US") : "unknown";
 }
@@ -48,13 +52,13 @@ function formatBudget(value) {
 function integrationNotices(value) {
   const lines = [],
     integrations = value.project?.integrations || value.integrations || value.hostIntegration || {};
-  const display = (text) => compactText(inertTerminalText(text), 240);
+  const display = recordedText;
   const withheld = Object.entries(integrations).flatMap(([client, item]) => {
     // A withheld integration may carry the file path itself (codex) or only on its
     // instruction/mcp parts (claude); never print an undefined path.
     const parts = [item, item?.instruction, item?.mcp].filter((part) => part?.status === "withheld" && typeof part.path === "string");
-    if (parts.length) return [...new Set(parts.map((part) => `${client} ${part.path}`))];
-    return item?.status === "withheld" ? [client] : [];
+    if (parts.length) return [...new Set(parts.map((part) => `${display(client)} ${display(part.path)}`))];
+    return item?.status === "withheld" ? [display(client)] : [];
   });
   if (withheld.length)
     lines.push(
@@ -140,6 +144,7 @@ export function formatHelp(value) {
 
 function formatUnavailableSession(value, { doctor = false } = {}) {
   const lines = ["Lode Session selection is unavailable; independent work can continue.", "Selected Session, Run and recovery: unavailable (not inspected)."];
+  if (value.runtimeAddition) lines.push(runtimeAdditionText(value.runtimeAddition));
   if (value.project) lines.push(`Project identity: ${compactText(value.project.projectId, 160)} (verified; readiness not assessed)`);
   const direction = value.currentProjectDirection;
   if (direction) {
@@ -159,6 +164,7 @@ function formatUnavailableSession(value, { doctor = false } = {}) {
     );
   if (doctor) lines.push("Loaded/configured package: not assessed", "Host restart: not assessed", "Managed projection drift: not assessed");
   lines.push(
+    ...pluginFolderLines(value.pluginFolder),
     "",
     value.nextLodeAction ?? value.nextHeadAction,
     "User action: none for independent work. Session-dependent work alone may need selection clarification.",
@@ -167,14 +173,29 @@ function formatUnavailableSession(value, { doctor = false } = {}) {
   return `${lines.join("\n")}\n`;
 }
 
+function pluginFolderLines(folder) {
+  if (!folder) return [];
+  // The program's own folder is shown whole; the recorded one comes from a Project file.
+  const lines = [`Plugin folder: ${inertTerminalText(folder.path).replaceAll("\n", "\\n")}`];
+  if (folder.recordedMatches === false)
+    lines.push(
+      folder.recordedPath === null
+        ? "This Project's record of the plugin folder is missing or cannot be shown. A resume records the folder above."
+        : `This Project records the plugin folder as ${recordedText(folder.recordedPath)}. A resume records the folder above instead; where each Host has its own copy of Lode, one of them always differs.`,
+    );
+  return lines;
+}
+
 export function formatProjectStatus(value, { doctor = false } = {}) {
   if (value?.status === "session_selection_unresolved") return formatUnavailableSession(value, { doctor });
+  const folder = pluginFolderLines(value?.pluginFolder);
   if (["relocation_available", "relocation_pending"].includes(value?.status))
     return [
       `Lode found an existing Project: ${value.status === "relocation_pending" ? "location publication is pending" : "explicit resume is available at this folder"}.`,
-      `Retained Project identity: ${value.retainedProject.projectId} (not an active Session selection).`,
+      `Retained Project identity: ${recordedText(value.retainedProject.projectId)} (not an active Session selection).`,
       "Session, Run, recovery and Host binding: not inspected or restored.",
       "Resume this existing Project explicitly; do not initialize a replacement. Independent work can continue.",
+      ...folder,
       "This read changed no files, replayed no execution and granted no authorization.",
       "",
     ].join("\n");
@@ -189,20 +210,25 @@ export function formatProjectStatus(value, { doctor = false } = {}) {
     return [
       "Lode Session context remains available; current common direction is unavailable. Continue independent work; only direction-dependent effects or publication need Lode follow-up.",
       ...notices,
+      ...folder,
       "",
     ].join("\n");
   }
   const next =
     value.nextAction?.id === "work_directly" ? "Continue the user's original task." : compactText(value.nextAction?.summary || "Continue with the task.");
   if (!doctor && value.presentation?.mode === "quiet") {
-    return [core?.state === "ready" ? "Lode is ready — continue the task." : "Lode is not initialized; ordinary work remains available.", ...notices, ""].join(
-      "\n",
-    );
+    return [
+      core?.state === "ready" ? "Lode is ready — continue the task." : "Lode is not initialized; ordinary work remains available.",
+      ...notices,
+      ...folder,
+      "",
+    ].join("\n");
   }
   if (!doctor && value.presentation?.mode === "notice") {
     return [
       `Lode is ready — ordinary work continues; ${value.attention?.items?.length || 0} optional item(s) are available when relevant.`,
       ...notices,
+      ...folder,
       "",
     ].join("\n");
   }
@@ -215,6 +241,7 @@ export function formatProjectStatus(value, { doctor = false } = {}) {
     `Context: ${CONTEXT_LABELS[context?.state] || context?.state || "unknown"}`,
     `User decision: ${value.attention?.userDecisionRequired ? "required for the listed protected decision" : productDecision}`,
     ...notices,
+    ...folder,
   ];
   if (integrityAttention) {
     lines.push(
@@ -225,13 +252,13 @@ export function formatProjectStatus(value, { doctor = false } = {}) {
   }
   if (doctor || (value.drift?.length || 0) > 0) {
     lines.push(`Executing CLI/library package: ${value.runtime?.loadedPackageVersion || value.runtime?.activePackageVersion || "unknown"}`);
-    lines.push(`Configured package: ${value.runtime?.configuredPackageVersion || "not recorded"}`);
+    lines.push(`Configured package: ${recordedText(value.runtime?.configuredPackageVersion) || "not recorded"}`);
     lines.push("Host tools/loading: not observed by this package inspection.");
     lines.push(
       `Host restart: ${value.runtime?.restartRequired ? "follow the Host update procedure after project integration convergence" : "not determined from project/package version equality"}`,
     );
     lines.push(`Managed projection drift: ${value.drift?.length || 0}`);
-    for (const item of value.drift || []) lines.push(`  - ${item.path || item.kind || "managed artifact"}`);
+    for (const item of value.drift || []) lines.push(`  - ${recordedText(item.path || item.kind || "managed artifact")}`);
     if (recovery?.reasonCode) lines.push(`Recovery diagnostic: ${recovery.reasonCode}`);
     if (recovery?.checkpointDiagnosis) lines.push(`Checkpoint diagnosis: ${recovery.checkpointDiagnosis}`);
     if (recovery?.checkpointUpdate?.status) lines.push(`Checkpoint update: ${recovery.checkpointUpdate.status}`);
@@ -266,7 +293,7 @@ function mcpProjectFileNotice(value) {
   const mcp = value.project?.integrations?.claude?.mcp;
   if (mcp?.status !== "managed" || typeof mcp.path !== "string") return [];
   return [
-    `Claude Code MCP: Lode wrote or keeps ${mcp.path} at the project root. It holds the Lode MCP server entry with absolute paths to this plugin, so Claude Code opening this folder can start Lode's tools; Lode manages the file and reports it if it changes.`,
+    `Claude Code MCP: Lode wrote or keeps ${recordedText(mcp.path)} at the project root. It holds the Lode MCP server entry with absolute paths to this plugin, so Claude Code opening this folder can start Lode's tools; Lode manages the file and reports it if it changes.`,
   ];
 }
 
@@ -299,6 +326,7 @@ export function formatProjectBootstrap(value) {
     ready ? "Lode is ready." : "Lode could not reach a ready Core state.",
     "",
     `Project: ${value.projectAction || "inspected"}`,
+    ...(value.runtimeAddition ? [runtimeAdditionText(value.runtimeAddition)] : []),
     `Recovery: ${RECOVERY_LABELS[recovery?.state] || recovery?.state || "unknown"}`,
     `Product knowledge: ${PRODUCT_LABELS[product?.state] || product?.state || "unknown"}`,
     `User decision: ${needsProductReview ? "required before Product candidates can be approved; ordinary work remains available" : "none"}`,
@@ -1043,6 +1071,8 @@ function formatSessionWorkRecord(value) {
 Evidence: ${value?.evidence?.evidenceId || "unknown"}
 No checkpoint, approval or original task effect was created or replayed.\n`;
   const documents = value?.documentProjection;
+  for (const { targetId, notChosenTodoIds: ids = [] } of documents?.notPublishedBy || [])
+    text += `Not published by the connection ${inertTerminalText(targetId)}: ${ids.length ? `to-dos not chosen for it: ${ids.map(inertTerminalText).join(", ")}` : "the record does not name exactly the to-dos it publishes"}.\n`;
   if (!documents || ["unconnected", "outside-automatic-scope", "no-confirmed-result-change"].includes(documents.status)) return text;
   if (documents.projectDocuments) {
     text += "Project documents: " + inertTerminalText(documents.projectDocuments.status) + ". Publication is not task completion or approval.\n";
@@ -1610,6 +1640,37 @@ function formatMemory(value) {
   return `${value.status === "added" ? "Added" : "Removed"} ${value.item.id}: ${value.item.text}\n${formatMemoryLayer(value.memory)}`;
 }
 
+// What a refresh asks for when work went on with the World it started with. A stored
+// receipt is read later too, so the text speaks of the time of the refresh.
+const REFRESH_DRIFT = Object.freeze({
+  "active-run-pinned-inputs":
+    "At this refresh the active Run kept the World it started with. If it is still active, continue it with that, recompile, revise or cancel it.",
+  "pending-review-result-frozen":
+    "At this refresh a result waited for review. If it still does, review it against its recorded contract, and against what the refresh changed, if anything.",
+});
+function refreshDrift(receipt) {
+  const drift = receipt?.executionDrift;
+  if (!drift?.driftDetected) return null;
+  // A Run that pinned nothing of the World kept no World.
+  if (drift.status === "active-run-pinned-inputs" && !drift.pinnedSourceSnapshotId && !drift.pinnedWorldModelId) return null;
+  return REFRESH_DRIFT[drift.status];
+}
+
+// The structured content holds the receipt; leftOut counts its paths when they are too many to list.
+function formatWorldRefresh({ status, nextStep, files, worldModel, receipt, leftOut, documents }) {
+  const lines = [`World: ${status}. ${nextStep}`];
+  if (files) lines.push(`Files analyzed: ${files.analyzed}; reused: ${files.reused}; removed: ${files.removed}.`);
+  if (worldModel) lines.push(`World snapshot: ${worldModel.worldModelId}`);
+  if (receipt) lines.push(`Refresh receipt: ${receipt.refreshReceiptId}`);
+  if (leftOut) {
+    const { added, changed, removed } = leftOut.changedPaths;
+    lines.push(`Paths added: ${added}; changed: ${changed}; removed: ${removed}. They are too many to list here.`);
+  }
+  if (refreshDrift(receipt)) lines.push(refreshDrift(receipt));
+  if (documents) lines.push(`World documents: ${documents.status}${documents.reasonCode ? ` (${documents.reasonCode})` : ""}`);
+  return `${lines.join("\n")}\n`;
+}
+
 const DECISION_STATES = Object.freeze({
   open: "no conversation has recorded that it was put to the user",
   presented: "put to the user, no answer recorded",
@@ -1752,6 +1813,7 @@ function formatUserDecision(value) {
 export function formatMcpToolContent(name, value) {
   name = resolveOperation(name)?.semanticName ?? name;
   if (["lode_user_decision_list", "lode_user_decision_update"].includes(name)) return formatUserDecision(value);
+  if (name === "lode_world_refresh") return formatWorldRefresh(value);
   if (["lode_memory_list", "lode_memory_update"].includes(name)) return formatMemory(value);
   if (["lode_product_graph_build", "lode_product_graph_check", "lode_product_graph_baseline", "lode_product_graph_query"].includes(name))
     return formatProductGraph(value) ?? JSON.stringify(value);
@@ -1930,6 +1992,9 @@ export function formatCliResult(command, value, presentation = {}) {
   return `${JSON.stringify(value, null, 2)}\n`;
 }
 
+// An id goes into a printed command only when it needs no quoting.
+const PRINTABLE_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]*$/u;
+
 function formatWorldSummary(command, value) {
   const documents = command.startsWith("world-docs-"),
     snapshot = value?.snapshot;
@@ -1943,6 +2008,11 @@ function formatWorldSummary(command, value) {
   const fact = (label, content) => {
     if (content != null && content !== "") lines.push(terminalBlock(label, content).trimEnd());
   };
+  if (command === "world-refresh-status") {
+    fact("State", value?.summary);
+    fact("Last run", value?.lastRun?.summary);
+    fact("Last run outcome", value?.lastRun?.outcome?.message);
+  }
   fact("World snapshot", snapshot?.worldModelId || value?.worldModelId || value?.worldModel?.worldModelId || value?.currentWorldModelId);
   fact("World freshness", value?.worldModelStatus || (command === "world-status" ? value?.status : null));
   fact("Graph snapshot", snapshot?.temporalProvenanceGraph?.graphSnapshotId || value?.graphSnapshotId || value?.worldModel?.graphSnapshotId);
@@ -1973,6 +2043,15 @@ function formatWorldSummary(command, value) {
         }${paths.length > 6 ? `; ${paths.length - 6} more in --json` : ""}`,
       );
     }
+  const leftOut = value?.leftOut;
+  if (leftOut) {
+    for (const [key, count] of Object.entries(leftOut.changedPaths)) fact(`Recorded refresh source ${key}`, count);
+    lines.push(
+      PRINTABLE_ID.test(leftOut.refreshReceiptId)
+        ? `The changed paths are too many for this answer. Read them: lode-agent world-refresh-read "<project>" --receipt "${leftOut.refreshReceiptId}" --json`
+        : "The changed paths are too many for this answer. Read them with world-refresh-read and the receipt named in --json.",
+    );
+  }
   const flags = Object.entries(value?.changes || {})
     .filter(([, changed]) => changed === true)
     .map(([key]) => key);
@@ -2011,6 +2090,7 @@ function formatWorldSummary(command, value) {
   )
     lines.push("Document changes need their existing review before Canon application; independent work continues.");
   fact("Refresh receipt", value?.receipt?.refreshReceiptId || value?.pointer?.refreshReceiptId);
+  fact("Unfinished work", refreshDrift(value?.receipt));
   fact("Post-refresh documents", postRefresh?.status);
   fact("Post-refresh document reason", postOutcome?.reasonCode || postRefresh?.reasonCode);
   if (["refreshed", "unchanged"].includes(value?.receipt?.status) && (postRefresh?.status === "failed" || postRefresh?.status?.startsWith("blocked-")))
@@ -2030,11 +2110,11 @@ function formatWorldSummary(command, value) {
     );
   else {
     const id = command === "world-docs-candidates" ? candidate?.candidateSetId : command === "world-refresh-read" ? value?.receipt?.refreshReceiptId : null;
-    const argument = id && /^[A-Za-z0-9][A-Za-z0-9._:-]*$/u.test(id) ? ` ${command === "world-docs-candidates" ? "--candidate-set" : "--receipt"} "${id}"` : "";
+    const argument = id && PRINTABLE_ID.test(id) ? ` ${command === "world-docs-candidates" ? "--candidate-set" : "--receipt"} "${id}"` : "";
     lines.push(
       id && !argument
         ? "Full original result: add --json to the original command with its exact arguments."
-        : `Full original result: lode-agent ${command} "<project>"${argument} --json`,
+        : `${leftOut ? "The other details" : "Full original result"}: lode-agent ${command} "<project>"${argument} --json`,
     );
   }
   return `${lines.join("\n")}\n`;

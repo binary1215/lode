@@ -380,9 +380,9 @@ P5 lease는 기존 관리 mutex 안에서 검증된 같은 staging 디렉터리�
 수 없거나 stale이면 읽기 전용 status는 `ready_world_changed`를 보고합니다.
 명시적 refresh가 현재 Canon과 온보딩 decision projection을 검증하면 과거 승인
 snapshot ID를 바꾸거나 다시 승인받지 않고 준비 상태로 돌아옵니다. 변경 없는
-refresh도 준비 상태를 유지합니다. World base가 없으면 명시적 `world-index`로
-재구축하고, 기존 base가 stale이면 `world-refresh`를 사용합니다.
-Status는 어느 작업도 암묵적으로 실행하지 않습니다.
+refresh도 준비 상태를 유지합니다. 대화에서는 `lode_world` (`refresh`)가 없는
+World base를 새로 만들고 오래된 base를 새로 고칩니다. 명령줄에서는 base가 없으면
+`world-index`, 오래되었으면 `world-refresh`를 사용합니다. Status는 어느 작업도 암묵적으로 실행하지 않습니다.
 
 온보딩이 `ready`가 된 뒤에는 새 온보딩 review 없이도 review·적용된 문서 변경
 (`world-docs-review`, `world-docs-apply`)이나 수락된 Product Policy review로

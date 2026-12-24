@@ -1370,6 +1370,7 @@ test("the in-progress line: nothing is written after the destination's scope is 
     t.mock.restoreAll();
     assert.ok(revoked);
     assert.equal(second.destinations[0].reasonCode, "WORK_DOCUMENT_CONFIGURATION_CHANGED");
+    assert.match(second.destinations[0].guidance, /^A connection changed while this call was writing/);
     assert.deepEqual(written, [], "no vault write after the revocation");
   });
   await t.test("an older projection", async (t) => {

@@ -1,8 +1,10 @@
 # Reason code audit
 
 Surveyed: 2026-11-12, on 0.3.0-beta.115 (`main` b466613). All counts and
-the list of documented codes were taken again for 0.3.0-beta.146, which adds
-twenty-one codes for the user decision requests. The script does not count this report itself.
+the list of documented codes were taken again for 0.3.0-beta.147, which adds
+five codes: two for starting a World refresh from a conversation, two for the
+Project status and an added Host, and one for publishing Project documents to a
+connection they were not prepared for. The script does not count this report itself.
 
 This audit counts, for every reason code in `REASON_CODES`
 (`scripts/lib/core/errors.mjs`), what uses the code itself rather than its
@@ -39,18 +41,18 @@ candidate to check, not a proven unused one.
 
 | Measure | Codes |
 | --- | --- |
-| Listed in `REASON_CODES` | 2,605 |
-| Consumed in shipped code or Go | 380 |
-| — compared directly | 170 |
+| Listed in `REASON_CODES` | 2,610 |
+| Consumed in shipped code or Go | 385 |
+| — compared directly | 173 |
 | — covered by a prefix branch | 20 |
 | — only keyed in a map | 25 |
-| — only listed in an array or `Set` | 175 |
+| — only listed in an array or `Set` | 177 |
 | — named in Go sources | 5 |
-| Documented in English docs or skills | 59 (10 in skills) |
-| Asserted by tests or verifiers | 884 |
+| Documented in English docs or skills | 63 (10 in skills) |
+| Asserted by tests or verifiers | 891 |
 | **Quiet** | **2,200** (84%) |
-| — quiet but asserted by a test | 621 |
-| — quiet and never asserted | 1,579 |
+| — quiet but asserted by a test | 623 |
+| — quiet and never asserted | 1,577 |
 | With a legacy `HEAD_*` spelling still carried | 121 |
 
 **Prefix branches.** Four prefixes branch on a group of codes:
@@ -74,9 +76,9 @@ The area is the code's first word. Areas with at least 20 codes:
 | --- | --- | --- | --- | --- | --- |
 | `INVALID_*` | 574 | 59 | 4 | 514 | 97 |
 | `CODEX_*` | 180 | 13 | 0 | 167 | 71 |
+| `PROJECT_*` | 126 | 40 | 5 | 83 | 25 |
 | `PRODUCT_*` | 123 | 20 | 12 | 98 | 25 |
-| `PROJECT_*` | 123 | 39 | 4 | 82 | 22 |
-| `RUNTIME_*` | 92 | 10 | 1 | 82 | 29 |
+| `RUNTIME_*` | 92 | 11 | 1 | 81 | 29 |
 | `ARCADEDB_*` | 83 | 12 | 0 | 71 | 15 |
 | `DOCUMENT_*` | 78 | 6 | 2 | 71 | 11 |
 | `ONBOARDING_*` | 75 | 8 | 3 | 67 | 11 |
@@ -89,7 +91,7 @@ The area is the code's first word. Areas with at least 20 codes:
 | `REFRESH_*` | 41 | 1 | 1 | 40 | 3 |
 | `CHANGE_*` | 35 | 2 | 0 | 33 | 2 |
 | `GRAPH_*` | 34 | 2 | 2 | 30 | 12 |
-| `WORK_*` | 34 | 6 | 1 | 27 | 7 |
+| `WORK_*` | 34 | 7 | 3 | 26 | 6 |
 | `CONVERSATION_*` | 33 | 8 | 2 | 23 | 7 |
 | `FEATURE_*` | 33 | 4 | 0 | 29 | 7 |
 | `DISTRIBUTION_*` | 31 | 0 | 0 | 31 | 10 |
@@ -103,8 +105,8 @@ The area is the code's first word. Areas with at least 20 codes:
 | `COMPACTION_*` | 25 | 6 | 0 | 19 | 8 |
 | `NATIVE_*` | 25 | 2 | 2 | 21 | 8 |
 | `USER_*` | 25 | 10 | 0 | 15 | 13 |
+| `WORLD_*` | 24 | 6 | 4 | 18 | 5 |
 | `GC_*` | 22 | 0 | 0 | 22 | 4 |
-| `WORLD_*` | 22 | 5 | 3 | 17 | 5 |
 | `OBSERVATION_*` | 21 | 7 | 0 | 14 | 2 |
 | `UNKNOWN_*` | 21 | 2 | 0 | 19 | 2 |
 | `POST_*` | 20 | 0 | 0 | 20 | 1 |
@@ -115,19 +117,19 @@ Quiet codes by last word:
 | --- | --- |
 | (`INVALID_*` prefix) | 514 |
 | `MISMATCH` | 387 |
-| `CONFLICT` | 105 |
+| `CONFLICT` | 104 |
 | `INVALID` | 91 |
 | `REQUIRED` | 85 |
 | `ERROR` | 85 |
 | `MISSING` | 66 |
-| `UNAVAILABLE` | 60 |
+| `UNAVAILABLE` | 62 |
 | `DRIFT` | 57 |
 | `FOUND` | 51 |
 | `LIMIT` | 40 |
 
 ## Documented codes
 
-These 59 codes are named in English docs or skills (10 in skills), so an agent
+These 63 codes are named in English docs or skills (10 in skills), so an agent
 may branch on them:
 - `CHAIN_BUILD_CHANGED`, `CHAIN_TOOL_NOT_CHAINABLE`,
   `CHAIN_TOOL_REFUSED`, `COMPUTE_OUTPUT_LIMIT`
@@ -150,14 +152,16 @@ may branch on them:
 - `PRODUCT_GRAPH_NOT_BUILT`, `PRODUCT_GRAPH_NOT_REPRODUCIBLE`,
   `PRODUCT_GRAPH_QUERY_BASIS_CHANGED`, `PRODUCT_GRAPH_RUN_LIMIT`
 - `PRODUCT_GRAPH_RUN_TARGET_MISSING`, `PRODUCT_GRAPH_SOURCE_TOO_LARGE`,
-  `PROJECT_GRAPH_RECORD_LIMIT`, `PROJECT_NOT_READY`
-- `PROJECT_RELOCATION_AVAILABLE`, `PROJECT_RELOCATION_PENDING`,
-  `RECOVERY_BASIS_NOT_HELD`, `REFRESH_WRITER_BUSY`
-- `RUNTIME_ADAPTER_CONTROL_NOT_ENABLED`, `RUN_RESULT_LEGACY_INTEGRATION_PENDING`,
-  `SESSION_PATH_ESCAPE`, `SESSION_SELECTION_LOST`
-- `SINGLE_SESSION_ENTRY_AVAILABLE`, `SNAPSHOT_GIT_EXECUTABLE_UNAVAILABLE`,
-  `STORAGE_VERSION_MISMATCH`, `WORK_DOCUMENT_NAME_OCCUPIED`
-- `WORLD_MODEL_CANON_BASIS_CONFLICT`, `WORLD_MODEL_SNAPSHOT_MISSING`,
+  `PROJECT_DOCUMENT_TARGET_NOT_PREPARED`, `PROJECT_GRAPH_RECORD_LIMIT`
+- `PROJECT_NOT_READY`, `PROJECT_RELOCATION_AVAILABLE`,
+  `PROJECT_RELOCATION_PENDING`, `RECOVERY_BASIS_NOT_HELD`
+- `REFRESH_WRITER_BUSY`, `RUNTIME_ADAPTER_CONTROL_NOT_ENABLED`,
+  `RUN_RESULT_LEGACY_INTEGRATION_PENDING`, `SESSION_PATH_ESCAPE`
+- `SESSION_SELECTION_LOST`, `SINGLE_SESSION_ENTRY_AVAILABLE`,
+  `SNAPSHOT_GIT_EXECUTABLE_UNAVAILABLE`, `STORAGE_VERSION_MISMATCH`
+- `WORK_DOCUMENT_CONFIGURATION_CHANGED`, `WORK_DOCUMENT_NAME_OCCUPIED`,
+  `WORK_DOCUMENT_RECORD_TAMPER`, `WORLD_MODEL_CANON_BASIS_CONFLICT`
+- `WORLD_MODEL_NOT_BUILT`, `WORLD_MODEL_SNAPSHOT_MISSING`,
   `WORLD_MODEL_SNAPSHOT_RELEASED`
 
 ## Merge candidates
@@ -166,14 +170,14 @@ These are proposals for the merge decision, not changes. Every candidate keeps
 the human-readable message. Under design 4.6, the old code is still returned in
 a separate response field for two minor versions.
 
-1. **Keep as is.** Keep all 380 consumed codes and the 59 documented ones. Inside
+1. **Keep as is.** Keep all 385 consumed codes and the 63 documented ones. Inside
    the four prefix-branch groups, keep at least the prefix.
-2. **First candidates.** These are the 1,579 quiet codes that no test asserts.
+2. **First candidates.** These are the 1,577 quiet codes that no test asserts.
    Group each area's codes by their last word into one area code, for example
    `PRODUCT_*_MISMATCH` → `PRODUCT_MISMATCH` and `CODEX_*_INVALID` →
    `CODEX_INVALID`. No test needs to change; only the registry list and the emit
    sites do.
-3. **Second candidates.** These are the 621 quiet codes that tests assert. They
+3. **Second candidates.** These are the 623 quiet codes that tests assert. They
    are the same kind of grouping, but each test assertion has to move to the area
    code or the old-code field.
 4. **`INVALID_*` (574).** This is the largest family and mostly input or record

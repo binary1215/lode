@@ -170,8 +170,9 @@ At a meaningful completion boundary:
    features. Initialization, resume and source or observation persistence
    already update it; index explicitly when relevant records are new or missing
    or after reconciliation. Unchanged input is reused.
-3. **Refresh an existing World when follow-up work needs it.** Run CLI
-   `world-refresh`, then bounded `lode_world` (`query`) or `world-query` for the
+3. **Refresh an existing World when follow-up work needs it.** Call
+   `lode_world` (`refresh`), or CLI `world-refresh`; `running` means it is not
+   done yet. Then use bounded `lode_world` (`query`) or `world-query` for the
    affected relations. The refresh reads and hashes every eligible source file
    and reuses unchanged analysis; it is not a changed-files-only read. Inspect
    freshness, scope, added, changed and removed paths, relation evidence and

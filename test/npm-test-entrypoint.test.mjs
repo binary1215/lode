@@ -104,6 +104,26 @@ test("the workflow still reports every status check that main requires", () => {
   );
 });
 
+// Files whose change no job can notice.
+const PUSH_FILTER_EXEMPT = [".git-blame-ignore-revs"];
+
+test("a push to main that changes any tracked file starts the workflow", () => {
+  const workflow = fs.readFileSync(path.join(root, ".github", "workflows", "go-worker-build-release.yml"), "utf8").replaceAll("\r\n", "\n");
+  const listed = /^ {2}push:\n[\s\S]*?^ {4}paths:\n((?: {6}- "[^"]+"\n)+)/m.exec(workflow);
+  assert.ok(listed, "the push trigger lists its paths");
+  const patterns = [...listed[1].matchAll(/- "([^"]+)"/g)].map(([, pattern]) => pattern);
+  // Only the two forms the list uses: "folder/**" and "*" inside a file name.
+  for (const pattern of patterns) assert.match(pattern, /^(?:[\w./-]+\/\*\*|[\w.*-]+)$/, `this test cannot read the pattern ${pattern}`);
+  const covers = (pattern, file) =>
+    pattern.endsWith("/**") ? file.startsWith(pattern.slice(0, -2)) : new RegExp(`^${pattern.split("*").map(RegExp.escape).join("[^/]*")}$`).test(file);
+  const listing = spawnSync("git", ["ls-files", "-z"], { cwd: root, encoding: "utf8", windowsHide: true, maxBuffer: 16 * 1024 * 1024 });
+  assert.equal(listing.status, 0, listing.stderr);
+  const tracked = listing.stdout.split("\0").filter(Boolean);
+  assert.ok(tracked.includes("package.json"), "git lists the tracked files");
+  const uncovered = tracked.filter((file) => !PUSH_FILTER_EXEMPT.includes(file) && !patterns.some((pattern) => covers(pattern, file)));
+  assert.deepEqual(uncovered, [], "add these to on.push.paths");
+});
+
 test("every workflow job has a time limit and the host jobs run the Go tests before the JavaScript suite", () => {
   const jobs = workflowJobs();
   assert.deepEqual([...jobs.keys()], ["prepare", "javascript", "host_smoke", "test", "build", "release", "marketplace", "claude_marketplace"]);

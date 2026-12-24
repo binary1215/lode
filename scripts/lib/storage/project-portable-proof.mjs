@@ -15,7 +15,7 @@ const shape = (value, fields) =>
   value && typeof value === "object" && !Array.isArray(value) && Object.keys(value).sort().join(",") === fields.slice().sort().join(",");
 const invariant = (value) => {
   if (!value || typeof value !== "object" || Array.isArray(value)) fail();
-  const { projectRoot, location, ...rest } = value;
+  const { projectRoot, location, runtimes, integrations, ...rest } = value; // see project-location-proof.mjs
   return JSON.stringify(rest);
 };
 

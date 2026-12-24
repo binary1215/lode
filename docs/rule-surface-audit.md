@@ -61,6 +61,9 @@ Notes:
   prints the path length it saw.
 - The SessionStart context grows with recorded direction. After one save it was
   3,842 characters.
+- After this measurement, a start with nothing saved became one plain sentence of
+  170 characters with no prohibition phrase. The 1,909 in the table, and the totals
+  that include it, are the size before that change.
 - The default tool list is also sent every session. It is not in these totals;
   it is measured under Tool surface below, and its prohibition phrases are
   counted separately (31).

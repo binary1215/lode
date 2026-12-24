@@ -8,12 +8,16 @@ import { resolveRuntimeOperationalStateRoot } from "../runtime/runtime-execution
 import { withLocalMutation } from "../storage/project-mutation-lock.mjs";
 import { sha256Hex } from "../core/digest.mjs";
 import { renamePath } from "../core/fs-atomic.mjs";
+import { possiblyTypedPrompt } from "./user-prompt-origin.mjs";
 
 // Local P5 reference only. It is not Canon, a checkpoint, direction, or an
 // instruction. The checkpoint remains the recovery source.
 export const USER_PROMPT_REFERENCE_LIMITS = Object.freeze({ prompts: 3, characters: 2000, bytes: 16 * 1024 });
 const LABEL =
   "Lode user-prompt reference (non-authoritative; earlier excerpts, not a recovery record, current instructions or approval). Current user direction and the selected Session's saved recovery record take precedence.";
+// Shown for an excerpt stored before Lode kept the time.
+const TIME_UNKNOWN = "time unknown";
+const storedTime = (value) => (typeof value === "string" && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(value) ? value : null);
 const preparations = new WeakMap();
 const operations = new WeakMap();
 const require = createRequire(import.meta.url);
@@ -489,14 +493,17 @@ function parseState(bytes) {
     .map((prompt) => ({
       messageId: typeof prompt.messageId === "string" ? prompt.messageId.slice(0, 256) : null,
       text: boundText(prompt.text),
+      ...(storedTime(prompt.capturedAt) ? { capturedAt: prompt.capturedAt } : {}),
       ...(prompt.previousConversation === true ? { previousConversation: true } : {}),
       ...(typeof prompt.visibleResponse === "string" ? { visibleResponse: boundText(prompt.visibleResponse) } : {}),
+      ...(storedTime(prompt.visibleResponseAt) ? { visibleResponseAt: prompt.visibleResponseAt } : {}),
     }))
     .filter((prompt) => prompt.text);
   return {
     prompts,
     reinject: state.reinject === true,
     ...(typeof state.visibleAssistant === "string" ? { visibleAssistant: boundText(state.visibleAssistant) } : {}),
+    ...(storedTime(state.visibleAssistantAt) ? { visibleAssistantAt: state.visibleAssistantAt } : {}),
     ...(state.visibleAssistantFromPreviousConversation === true ? { visibleAssistantFromPreviousConversation: true } : {}),
     revision: typeof state.revision === "string" ? state.revision : sha256Hex(bytes),
   };
@@ -632,6 +639,7 @@ function writeState(file, state, permissions, publication = null) {
         reinject: state.reinject === true,
         prompts,
         ...(state.visibleAssistant ? { visibleAssistant: state.visibleAssistant } : {}),
+        ...(state.visibleAssistant && state.visibleAssistantAt ? { visibleAssistantAt: state.visibleAssistantAt } : {}),
         ...(state.visibleAssistantFromPreviousConversation === true ? { visibleAssistantFromPreviousConversation: true } : {}),
       }) + "\n";
     if (Buffer.byteLength(body) <= USER_PROMPT_REFERENCE_LIMITS.bytes) break;
@@ -642,7 +650,10 @@ function writeState(file, state, permissions, publication = null) {
 }
 
 export function captureUserPrompt({ root, runtime, nativeSessionId, agentId = null, text, messageId = null, environment = process.env } = {}) {
-  const next = boundText(typeof text === "string" ? text : "");
+  // A delivery its own envelope marks as not typed by a person takes none of the
+  // places, and starts no permission check.
+  const typed = possiblyTypedPrompt(runtime, text);
+  const next = boundText(typed ?? "");
   messageId = typeof messageId === "string" && messageId.length <= 256 ? messageId : null;
   if (!next) return { captured: false };
   let file;
@@ -664,7 +675,7 @@ export function captureUserPrompt({ root, runtime, nativeSessionId, agentId = nu
           last.text =
             last.text.includes(next) && next.length <= last.text.length ? last.text : boundText(last.text.includes(next) ? next : last.text + "\n" + next);
         } else {
-          state.prompts.push({ messageId: messageId || null, text: next });
+          state.prompts.push({ messageId: messageId || null, text: next, capturedAt: new Date().toISOString() });
         }
         writeState(file, state, permissions);
         return { captured: true };
@@ -739,12 +750,14 @@ function visibleAssistantChange(state, runtime, next, turnId) {
     const last = state.prompts.at(-1);
     if (typeof turnId !== "string" || last.messageId !== turnId) return { captured: false, reason: "unverified-turn" };
     if ((last.visibleResponse || "") === next) return { captured: false, reused: true };
-    if (next) last.visibleResponse = next;
-    else delete last.visibleResponse;
+    delete last.visibleResponse;
+    delete last.visibleResponseAt;
+    if (next) Object.assign(last, { visibleResponse: next, visibleResponseAt: new Date().toISOString() });
   } else {
     if ((state.visibleAssistant || "") === next && !state.visibleAssistantFromPreviousConversation) return { captured: false, reused: true };
-    if (next) state.visibleAssistant = next;
-    else delete state.visibleAssistant;
+    delete state.visibleAssistant;
+    delete state.visibleAssistantAt;
+    if (next) Object.assign(state, { visibleAssistant: next, visibleAssistantAt: new Date().toISOString() });
     delete state.visibleAssistantFromPreviousConversation;
   }
   return null;
@@ -789,7 +802,13 @@ export function transferNativeClearPromptReference({ handoff, root, caller, envi
         const state = {
           prompts: source.prompts.map((prompt) => ({ ...prompt, previousConversation: true })),
           reinject: false,
-          ...(source.visibleAssistant ? { visibleAssistant: source.visibleAssistant, visibleAssistantFromPreviousConversation: true } : {}),
+          ...(source.visibleAssistant
+            ? {
+                visibleAssistant: source.visibleAssistant,
+                ...(source.visibleAssistantAt ? { visibleAssistantAt: source.visibleAssistantAt } : {}),
+                visibleAssistantFromPreviousConversation: true,
+              }
+            : {}),
         };
         writeState(destination, state, permissions, {
           createOnly: true,
@@ -851,6 +870,7 @@ export function prepareUserPromptReference({
       ". " +
       JSON.stringify({
         hostDeliveredPrompt: prompt.text,
+        capturedAt: prompt.capturedAt ?? TIME_UNKNOWN,
         humanOrigin: "unverified",
         ...(prompt.previousConversation
           ? { conversationOrigin: "previous-native-conversation", originalMessageId: prompt.messageId, approval: "not-inferred" }
@@ -858,6 +878,7 @@ export function prepareUserPromptReference({
         ...(prompt.visibleResponse
           ? {
               visibleFinalResponse: prompt.visibleResponse,
+              responseCapturedAt: prompt.visibleResponseAt ?? TIME_UNKNOWN,
               source: "Stop.last_assistant_message",
               ...(prompt.previousConversation ? { originalTurnId: prompt.messageId } : { turnId: prompt.messageId }),
               adjacencyToLaterUserReply: "unverified",
@@ -870,6 +891,7 @@ export function prepareUserPromptReference({
     lines.push(
       JSON.stringify({
         visibleFinalResponse: state.visibleAssistant,
+        capturedAt: state.visibleAssistantAt ?? TIME_UNKNOWN,
         ...(state.visibleAssistantFromPreviousConversation ? { conversationOrigin: "previous-native-conversation" } : {}),
         source: "Stop.last_assistant_message",
         adjacencyToUserReply: "unverified",

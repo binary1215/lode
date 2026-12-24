@@ -182,6 +182,30 @@ freezes that reference and returns no hook decision. `SessionStart` sources
 has room. The reference is labeled non-authoritative. The checkpoint remains
 the recovery source.
 
+A Host runs the same prompt event for text that nobody typed. Lode does not
+keep such a delivery when its own envelope says so:
+
+| Host | Not kept |
+| --- | --- |
+| All three | A message or notice that Lode itself carried from another conversation |
+| Claude Code | A message from another conversation or agent, a background-task notification (observed, not documented by Claude Code), and text that is only a system reminder; a reminder in front of a typed prompt is left out and the prompt is kept |
+| OpenCode | A message part that OpenCode marks `synthetic` |
+
+Everything else is kept and stays labeled `unverified`, because the event does
+not say who wrote it. That includes scheduled prompts and `/loop` in Claude
+Code. Codex marks none of its deliveries.
+
+If Claude Code changes the observed mark of a background-task notification, such
+a notification is kept again as `unverified`.
+
+If Claude Code ever puts typed words after such a message or notification in
+the same delivery, they are not kept either. Claude Code adds a note of its own
+after a message, and nothing tells that note from typed words. Whether it joins
+the two in one event is not documented and was not established.
+
+Each excerpt shows when it was captured, so an old one is not mistaken for the
+latest request. An excerpt stored by an earlier version says `time unknown`.
+
 OpenCode stores user text from `message.part.updated`. It has no separate
 pre-compaction event that carries the prompt, so those message events are the
 capture point. `experimental.session.compacting` freezes the reference.

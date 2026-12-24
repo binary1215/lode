@@ -442,6 +442,18 @@ test("the record index answers what reading every work record answers, and only 
   fs.writeFileSync(file, broken);
   fs.utimesSync(file, later, later);
   assert.deepEqual(same("the same size, written later", { usesIndex: false }), damaged);
+  // Another work record saved after the damage rewrites the index; the damage stays known.
+  const beforeSave = fs.readFileSync(index, "utf8"),
+    now = new Date();
+  fs.utimesSync(file, now, now);
+  const saved = p.save({ summary: "Saved after the damage." });
+  assert.notEqual(fs.readFileSync(index, "utf8"), beforeSave);
+  assert.deepEqual(same("another record saved after the damage", { usesIndex: false }), damaged);
+  fs.unlinkSync(saved.file);
+  fs.writeFileSync(file, bytes);
+  noteProjectGraphChange(p.root);
+  assert.deepEqual(same("put back after the save", { usesIndex: true }), healthy);
+  fs.writeFileSync(file, broken);
   // Neither shows: the state stands and only the line about an unreadable record is missing.
   fs.utimesSync(file, times.atime, times.mtime);
   assert.deepEqual(
