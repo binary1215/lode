@@ -96,7 +96,11 @@ Supported mixed backends are verified together; their presence no longer exclude
 
 This is a cooperative local filesystem protocol, not universal exclusion of old/raw writers or shared hosts. Known foreign/unknown ownership and unsupported storage are preserved; absence of new lock files is not proof that every old process has stopped. No age/PID guess reclaims snapshot lifetime records. Participant/attempt records are transient operations, not P2 direction, review or retention plans.
 
-Structured apply output separates deleted, failed and preserved paths and reports actual completed count/bytes after cancellation, drift or a later unlink failure. Successful `gc_applied` exits 0; preserved/yielded/partial results exit 1 and retain their useful structured result. Human output explains zero-removal success, yielding, unsupported apply, incomplete preservation and partial effects separately; error codes remain visible. No effect is automatically replayed. Git ref retirement and physical file reclamation are separate results. Output reports actual unlinked bytes, new pack bytes and net managed-file bytes; file length is not allocated disk blocks. Migration and installation are separate.
+Structured apply output separates deleted, failed and preserved paths and reports actual completed count/bytes after cancellation, drift or a later unlink failure. Successful `gc_applied` exits 0; preserved/yielded/partial results exit 1 and retain their useful structured result. Human output explains zero-removal success, yielding, unsupported apply, incomplete preservation and partial effects separately; error codes remain visible. No effect is automatically replayed.
+
+"Native cleanup was not verified" means that Lode could not confirm the end of a Git process this cleanup had started. The cleanup stops there and keeps what it had not deleted. It removes its own attempt file and working folder when it ends, so the next `storage-gc --apply` takes what was kept. If the working folder could not be removed, `cleanup` in the result names it, and later cleanups yield with `ACTIVE_OR_UNKNOWN_SNAPSHOT_OPERATION` until it is gone.
+
+Git ref retirement and physical file reclamation are separate results. Output reports actual unlinked bytes, new pack bytes and net managed-file bytes; file length is not allocated disk blocks. Migration and installation are separate.
 
 ## Generated Git ignore rules
 
