@@ -410,10 +410,11 @@ export function hydrateSnapshotComposition({ root, storage, document, copiedEvid
     metrics: context.metrics,
   };
 }
-export function hydrateSnapshotEntry({ root, storage, entry }) {
+export function hydrateSnapshotEntry({ root, storage, entry, onStoredBytes = null }) {
   if (!entry || entry.document?.kind !== "SnapshotComposition") return noteCopiedSnapshotRead(storage, entry);
   const copiedEvidence = typeof entry.location === "string" && projectCopyRecordWasAdmitted(storage, path.relative(root, entry.location).replaceAll("\\", "/"));
   const hydrated = hydrateSnapshotComposition({ root, storage, document: entry.document, copiedEvidence });
+  if (onStoredBytes) for (const record of hydrated.encodedRecords) onStoredBytes(record);
   return noteCopiedSnapshotRead(
     storage,
     {

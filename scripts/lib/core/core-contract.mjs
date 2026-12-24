@@ -57,6 +57,7 @@ export function coreContract() {
       "arcadedb-database-compatibility-audit",
       "arcadedb-exact-target-database-initialization",
       "arcadedb-conformance-gated-graph-projection",
+      "arcadedb-compare-and-swap-publication",
       "arcadedb-snapshot-scoped-vertex-edge-topology",
       "arcadedb-server-side-bounded-traversal",
       "provider-neutral-prepared-traversal-verification",
@@ -117,11 +118,7 @@ export function coreContract() {
       "typed-mcp-core-operations",
     ],
     deferredCapabilities: [
-      "arcadedb-live-prepared-query-performance-evidence",
-      "arcadedb-compare-and-swap-publication",
       "non-arcadedb-graph-projection-transport",
-      "obsidian-vault-projection-adapter",
-      "notion-projection-adapter",
       "imported-backlog-adapter",
       "automatic-changeset-ancestry-inference",
       "general-authorized-relationship-promotion",
@@ -239,10 +236,7 @@ export function coreContract() {
         "runtime-descendant-tree-supervision",
         "actual-provider-runtime-event-normalization",
         "actual-provider-session-project-binding",
-        "arcadedb-live-prepared-query-performance-evidence",
         "agent-comm",
-        "obsidian-vault-projection-adapter",
-        "notion-projection-adapter",
       ]).has(capability),
   );
   return contract;

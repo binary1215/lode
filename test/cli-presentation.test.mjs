@@ -10,6 +10,7 @@ test("cleanup presentation separates zero success, yield, unsupported, preserved
     ["gc_yielded", 0, "SNAPSHOT_COLLECTION_INVALIDATED", /yielded to other Project work/],
     ["gc_preserved", 0, "UNSUPPORTED_GC_PLATFORM", /unsupported on this platform/],
     ["gc_preserved", 0, "SNAPSHOT_GC_REFERENCE_COVERAGE_INCOMPLETE", /did not complete/],
+    ["gc_preserved", 0, "GC_FILESYSTEM_ANSWER_LATE", /did not complete/],
     ["gc_preserved", 0, "EACCES", /did not complete/],
     ["gc_partial", 1, "EIO", /partial; reported effects already occurred/],
   ];

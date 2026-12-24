@@ -18,11 +18,30 @@ export function observationDigest(value) {
   return sha256Hex(typeof value === "string" ? value : observationCanonicalJson(value));
 }
 
-function exactFields(value, fields, label) {
+// Field names a caller made up: at most ten, each one bounded line.
+const listedFields = (names) =>
+  names
+    .slice(0, 10)
+    .map((name) => (name.length > 64 ? `${name.slice(0, 63)}…` : name).replace(/[\p{C}\p{Zl}\p{Zp}]/gu, "?"))
+    .join(", ") + (names.length > 10 ? ` and ${names.length - 10} more` : "");
+
+// Over MCP the arguments are spelled in snake case; an input's refusal names both.
+const withMcpSpelling = (field) => {
+  const spelled = field.replace(/[A-Z]/g, (letter) => `_${letter.toLowerCase()}`);
+  return spelled === field ? field : `${field} (${spelled} over MCP)`;
+};
+
+function exactFields(value, fields, label, { input = false } = {}) {
   if (!value || typeof value !== "object" || Array.isArray(value)) fail(`${label} must be an object.`, "INVALID_OBSERVATION_INPUT");
-  const expected = [...fields].sort();
-  const actual = Object.keys(value).sort();
-  if (observationCanonicalJson(actual) !== observationCanonicalJson(expected)) fail(`${label} fields are invalid.`, "INVALID_OBSERVATION_INPUT");
+  const missing = fields.filter((field) => !Object.hasOwn(value, field)).sort(),
+    unsupported = Object.keys(value)
+      .filter((field) => !fields.includes(field))
+      .sort();
+  const problems = [
+    missing.length && `missing ${(input ? missing.map(withMcpSpelling) : missing).join(", ")}`,
+    unsupported.length && `not supported ${listedFields(unsupported)}`,
+  ].filter(Boolean);
+  if (problems.length) fail(`${label} fields are invalid: ${problems.join("; ")}.`, "INVALID_OBSERVATION_INPUT");
 }
 
 export function stableKey(value, label = "value", max = 128) {
@@ -118,11 +137,11 @@ function normalizeField(field, index) {
 
 export function createObservationTypeDescriptor(input = {}, storage = null) {
   const format = formatForVerifiedOwner(storage);
-  exactFields(input, ["typeKey", "typeVersion", "forms", "payloadSchema"], "ObservationTypeDescriptor input");
+  exactFields(input, ["typeKey", "typeVersion", "forms", "payloadSchema"], "ObservationTypeDescriptor input", { input: true });
   const forms = Array.isArray(input.forms) ? [...new Set(input.forms.map((item) => String(item).trim()))].sort() : [];
   if (!forms.length || forms.some((item) => !OBSERVATION_FORMS.includes(item)))
     fail("ObservationTypeDescriptor forms are invalid.", "INVALID_OBSERVATION_DESCRIPTOR");
-  exactFields(input.payloadSchema, ["fields", "additionalFields"], "Observation payload schema");
+  exactFields(input.payloadSchema, ["fields", "additionalFields"], "Observation payload schema", { input: true });
   if (input.payloadSchema.additionalFields !== false || !Array.isArray(input.payloadSchema.fields) || input.payloadSchema.fields.length > 128)
     fail("Observation payload schema must be closed and bounded.", "INVALID_OBSERVATION_DESCRIPTOR");
   const fields = input.payloadSchema.fields.map(normalizeField).sort((a, b) => a.key.localeCompare(b.key));
@@ -248,7 +267,7 @@ export function validateObservationPayload(descriptor, payload) {
 }
 
 function normalizeTemporalScope(value, form) {
-  exactFields(value, ["observedAt", "start", "end"], "Observation temporalScope");
+  exactFields(value, ["observedAt", "start", "end"], "Observation temporalScope", { input: true });
   const observedAt = timestamp(value.observedAt, "Observation observedAt");
   const start = value.start == null ? null : timestamp(value.start, "Observation start");
   const end = value.end == null ? null : timestamp(value.end, "Observation end");
@@ -263,6 +282,7 @@ function normalizeCoverage(value) {
     value,
     ["state", "basis", "queryDigest", "examinedCount", "sourceReportedTotal", "omittedCount", "cursorStartDigest", "cursorEndDigest"],
     "Observation coverage",
+    { input: true },
   );
   const state = String(value.state || "").trim();
   if (!OBSERVATION_COVERAGE_STATES.includes(state)) fail("Observation coverage state is invalid.", "INVALID_OBSERVATION_COVERAGE");

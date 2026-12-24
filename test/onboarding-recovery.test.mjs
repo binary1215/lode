@@ -24,6 +24,7 @@ import {
   startOnboarding,
 } from "../scripts/lib/session/onboarding.mjs";
 import crypto from "node:crypto";
+import { onboardingCanonicalJson, onboardingDigest } from "../scripts/lib/session/onboarding-contract.mjs";
 import { inspectConversationalOnboarding } from "../scripts/lib/session/onboarding-conversation.mjs";
 import { enterConversationRecovery } from "../scripts/lib/session/compaction-lifecycle.mjs";
 import { readProductModelCanon, normalizeProductModelDocument } from "../scripts/lib/world/product-model.mjs";
@@ -87,6 +88,44 @@ function authorityBytes(root, layout) {
     `${layout.directory}/onboarding/current.json`,
   ].map((relative) => fs.readFileSync(path.join(root, relative), "utf8"));
 }
+
+test("onboarding state 0.1.0 is refused without a way out that does not exist, and status does not call Product ready", async (t) => {
+  const { root, layout, statePath } = await fixture();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const stateFile = path.join(root, statePath);
+  const { pointerHash, latestReviewDecisionId, ...state } = JSON.parse(fs.readFileSync(stateFile, "utf8")),
+    older = { ...state, protocol: { ...state.protocol, version: "0.1.0" }, reviewDecisionId: latestReviewDecisionId };
+  fs.writeFileSync(stateFile, JSON.stringify({ ...older, pointerHash: onboardingDigest(onboardingCanonicalJson(older)) }));
+  const before = authorityBytes(root, layout);
+  for (const call of [
+    () => inspectOnboarding({ root }),
+    () => buildWorldModel({ root }),
+    () => initializeOrResumeProject({ root, pluginRoot, profile: "product" }),
+  ])
+    await assert.rejects(call, ({ code, message }) => {
+      assert.equal(code, "ONBOARDING_LEGACY_STATE_REQUIRES_MIGRATOR");
+      assert.match(message, /state protocol 0\.1\.0, and no migration exists for it.*migrator in docs\/onboarding-migrator\.md takes only 0\.2\.0 too/);
+      return true;
+    });
+  const status = await inspectProjectExperience({ root });
+  assert.equal(status.status, "product_integrity_attention");
+  assert.equal(status.readiness.product.state, "integrity_attention");
+  assert.equal(status.attention.ordinaryWorkBlocked, false);
+  assert.match(status.attention.items.find((entry) => entry.id === "product-integrity").summary, /state protocol 0\.1\.0, for which no migration exists/);
+  assert.equal((await inspectConversationalOnboarding({ root })).status, "integrity_attention");
+  assert.deepEqual(authorityBytes(root, layout), before);
+
+  // The same field in a record of the current protocol is damage, not an old record.
+  const mixed = { ...older, protocol: state.protocol };
+  fs.writeFileSync(stateFile, JSON.stringify({ ...mixed, pointerHash: onboardingDigest(onboardingCanonicalJson(mixed)) }));
+  await assert.rejects(inspectOnboarding({ root }), ({ code, message }) => {
+    assert.equal(code, "INVALID_ONBOARDING_STATE");
+    assert.doesNotMatch(message, /0\.1\.0|migrat/);
+    return true;
+  });
+  const { summary } = (await inspectProjectExperience({ root })).attention.items.find((entry) => entry.id === "product-integrity");
+  assert.match(summary, /\(INVALID_ONBOARDING_STATE\)/);
+});
 
 test("optional candidate damage cannot block public Core entry or resume", async () => {
   const { root, layout, canonPath, statePath, reviewDirectory, request } = await fixture();

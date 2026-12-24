@@ -26,8 +26,8 @@ function subset(value, predicate) {
   return Object.fromEntries(Object.entries(value).filter(([name]) => predicate(name)));
 }
 
-function proposal(root, suffix) {
-  const world = inspectWorldModel({ root }).snapshot;
+async function proposal(root, suffix) {
+  const world = (await inspectWorldModel({ root })).snapshot;
   const file = world.files.find((item) => item.path === "src/delivery.mjs");
   return {
     schemaVersion: 1,
@@ -66,7 +66,7 @@ for (const version of ["0.1.0", "0.2.0", "0.3.0"])
     assert.equal(retry.status, "already-applied");
     assert.equal(retry.writes, 0);
     assert.deepEqual(snapshotFiles(root), retryBefore);
-    const status = inspectOnboarding({ root });
+    const status = await inspectOnboarding({ root });
     assert.equal(status.status, "ready_world_changed");
     assert.equal(status.historical.boundaryIntegrity, "verified");
   });
@@ -99,7 +99,7 @@ test("distribution without migrator supports fresh B to C, cold status/World/Con
   applyMigration({ root });
   await buildWorldModel({ root, persist: true });
   const proposalFile = path.join(stageParent, "semantic-proposal-c.json");
-  fs.writeFileSync(proposalFile, `${JSON.stringify(proposal(root, "C"), null, 2)}\n`);
+  fs.writeFileSync(proposalFile, `${JSON.stringify(await proposal(root, "C"), null, 2)}\n`);
   const first = await runCommand(["onboarding-semantic-refresh", root, "--input", proposalFile]);
   fs.rmSync(proposalFile);
   assert.deepEqual(first.candidateSet.parentCandidateSetIds, []);
@@ -110,7 +110,7 @@ test("distribution without migrator supports fresh B to C, cold status/World/Con
       .status,
     "onboarding_ready",
   );
-  const continuityGraph = inspectWorldModel({ root }).snapshot.temporalProvenanceGraph;
+  const continuityGraph = (await inspectWorldModel({ root })).snapshot.temporalProvenanceGraph;
   assert.equal(
     continuityGraph.nodes.some(
       (node) => node.kind === "HistoricalOnboardingCandidateReference" && node.nodeId === first.continuityReceipt.historicalCandidateSetId,
@@ -140,9 +140,9 @@ test("distribution without migrator supports fresh B to C, cold status/World/Con
     import {compileContext} from ${JSON.stringify(contextUrl)};
     import {dispatch} from ${JSON.stringify(mcpUrl)};
     const root=${JSON.stringify(root)};
-    const status=inspectOnboarding({root});
-    const world=inspectWorldModel({root});
-    const context=compileContext({root,task:'Inspect current delivery implementation',budget:32768,persist:false});
+    const status=await inspectOnboarding({root});
+    const world=await inspectWorldModel({root});
+    const context=await compileContext({root,task:'Inspect current delivery implementation',budget:32768,persist:false});
     const file=world.snapshot.files.find(item=>item.path==='src/delivery.mjs');
     const semanticProposal={schemaVersion:1,sourceSnapshotId:world.snapshot.temporalProvenanceGraph.sourceSnapshotId,candidates:[{productKind:'Capability',proposedEntity:{key:'delivery-d',name:'Delivery D',description:'Current D delivery.'},evidence:[{path:file.path,line:1,contentDigest:file.digest,symbol:null}],explanation:'Fresh current D meaning.',confidence:0.9}]};
     const response=await dispatch({jsonrpc:'2.0',id:1,method:'tools/call',params:{name:'head_onboarding_semantic_refresh',arguments:{project_root:root,semantic_proposal:semanticProposal}}});
@@ -187,7 +187,7 @@ test("historical A to B may be bounded after current Canon has already advanced 
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const firstBoundary = applyMigration({ root });
   await buildWorldModel({ root, persist: true });
-  const currentC = await proposeOnboardingSemanticRefresh({ root, semanticProposal: proposal(root, "C") });
+  const currentC = await proposeOnboardingSemanticRefresh({ root, semanticProposal: await proposal(root, "C") });
   const acceptedC = await reviewOnboarding({
     root,
     candidateSetId: currentC.candidateSet.candidateSetId,

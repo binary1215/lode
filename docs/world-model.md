@@ -195,7 +195,7 @@ Debounced filesystem and CI trigger ingestion plus single-writer event coalescin
 - Obsidian and Notion projection adapters;
 - dedicated imported-backlog adapters beyond the active structured brief input;
 - automatic parent inference, merge, and conflict resolution;
-- an executed live prepared-query evaluation, compare-and-swap publication, and non-ArcadeDB transports;
+- an executed live prepared-query evaluation and non-ArcadeDB transports;
 - benchmark-gated migration of graph/traversal/Context operations to another compute backend.
 
 Future stores must implement the versioned adapter contract and preserve the same content-addressed snapshot, digest verification, freshness, coverage, and rebuildability semantics. A remote graph store may accelerate traversal but cannot become the sole authority or alter semantic identity.
