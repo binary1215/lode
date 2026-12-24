@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { ARTIFACT_COMPOSITION } from "./lib/lode-artifact-composition.mjs";
-import { runnableCommand } from "./lib/core/cli-launcher.mjs";
+import { entryCommand, runnableCommand } from "./lib/core/cli-launcher.mjs";
 import { legacyReasonCodeFields } from "./lib/core/errors.mjs";
 import { callRegistered, explainUnownedProjectRoot, unownedRootModeForCommand, registeredCommand } from "./lib/session/operation-registry.mjs";
 import { removedCommandError } from "./lib/core/removed-names.mjs";
@@ -11,7 +11,7 @@ import { nearName } from "./lib/core/mcp-argument-validation.mjs";
 import { commandEntry, isManagedMutation, requireOperationSurface, requireSurface } from "./lib/session/managed-maintenance-surface.mjs";
 import { withSessionCallContext, sessionCallRequiresBinding, sessionSelectionUnresolved } from "./lib/session/session-routing.mjs";
 import { inspectProjectLocationExperience, withPluginFolder } from "./lib/session/project-bootstrap.mjs";
-import { formatCliError, formatCliResult } from "./lib/session/cli-presentation.mjs";
+import { formatCliError, formatCliResult, formatExportScope } from "./lib/session/cli-presentation.mjs";
 import { readSessionWorkList } from "./lib/session/session-work-context.mjs";
 import { readBoundedWorkerDispatch } from "./lib/worker/bounded-worker-dispatch.mjs";
 import { recordedRootSpelling, withOnDiskSpellingRetry } from "./lib/storage/project-root-spelling.mjs";
@@ -287,7 +287,7 @@ export function usage({ all = false, surface = "ordinary" } = {}) {
           : defaultCommands,
     // Command lines name the installer-created launcher; every install also has
     // the node entry point. Explain both spellings once.
-    launcherNote: `${cliDisplay} exists only when scripts/install.sh or scripts/install.ps1 created that launcher; otherwise run node <plugin-root>/scripts/${ARTIFACT_COMPOSITION.identity}.mjs with the same arguments.`,
+    launcherNote: `${cliDisplay} exists only when scripts/install.sh or scripts/install.ps1 created that launcher; otherwise run ${entryCommand} with the same arguments.`,
     laneRecommendationRequired: false,
     executionMeans: {
       default: ARTIFACT_COMPOSITION.identity === "head" ? "head-direct" : "lode-direct",
@@ -598,10 +598,7 @@ export function runCliMain(directArgs = process.argv.slice(2)) {
         await runCommand(normalizedArgs, {
           signal: sourceController.signal,
           onExportScope: (notice) =>
-            fs.writeSync(
-              process.stderr.fd,
-              jsonOutput ? `${JSON.stringify({ projectExportScope: notice })}\n` : `${notice.message}\n${notice.sourceNotice || ""}\n`,
-            ),
+            fs.writeSync(process.stderr.fd, jsonOutput ? `${JSON.stringify({ projectExportScope: notice })}\n` : formatExportScope(notice)),
           onProcess: (event) => {
             if (directCommand === "storage-gc" && !directArgs.includes("--diagnostics")) return;
             if (event.purpose === "snapshot-filesystem-qualification" && !directArgs.includes("--diagnostics")) return;
