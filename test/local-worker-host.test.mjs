@@ -230,9 +230,19 @@ async function fixture(t, { nativeFixtureRoot = nativeRoot } = {}) {
   };
   const previous = process.env.HEAD_AGENT_OPERATIONAL_STATE_ROOT;
   process.env.HEAD_AGENT_OPERATIONAL_STATE_ROOT = operational;
-  const prepared = [];
+  const prepared = [],
+    frontends = [];
   t.after(async () => {
     const errors = [];
+    // Node runs these hooks in the order they were added and stops at the first that throws. A frontend still open in
+    // the project folder makes its removal throw, so the frontends close here, first.
+    for (const close of frontends) {
+      try {
+        await close();
+      } catch (error) {
+        errors.push(error);
+      }
+    }
     for (const member of prepared) {
       try {
         const projectId = JSON.parse(fs.readFileSync(path.join(root, layout.directory, "project.json"))).projectId;
@@ -254,7 +264,7 @@ async function fixture(t, { nativeFixtureRoot = nativeRoot } = {}) {
     }
     if (previous === undefined) delete process.env.HEAD_AGENT_OPERATIONAL_STATE_ROOT;
     else process.env.HEAD_AGENT_OPERATIONAL_STATE_ROOT = previous;
-    if (errors.length) throw new AggregateError(errors, `Preserve cleanup evidence at ${container}`);
+    if (errors.length) throw new AggregateError(errors, `Preserve cleanup evidence at ${container}: ${errors.map((error) => error.message).join("; ")}`);
     assert.equal(path.dirname(container), parent);
     assert.match(path.basename(container), /^head-local-worker-host-/);
     fs.rmSync(container, { recursive: true, force: true });
@@ -281,6 +291,7 @@ async function fixture(t, { nativeFixtureRoot = nativeRoot } = {}) {
     mcp,
     backend,
     prepared,
+    frontends,
     importLocal,
     input: {
       task: "Propose selected data change",
@@ -1603,7 +1614,7 @@ test(
   },
 );
 
-async function keepFrontendOpen(t, f, request) {
+async function keepFrontendOpen(f, request) {
   const file = path.join(f.installed, "scripts", isManagedMutation(request.params?.name) ? "mcp-managed-maintenance.mjs" : "mcp-server.mjs");
   onProcess({ type: "planned", command: process.execPath, args: [file], parentPid: process.pid, cwd: f.root, ports: [] });
   const child = spawn(process.execPath, [file], { cwd: f.root, windowsHide: true, stdio: ["pipe", "pipe", "pipe"] });
@@ -1651,7 +1662,9 @@ async function keepFrontendOpen(t, f, request) {
     }),
   );
   const closeFrontend = async () => {
-    if (child.exitCode === null && child.signalCode === null) child.stdin.end();
+    // It is gone already, and by now its number may belong to another program.
+    if (child.exitCode !== null || child.signalCode !== null) return await closed;
+    child.stdin.end();
     const fallback = setTimeout(() => {
       if (child.exitCode === null && child.signalCode === null) child.kill();
     }, 3000);
@@ -1662,7 +1675,7 @@ async function keepFrontendOpen(t, f, request) {
     }
     assert.throws(() => process.kill(child.pid, 0), { code: "ESRCH" });
   };
-  t.after(closeFrontend);
+  f.frontends.push(closeFrontend);
   child.stdin.write(JSON.stringify(request) + "\n");
   try {
     return { child, closed, response: value(await response) };
@@ -1675,7 +1688,7 @@ async function keepFrontendOpen(t, f, request) {
 test("public frontend loss after native terminal commit preserves exact result and never relaunches either sibling", { skip }, async (t) => {
   const f = await twoRunMembers(t),
     before = f.pointers();
-  const frontend = await keepFrontendOpen(t, f, call("head_bounded_worker_start", { project_root: f.root, task_key: "first-member" }));
+  const frontend = await keepFrontendOpen(f, call("head_bounded_worker_start", { project_root: f.root, task_key: "first-member" }));
   assert.ok(frontend.response.status);
   await f.publicCli(["worker-start", "--task-key", "second-member"]);
   for (const member of f.prepared) await f.completed(member);
@@ -1718,7 +1731,7 @@ test("public frontend loss after native terminal commit preserves exact result a
 
 test("a rejected held frontend closes immediately without leaving a process or new job", { skip }, async (t) => {
   const f = await fixture(t);
-  await assert.rejects(keepFrontendOpen(t, f, call("head_nonexistent_fixture_operation", { project_root: f.root })));
+  await assert.rejects(keepFrontendOpen(f, call("head_nonexistent_fixture_operation", { project_root: f.root })));
   assert.equal(fs.existsSync(path.join(f.operational, "worker-jobs")), false);
 });
 
