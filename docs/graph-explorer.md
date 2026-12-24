@@ -11,12 +11,15 @@ The file opens on **Status**. Tabs next to it switch, without loading anything, 
 
 - **Status** answers "where does the work stand". It shows the user's current
   direction (goal, conditions to keep, things decided not to do), marked as set by
-  the user; counts of work sessions, saved work records, pending work and unknowns;
-  one row per Session, those with pending work first, those with only unknowns
-  next, the rest folded; and the pending work and unknowns of every record, each
-  linking to the record it comes from. Only what the records say is shown: an item
-  counts as finished only when a later record of the same Session has a completed
-  todo with the same `todoId` whose `prior` or `resolves` names it. A Session
+  the user; counts of work sessions, saved work records, pending work, unknowns and files;
+  one row per Session, those with pending work first, then those with only unknowns
+  or with a record that is only partly in the copy, the rest folded; and the pending
+  work and unknowns of every record, each linking to the record it comes from. Only
+  what the records say is shown: a todo counts as finished or cancelled only when a
+  later record of the same Session has a completed or cancelled todo with the same
+  `todoId` whose `prior` or `resolves` names it, directly or through revisions in
+  between. An open todo written in several records is listed once, at its latest
+  revision; pending work written as plain text stays open. A Session
   ending, a later record with no pending work, a passing check or similar words never
   finish an item. A Session page lists its records newest first; a record page shows
   what came before and after, the agent's judgments with their reasons (marked as
@@ -26,10 +29,10 @@ The file opens on **Status**. Tabs next to it switch, without loading anything, 
   Multi-line reasons, Session purposes, pending work and unknowns are shown as
   headings, lists, code blocks and paragraphs; inline Markdown (emphasis, links,
   code spans) stays as written. A referred file opens in a reader with line
-  numbers, 80 lines a page, marking the recorded line range when the reference has
-  one (Session work references record none today, so the reader says so and opens
-  on the first page). Control characters and bidirectional marks in any shown text
-  appear as `\uXXXX` instead of taking effect.
+  numbers, 80 lines a page. Session work references carry no line range, so the
+  reader says so and opens at the first page. Control characters and bidirectional
+  marks in shown text appear as `\uXXXX` instead of taking effect, except in the
+  project name at the top, "Show as text" and the map's "Snapshot basis" block.
   When the copy holds requests for the user's decision, a section **Waiting for the
   user's decision** stands before the Session list. For each open request it shows the
   question, whether it was put to the user, whether it is an ordinary or a protected
@@ -44,38 +47,45 @@ The file opens on **Status**. Tabs next to it switch, without loading anything, 
   replaced it. A closed protected request says that the record decides nothing. Requests
   that could not be read are counted, and no state is guessed for them. When a work
   record of a session could not be read, its tasks are marked as possibly older. None of this
-  changes the counts or a pending item. Without a request neither part is there.
+  changes the counts or a pending item. Without a request neither part is there, unless
+  the folder that holds the requests could not be read; the first section then says so.
 - **Product graph** reads the existing [product graph](product-graph-usage.md)
   build; the export never builds it. The first block says when `graph.json` was
   written (the file's time), whether the build is still the source as it is now, the
   limits, the node counts and the document states; the comparison with the baseline
   is a separate statement. Pick a start (with documents: 제품코어, 유저저니, 유저 활동;
-  without: 기능 by 호출 방식 under the guide), then open one level at a time. The
+  without: 기능 by 호출 방식 under the guide; in both cases also 화면, 기능, 파일 and
+  바뀐 것), then open one level at a time. The
   path from the start to the current row stays on top, a node already on that path is
   marked "위에 있음", levels are paged 50 rows at a time, and only opened levels are in
-  the page. Each row offers what points to it, and, for a 기능 (or what stands for one)
-  the code it reaches, for code the 기능 that reach it. "Show as text" shows exactly
-  what `product-graph-query` prints for the same question. With no build the view
-  says "없음, 빌드 필요" and the command.
+  the page. Each node row offers what points to it; a 기능, 화면요소, 유저 활동 or 화면
+  also offers the code it reaches, and code the 기능 that reach it. "Show as text" shows
+  the first page of what `product-graph-query` prints for the same question, as of the
+  export; only the command's own next-page line carries more options. With no build the
+  view says "None, build needed" ("없음, 빌드 필요" with `--lang ko`) and the command.
 - **Gaps** shows `check.json` in the order of `check.txt`: what the graph cannot
   answer, the comparison with the baseline and 다시 볼 것, the confirmation records
   (확인 기록: counts, then each status as a folded list), the first-run guide, the six
   정합성 검사 lines (each ends in findings, 0건 or 검사 못 함 with its reason, marked
-  differently) and every list with its count. An item that names a node opens it in
-  the product graph view.
+  differently) and every list with its count. The 제품코어 and 정책 texts that the first
+  check sets side by side are only in `check.txt` and `check.json`. In the confirmation
+  records, the checks and the lists, an item that names a node of the graph opens it in
+  the product graph view; the comparison, 다시 볼 것 and the guide are text only.
 
 Options: `--view status|product|gaps|map` picks the first view; without it,
 `--query`, `--anchors`, `--paths` or `--layer code` open the map. `--lang ko`
 gives Korean frame and view text (default `en`); the product graph's own words are
 shown as the build wrote them in both, and the map stays English in this version.
-Light and dark follow the device setting. Times are shown in the viewer's time zone.
-At phone width every view is one column. Tabs and tree rows work from the keyboard
+Light and dark follow the device setting. Times are shown in the viewer's time zone,
+except the map's "Generated" line and the times inside the product graph's own lines,
+which stay in UTC. At phone width the parts of a view stand under each other; only the
+count tiles on Status stay side by side. Tabs and tree rows work from the keyboard
 (Enter or Right opens a row, Left folds it).
 
 ## Open a snapshot
 
-Ask Lode: “Create a local graph snapshot for this project.” In a distribution
-containing the exporter, the agent can run this from the plugin directory:
+Ask Lode: “Create a local graph snapshot for this project.” The agent can run this
+(see [Running the command line](README.md#running-the-command-line)):
 
 ```powershell
 lode-agent graph-explorer "<project-directory>"
@@ -120,8 +130,8 @@ lode-agent graph-explorer "<project-directory>" --layer code --anchors "<exact-s
 
 The explicit anchors choose the detail bundle; selected work also supplies its
 recorded source citations. All verified available navigation metadata remains
-searchable. A comparison lists work citing each exact before/after path and
-digest, including unselected work. Read citing work returns to that record
+searchable within the current filters. A comparison lists work citing each exact
+before/after path and digest, including unselected work. Read citing work returns to that record
 without claiming it caused the change. A document citation links to its verified
 original container, not every decision or candidate contained in those bytes.
 Source-layer anchors stay in the structural namespace and reopen that layer.
@@ -159,24 +169,25 @@ Open direct connections, a double-click on a map title, or Shift+Enter on its ma
 card opens exactly that record's one-hop adjacency. It does not advance to the
 next unseen layer on repeat. Large neighborhoods yield and can be cancelled;
 only first-screen positions are prepared, with all other records and relationship
-pages still accessible. Existing selection, pins and prior coordinates remain.
-This explicit action may center a readable card; ordinary Read keeps the camera.
+pages still accessible. Pins and prior coordinates remain. The button and Shift+Enter
+also keep the selection; a double-click first selects only that record, as a plain
+click does. This explicit action may center a readable card; ordinary Read keeps the camera.
 Newer user pan/zoom input during calculation is preserved on completion.
 
 Expand next boundary adds the next unseen layer from the selected set. Repeating
 it advances through the already exposed boundary, rather than repeatedly opening
 the same one-hop neighborhood. Optional relationship/kind filters disclose the
-scope. New records get positions without moving earlier records, pins, camera or
-map mode. Off-screen additions stay accessible through the lists and explicit
-center/fit controls. Fold last addition removes only that operation's contribution;
-shared, selected, pinned and pre-existing records remain. Back/forward restores
-recorded selection, scope, mode and camera stages instead of visiting and expanding
-an ID again. Manual pin positions stay stable.
+scope. New records get positions, up to one readable screen of cards, without moving
+earlier records, pins, camera or map mode. Off-screen additions stay accessible
+through the lists and explicit center/fit controls. Fold last addition removes only
+that operation's contribution; shared, selected, pinned and pre-existing records
+remain. Back/forward restores recorded selection, scope, mode and camera stages
+instead of visiting and expanding an ID again. Manual pin positions stay stable.
 
 Code neighbors expand horizontally; purpose, product and operational records expand vertically.
 These axes are layout guidance, not a new hierarchy or invented relationship.
 Previously explored nodes
-keep their positions. Drag a card header to pin its screen position, or use `Shift` and
+keep their positions. Drag a card header to pin its position on the map, or use `Shift` and
 arrow keys on a focused node. Back, forward and the exploration path return to
 earlier view stages. These are temporary display choices, not saved product knowledge.
 New automatic placements reserve the card rectangle, including
@@ -188,24 +199,30 @@ paged list. A direct relationship's **Show on map: endpoint** action moves to th
 record at readable card scale, retaining other selections and pinned coordinates.
 Back/forward restores the camera step. This explicit action does not expand filters;
 an endpoint outside the current scope retains the existing restore guidance.
-Explored map explicitly fits exposed records. All evidence shows
-the whole exported inventory in a Canvas overview, without creating an SVG
+Explored map explicitly fits exposed records. All evidence shows every exported
+record of the chosen layer that the filters let through in a Canvas overview,
+without creating an SVG
 element for every record. Select a point or search any exact ID to focus it.
-Search covers every exported record; list and connection pages are display
+Search and the list cover the same records; historical and non-current ones are
+found only after Include historical / non-current evidence is ticked. List and
+connection pages are display
 batches, not export limits. Filtered neighbors, off-screen neighbors and missing
-endpoints have separate counts. Start here clears only the temporary journey.
+endpoints have separate counts. Start here begins again from the current record: it
+clears the selection, the opened records, card positions, pins and the connection
+result. Back still returns to the earlier view.
 Search highlights matches and narrows the result list; hiding nonmatches is a
 separate checkbox. Explicit history, axis and view filters still apply; an
-out-of-scope selection is retained and labelled. Show selected scope is an explicit
-way back, not a silent opt-in to historical evidence. SVG and Canvas share the same
-camera transform for drawing, pointer hits and rectangle selection, including
-resized viewports; choosing a Canvas point does not exit the overview.
-Node distance is not a relevance score.
+out-of-scope selection is retained and labelled. Show selected scope, which reads
+"Show N hidden selections" while a selection is out of scope, is an explicit way
+back, not a silent opt-in to historical evidence. SVG and Canvas share the same
+camera transform for drawing, pointer hits and rectangle selection, including resized
+viewports; choosing a Canvas point does not exit the overview. Node distance is not a
+relevance score.
 
 When the explored set exceeds readable screen capacity, Explored map uses the
 existing Canvas overview for that explored subset instead of creating thousands
 of tiny card elements. The status distinguishes it from All evidence, which still
-shows the whole inventory. Prior card coordinates and pins are untouched; select
+shows every record the filters let through. Prior card coordinates and pins are untouched; select
 a record and use Focus selection to return to readable cards. This is display
 detail, not a record/relationship cap. Bulk placement also yields during crowded
 candidate searches, and a cancelled/superseded fit cannot later replace your view.
@@ -267,10 +284,11 @@ reading a perspective do not approve, write or execute anything.
 
 Recorded-work traversal yields between batches and uses the existing Cancel calculation control. Cancelled work is not shown as complete; Read recorded work retries the same evidence without setup or approval.
 Relationship lists render 20 rows per page and reach every included relationship; First evidence / Last evidence avoid repeated next-page clicks.
-The complete metadata inventory remains searchable. Missing pair/original detail
-means the export lacks that detail; it does not prove that the original or change
-is absent. Use the existing exact reader/detail options or explicitly regenerate
-a focused report. The offline HTML never fetches extra data automatically.
+The complete metadata inventory remains searchable within the current filters.
+Missing pair/original detail means the export lacks that detail; it does not prove
+that the original or change is absent. Use the existing exact reader/detail options
+or explicitly regenerate a focused report. The offline HTML never fetches extra data
+automatically.
 
 ## Content cards and recorded groups
 
@@ -296,8 +314,8 @@ paths, times and generic containment do not imply membership. Each exact node
 has one card even when it belongs to several groups; the reading card lists all
 known memberships and their directly recorded members. There is no inferred
 transitive membership, new graph edge, primary group or group-editing operation.
-Visible/exported member counts differ. Group backgrounds appear for expanded
-members only; a background surrounds only actual
+The number of members shown and the number exported are given separately. Group
+backgrounds appear for expanded members only; a background surrounds only actual
 visible member rectangles. If a shared member or unrelated card would make an
 enclosure misleading, the map uses a title/count and the membership list instead.
 Groups are optional layout hints, not hierarchy or authority.
@@ -399,9 +417,11 @@ rendering costs are separate measurements.
 The Source layer shares already exported exact comparisons from the same Project.
 A code record reaches a comparison only with matching source path and digest,
 not a same-path guess or coincident IDs from another graph layer. When included,
-Source context in the expanded reading card opens its file context; Show
-recorded code changes opens the shared comparison panel. Selection alone leaves
-it folded; an intentionally opened panel stays open. File/hunk navigation opens
+Recorded code context in the expanded reading card opens the Source context panel at
+its file; Show recorded code changes opens the same shared panel. Selection alone
+leaves it folded, except in a report made with `--paths`, where it opens by itself
+while the selected records do not cite a requested file; an intentionally opened panel
+stays open. File/hunk navigation opens
 the requested comparison explicitly. Missing bounded detail remains unavailable
 and can require a new query-focused export, never a runtime read from this HTML.
 
@@ -423,15 +443,17 @@ restrictive content security policy. Explicit local read-only adapters avoid a
 configured remote graph store.
 
 `--share` omits generated `project.root`, local regeneration executable/Project
-arguments, and generated original-expansion `project_root` hints. Exact IDs,
+arguments, generated original-expansion `project_root` hints and the folder path in the
+product graph build command. The page title is then the Project ID instead of the
+folder name. Exact IDs,
 digests, original bodies, historical references and evidence are not redacted.
 Those originals may themselves contain absolute paths or confidential content:
 review the report before sharing. This option is not anonymization. The ordinary
 export retains local metadata and its safely quoted regeneration command.
 
-The picture is a P4 derived view. It cannot approve an action, promote a candidate,
-write a checkpoint, restore a Session, replay an effect or change original records.
-Recorded completion and historical reviews retain their original meaning.
+The picture is only a view made from the records. It cannot approve an action,
+promote a candidate, write a checkpoint, restore a Session, replay an effect or
+change original records. Recorded completion and historical reviews retain their original meaning.
 
 See [graph-first discovery](graph-discovery.md) and
 [temporal provenance](temporal-provenance.md) for the underlying readers.
@@ -444,14 +466,9 @@ of fulfillment or turn Lode-authored work into a verbatim user message.
 
 ## Compact controls and unavailable current paths
 
-On a narrow screen, the map comes before the folded evidence-display and
-selection tools. Their controls and all exported metadata remain available.
-Cards replace the former circle labels; glyphs are not squeezed to fit a fixed
-caption width. Source/VM tests, including explicitly modeled font/width changes,
-do not prove actual browser layout, mobile reading, 200% text, real gestures or
-performance. The previously accepted synthetic-reader GUI scope does not prove
-this follow-up's new layout, mobile or large-graph behavior; those require
-separate actual browser verification.
+On a narrow screen, the folded selection tools stand just above the map drawing;
+search and the folded evidence-display options come after the map. Their controls and
+all exported metadata remain available.
 
 Additional selection retains an exact comparison pair's open diff, file, changed
 region and scroll state; another pair does not inherit them. Layer navigation
@@ -460,11 +477,13 @@ Hidden selections remain named with a restore action. Reading/diff/map jumps
 reduce narrow-screen travel without expanding all cards by default.
 
 Initial placement prioritizes the current viewport. The complete metadata and
-direct-neighbor inventory remain accessible; explicit expansion and explored-map
-placement still reach them. Initial and resized batches yield before atomic
+direct-neighbor inventory remain accessible. Expansion and Explored map place cards up
+to one readable screen; above that, Explored map draws the overview, and a further
+record gets its card position when you select it on the card map or use Focus selection.
+Initial and resized batches yield before atomic
 commit, so cancellation or changed font metrics cannot publish partial geometry.
 Overview geometry caching and offscreen-edge culling change drawing cost, not
-which relationships exist. Source/model tests are not a 60fps or memory claim.
+which relationships exist.
 
 When the current path is not found, an exact cited digest can still locate
 bounded historical raw Git bytes locally. The excerpt is separate from an
@@ -528,7 +547,7 @@ or canonical write is performed, and unrelated work stays available.
 
 Cards start with the recorded title. A preview identical to that title is omitted; ordinary current-snapshot labels do not consume a status badge. Necessary historical, partial, unknown and non-current conditions remain visible before opening the body. Expanded empty cards explain the export's missing display text once without claiming the original does not exist.
 
-Select several records to read their cards together. Full bodies and exact comparison pairs are independently collapsed by default; opening one does not close another. Partial-excerpt omissions stay outside the collapsed diff. Changed-region navigation opens the containing comparison before moving focus. Selection, expanded-card state and exact comparison reading state remain display-only and scoped to the same exported identities. This works with file/gzip input independently of the optional Git storage candidate.
+Select several records to read their cards together. Full bodies and exact comparison pairs are independently collapsed by default; opening one does not close another. Partial-excerpt omissions stay outside the collapsed diff. Changed-region navigation opens the containing comparison before moving focus. Selection, expanded-card state and exact comparison reading state remain display-only and scoped to the same exported identities.
 
 The history page and its selected diff reuse only fully verified, request-owned
 endpoint copies inside this export. A first distinct pair still reads both whole
