@@ -7,10 +7,13 @@ authority plane.
 
 ## Purpose
 
-CI creates a generated `lode-claude-marketplace` branch after the integrated
-contract suite and native build matrix pass. The source repository remains the
-directly runnable Core; Claude-specific catalog and cache-path details do not
-enter `.head/`, Product Canon, Session/Run lineage, or runtime authorization.
+On a push to `main`, CI creates a generated `lode-claude-marketplace` branch
+after the JavaScript suite, the contract checks, the native build matrix and the
+Windows and macOS jobs pass. The source repository remains the directly runnable
+Core; the Claude-specific catalog does not enter a Project's records, Product
+Canon, Session/Run lineage, or runtime authorization. A Project does record the
+folder of the plugin that set it up, which for a marketplace install is a folder
+in Claude Code's plugin cache; after an update, a resume records the new one.
 
 The default Lode snapshot contains exactly:
 
@@ -24,9 +27,11 @@ plugins/lode-agent-core/<allowlisted distribution files>
 ```
 
 The builder first stages and verifies the same immutable user-distribution
-allowlist used by the Codex marketplace. It excludes Git metadata, tests,
-development-only goals and fixtures, local build output, temporary trees,
-caches, and credentials. CI then overlays the exact five verified build-matrix
+allowlist used by the Codex marketplace. Only listed files and folders are taken,
+and inside them Git metadata, `test` folders, development-only goal documents,
+local build output, temporary trees and caches are left out. Go test sources stay
+beside the code they test. No rule searches for credentials; the list and the
+clean checkout in CI keep them out. CI then overlays the exact five verified build-matrix
 targets. Each target must share the plugin version and source commit and pass
 the supervisor and read-only ArcadeDB bridge integrity contracts. The
 original verified manifest, including every native byte, is retained as
@@ -73,15 +78,19 @@ rewrite a cached plugin or historical rollback package to rename its server;
 an on-disk update alone does not reload the Host.
 
 Start a new Claude Code session after installation. Normal use begins through
-the bundled `lode-agent-core` Skill and typed `lode` MCP operations.
+the bundled `lode-agent-core` Skill and typed `lode` MCP operations. The plugin
+also registers hooks: in a folder that holds a Lode Project, a new conversation
+starts with what was saved for it, or with one sentence when nothing was saved yet.
+In any other folder it starts with nothing from Lode.
 Installation alone does not create `.lode/` or `.head/`, modify a project, contact GraphDB,
 choose a provider/model, approve Product Canon, or create a ReviewDecision.
 
 The versioned Claude cache receives all five platform packages, but the runtime
 selects only its exact current-host directory. No installation-time release
-download is required. Native components supervise owned processes and carry
-read-only ArcadeDB queries without authority; the JavaScript Core still owns semantic validation,
-lineage, and every consequential gate.
+download is required. Native components supervise owned processes, carry
+read-only ArcadeDB queries and, on Windows, write the files when Lode applies a
+worker's result. They hold no authority of their own; the JavaScript Core still
+owns semantic validation, lineage, and every consequential gate.
 
 ## Upgrade and removal
 
@@ -96,7 +105,8 @@ claude plugin marketplace remove lode-agent-plugin
 ```
 
 Removing the plugin does not delete project-owned or Lode-managed project state.
-Project `.head/` removal remains a separate explicit user action.
+Removing a Project's `.lode/` folder (`.head/` in an older Project) remains a
+separate explicit user action.
 
 ## Publication ownership
 
@@ -106,6 +116,8 @@ verified branch is published from an orphan commit using force-with-lease agains
 the exact prior tip. Missing ownership evidence, concurrent branch movement, or
 any invalid prior snapshot stops publication. Historical ownership exceptions
 apply only to the HEAD compatibility branch, never to the new Lode address.
+Changed content also needs a higher version; the rule is the same for both
+clients and is written under [Publication versions](codex-marketplace.md#publication-versions).
 
 The generated `.gitattributes` is exactly `* -text`, preventing checkout-time
 newline rewriting from invalidating byte identities across operating systems.

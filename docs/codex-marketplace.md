@@ -6,9 +6,10 @@ Core rather than a new identity or authority plane.
 
 ## Purpose
 
-The source repository remains a directly runnable plugin root. CI assembles a
-separate Git marketplace snapshot only after the integrated contract suite and
-all five native build targets pass. This avoids moving or duplicating the
+The source repository remains a directly runnable plugin root. On a push to
+`main`, CI assembles a separate Git marketplace snapshot only after the JavaScript
+suite, the contract checks, all five native build targets and the Windows and
+macOS jobs pass. This avoids moving or duplicating the
 authoritative source layout merely to satisfy a distribution catalog layout.
 
 The default Lode snapshot on `lode-codex-marketplace` contains exactly:
@@ -67,9 +68,12 @@ Open `/hooks` in the CLI, or Review hooks / Settings > Hooks in the desktop app,
 and trust the Lode hooks. Also trust the project, or Codex skips project-local
 `.codex` layers. Installing the plugin does not do either step. If the hooks
 stay untrusted, SessionStart and prompt delivery stay silent.
-`node <plugin-root>/scripts/lode.mjs doctor <project>` and `... status <project>` report
-whether a trust record is present and repeat these steps (a marketplace install has no
-`lode` launcher).
+For a Project set up for Codex, `lode-agent doctor <project>` says whether a trust
+record names this hook file and what to do next. `lode-agent status <project>`
+leaves it out of its usual short answer; add `--json` and read `codexHookTrust`.
+In a folder without a Lode Project neither command reports trust. A marketplace
+install has no launcher; run the command as shown in
+[Running the command line](README.md#running-the-command-line).
 `codex exec` skips untrusted hooks unless that invocation passes
 `--dangerously-bypass-hook-trust`.
 
@@ -98,7 +102,8 @@ codex plugin marketplace remove lode-agent-plugin
 ```
 
 Codex plugin removal affects the Codex plugin cache/configuration. It does not
-delete project `.head` artifacts, the user-scoped `head-agent` distribution,
+delete a Project's `.lode` folder (`.head` in an older Project), a user-scoped
+installation of the command line (`lode-agent-core`, or `head-agent-core` from an older install),
 Git history, Markdown projections, or GraphDB data.
 
 ## Generated-branch ownership

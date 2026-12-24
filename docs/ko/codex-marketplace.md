@@ -8,9 +8,9 @@
 
 ## 목적
 
-소스 저장소는 직접 실행할 수 있는 플러그인 루트로 유지됩니다. CI는 통합 계약
-제품군과 다섯 개 네이티브 빌드 대상이 모두 통과한 뒤에만 별도의 Git 마켓플레이스
-스냅샷을 조립합니다. 이는 단지 배포 카탈로그 레이아웃을 충족하기 위해 권위 있는
+소스 저장소는 직접 실행할 수 있는 플러그인 루트로 유지됩니다. `main`에 푸시하면
+CI는 JavaScript 전체 테스트, 계약 검사, 다섯 개 네이티브 빌드 대상, Windows와 macOS
+작업이 모두 통과한 뒤에만 별도의 Git 마켓플레이스 스냅샷을 조립합니다. 이는 단지 배포 카탈로그 레이아웃을 충족하기 위해 권위 있는
 소스 레이아웃을 이동하거나 복제하는 일을 방지합니다.
 
 기본 Lode 배포판은 `lode-codex-marketplace` 브랜치에 게시되며 정확히 다음 항목을
@@ -67,8 +67,13 @@ CLI에서는 `/hooks`를, 데스크톱 앱에서는 Review hooks 또는 Settings
 Lode hook을 신뢰하세요. 프로젝트도 신뢰해야 프로젝트 로컬 `.codex` 층이 로드됩니다.
 플러그인을 설치해도 이 단계는 끝나지 않습니다. hook이 신뢰되지 않으면 SessionStart와
 프롬프트 전달이 조용히 빠집니다.
-`node <plugin-root>/scripts/lode.mjs doctor <project>`와 `... status <project>`는 신뢰 기록
-여부와 같은 절차를 보여 줍니다(마켓플레이스 설치에는 `lode` 실행 파일이 없습니다). `codex exec`는 그 실행에 `--dangerously-bypass-hook-trust`를
+Codex용으로 설정한 Project에서 `lode-agent doctor <project>`는 이 hook 파일의 신뢰
+기록이 있는지와 다음에 할 일을 알려 줍니다. `lode-agent status <project>`의 평소 짧은
+답에는 나오지 않으며, `--json`을 붙이면 `codexHookTrust`에서 볼 수 있습니다. Lode
+Project가 없는 폴더에서는 두 명령 모두 신뢰 여부를 알려 주지 않습니다.
+마켓플레이스 설치에는 런처가 없으므로
+[명령줄 실행 방법](README.md#running-the-command-line)대로 실행하세요.
+`codex exec`는 그 실행에 `--dangerously-bypass-hook-trust`를
 주지 않으면 신뢰되지 않은 hook을 건너뜁니다.
 
 마켓플레이스 스냅샷에는 Windows x64, Linux x64/arm64 및 macOS x64/arm64 네이티브
@@ -94,8 +99,9 @@ codex plugin remove lode-agent-core@lode-agent-plugin
 codex plugin marketplace remove lode-agent-plugin
 ```
 
-Codex 플러그인 제거는 Codex 플러그인 캐시/구성에 영향을 줍니다. 프로젝트 `.head`
-아티팩트, 사용자 범위 `head-agent` 배포, Git 기록, Markdown 투영 또는 GraphDB 데이터는
+Codex 플러그인 제거는 Codex 플러그인 캐시/구성에 영향을 줍니다. Project의 `.lode`
+폴더(이전 Project는 `.head`), 사용자 범위로 설치한 명령줄(`lode-agent-core`, 이전
+설치는 `head-agent-core`), Git 기록, Markdown 투영 또는 GraphDB 데이터는
 삭제하지 않습니다.
 
 ## 생성 브랜치 소유권
@@ -130,10 +136,10 @@ CI는 빌더에 `--native-root`를, 검증기에 `--require-native`를 제공합
 
 정식 소스 배포판은 플러그인 `lode-agent-core`, 서버 `lode`, 도구 `lode_*`와
 Skill `lode-agent-core`, `lode-agent-onboarding`, `lode-conversation`을 노출합니다.
-기존 `codex-marketplace` 브랜치는 호환 배포판의 플러그인
+기존 `codex-marketplace` 브랜치는 호환 배포판을 계속 게시합니다. 이 배포판은 플러그인
 `head-agent-core@head-agent-plugin`, 서버 `lode`, 도구 `head_*`, Skill
-`head-agent-core`, `head-agent-onboarding`, `head-conversation`을 설명합니다. 둘은 같은
-Lode 구현과 검증을 사용하며, 각 배포판은 자기 이름 한 벌만 노출합니다. 소스 패키징은
+`head-agent-core`, `head-agent-onboarding`, `head-conversation`을 노출합니다. 둘은 같은
+Lode 구현과 차단 규칙을 사용하며, 각 배포판은 자기 이름 한 벌만 노출합니다. 소스 패키징은
 실제 게시·설치나 실행 중 Host 동작의 검증이 아닙니다. 각 카탈로그는 플러그인 하나만
 포함하며, 기존 설치를 자동 전환하거나 이중 등록하지 않습니다.
 
@@ -163,7 +169,7 @@ Session과 운영 소유권을 유지하며, 수동 변환이나 두 번째 정�
 디스크 업데이트가 reload나 새 Host 도구 목록의 검증을 뜻하지는 않습니다.
 사용자 소유 `.mcp.json`과 `opencode.json`은 보존하고, 생성된 대안에 새 서버명을
 사용합니다. 과거 릴리스 검증과 롤백은 기존 패키지를 다시 쓰지 않고 원본 manifest,
-당시의 정확한 서버명, 기록과 checksum을 유지합니다.
+당시의 정확한 이름 공간, 기록과 checksum을 유지합니다.
 
 ### 게시 버전
 
