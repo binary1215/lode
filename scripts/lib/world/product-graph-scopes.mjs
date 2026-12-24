@@ -5,6 +5,7 @@
 //    parameter or local" (바) and for "v = new C(...)" receivers (마);
 //  - values: module-level value bindings (const fail = failWith("X")), for 다;
 //  - exports: re-exports and local export lists, for 라.
+import { namesBeforeBrackets } from "./source-analysis.mjs";
 
 const isBlank = (character) => character === " " || character === "\t" || character === "\n" || character === "\r" || character === "\v" || character === "\f";
 const IDENTIFIER = /[A-Za-z_$][\w$]*/y;
@@ -367,7 +368,7 @@ function addHeldMemberNames(text, masked, language, classOpens, addName, held) {
 // Every name the scanned code can define as a callable member, whether or not
 // it is a declaration: a deliberately wide net, so that a method name outside
 // it cannot be product code. Names built at run time are not seen.
-export function definedMemberNames(text, masked, language, sites = [], signatures = [], classOpens = [], held = []) {
+export function definedMemberNames(text, masked, language, sites = [], signatures = [], classOpens = [], held = [], work = null) {
   const names = new Set();
   const add = (name) => {
     if (!name) return;
@@ -392,7 +393,7 @@ export function definedMemberNames(text, masked, language, sites = [], signature
   for (const match of masked.matchAll(/(?<![\w$#])(#?[A-Za-z_$][\w$]*)\s*(?::[^=;{}()]+)?=\s*(?:async\s*)?(?:function\b|\(|[A-Za-z_$][\w$]*\s*=>)/g))
     add(match[1]);
   // Interface and type members ("run(): void", "run?: () => void").
-  for (const match of masked.matchAll(/(?<![\w$])([A-Za-z_$][\w$]*)\s*\??\s*:\s*\(/g)) add(match[1]);
+  for (const { name } of namesBeforeBrackets(masked, true, work)) add(name);
   // Quoted and computed names ("'run'() {", "['run']: function", "\"run\": () =>").
   for (const match of text.matchAll(/["'`]([A-Za-z_$][\w$]*)["'`]\s*\]?\s*(?:\(|:\s*(?:async\s*)?(?:function\b|\(|[A-Za-z_$][\w$]*\s*=>))/g)) add(match[1]);
   // Object.defineProperty(x, "name", ...) and Reflect.defineProperty.

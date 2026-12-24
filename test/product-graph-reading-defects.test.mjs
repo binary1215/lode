@@ -7,7 +7,14 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { buildProductGraph } from "../scripts/lib/world/product-graph.mjs";
-import { analyzeSourceFile, extractSourceDependencies } from "../scripts/lib/world/source-analysis.mjs";
+import { definedMemberNames } from "../scripts/lib/world/product-graph-scopes.mjs";
+import {
+  analyzeSourceFile,
+  extractSemanticSourceFacts,
+  extractSourceDependencies,
+  maskSourceText,
+  signatureSites,
+} from "../scripts/lib/world/source-analysis.mjs";
 
 const RULES = { schemaVersion: 1, kind: "LodeProductGraphEntryRules", rules: [] };
 const lines = (...items) => `${items.join("\n")}\n`;
@@ -596,6 +603,48 @@ test("a class field behind a no-break space holds its function", (t) => {
     build(t, { "a.js": lines("function runImpl() {", "  return 1;", "}", "export class A {", `${blank}runx = runImpl;`, "}"), ...callF }).reasonOf("x.runx");
   assert.deepEqual(field("  "), ["unknown-receiver"]);
   assert.deepEqual(field("\u00a0 "), ["unknown-receiver"]);
+});
+
+test("looking for names before brackets takes steps by the length of the text, whatever blanks stand there", () => {
+  const LONG = 100_000;
+  for (const [name, text] of [
+    ["a string behind a word", `class C {\n  run() {\n    return "${"x".repeat(LONG)}";\n  }\n}\n`],
+    ["a template", `class C {\n  static styles = css\`${"color: red;\n".repeat(LONG / 11)}\`;\n  run() { return 1; }\n}\n`],
+    ["a comment behind a field", `class C {\n  a: string /* ${"x".repeat(LONG)} */\n  b() { return 1; }\n}\n`],
+    ["comment lines behind a type", `interface I {\n  a?: string\n${"  // a line of it\n".repeat(LONG / 18)}  run(): void;\n}\n`],
+    ["words, brackets and blanks", `interface I {\n${"  a ? < b > ( c : ( d ) )  \n".repeat(LONG / 28)}}\n`],
+  ]) {
+    const masked = maskSourceText(text, "typescript");
+    const bodies = [masked.indexOf("{")];
+    for (const [where, look] of [
+      ["signatures", (work) => signatureSites(masked, bodies, null, work)],
+      ["defined names", (work) => definedMemberNames(text, masked, "typescript", [], [], bodies, [], work)],
+    ]) {
+      const work = { steps: 0 };
+      look(work);
+      assert.ok(work.steps > 0 && work.steps <= 2 * text.length, `${where}, ${name}: ${work.steps} steps for ${text.length} characters`);
+    }
+    // The whole scan of the file ends too, and reads what stands behind.
+    const { symbols } = analyzeSourceFile(`${text}export function last() {}\n`, "typescript", "a.ts", { maxSymbols: 1000 });
+    assert.ok(
+      symbols.some((symbol) => symbol.name === "last"),
+      name,
+    );
+  }
+});
+
+test("a name before a bracket is found with whatever may stand between", () => {
+  const sites = (...body) => {
+    const masked = lines("interface I {", ...body, "}");
+    return signatureSites(masked, []).map((site) => site.name);
+  };
+  assert.deepEqual(
+    sites("  a(): void;", "  b?(): void;", "  c<T>(): void;", "  d ? < T > (): void;", "  e", "    (): void;", "  #f(): void;", "  $g1(): void;"),
+    ["a", "b", "c", "d", "e", "#f", "$g1"],
+  );
+  assert.deepEqual(sites("  x.a(): void;", "  1(): void;", "  if(): void;", "  b<T<U>>(): void;", "  c!(): void;", "  (): void;", "  d: (): void;"), []);
+  const names = (text) => [...definedMemberNames(text, text, "typescript")];
+  assert.deepEqual(names("type T = { a: (x) => void; b?: (x) => void; c ? : (x) => void; d(x): void; e<T>: (x) => void; 1: (x) => void };"), ["a", "b", "c"]);
 });
 
 // Whether run(text of n lines) takes time by the number of lines: four times the

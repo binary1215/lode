@@ -717,20 +717,57 @@ function startsMember(masked, index) {
   return cursor < 0 || "{};,\n\r".includes(masked[cursor]);
 }
 
+// The names that stand before a "(" of masked text, in source order: "name(",
+// "name?(", "name<T>(", with blanks between; with colon: "name: (", "name?: (".
+// Read back from each bracket, so a run of blanks (a long string or comment) is
+// passed once and the work is bounded by the text's length; a pattern that looks
+// forward from every name tries each split of such a run. work.steps, when work
+// is given, adds up the characters looked at. Returns { index, name, open }.
+export function namesBeforeBrackets(masked, colon = false, work = null) {
+  const found = [];
+  let steps = 0;
+  const back = (index, passes) => {
+    while (index >= 0 && passes.test(masked[index])) {
+      index -= 1;
+      steps += 1;
+    }
+    return index;
+  };
+  for (let open = masked.indexOf("("); open >= 0; open = masked.indexOf("(", open + 1)) {
+    steps += 1;
+    let last = back(open - 1, /\s/);
+    if (colon) {
+      if (masked[last] !== ":") continue;
+      last = back(last - 1, /\s/);
+    } else if (masked[last] === ">") {
+      last = back(last - 1, /[^<>()\n]/);
+      if (masked[last] !== "<") continue;
+      last = back(last - 1, /\s/);
+    }
+    if (masked[last] === "?") last = back(last - 1, /\s/);
+    const index = back(last, /[\w$]/) + 1;
+    if (index <= last && !/\d/.test(masked[index])) found.push({ index, name: masked.slice(index, last + 1), open });
+  }
+  if (work) work.steps = (work.steps ?? 0) + steps;
+  return found;
+}
+
 // TypeScript signatures without a body directly in a class or interface body
 // ("abstract render(): void;", "run(): void;", overloads). They are neither
 // calls nor declarations. Returns { nameIndex, name, owner } in source order;
 // owner is the body's "{".
-export function signatureSites(masked, classBodyOpens, brackets = null) {
+export function signatureSites(masked, classBodyOpens, brackets = null, work = null) {
   const opens = new Set(classBodyOpens);
   for (const match of masked.matchAll(/\binterface\s+[A-Za-z_$][\w$]*[^{;]*\{/g)) opens.add(match.index + match[0].length - 1);
   if (!opens.size) return [];
   brackets ??= bracketPartners(masked);
   const candidates = [];
-  for (const match of masked.matchAll(/(?<![\w$.@#])(#?)([A-Za-z_$][\w$]*)\s*\??\s*(?:<[^<>()\n]*>)?\s*\(/g)) {
-    if (!match[1] && NOT_METHOD_NAMES.has(match[2])) continue;
-    const close = brackets[match.index + match[0].length - 1];
-    if (close < 0 || !startsMember(masked, match.index)) continue;
+  for (const { index, name, open } of namesBeforeBrackets(masked, false, work)) {
+    const hash = masked[index - 1] === "#" ? 1 : 0;
+    if (/[\w$.@#]/.test(masked[index - hash - 1] ?? "")) continue;
+    if (!hash && NOT_METHOD_NAMES.has(name)) continue;
+    const close = brackets[open];
+    if (close < 0 || !startsMember(masked, index - hash)) continue;
     let after = close + 1;
     while (after < masked.length && (masked[after] === " " || masked[after] === "\t")) after += 1;
     if (masked[after] === ":") while (after < masked.length && !";{}\n\r=".includes(masked[after])) after += 1;
@@ -740,7 +777,7 @@ export function signatureSites(masked, classBodyOpens, brackets = null) {
       while (next < masked.length && isBlank(masked[next])) next += 1;
       if (masked[next] === "{") continue;
     } else if (!(masked[after] === ";" || masked[after] === "}" || masked[after] === ",")) continue;
-    candidates.push({ nameIndex: match.index + match[1].length, name: match[1] + match[2] });
+    candidates.push({ nameIndex: index, name: masked.slice(index - hash, index) + name });
   }
   const owners = innermostBraces(
     masked,
