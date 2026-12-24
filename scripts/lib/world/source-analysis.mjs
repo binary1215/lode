@@ -1037,10 +1037,14 @@ function sourceDependencies(text, language, base, context) {
     dependencies.push({ specifier, kind, line });
   };
   if (["javascript", "typescript"].includes(language)) {
-    for (const match of text.matchAll(/\b(?:from\s+|import\s*\(|require\s*\()\s*["']([^"']+)["']/g))
+    for (const match of text.matchAll(/\b(?:from\s+|import\s*\(\s*|require\s*\(\s*)["']([^"']+)["']/g))
       add(match[1], "module", context.lineAt(text, match.index || 0));
   } else if (language === "python") {
-    for (const match of text.matchAll(/^\s*(?:from|import)\s+([A-Za-z_][\w.]*)/gm)) add(match[1], "module", context.lineAt(text, match.index || 0));
+    // Found at the word, then looked back from it over the blank lines before it:
+    // "^\s*" in front would read a run of them again from each of its lines. The
+    // line is the one that run starts on.
+    for (const match of text.matchAll(/(?=from|import)(?<=^(\s*))(?:from|import)\s+([A-Za-z_][\w.]*)/gm))
+      add(match[2], "module", context.lineAt(text, match.index - match[1].length));
   }
   if (base === "package.json") {
     try {
@@ -1063,14 +1067,15 @@ function extractImportBindings(text, language) {
     // dropped first, so a list spread over lines reads like one on a line.
     const addClause = (rawClause, specifier) => {
       const clause = rawClause
-        .replace(/\/\*[\s\S]*?\*\//g, " ")
+        // Behind a comment that does not close no other one closes either.
+        .replace(/\/\*[\s\S]*?(\*\/|$)/g, (comment, close) => (close ? " " : comment))
         .replace(/\/\/[^\n]*/g, " ")
         .replace(/\s+/g, " ")
         .trim();
       const namespace = clause.match(/(?:^|,)\s*\*\s*as\s+([A-Za-z_$][\w$]*)$/);
       if (namespace) add(namespace[1], "*", specifier, true);
-      const named = clause.match(/\{([^}]+)\}/);
-      if (named)
+      const named = clause.match(/\{([^}]+)(\}|$)/);
+      if (named?.[2])
         for (const item of named[1].split(",")) {
           const parts = item.trim().split(/\s+as\s+/);
           if (parts[0]) add(parts[1] || parts[0], parts[0], specifier);
@@ -1078,15 +1083,32 @@ function extractImportBindings(text, language) {
       const defaultBinding = clause.split(",")[0].trim();
       if (/^[A-Za-z_$][\w$]*$/.test(defaultBinding)) add(defaultBinding, "default", specifier);
     };
-    for (const match of text.matchAll(/\bimport\s+([^;\n]+?)\s+from\s+["']([^"']+)["']/g)) addClause(match[1], match[2]);
+    for (const { clause, specifier } of oneLineImports(text)) addClause(clause, specifier);
     // A clause spread over lines (the single-line form above never matches it).
-    for (const match of text.matchAll(
-      /\bimport\s+((?:type\s+)?(?:[A-Za-z_$][\w$]*\s*,\s*)?(?:\*\s*as\s+[A-Za-z_$][\w$]*|\{[^}]*\}))\s*from\s*["']([^"']+)["']/g,
-    ))
-      if (match[1].includes("\n")) addClause(match[1], match[2]);
-    for (const match of text.matchAll(/\b(?:const|let|var)\s+\{([^}]+)\}\s*=\s*require\s*\(\s*["']([^"']+)["']\s*\)/g)) {
+    const head = /\bimport\s+((?:type\s+)?(?:[A-Za-z_$][\w$]*\s*,\s*)?)(?=[*{])/g;
+    const rest = /(\*\s*as\s+[A-Za-z_$][\w$]*|\})\s*from\s*["']([^"']+)["']/y;
+    let close = 0;
+    for (let match = head.exec(text); match; match = head.exec(text)) {
+      const open = head.lastIndex;
+      if (text[open] === "{") {
+        // Lists with one "}" end alike: it is looked for and read behind once.
+        if (open < close) continue;
+        close = text.indexOf("}", open);
+        if (close < 0) close = text.length;
+      }
+      rest.lastIndex = text[open] === "{" ? close : open;
+      const end = rest.exec(text);
+      if (!end) continue;
+      head.lastIndex = rest.lastIndex;
+      const clause = text.slice(open - match[1].length, end.index + end[1].length);
+      if (clause.includes("\n")) addClause(clause, end[2]);
+    }
+    // Also matches a list with no "= require(…)" behind it, up to its "}": those
+    // that open inside it end at the same one and need not be tried.
+    for (const match of text.matchAll(/\b(?:const|let|var)\s+\{([^}]+)(?:$|\}(?:\s*=\s*require\s*\(\s*["']([^"']+)["']\s*\))?)/g)) {
+      if (!match[2]) continue;
       for (const item of match[1].split(",")) {
-        const parts = item.trim().split(/\s*:\s*/);
+        const parts = item.split(":").map((part) => part.trim());
         if (parts[0]) add(parts[1] || parts[0], parts[0], match[2]);
       }
     }
@@ -1095,7 +1117,7 @@ function extractImportBindings(text, language) {
   } else if (language === "python") {
     // "from m import a, b as c", also a parenthesised list over lines and a
     // line continued with a backslash. Comments are dropped.
-    for (const match of text.matchAll(/^\s*from\s+([.A-Za-z_][\w.]*)\s+import[ \t]+/gm)) {
+    for (const match of text.matchAll(/(?=from)(?<=^\s*)from\s+([.A-Za-z_][\w.]*)\s+import[ \t]+/gm)) {
       const start = match.index + match[0].length;
       let clause;
       if (text[start] === "(") {
@@ -1116,16 +1138,55 @@ function extractImportBindings(text, language) {
       }
       clause = clause.replace(/#[^\n]*/g, " ");
       for (const item of clause.split(",")) {
-        const parts = item.trim().split(/\s+as\s+/);
+        const parts = item.trim().split(/(?<!\s)\s+as\s+/);
         if (parts[0]) add(parts[1] || parts[0], parts[0], match[1]);
       }
     }
-    for (const match of text.matchAll(/^\s*import\s+([A-Za-z_][\w.]*)(?:\s+as\s+([A-Za-z_][\w]*))?/gm))
+    for (const match of text.matchAll(/(?=import)(?<=^\s*)import\s+([A-Za-z_][\w.]*)(?:\s+as\s+([A-Za-z_][\w]*))?/gm))
       add(match[2] || match[1].split(".")[0], "*", match[1], true);
   }
   return bindings.sort(
     (left, right) => compareText(left.local, right.local) || compareText(left.specifier, right.specifier) || compareText(left.imported, right.imported),
   );
+}
+
+// The imports with their clause on one line, exactly as
+// /\bimport\s+([^;\n]+?)\s+from\s+["']([^"']+)["']/g matches them. That pattern
+// reads on to the end of the line from every "import", and over a run of blanks
+// from each of them; here each "from" and each end of a line is found once.
+function oneLineImports(text) {
+  // Every "from 'm'" with a blank before it. One can start in another's string.
+  const froms = [...text.matchAll(/from(?<=(\s+)from)(?=(\s+["']([^"']+)["']))/g)].map((match) => ({
+    index: match.index,
+    clauseEnd: match.index - match[1].length,
+    end: match.index + "from".length + match[2].length,
+    specifier: match[3],
+  }));
+  const imports = [];
+  const head = /\bimport\s+/g;
+  const stops = /[;\n]/g;
+  let next = 0;
+  let stop = -1;
+  for (let match = head.exec(text); match; match = head.exec(text)) {
+    const start = head.lastIndex;
+    while (froms[next]?.index < start) next += 1;
+    // A "from" right behind "import" is first read as the start of the clause.
+    const own = froms[next]?.index === start ? froms[next++] : null;
+    const from = froms[next];
+    if (stop < start) {
+      stops.lastIndex = start;
+      stop = stops.exec(text)?.index ?? text.length;
+    }
+    if (from?.clauseEnd <= stop) {
+      imports.push({ clause: text.slice(start, from.clauseEnd), specifier: from.specifier });
+      head.lastIndex = from.end;
+    } else if (own && /[^\n]/.test(text.slice(match.index + "import ".length, start - 1))) {
+      // "import   from 'm'": the clause is one of the blanks and names nothing,
+      // but what is read next starts behind the string.
+      head.lastIndex = own.end;
+    }
+  }
+  return imports;
 }
 
 function callerLookup(declarations) {
