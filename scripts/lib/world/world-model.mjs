@@ -2209,6 +2209,10 @@ async function buildWorldModelLocked({
   let publishedGraph;
   let graphPointerAttempted = false,
     worldPointerAttempted = false;
+  const assertInitialPointer = () => {
+    if (canonicalJson(adapter.readPointer()?.document || null) !== initialPointerBasis)
+      fail("World Model current pointer changed during preparation.", "REFRESH_POINTER_CONFLICT");
+  };
   // Moves the pointers, or gives false, with none moved, when one of these files of the
   // previous World was touched after it was compared.
   const publish = (previousFiles) =>
@@ -2216,9 +2220,7 @@ async function buildWorldModelLocked({
       const currentOwner = readyProject(project.projectRoot);
       if (currentOwner.project.projectId !== project.projectId) fail("World publication Project identity changed.", "WORLD_MODEL_IDENTITY_MISMATCH");
       assertCanonBasis(project.projectRoot, storage, productCanonBasis);
-      if (canonicalJson(adapter.readPointer()?.document || null) !== initialPointerBasis) {
-        fail("World Model current pointer changed during preparation.", "REFRESH_POINTER_CONFLICT");
-      }
+      assertInitialPointer();
       if (!untouchedSince(previousFiles)) return false;
       graphPointerAttempted = true;
       publishedGraph = publishPreparedGraphProjection(preparedGraph);
@@ -2235,17 +2237,20 @@ async function buildWorldModelLocked({
     });
   try {
     // The files are digested before the lock that others wait for, and only their sizes and
-    // times are looked at under it. The full read refuses a previous World that is damaged or
-    // gone; one that is stored in other bytes and still verifies is compared again with those.
+    // times are looked at under it. When they differ, the same World is read by its id, whatever
+    // the pointer names by then: damaged or gone it is refused, in the last round as well. One
+    // that is stored in other bytes and still verifies is compared again with those.
     for (let round = 1; ; round += 1) {
       const previousFiles = requirePreviousWorld ? storedAsRead(storage, previous) : [];
       if (previousFiles && publish(previousFiles)) break;
+      assertInitialPointer();
+      previous = (await readWorldModelSnapshot({ root: project.projectRoot, worldModelId: previous.worldModelId, storeAdapter: adapter, verifiedWorlds }))
+        .snapshot;
       if (round === PREVIOUS_WORLD_COMPARISONS)
         fail(
-          `The stored files of the World before (${previous.worldModelId}) changed at each of ${round} comparisons; no pointer was moved. Refresh again once nothing else writes to them.`,
+          `The stored files of the World before (${previous.worldModelId}) changed at each of ${round} comparisons; no pointer was moved. Refresh again once nothing else writes to them, touches them or links to them.`,
           "SNAPSHOT_STORAGE_DRIFT",
         );
-      if (!previousFiles) previous = (await readWorldModel({ root: project.projectRoot, storeAdapter: adapter, verifiedWorlds })).snapshot;
     }
   } catch (error) {
     if (graphPointerAttempted) {

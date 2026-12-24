@@ -249,6 +249,23 @@ const EVENTS = {
     flip(bundle);
     fs.utimesSync(bundle, atime, mtime);
   }),
+  // Damaged, and for that moment another World is named: the second time the pointer is put back.
+  "bundle damaged, pointer changed and put back": () => {
+    const damage = EVENTS["bundle damaged"](),
+      own = fs.readFileSync(pointer);
+    let times = 0;
+    return () => {
+      times += 1;
+      if (times === 1) damage();
+      fs.writeFileSync(pointer, times === 1 ? firstPointer : own);
+    };
+  },
+  "snapshot packed again twice, then removed": () => {
+    const again = EVENTS["snapshot packed again"](),
+      remove = EVENTS["snapshot removed"]();
+    let times = 0;
+    return () => (++times < 3 ? again() : remove());
+  },
   "bundle removed": onBundle((bundle) => fs.rmSync(bundle)),
   "snapshot damaged": onSnapshot(flip),
   "snapshot removed": onSnapshot((file) => fs.rmSync(file)),
@@ -320,8 +337,8 @@ LocalJsonWorldModelStoreAdapter.prototype.readSnapshot = function (...args) {
 // One run from the start; `event` happens once, at the first time `point` is reached, or
 // before the run when there is no point; with `every`, each time it is reached. `second`: the run is the second of two, so it
 // finds the caches the first one wrote. `afterwards`: also what a status read says then;
-// `rebuild`: what an explicit rebuild does then, after pointer and files were looked at.
-async function run({ start = "plain", change = "nothing", options = {}, worldStore, event, point, every = false, second = false, read = false, afterwards = false, rebuild = false }) {
+// `build`: an explicit build instead of a refresh. `rebuild`: what an explicit rebuild does then, after pointer and files were looked at.
+async function run({ start = "plain", change = "nothing", options = {}, worldStore, event, point, every = false, second = false, read = false, build = false, afterwards = false, rebuild = false }) {
   await restore(start);
   if (second) await refreshWorldModel({ root });
   const before = currentWorld(),
@@ -344,7 +361,7 @@ async function run({ start = "plain", change = "nothing", options = {}, worldSto
   worldReads = 0;
   let ended;
   try {
-    const answer = read ? await inspectIncrementalRefresh(given) : await refreshWorldModel(given);
+    const answer = await (read ? inspectIncrementalRefresh : build ? buildWorldModel : refreshWorldModel)(given);
     ended = { status: answer.status, documents: answer.postRefreshProjection?.status, answer, frozen: frozenIn(answer) };
   } catch (error) {
     ended = { code: error.code, message: error.message };
@@ -387,7 +404,7 @@ for (const one of JSON.parse(fs.readFileSync(0, "utf8"))) {
   } catch (error) {
     difference = error.message;
   }
-  const { answer, files, message, ...ended } = now.ended;
+  const { answer, files, ...ended } = now.ended;
   results.push({ ...ended, difference, reads: now.reads, fullReads: full.reads });
 }
 process.stdout.write(JSON.stringify({ marked: marked.sort(), results }));

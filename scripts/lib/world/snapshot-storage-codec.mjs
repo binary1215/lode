@@ -124,8 +124,8 @@ const fileStamp = (file) => {
   const { size, mtimeNs, ctimeNs } = fs.lstatSync(file, { bigint: true });
   return `${size} ${mtimeNs} ${ctimeNs}`;
 };
-// Every file is read again and compared by digest: its size and time prove nothing. Gives
-// the files with their size and times as compared, or null when one differs.
+// Every file is read again and compared by digest, whatever its size and times. Gives the
+// files with their size and times as compared, or null when one differs.
 export function compareStoredBytes(root, records) {
   try {
     const files = [];
@@ -140,7 +140,9 @@ export function compareStoredBytes(root, records) {
     return null;
   }
 }
-// Whether nobody has touched these files since they were compared. Reads none of them.
+// Whether these files have the size, modification time and change time they were compared
+// with. Reads none of them, so a change that shows in none of the three is not seen: one of
+// the same size with the modification time kept, where a file system has no fine change time.
 export function untouchedSince(files) {
   try {
     return files.every(({ file, stamp }) => fileStamp(file) === stamp);

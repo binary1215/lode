@@ -158,11 +158,15 @@ test("a World that is damaged or gone, or another current one, is refused before
       ["edited", "pointer changed", "after the last read"],
       ["caches dropped", "pointer changed", "after publication"],
       ["edited", "bundle damaged", "before the pointers move"], // Compared, then touched before the pointers move.
+      ["edited", "bundle damaged, size and time kept", "before the pointers move"], // Seen by its change time.
       ["edited", "snapshot removed", "before the pointers move"],
+      // Each time it compares: the World it works from is what it reads again, not the one named meanwhile.
+      ["edited", "bundle damaged, pointer changed and put back", "before the last comparison"],
+      ["edited", "snapshot packed again twice, then removed", "before the last comparison"],
     ],
     results = alike(
       t,
-      cases.map(([change, event, point]) => ({ change, event, point })),
+      cases.map(([change, event, point]) => ({ change, event, point, every: point === "before the last comparison" })),
     );
   assert.deepEqual(
     results.map((ended) => [ended.code, ended.pointer, ended.published, ended.requested]),
@@ -173,9 +177,13 @@ test("a World that is damaged or gone, or another current one, is refused before
       [POINTER, "the other World", false, 1],
       [POINTER, "the other World", false, 1],
       [BUNDLE, "as before", false, 1],
+      [BUNDLE, "as before", false, 1],
+      [MISSING, "as before", false, 1],
+      [POINTER, "the other World", false, 1],
       [MISSING, "as before", false, 1],
     ],
   );
+  for (const { message } of results) assert.doesNotMatch(message, /publication|published/);
   // The fast path sees it too, and leaves the refresh to the full path.
   const [changed, removed] = alike(
     t,
@@ -212,7 +220,25 @@ test("the World before is compared again when its files were touched, and a refr
     results.map((ended, index) => [cases[index][0], ended.code ?? ended.status, ended.passed.filter((point) => point === last).length]),
     cases,
   );
-  for (const { code, published, pointer } of results) if (code) assert.deepEqual([published, pointer], [false, "as before"]);
+  for (const { code, published, pointer, message } of results)
+    if (code) {
+      assert.deepEqual([published, pointer], [false, "as before"]);
+      if (code === DRIFT) assert.match(message, /changed at each of 3 comparisons; no pointer was moved\./);
+    }
+});
+
+test("an explicit build does not compare the World before once more", (t) => {
+  const results = alike(
+    t,
+    ["bundle damaged", "snapshot packed again"].map((event) => ({ build: true, change: "edited", event, point: "before the last comparison", every: true })),
+  );
+  assert.deepEqual(
+    results.map((ended) => [ended.code ?? ended.status, ended.pointer, ended.passed.filter((point) => point === "before the last comparison").length]),
+    [
+      ["indexed", "new World", 1],
+      ["indexed", "new World", 1],
+    ],
+  );
 });
 
 test("a World before whose snapshot file goes after the last comparison stops the refresh between its two pointers", (t) => {
@@ -229,6 +255,8 @@ test("a World before whose snapshot file goes after the last comparison stops th
       [SNAPSHOT, "as before", true, SNAPSHOT],
     ],
   );
+  for (const { message } of results)
+    assert.match(message, /Local Graph publication: published; World pointer publication: failed-or-uncertain\. Current pointers were not rolled back\.$/);
 });
 
 test("what a refresh does not notice, the next status read tells", (t) => {
