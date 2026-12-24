@@ -27,6 +27,7 @@ import { explorerStatus } from "../scripts/graph-explorer/status-model.js";
 import { explorerText } from "../scripts/graph-explorer/i18n.js";
 import { dispatch } from "../scripts/mcp-server.mjs";
 import { runCommand } from "../scripts/lode.mjs";
+import { printedCommand } from "./helpers/printed-command.mjs";
 
 const read = (file) => fs.readFileSync(file, "utf8");
 const json = (file) => JSON.parse(read(file));
@@ -1121,7 +1122,7 @@ test("R2-1: a build in a shape no version wrote answers a question it cannot ser
   const gaps = await runCommand(["product-graph-query", ".", "gaps", "--build", damaged]);
   assert.equal(gaps.code, "PRODUCT_GRAPH_BUILD_UNREADABLE");
   assert(gaps.text.includes(damaged), "names the build folder");
-  assert.match(gaps.text, /다시 만들려면: node "[^"]+\/scripts\/lode\.mjs" product-graph-build /);
+  assert(gaps.text.includes(`다시 만들려면: ${printedCommand("product-graph-build ")}`), gaps.text);
   assert.doesNotMatch(gaps.text, /TypeError|Cannot read|undefined|\bat /);
   for (const request of [
     { question: "overview" },
