@@ -289,8 +289,9 @@ function newInventory({ root, storage, owner, maxSummaryBytes, checkContinue, bo
     scannedEntries: 0,
     omittedIssues: 0,
   };
-  inventory.issue = (relative, reasonCode) => {
-    if (inventory.issues.length < 200) inventory.issues.push({ path: relative, reasonCode });
+  // missing: the snapshot the record at this path names and the store does not have.
+  inventory.issue = (relative, reasonCode, missing = null) => {
+    if (inventory.issues.length < 200) inventory.issues.push({ path: relative, reasonCode, ...(missing ? { missing } : {}) });
     else inventory.omittedIssues += 1;
   };
   return inventory;
@@ -569,7 +570,7 @@ export function selectRetainedClosure({
     if (verdict === "missing") {
       // An id that only stands in a text is kept when it is there. When it is
       // not, no record lost anything.
-      if (!summary.looseReferences?.includes(id)) issue(summary.path, reasonCode);
+      if (!summary.looseReferences?.includes(id)) issue(summary.path, reasonCode, id);
     } else
       releasedReferences.push({ kind: verdict, path: summary.path, id, releasedAt: release.releasedAt, releaseId: release.releaseId, record: release.path });
   };

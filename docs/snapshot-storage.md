@@ -98,6 +98,7 @@ The result names each thing that stopped it, with its path and what you can do a
 These records keep more than one might expect:
 
 - **Trigger deliveries of the watcher.** Lode never deletes one, and each keeps the World before and the World after its refresh. So in a Project the watcher refreshes, the Worlds only grow, also with a retention window. In a small example with one source file, ten watched edits left 11 Worlds, and a cleanup with a window of one World deleted none of them. After the same ten edits refreshed by command, that window left 2.
+- **The synchronization records of a graph database.** Each build in a Project with an activated database leaves a receipt and an activation that name its graph, and Lode never deletes one. So these Worlds only grow too, also with a retention window.
 - **The record of a copy.** In a copied Project, the list of files at the time of the copy names the snapshots of that time, so they stay. Nothing removes this record, because the Project needs it to prove where it comes from.
 - **The generated Markdown pages.** They print the ids of the World they were made from and of its parent. These two stay until the pages are generated again, are deleted, or no longer contain the id.
 

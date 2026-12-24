@@ -663,7 +663,7 @@ test("F4: a dry run reports a retained World that is neither a file nor a git re
   fs.rmSync(location);
   const dryRun = inspectSnapshotGarbageCollection({ root: f.root });
   assert(
-    dryRun.coverage.issues.some((issue) => issue.reasonCode === "RETAINED_SNAPSHOT_REFERENCE_UNAVAILABLE" && issue.path === first.snapshot.worldModelId),
+    dryRun.coverage.issues.some((issue) => issue.reasonCode === "RETAINED_SNAPSHOT_REFERENCE_UNAVAILABLE" && issue.missing === first.snapshot.worldModelId),
     JSON.stringify(dryRun.coverage.issues),
   );
   assert.equal(dryRun.applyAvailable, false);

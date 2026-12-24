@@ -237,11 +237,12 @@ export function snapshotStoreFolderUse(relative) {
   return COMPILED.find(([pattern]) => pattern.test(name))?.[1] || null;
 }
 
-const LOST = "It names a snapshot or a record that is not there. Restore the missing file from a backup, or keep everything as it is.";
+const lost = (missing) =>
+  `It names ${missing || "a snapshot or a record"}, which is not there. Restore the missing file from a backup, or keep everything as it is.`;
 const CHANGED = "Its content is not what Lode wrote, so what it names cannot be trusted. Restore it from a backup.";
 
 // What a person can do about one thing that stopped the collection.
-export function snapshotStoreIssueNextStep({ path: file, reasonCode }) {
+export function snapshotStoreIssueNextStep({ path: file, reasonCode, missing }) {
   const name = String(file || "").replaceAll("\\", "/");
   if (reasonCode === "TYPED_BACKEND_OBSERVATION_REQUIRED") return null;
   if (/\/project-location\/pending\.json$/.test(name))
@@ -263,6 +264,6 @@ export function snapshotStoreIssueNextStep({ path: file, reasonCode }) {
   if (reasonCode === "GC_INVENTORY_DRIFT") return "It changed while it was read. Run the cleanup again.";
   if (/^E[A-Z]+$/.test(reasonCode) || reasonCode === "GC_INVENTORY_UNREADABLE")
     return "It could not be read. Close the programs that may hold it, check who may read it, and run the cleanup again.";
-  if (/(?:REFERENCE_UNAVAILABLE|_MISSING)$/.test(reasonCode)) return LOST;
+  if (/(?:REFERENCE_UNAVAILABLE|_MISSING)$/.test(reasonCode)) return lost(missing);
   return CHANGED;
 }
