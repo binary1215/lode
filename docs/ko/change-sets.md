@@ -73,7 +73,7 @@ node scripts/lode.mjs change-set-vcs-read <project> --vcs-evidence <vcs-evidence
 }
 ```
 
-`beforeWorldModelId`는 선택 사항입니다. 생략하면 core가 ExecutionContract ContextCapsule에 고정된 정확한 World Model을 복구합니다. 현재 post-change World Model은 fresh 상태여야 하고 서로 다른 SourceSnapshot을 포함해야 합니다.
+`beforeWorldModelId`는 선택 사항입니다. 생략하면 core가 ExecutionContract ContextCapsule에 고정된 정확한 World Model을 복구합니다. 값을 준다면 바로 그 World Model을 가리켜야 합니다. 보존된 다른 World Model을 가리키면 `CHANGE_SET_BASE_SNAPSHOT_MISMATCH`로, 보존되지 않은 것을 가리키면 `WORLD_MODEL_SNAPSHOT_MISSING`으로 거부하고 아무것도 기록하지 않습니다. Lode는 graph snapshot을 비교하며, ContextCapsule에 World Model의 hash가 있으면 그것도 비교합니다. 현재 post-change World Model은 fresh 상태여야 하고 서로 다른 SourceSnapshot을 포함해야 합니다.
 
 review input:
 
@@ -109,6 +109,8 @@ VCS evidence attachment input:
 ```
 
 모든 artifact와 pointer는 콘텐츠에서 파생되고 다이제스트로 검증됩니다. source drift, 수락되지 않은 execution review, 일치하지 않는 ResultPacket/ReviewDecision, 누락된 pinned snapshot, stale candidate identity, tampering, active/pending Run conflict 및 빈 revision difference는 fail-closed 방식으로 실패합니다.
+
+각 기록은 자기 id를 이름으로 하는 `<id>.json`에 저장됩니다. 다른 이름으로 복사하거나 이름을 바꾼 파일은 그 이름의 기록이 아닙니다. 프로젝트 그래프는 그런 파일을 인용하지 않고 제외한 입력 목록에 경로를 적습니다. World 빌드(`world-index` 또는 다시 빌드하는 `world-refresh`)는 그런 파일을 그 안에 든 기록의 id와 함께 하나씩 알려 줍니다. 마지막 전체 비교 뒤로 바뀐 것이 없다고 확인한 `world-refresh`는 파일을 다시 살펴보지 않습니다. 복사본은 World에 아무것도 더하지 않습니다. 복사본은 치우고, 이름이 바뀐 파일은 기록의 id로 이름을 되돌리세요.
 
 ## 유예된 경계
 

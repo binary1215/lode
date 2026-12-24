@@ -4,7 +4,7 @@ import { runtimeAdditionText } from "../core/refusal-text.mjs";
 import { organizeSelectedWorkBodies, workBodyTuples } from "./session-work-body-organization.mjs";
 import { isDeepStrictEqual } from "node:util";
 import { formatTerminalGraph, inertTerminalText, terminalBlock } from "../world/terminal-graph.mjs";
-import { formatCodexHookTrust } from "../distribution/codex-hook-trust.mjs";
+import { formatCodexHookTrust, formatCodexHookTrustNotice } from "../distribution/codex-hook-trust.mjs";
 
 const PRODUCT_LABELS = {
   unavailable: "unavailable until Core initialization",
@@ -206,10 +206,13 @@ export function formatProjectStatus(value, { doctor = false } = {}) {
   const productDecision = product?.state === "review_required" ? "Product candidates need review; ordinary work remains available" : "none for ordinary work";
   const integrityAttention = core?.state === "drifted" || (recovery?.lodeActionRequired ?? recovery?.headActionRequired);
   const notices = integrationNotices(value);
+  const trustNotice = formatCodexHookTrustNotice(value.codexHookTrust);
+  // The views that return early; the full one prints the trust text with its steps.
+  const shortNotices = trustNotice ? [...notices, trustNotice] : notices;
   if (!doctor && !integrityAttention && value.currentProjectDirectionAvailability?.status === "unavailable") {
     return [
       "Lode Session context remains available; current common direction is unavailable. Continue independent work; only direction-dependent effects or publication need Lode follow-up.",
-      ...notices,
+      ...shortNotices,
       ...folder,
       "",
     ].join("\n");
@@ -219,7 +222,7 @@ export function formatProjectStatus(value, { doctor = false } = {}) {
   if (!doctor && value.presentation?.mode === "quiet") {
     return [
       core?.state === "ready" ? "Lode is ready — continue the task." : "Lode is not initialized; ordinary work remains available.",
-      ...notices,
+      ...shortNotices,
       ...folder,
       "",
     ].join("\n");
@@ -227,7 +230,7 @@ export function formatProjectStatus(value, { doctor = false } = {}) {
   if (!doctor && value.presentation?.mode === "notice") {
     return [
       `Lode is ready — ordinary work continues; ${value.attention?.items?.length || 0} optional item(s) are available when relevant.`,
-      ...notices,
+      ...shortNotices,
       ...folder,
       "",
     ].join("\n");
@@ -1082,8 +1085,14 @@ No checkpoint, approval or original task effect was created or replayed.\n`;
   }
   text += `Work documents: ${inertTerminalText(documents.status)}. This reports publication, not task completion or approval.\n`;
   if (documents.status === "published") {
-    for (const destination of documents.destinations || [])
-      if (destination.start) text += `Start (${inertTerminalText(destination.id)}): ${inertTerminalText(destination.start)}\n`;
+    for (const destination of documents.destinations || []) {
+      // A page address, or the file's path inside the vault. Stored records are
+      // read here as they are, and a cut never leaves half a character.
+      const views = Array.isArray(destination?.views) ? destination.views : [],
+        url = destination?.result?.url ?? views.find((view) => view?.audience === "human")?.url;
+      if (url && typeof url === "string")
+        text += `Published (${recordedText(destination.id)}): ${compactText(inertTerminalText(url), 1000).replace(/\p{Cs}…$/u, "…")}\n`;
+    }
     return text;
   }
   text += "The original work save remains successful. Do not replay its task effects.\n";
@@ -2100,6 +2109,15 @@ function formatWorldSummary(command, value) {
   fact("Evidence gap", value?.reasonCode);
   fact("Saved result", value?.receiptFile || value?.file || value?.projection?.projectionLocation || projection.projectionLocation);
   fact("Saved post-refresh result", postRefresh?.receiptFile);
+  const misnamed = (value?.sourceDiagnostics || value?.diagnostics)?.changeSetRecords?.misnamed;
+  if (misnamed?.length) {
+    lines.push(
+      `ChangeSet files under another name than their record's id: ${misnamed.length}${misnamed.length > 6 ? " (the first 6; the rest in --json)" : ""}`,
+    );
+    for (const { path, recordId } of misnamed.slice(0, 6))
+      lines.push(`- ${compactText(inertTerminalText(path), 200)} holds ${compactText(inertTerminalText(recordId), 80)}`);
+    lines.push("Take a copy out, or give a renamed file its record's id as its name again. No reader accepts a record under another name.");
+  }
   // An old receipt whose World retention released: say so, not "missing".
   if (value?.status === "released-by-retention") lines.push(value.message + " The receipt and its request still verify by digest.");
   lines.push("Derived evidence only; counts do not prove semantic sufficiency, approval or execution success.");

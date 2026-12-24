@@ -113,7 +113,11 @@ export function buildAttentionProjection(experience, storage = undefined) {
         owner,
         severity: "integrity",
         actionability: "when-product-governance-is-in-scope",
-        summary: `Inspect optional Product evidence (${product.reasonCode}); ordinary Core work remains available.`,
+        // This code's name points at a migrator that does not take the state either.
+        summary:
+          product.reasonCode === "ONBOARDING_LEGACY_STATE_REQUIRES_MIGRATOR"
+            ? "Product onboarding is recorded in state protocol 0.1.0, for which no migration exists. Product and World work stays unavailable here; ordinary Core work remains available."
+            : `Inspect optional Product evidence (${product.reasonCode}); ordinary Core work remains available.`,
         blockedOperations: ["product-governance-dependent-work"],
       }),
     );

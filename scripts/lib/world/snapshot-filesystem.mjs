@@ -51,7 +51,13 @@ export function darwinFilesystemName(root) {
   darwinNameCache.set(key, name);
   return name;
 }
-async function windowsDriveType(root, { signal, onProcess, deadline = Date.now() + 3000 } = {}) {
+// How long Windows PowerShell may take to name the kind of drive. It answers in about a
+// second; on a busy PC 5 of 100 answers took longer than three seconds, the longest 4.4.
+// Only an explicit collection waits for it, and ordinary work goes on meanwhile.
+export const DRIVE_ANSWER_WAIT_MS = 30_000;
+
+// The drive type, null when the answer does not name one, undefined when none came in time.
+async function windowsDriveType(root, { signal, onProcess, waitMs = DRIVE_ANSWER_WAIT_MS } = {}) {
   const drive = /^[a-z]:[\\/]/i.exec(root)?.[0];
   if (!drive) return null;
   const command = path.join(process.env.SystemRoot || "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
@@ -78,6 +84,7 @@ async function windowsDriveType(root, { signal, onProcess, deadline = Date.now()
     let child,
       output = "",
       failed = false,
+      late = false,
       escalation,
       timer;
     const stop = () => {
@@ -94,7 +101,10 @@ async function windowsDriveType(root, { signal, onProcess, deadline = Date.now()
       resolve(null);
       return;
     }
-    timer = setTimeout(stop, Math.max(1, Math.min(3000, deadline - Date.now())));
+    timer = setTimeout(() => {
+      late = true;
+      stop();
+    }, waitMs);
     signal?.addEventListener?.("abort", stop, { once: true });
     child.once("spawn", () => {
       event("started", { pid: child.pid });
@@ -121,16 +131,25 @@ async function windowsDriveType(root, { signal, onProcess, deadline = Date.now()
         failed = true;
       }
       event("closed", { pid: child.pid ?? null, exitCode: code, signal: closeSignal, created: document?.created ?? null });
+      if (late) return resolve(undefined);
       resolve(!failed && code === 0 && Number.isInteger(document?.driveType) && document.driveType >= 0 && document.driveType <= 6 ? document.driveType : null);
     });
   });
 }
-export async function qualifySnapshotFileSystem({ root, signal, onProcess, deadline } = {}) {
+export async function qualifySnapshotFileSystem({ root, signal, onProcess, waitMs } = {}) {
   try {
     root = fs.realpathSync(root);
     if (/^(?:\\\\|\/\/)/.test(root)) return { status: "unsupported-or-unknown", reasonCode: "UNSUPPORTED_SHARED_STORAGE" };
     const platform = process.platform;
-    const driveType = platform === "win32" ? await windowsDriveType(root, { signal, onProcess, deadline }) : undefined;
+    const driveType = platform === "win32" ? await windowsDriveType(root, { signal, onProcess, waitMs }) : undefined;
+    if (platform === "win32" && driveType === undefined)
+      return {
+        status: "unsupported-or-unknown",
+        platform,
+        reasonCode: "GC_FILESYSTEM_ANSWER_LATE",
+        message:
+          "Windows did not say in time what kind of drive holds this Project, so nothing was deleted. Run the cleanup again when the computer is less busy",
+      };
     const type = platform === "linux" ? fs.statfsSync(root).type : undefined;
     const fstypeName = platform === "darwin" ? darwinFilesystemName(root) : undefined;
     const status = classifySnapshotFileSystem({ platform, driveType, type, fstypeName });

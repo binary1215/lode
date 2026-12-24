@@ -1,4 +1,4 @@
-import { formatForVerifiedOwner, familyFormatForOriginal } from "../storage/project-storage-format.mjs";
+import { formatForVerifiedOwner, familyFormatForOriginal, resolveProjectStorage } from "../storage/project-storage-format.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import {
@@ -473,10 +473,13 @@ export function inspectObservationSources(
   if (registry != null && !(registry instanceof ObservationAdapterRegistry))
     fail("Host Observation adapter registry is invalid.", "INVALID_OBSERVATION_ADAPTER_REGISTRY");
   const configured = registry == null ? null : registry.inspect({ root, typeKey, adapterKey, availabilityState, limit, projectionId, cursor });
-  const format = configured ? familyFormatForOriginal("lode-agent-core-observation", configured) : formatForVerifiedOwner(storage);
+  // Without a Host registry the names still follow the Project's own storage:
+  // its ingest accepts only these.
+  const owner = storage ?? (root && fs.statSync(root, { throwIfNoEntry: false })?.isDirectory() ? resolveProjectStorage(root) : null);
+  const format = configured ? familyFormatForOriginal("lode-agent-core-observation", configured) : formatForVerifiedOwner(owner);
   return {
     status: "available",
-    protocol: configured?.protocol ?? { name: formatForVerifiedOwner(storage).protocol("lode-agent-core-observation"), version: OBSERVATION_PROTOCOL_VERSION },
+    protocol: configured?.protocol ?? { name: format.protocol("lode-agent-core-observation"), version: OBSERVATION_PROTOCOL_VERSION },
     adapters: [
       {
         adapterKey: format.value("lode.structured-host-observation"),
