@@ -800,6 +800,8 @@ for (const [scenario, lostWhen] of [
 
 test("an app-server that could not be spawned leaves the preflight's cleanup as the run's own", async (t) => {
   const f = await fixture(t);
+  // Only the app-server's spawn is replaced, and that one call puts the real
+  // function back: with --test-isolation=none other files share this module.
   const realSpawn = childProcess.spawn;
   const setSpawn = (spawn) => {
     childProcess.spawn = spawn;
@@ -818,6 +820,7 @@ test("an app-server that could not be spawned leaves the preflight's cleanup as 
         });
     },
   });
+  assert.equal(childProcess.spawn, realSpawn);
   assert.equal(failedSpawn.pid, undefined);
   assert.equal(result.receipt.status, "failed");
   assert.equal(result.threadStartAttempted, false);

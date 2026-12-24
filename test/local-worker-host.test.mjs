@@ -639,6 +639,8 @@ test("a run stopped at an unexamined notification shows why in the job's own sta
   assert.equal(JSON.stringify(state).includes("private fixture content"), false);
 });
 
+// Jobs start on Windows only (WORKER_JOB_PLATFORM_UNSUPPORTED elsewhere). The run
+// underneath is tested on every system in runtime-codex-proposal.test.mjs.
 test("a run whose processes were not verified as closed is incomplete and has no receipt", { skip }, async (t) => {
   const f = await fixture(t);
   const member = await f.host.prepareLocalBoundedWorker(
