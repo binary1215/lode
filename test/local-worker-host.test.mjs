@@ -1101,7 +1101,8 @@ test("public fresh proposal turns really overlap with distinct identities and re
     assert.equal(peak, 2);
     assert.equal(active, 0);
     const frozen = spools.map((file) => fs.readFileSync(file));
-    for (const member of f.prepared) assertJobCompleted(f, member, await f.publicMcp("head_bounded_worker_start", { task_key: member.taskKey }));
+    for (const member of f.prepared)
+      assertJobCompleted(f, member, await afterExit(t, () => f.publicMcp("head_bounded_worker_start", { task_key: member.taskKey })));
     assert.deepEqual(
       spools.map((file) => fs.readFileSync(file)),
       frozen,
