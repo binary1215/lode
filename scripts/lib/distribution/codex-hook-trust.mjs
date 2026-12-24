@@ -127,8 +127,15 @@ export function inspectCodexHookTrust({ projectRoot = null, pluginRoot, environm
     return { ...base, status: "unknown", reason: "codex-config-format-unverified" };
   }
   const features = rows.find((row) => row.keys.length === 1 && row.keys[0] === "features")?.values || {};
-  if (features.hooks === false || features.plugin_hooks === false) {
-    return { ...base, status: "disabled", reason: "codex-hooks-disabled", projectTrust: projectTrustLevel(rows, projectRoot) || "not-recorded" };
+  const off = ["hooks", "plugin_hooks"].filter((name) => features[name] === false);
+  if (off.length) {
+    return {
+      ...base,
+      status: "disabled",
+      reason: "codex-hooks-disabled",
+      projectTrust: projectTrustLevel(rows, projectRoot) || "not-recorded",
+      guidance: `Under [features] in ${base.configPath}, ${off.map((name) => `${name} = false`).join(" and ")} keeps hooks off. Lode hooks do not run until you change that. ${GUIDANCE}`,
+    };
   }
   const projectTrust = projectTrustLevel(rows, projectRoot) || "not-recorded";
   const recorded = exactHookEntry(rows, hooksFile);
@@ -168,5 +175,7 @@ export function formatCodexHookTrust(report) {
 // One line for the short status view, or null when a trust record is there.
 // The steps stay in `doctor`, so an everyday read does not repeat them.
 export function formatCodexHookTrustNotice(report) {
-  return !report || report.status === "recorded" ? null : `${headlineOf(report)} Open /hooks in Codex to review them; doctor lists the steps.`;
+  if (!report || report.status === "recorded") return null;
+  const step = report.status === "disabled" ? "Doctor names the setting to change." : "Open /hooks in Codex to review them; doctor lists the steps.";
+  return `${headlineOf(report)} ${step}`;
 }
