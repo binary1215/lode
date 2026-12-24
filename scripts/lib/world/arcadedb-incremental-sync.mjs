@@ -503,7 +503,8 @@ function writeOnce(operation, confirm) {
 
 export function executeArcadeDbIncrementalSync({ transport, manifest, baseGraph = null, targetGraph, ...unknown } = {}) {
   const unknownOptions = Object.keys(unknown);
-  if (unknownOptions.length) fail(`ArcadeDB incremental sync takes no option ${unknownOptions.join(", ")}.`, "ARCADEDB_INCREMENTAL_SYNC_ERROR");
+  const removed = unknownOptions.includes("maxRetries") ? " The option maxRetries was removed; it never had an effect." : "";
+  if (unknownOptions.length) fail(`ArcadeDB incremental sync takes no option ${unknownOptions.join(", ")}.${removed}`, "ARCADEDB_INCREMENTAL_SYNC_ERROR");
   const selected = assertSyncTransport(transport);
   verifyTemporalProvenanceGraph(targetGraph);
   const verifiedManifest = verifyArcadeDbIncrementalSyncManifest(manifest, { baseGraph, targetGraph });

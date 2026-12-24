@@ -275,7 +275,11 @@ const initialManifest = buildArcadeDbIncrementalSyncManifest({ targetGraph: base
   const remote = new MemorySyncTransport();
   assert.throws(() => executeArcadeDbIncrementalSync({ transport: remote, manifest: initialManifest, targetGraph: baseGraph, maxRetries: 3 }), {
     code: "ARCADEDB_INCREMENTAL_SYNC_ERROR",
-    message: /maxRetries/,
+    message: "ArcadeDB incremental sync takes no option maxRetries. The option maxRetries was removed; it never had an effect.",
+  });
+  assert.throws(() => executeArcadeDbIncrementalSync({ transport: remote, manifest: initialManifest, targetGraph: baseGraph, retries: 3 }), {
+    code: "ARCADEDB_INCREMENTAL_SYNC_ERROR",
+    message: "ArcadeDB incremental sync takes no option retries.",
   });
   assert.equal(remote.topologies.size, 0);
 }
