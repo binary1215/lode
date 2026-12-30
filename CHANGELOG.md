@@ -11,6 +11,133 @@ are made only for separately designated releases; missing intermediate tags are
 not backfilled. Marketplace publication does not prove local installation or
 Host/MCP reload.
 
+## 0.3.0-beta.150 — publication tracked separately
+
+- Fixed: in a Project with an activated ArcadeDB database, `world-index` could
+  fail with `ARCADEDB_INCREMENTAL_SYNC_REQUIRED` although nothing was wrong, and
+  it failed again every time until the sources changed. This happened when you
+  built the World without a source change right after activating the database
+  (since 0.3.0-beta.75) or after upgrading Lode (since 0.3.0-beta.80), and when
+  the sources went back to an earlier content and gave the same graph as before
+  (since 0.3.0-alpha.54). Such a build now brings the database up to date and
+  succeeds. `onboarding-start` right after an activation failed in the same way,
+  and so did `delivery-observe` and `release-observe` when they got the same
+  record again.
+- Changed: when two versions of Lode work on one database, a World build without
+  a source change now writes its own version's pointer where it used to fail.
+  This also replaces a pointer with a field that this Lode does not know, as
+  long as this Lode meets the reader declaration in it. After a source change it
+  did so before.
+- Changed: two working copies of one Project with different sources now move the
+  pointer in their shared database with every build, also with a build that has
+  nothing new. Such a build used to be refused.
+- Changed: a World build without a new graph can now move the pointer while an
+  activation is running. The activation then ends with
+  `ARCADEDB_INCREMENTAL_SYNC_POINTER_CONFLICT`; run it again. Before, only a
+  build with a new graph could do this.
+- Changed: each build that brings the database pointer up to date in this way
+  writes one more synchronization receipt under
+  `graph-projection/arcadedb/sync/receipts`.
+- Fixed: when the pointer record in the database is damaged, a World build
+  without a new graph now says what is wrong with the record, and it no longer
+  rewrites the local pointer files first. The same holds for a record that names
+  a graph the database does not have: the build is refused with
+  `ARCADEDB_INCREMENTAL_SYNC_BASE_MISSING`.
+- Fixed: on Windows, `world-refresh-watch` no longer starts itself again and
+  again through the files its own refresh writes. When Windows names no changed
+  file, a refresh starts only if a source file has changed since the watcher
+  last looked.
+- Fixed: `world-refresh-watch` goes on after a failed refresh and says so in one
+  line at once. It always ends with its summary, and with exit code 1 if a
+  refresh failed, a waiting change could not be delivered, the Project folder is
+  gone or the file watcher broke.
+- Fixed: a removed Project folder ends `world-refresh-watch` at once. A moved
+  one ends it at the next change there that would start a refresh; a folder put
+  in its place is not refreshed.
+- Fixed: in a Project without a World, `world-refresh-watch` says so at the
+  start and names the next step. Once `world-index` has built the World, the
+  next changed source file refreshes it.
+- Fixed: the watcher compares the names of ignored folders without case, as the
+  scan does.
+- Fixed: when a process start time could not be read in time, which happens on a
+  busy Windows PC, a message that was being handed over could be recorded as
+  `unknown` although it was delivered, and its sender could be told so. The
+  record now stays in flight while the delivering process appears to be running,
+  for at most a day. The message is not handed over a second time.
+- Fixed: on such a PC a Stop with four or more queued messages could hand over
+  none of them, turn after turn. The start time is now asked once for all of
+  them.
+- Fixed: on Windows, deleting the Project's mailbox folder while OpenCode ran
+  kept most of a processor core busy. The plugin now ends its folder watch.
+- Changed: the first message in a Project reaches an idle OpenCode conversation
+  within a few seconds instead of at its next session event or request. The
+  plugin looks for the mailbox every 5 seconds until it exists, and the
+  conversation list shows `within-seconds` until then. Restart OpenCode after
+  the update: until then the first message still waits, although the list may
+  say `within-seconds`.
+- Fixed: `release-observe` could store a record that no longer fitted its
+  folder, and every World build failed from then on. An event whose records
+  would not fit is now refused with `RELEASE_OBSERVATION_LIMIT` before anything
+  is written, and the refusal names the folder and the limit that was hit (a
+  folder holds at most 1,024 files, 1 MiB each, 32 MiB together). Lode still has
+  no step that removes old release records.
+- Changed: a release that an earlier Lode stored with a VCS evidence id that
+  does not show its commit in its ChangeSet is now named by a World build
+  (`world-index`, or a `world-refresh` that rebuilds). The World still builds
+  and still shows `DEPLOYS` for it; do not rely on that link.
+- Fixed: a file that holds no record in one of the four ChangeSet record folders
+  ended a World build with a message that named no file: `{}` with
+  `UNKNOWN_CHANGE_SET`, `UNKNOWN_CHANGE_IMPACT_CANDIDATE_SET` or a program
+  error, an empty id with `CHANGE_SET_DIGEST_MISMATCH`, an empty file with a
+  bare JSON error. The build still ends, always with
+  `INVALID_CHANGE_SET_ARTIFACT`, and names the file.
+- Fixed: refusals that list unsupported field names repeated all of them at full
+  length. They now name at most ten, each on one line and cut to 64 characters,
+  and say how many more there are.
+- Changed: the World summary now says who refuses a ChangeSet record stored
+  under another name: the project graph and the ChangeSet commands. The World
+  holds the record all the same.
+- Removed: the unused option `maxRetries` of the remote graph update
+  (`executeArcadeDbIncrementalSync`) and its reason code
+  `ARCADEDB_INCREMENTAL_SYNC_RETRY_INVALID` are gone; the option never had an
+  effect. A caller that still passes it is told that it was removed, with
+  `ARCADEDB_INCREMENTAL_SYNC_ERROR`, before the remote store is touched. Any
+  other unknown option is refused with the same code; before, it was ignored.
+- Known and not repaired in this release: some unusual texts still take time
+  that grows with the square of their length, as before: Python with many `def`
+  or `class` lines that lack their colon, or many import lists whose brackets do
+  not close; JavaScript or TypeScript with one unbroken word of tens of
+  thousands of characters directly in a class or object body, or the word
+  `function` repeated thousands of times; a Markdown heading with tens of
+  thousands of blanks. On one PC, 64,000 characters of such text took from about
+  1 to 14 seconds. On a Windows PC so busy that a process start time cannot be
+  read in time, the first prompt in a new Project can still leave messages
+  queued. A hand-over that takes longer than a day is recorded as `unknown`,
+  also when it succeeds later. If the delivering process has ended, another
+  process has taken over its id and the start times cannot be compared, the
+  message stays in flight until that process ends too or a day has passed, and
+  is then recorded as `unknown`. When the pointer record in the database asks
+  for another version of Lode, or its reader declaration is damaged, a World
+  build without a new graph still fails with
+  `ARCADEDB_INCREMENTAL_SYNC_REQUIRED` after rewriting the local pointer files,
+  and leaves the record as it is. After a source change the build replaces the
+  record, as before. A record that asks for another version of Lode and is
+  damaged as well is refused for the damage, before a local pointer file
+  changes. A record that is stored with other spacing than Lode writes is not
+  replaced either; every build that has to change it fails with
+  `ARCADEDB_INCREMENTAL_SYNC_POINTER_CONFLICT`, where a build without a new
+  graph used to say `ARCADEDB_INCREMENTAL_SYNC_REQUIRED`.
+- Not verified: the repairs above were run by hand on Windows only; Linux and
+  macOS are covered by the test run. No real ArcadeDB, OpenCode, Claude Code or
+  Codex was used. The database repairs ran against the test code that stands in
+  for ArcadeDB; two working copies on one database and a build that crosses an
+  activation are described from the code and were not run as two processes. On a
+  busy Windows PC, `test/user-prompt-reference.test.mjs` fails under load on
+  this release's messaging change and on 0.3.0-beta.149 alike, and
+  `test/snapshot-gc.test.mjs` failed on its git time budget in both local runs
+  of the database repair, so the Windows result of those two files is the test
+  run's, not a local one.
+
 ## 0.3.0-beta.149 — publication tracked separately
 
 - Changed: a document-change review never removes Policies without an explicit
