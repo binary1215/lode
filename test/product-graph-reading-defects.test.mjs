@@ -565,6 +565,9 @@ test("SQL tables read as the named limits say: columns that are missing, and nam
     ["CREATE TABLE a (x INT, y TEXT DEFAULT 'oops) ENGINE=InnoDB;\nCREATE TABLE b (k INT) ENGINE=InnoDB;\n", ["b(k)"]],
     // In every dialect.
     ["-- CREATE TABLE old (x INT, y INT);\nCREATE TABLE a (x INT);\n", ["a(x)", "old(x y)"]],
+    // Names: MySQL ("$" and a digit at the start, "-" in quotes), and every dialect that
+    // takes letters of other scripts.
+    ["CREATE TABLE a (x INT, $y INT, `1st` INT, 이름 TEXT, `user-id` INT);\n", ["a(user x)"]],
     // Larger than a build reads, in any dialect.
     [`CREATE TABLE a (x INT);\n${"\n".repeat(1024 * 1024)}`, []],
     // Two tables with such a comment, a quote in it (SQL Server, PostgreSQL).
@@ -598,15 +601,19 @@ test("a string with the end of a statement and a CREATE TABLE costs columns wher
     [`--the user's id\n s TEXT DEFAULT ($$it's ${held}$$)`, ["a(id)", "b(p q)"]],
   ])
     assert.deepEqual(tablesOf(build(t, { "t.sql": `CREATE TABLE a (id INT, ${text}, note INT);\n` })), expected, text);
-  // In a code string whose quotes have a backslash: every dialect, MySQL, Oracle.
+  // In a code string whose quotes have a backslash: every dialect; MySQL, twice; Oracle.
   for (const [value, expected] of [
     [`'${held}'`, ["a(id s)", "b(p q)"]],
     ["'it\\'s )'", ["a(id s)"]],
+    ["'it\\'s', t TEXT DEFAULT 'it\\'s'", ["a(id note s)"]],
     ["q'[it's )]'", ["a(id s)"]],
   ]) {
     const code = `'${`CREATE TABLE a (id INT, s TEXT DEFAULT ${value}, note INT);`.replace(/['\\]/g, "\\$&")}'`;
     assert.deepEqual(tablesOf(build(t, { "a.js": `export const SQL = ${code};\n` })), expected, code);
   }
+  // A name whose quotes have a backslash, in every dialect: y.
+  assert.deepEqual(tablesOf(build(t, { "a.js": 'export const SQL = "CREATE TABLE a (x INT, \\"y\\" INT, z INT);";\n' })), ["a(x z)"]);
+  assert.deepEqual(tablesOf(build(t, { "a.js": 'export const SQL = "CREATE TABLE \\"a\\" (x INT, y INT);";\n' })), []);
 });
 
 test("past the steps for a file each name behind a comma is a column, as a named limit says; a file of 48 such comments is far from it", (t) => {
