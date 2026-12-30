@@ -412,7 +412,10 @@ test("onboarding/historical-boundaries keeps the World whose file it lists", (t)
       const basis = captureHistoricalBoundaryApplicationBasis({ root: f.root });
       const { candidateSetId, latestReviewDecisionId, productModelId } = basis.onboardingState;
       const { worldModelId: current } = (await inspectWorldModel({ root: f.root })).snapshot;
-      const [world] = fs.readdirSync(path.join(f.store, "world-model/snapshots")).filter((name) => !name.startsWith(current));
+      // One that the candidates were not read from: those keep their own.
+      const read = Object.values(bytesUnder(f, ["onboarding/candidate-sets"])).join("\n");
+      const row = (await worldRows(f)).find((item) => item.world !== current && !Object.values(item).some((id) => read.includes(id)));
+      const world = path.posix.basename(snapshotFile(f, "world-model", row.world));
       const entries = [
         ["historical-candidate-set", `onboarding/candidate-sets/${candidateSetId}.json`, candidateSetId],
         ["historical-review", `onboarding/review-decisions/${latestReviewDecisionId}.json`, latestReviewDecisionId],
@@ -637,7 +640,7 @@ test("a Project imported from a bundle has no Session of its own: the cleanup de
   const { dry, applied } = await collect(imported);
   assert.equal(applied.status, "gc_preserved");
   assert.equal(applied.code, "GC_DEFAULT_SESSION_MISSING");
-  for (const { coverage } of [dry, applied]) assert.match(coverage.issues.find((issue) => issue.nextStep).nextStep, /after an import from a bundle/);
+  for (const { coverage } of [dry, applied]) assert.match(coverage.issues.find((issue) => issue.nextStep).nextStep, /After an import from a bundle that is so/);
   // What an import leaves is known all the same.
   const folders = new Set(filesUnder(imported.store).map((file) => path.relative(imported.store, path.dirname(file)).replaceAll("\\", "/")));
   assert.ok([...folders].some((item) => item.startsWith("project-location/portable")));
