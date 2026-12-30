@@ -500,7 +500,7 @@ test("marks of one table's comments and strings do not pair with those of a late
       ["a(p x)", "b(k l m)"],
     ],
     // MySQL:
-    ["CREATE TABLE a (x INT, # 'old id\n y INT) MAX_ROWS 5;\nCREATE TABLE b (k INT, # owners'=key\n, l INT, m INT) ENGINE=InnoDB;\n", ["a(x y)", "b(k l m)"]],
+    ["CREATE TABLE a (x INT, # 'old id\n y INT) MAX_ROWS 5;\nCREATE TABLE b (k INT, # owners'=key\n l INT, m INT) ENGINE=InnoDB;\n", ["a(x y)", "b(k l m)"]],
     ["CREATE TABLE a (x INT, # id:'old\n y INT) MAX_ROWS 5;\nCREATE TABLE b (k INT, # the owners'\n l INT, m INT) ENGINE=InnoDB;\n", ["a(x y)", "b(k l m)"]],
     [
       "CREATE TABLE t1 (\n  x1c VARCHAR(20) DEFAULT 'it\\'s w2'NOT NULL,\n  created_at INT #<'w4\n) STATS_PERSISTENT 1;\nCREATE TABLE t2 (\n  id INT #users'=w9\n);\n",
@@ -568,9 +568,17 @@ test("SQL tables read as the named limits say: columns that are missing, and nam
     // Names: MySQL ("$" and a digit at the start, "-" in quotes), and every dialect that
     // takes letters of other scripts.
     ["CREATE TABLE a (x INT, $y INT, `1st` INT, 이름 TEXT, `user-id` INT);\n", ["a(user x)"]],
+    // A table's name with a schema or database before it: PostgreSQL, SQL Server, MySQL.
+    [
+      "CREATE TABLE public.users (id INT, y INT);\nCREATE TABLE [dbo].[t] (id INT, y INT);\nCREATE TABLE `shop`.`orders` (id INT, y INT);\nCREATE TABLE b (k INT);\n",
+      ["b(k)"],
+    ],
+    // Names of tables: MySQL, three times ("$", a digit and "-"); a letter of another script
+    // in every dialect that takes one; a blank in every dialect with "" for names.
+    ...["$t", "`1st`", "`user-data`", "표", '"Order Items"'].map((name) => [`CREATE TABLE ${name} (x INT);\nCREATE TABLE b (k INT);\n`, ["b(k)"]]),
     // Larger than a build reads, in any dialect.
     [`CREATE TABLE a (x INT);\n${"\n".repeat(1024 * 1024)}`, []],
-    // Two tables with such a comment, a quote in it (SQL Server, PostgreSQL).
+    // Two tables with such a comment, a quote in it (PostgreSQL; without the TABLESPACE SQL Server too).
     ...[" TABLESPACE fast", ""].map((end) => [
       `CREATE TABLE a (\n x INT, /* was /* int */ the users' old, unused */\n y INT\n)${end};\nCREATE TABLE b (\n k INT, /* was /* int */ the users' old, unused */\n l INT\n)${end};\n`,
       ["a(x)", "b(k)"],
@@ -601,16 +609,27 @@ test("a string with the end of a statement and a CREATE TABLE costs columns wher
     [`--the user's id\n s TEXT DEFAULT ($$it's ${held}$$)`, ["a(id)", "b(p q)"]],
   ])
     assert.deepEqual(tablesOf(build(t, { "t.sql": `CREATE TABLE a (id INT, ${text}, note INT);\n` })), expected, text);
-  // In a code string whose quotes have a backslash: every dialect; MySQL, twice; Oracle.
+  // In a code string whose quotes have a backslash: every dialect; MySQL, three times; Oracle.
   for (const [value, expected] of [
     [`'${held}'`, ["a(id s)", "b(p q)"]],
     ["'it\\'s )'", ["a(id s)"]],
+    ["'(it\\'s)'", ["a(id s)"]],
     ["'it\\'s', t TEXT DEFAULT 'it\\'s'", ["a(id note s)"]],
     ["q'[it's )]'", ["a(id s)"]],
   ]) {
     const code = `'${`CREATE TABLE a (id INT, s TEXT DEFAULT ${value}, note INT);`.replace(/['\\]/g, "\\$&")}'`;
     assert.deepEqual(tablesOf(build(t, { "a.js": `export const SQL = ${code};\n` })), expected, code);
   }
+  // One such value and options behind the bracket: no table (MySQL).
+  for (const [end, expected] of [
+    ["", ["a(id note s)"]],
+    [" ENGINE=InnoDB", []],
+  ])
+    assert.deepEqual(
+      tablesOf(build(t, { "a.js": `export const SQL = 'CREATE TABLE a (id INT, s TEXT DEFAULT \\'it\\\\\\'s\\', note INT)${end}';\n` })),
+      expected,
+      end,
+    );
   // A name whose quotes have a backslash, in every dialect: y.
   assert.deepEqual(tablesOf(build(t, { "a.js": 'export const SQL = "CREATE TABLE a (x INT, \\"y\\" INT, z INT);";\n' })), ["a(x z)"]);
   assert.deepEqual(tablesOf(build(t, { "a.js": 'export const SQL = "CREATE TABLE \\"a\\" (x INT, y INT);";\n' })), []);
@@ -679,13 +698,32 @@ test("the columns in a PARTITIONED BY are the table's, and its other options and
       "CREATE MATERIALIZED VIEW b",
       "CREATE TABLE b LIKE c",
       "ALTER TABLE b",
+      "alter table b",
       "MSCK REPAIR TABLE b",
+      "REPAIR TABLE b",
     ].map((made) => [`CREATE TABLE a (x INT)\n${made} (k INT) PARTITIONED BY (day STRING, hour INT);\n`, ["a(x)"]]),
-    // Named limits: they are missing behind a comment in a comment, one that a lone CR
-    // ends and a name in square brackets that reads as a statement.
+    // Named limits: they are missing where a comment in a comment, or one that a lone CR
+    // ends, stands before their bracket (Spark, twice; before the word it costs none),
+    // and behind the words of a statement that is none (valid in no dialect).
+    ["CREATE TABLE a (x INT) /* a /* b */ c */ PARTITIONED BY (dt STRING, hr INT);\n", ["a(dt hr x)"]],
     ["CREATE TABLE a (x INT) PARTITIONED BY /* keys /* old */ still */ (dt STRING, hr INT);\n", ["a(x)"]],
     ["CREATE TABLE a (x INT) PARTITIONED BY -- keys\r(dt STRING, hr INT);\r", ["a(x)"]],
-    ["CREATE TABLE a (x INT) ON [CREATE VIEW] PARTITIONED BY (dt STRING, hr INT);\n", ["a(x)"]],
+    ...["ON [CREATE VIEW]", "ON [CREATE TABLE]", "ON [ALTER TABLE]", "ON [REPAIR TABLE]", "COMMENT = ALTER TABLE"].map((words) => [
+      `CREATE TABLE a (x INT) ${words} PARTITIONED BY (dt STRING, hr INT);\n`,
+      ["a(x)"],
+    ]),
+    // Named limits: behind a table without a ";" (valid in no dialect) the columns of a
+    // statement show in it where five words, a line comment, one with a "*" or one of 201
+    // characters stand between its words, or a comment line before it has a "create".
+    ...[
+      "CREATE a b c d e TABLE b",
+      "CREATE -- one\nEXTERNAL TABLE b",
+      "CREATE /* a * b */ EXTERNAL TABLE b",
+      `CREATE /*${"c".repeat(201)}*/ EXTERNAL TABLE b`,
+      "-- CREATE VIEW v\nCREATE EXTERNAL TABLE b",
+      "-- we create it first\nALTER TABLE b",
+    ].map((made) => [`CREATE TABLE a (x INT)\n${made} (k INT) PARTITIONED BY (day STRING, hour INT);\n`, ["a(day hour x)"]]),
+    ["CREATE TABLE a (x INT);\n-- we create it first\nALTER TABLE b (k INT) PARTITIONED BY (day STRING, hour INT);\n", ["a(x)"]],
     ["CREATE TABLE a (x INT) -- was CREATE EXTERNAL TABLE a\nPARTITIONED BY (dt STRING, hr INT);\n", ["a(dt hr x)"]],
     // One that does not close ends with the statement; the next one's is its own.
     ["CREATE TABLE a (x INT) PARTITIONED BY (dt STRING, hr INT;\nCREATE TABLE b (k INT, l INT);\n", ["a(dt hr x)", "b(k l)"]],
@@ -1549,7 +1587,7 @@ for (const [name, line] of [
     assertGrowsWithSize(t, name, line, 1000, (text) => analyzeSourceFile(text, "typescript", "a.tsx", { maxSymbols: 1000 }));
   });
 
-test("the time to read a class grows no faster than its fields whose types go on over the next one (run, not compared: under 100 ms)", (t) => {
+test("the time to read a class grows no faster than its fields whose types go on over the next one (under or near 100 ms, so not always compared)", (t) => {
   // Each was read on to the end of the class.
   for (const sign of [":", "?:"])
     assertGrowsWithSize(
@@ -1558,6 +1596,7 @@ test("the time to read a class grows no faster than its fields whose types go on
       (index) => `${index ? "" : "class C {\n"}  f${index}${sign} Foo |`,
       1000,
       (text) => analyzeSourceFile(text, "typescript", "a.ts", { maxSymbols: 1000 }),
+      { end: "}\n" },
     );
 });
 
