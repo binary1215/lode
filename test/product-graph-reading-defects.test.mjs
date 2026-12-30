@@ -518,6 +518,13 @@ test("SQL tables read as the named limits say: columns that are missing, and nam
     ["-- CREATE TABLE old (x INT, y INT);\nCREATE TABLE a (x INT);\n", ["a(x)", "old(x y)"]],
     // Where the "#" is none, the string of the quote behind it runs on into b.
     ["CREATE TABLE a (x INT, # 'old\n y INT) ENGINE=x;\nCREATE TABLE b (k TEXT DEFAULT 'p, q', l INT);\n", ["a(q x y)", "b(k l)"]],
+    // A string with the end of a statement and a CREATE TABLE: right behind a word, and
+    // before one that is not expected there, which some dialect has or none.
+    ["CREATE TABLE a (id INT, s VARCHAR(99) COMMENT') ENGINE=x; CREATE TABLE b (p INT, note INT)', name INT, note INT);\n", ["a(id s)", "b(note p)"]],
+    ...["INVISIBLE", "SOME y"].map((behind) => [
+      `CREATE TABLE a (id INT, # it's\n s VARCHAR(99) DEFAULT ') ENGINE=x; CREATE TABLE b (p INT, note INT)'${behind}, name INT, note INT);\n`,
+      ["a(id name)", "b(note p)"],
+    ]),
     // Larger than a build reads.
     [`CREATE TABLE a (x INT);\n${"\n".repeat(1024 * 1024)}`, []],
     // Each mark is read each way by itself: m is a name only where the first
