@@ -2355,16 +2355,20 @@ function formatSnapshotStorage(value) {
       .filter((line) => line !== null)
       .join("\n");
   return [
-    "Snapshot storage: " + value.snapshotCount + " snapshot files; " + value.storedBytes + " stored bytes.",
+    value.snapshotCount === null
+      ? "Snapshot storage: the snapshot files could not be counted."
+      : "Snapshot storage: " + value.snapshotCount + " snapshot files; " + value.storedBytes + " stored bytes.",
     value.physicalStorage
       ? `Observed local regular-file bytes: ${value.physicalStorage.observedFileBytes}; coverage ${value.physicalStorage.coverage.complete ? "complete" : "partial"}. Includes snapshot/domain/private-Git/source bundles and other Project files; excludes reported unsafe or transient entries. Not safe reclaimable bytes or allocated disk usage.`
       : null,
     value.backendInspection?.deferredBackends?.length ? "Git/domain storage is outside this synchronous count; typed retention details: --json." : null,
-    "Observed without a retained reference: " +
-      value.observedUnreferencedCount +
-      "; " +
-      value.observedUnreferencedBytes +
-      " bytes (not certified safe to delete).",
+    value.observedUnreferencedCount === null
+      ? "Observed without a retained reference: not known, because the records were not read."
+      : "Observed without a retained reference: " +
+        value.observedUnreferencedCount +
+        "; " +
+        value.observedUnreferencedBytes +
+        " bytes (not certified safe to delete).",
     ...snapshotRetentionLines(value.retention, { applied: false, value }),
     ...(value.applyStatus === "gc_preserved" ? cleanupRefusalLines(value) : [cleanupForecast(value)]),
     "Details and preservation reasons: --json.",

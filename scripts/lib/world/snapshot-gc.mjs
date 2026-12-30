@@ -10,6 +10,7 @@ import {
 } from "./snapshot-reference-lifetime.mjs";
 import {
   buildSnapshotDeletionClosure,
+  countSnapshotFiles,
   classifyGcStorePath,
   observeSnapshotRetentionClosure,
   snapshotFileIdentity,
@@ -219,6 +220,8 @@ export function inspectSnapshotGarbageCollection({ root = ".", apply = false, re
     };
   });
   const reclaimable = rows.filter((item) => item.disposition === "reclaim");
+  // Every snapshot file on disk, also one that was not read or not accepted.
+  const stored = countSnapshotFiles({ root: projectRoot, storage });
   return {
     kind: "SnapshotStorageInspection",
     authorityPlane: "P4",
@@ -254,11 +257,12 @@ export function inspectSnapshotGarbageCollection({ root = ".", apply = false, re
       ...physicalParts,
     ]),
     storedBytesScope: "whole-or-composition-snapshot-files-only",
-    snapshotCount: rows.length,
-    storedBytes: rows.reduce((n, item) => n + item.bytes, 0),
-    retainedCount: rows.length - reclaimable.length,
-    observedUnreferencedCount: observedUnreferenced.length,
-    observedUnreferencedBytes: observedUnreferenced.reduce((n, item) => n + item.bytes, 0),
+    snapshotCount: stored.count,
+    storedBytes: stored.bytes,
+    retainedCount: stored.count === null ? null : stored.count - reclaimable.length,
+    // null: nothing was read, so nobody knows what is referenced.
+    observedUnreferencedCount: unopened ? null : observedUnreferenced.length,
+    observedUnreferencedBytes: unopened ? null : observedUnreferenced.reduce((n, item) => n + item.bytes, 0),
     interpretation: retentionPolicy.preserveAllHistory
       ? "Retention is off: rows marked reclaim are the snapshot files no record and no kept snapshot names, which --apply would delete. Every retained reference and its ancestry is preserved. No age or last-N deletion. This inspection does not delete."
       : "A retention window is in force: rows marked reclaim are the snapshot files --apply with the same window would delete. Current pointers and what they name, decision and record pins, snapshots named by hash, snapshots without a trustworthy time and the window stay. Source texts, Canon and Session records are not snapshot files and are not deleted. This inspection does not delete.",
@@ -277,7 +281,7 @@ export function inspectSnapshotGarbageCollection({ root = ".", apply = false, re
       omittedIssues: Math.max(0, issues.length - 200) + (observed.omittedIssues || 0),
     },
     snapshots: rows.slice(0, 200),
-    omittedSnapshots: Math.max(0, rows.length - 200),
+    omittedSnapshots: stored.count === null ? null : Math.max(0, stored.count - Math.min(200, rows.length)),
     uncoveredWriters: SNAPSHOT_GC_UNCOVERED_WRITERS,
     ordinaryWorkBlocked: false,
     instructionAuthority: false,

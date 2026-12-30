@@ -45,7 +45,7 @@ import {
 import { judgeMissingReference, readRetentionReleases, RETENTION_RELEASE_DIRECTORY } from "./snapshot-retention-releases.mjs";
 import { inspectStorageReaderCompatibility } from "./snapshot-storage-compatibility.mjs";
 import { verifySnapshotRecordRoot } from "./snapshot-record-roots.mjs";
-import { SNAPSHOT_STORE_ROOT_FILES, snapshotStoreFolderUse } from "./snapshot-store-folders.mjs";
+import { isRoleFile, SNAPSHOT_STORE_ROOT_FILES, snapshotStoreFolderUse } from "./snapshot-store-folders.mjs";
 
 const SNAPSHOT_IDS = /\b(?:world-model|graph-snapshot|source-snapshot)-[a-f0-9]{24}\b/g;
 const ids = (encoded) => [...new Set(encoded.match(SNAPSHOT_IDS) || [])];
@@ -277,7 +277,37 @@ export function classifyGcStorePath(relative, { directory }) {
   if (name.endsWith(".json")) return "json-root";
   if (name === ".gitignore" || /^(?:instructions\/project|generated\/(?:head|lode)-instructions|roles\/(?:head|lode|developer|coder|reviewer))\.md$/.test(name))
     return "text-root";
+  // A role of the Project's own: a person's words, with no field for a snapshot.
+  if (isRoleFile(name)) return "loose-text";
   return "unsupported";
+}
+
+// A Project imported from a bundle has only the Session that came with it. The
+// cleanup and both looks of the preview call that by one name.
+export function missingDefaultSession(error) {
+  const record = error.headSessionRecordPath;
+  if (!record || fs.existsSync(record) || path.basename(path.dirname(record)) !== "sessions") return error;
+  const code = "GC_DEFAULT_SESSION_MISSING";
+  return Object.assign(new Error(code), { code });
+}
+
+// How many snapshot files stand in the store and how large they are, by name and
+// size only: also true of a store that could not be read.
+export function countSnapshotFiles({ root, storage }) {
+  const found = { count: 0, bytes: 0 };
+  for (const folder of ["graph-projection/snapshots", "world-model/snapshots"]) {
+    try {
+      const directory = safeSnapshotPath(root, path.join(root, storage.directory, folder));
+      for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
+        if (!entry.isFile() || !target.test(folder + "/" + entry.name)) continue;
+        found.count += 1;
+        found.bytes += fs.lstatSync(path.join(directory, entry.name)).size;
+      }
+    } catch (error) {
+      if (error.code !== "ENOENT") return { count: null, bytes: null };
+    }
+  }
+  return found;
 }
 
 // The Project and its default Session, which owns the records that stand
@@ -287,9 +317,7 @@ function readCollectedProject(root) {
   try {
     inspected = inspectProject(root, { sessionScope: "default" });
   } catch (error) {
-    // A Project imported from a bundle has only the Session that came with it.
-    if (error.headSessionRecordPath && !fs.existsSync(error.headSessionRecordPath)) failure("GC_DEFAULT_SESSION_MISSING");
-    throw error;
+    throw missingDefaultSession(error);
   }
   if (!inspected.storage?.projectFile || !inspected.project || !inspected.state) failure("GC_PROJECT_UNAVAILABLE");
   return inspected;

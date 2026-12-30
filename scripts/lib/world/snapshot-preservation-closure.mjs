@@ -11,6 +11,7 @@ import { CONTEXT_COMPILER_VERSION, readContextCapsule } from "../session/context
 import { readLineageArtifact } from "../runtime/execution-lineage.mjs";
 import { readChangeSet } from "./change-set.mjs";
 import { CHANGE_SET_DIRECTORY } from "./change-set-projection.mjs";
+import { missingDefaultSession } from "./snapshot-deletion-closure.mjs";
 import { SNAPSHOT_GC_UNCOVERED_WRITERS } from "./snapshot-gc.mjs";
 import { sha256Hex as hash } from "../core/digest.mjs";
 import { classifyProductGraphPath, productGraphSubdirectories, PRODUCT_GRAPH_DIRECTORY } from "../storage/product-graph-store.mjs";
@@ -48,8 +49,13 @@ function productGraphKeptEntries(root, storage) {
 // This projection proves only observed typed dependencies. It never authorizes
 // deletion, owns no lifetime lease, and never turns unknown input into absence.
 export async function inspectSnapshotPreservationClosure({ root = "." } = {}) {
-  const inspected = inspectProject(root),
-    storage = inspected.storage,
+  let inspected;
+  try {
+    inspected = inspectProject(root);
+  } catch (error) {
+    throw missingDefaultSession(error);
+  }
+  const storage = inspected.storage,
     project = inspected.project;
   if (!project) throw Object.assign(new Error("Project is not initialized."), { code: "NOT_INITIALIZED" });
   root = project.projectRoot;

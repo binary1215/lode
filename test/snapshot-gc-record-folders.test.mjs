@@ -20,6 +20,7 @@ import { raiseUserDecisionRequest } from "../scripts/lib/session/user-decision-r
 import { addMemory } from "../scripts/lib/session/bounded-memory.mjs";
 import { prepareCompaction } from "../scripts/lib/session/compaction-recovery.mjs";
 import { formatCliResult } from "../scripts/lib/session/cli-presentation.mjs";
+import { runCommand } from "../scripts/lode.mjs";
 import { observeReleaseState } from "../scripts/lib/distribution/release-observation.mjs";
 import {
   inspectConformanceQueue,
@@ -62,6 +63,7 @@ import { activateArcadeDbGraphProjection, inspectArcadeDbGraphProjectionStatus }
 import { applySnapshotGarbageCollection, inspectSnapshotGarbageCollection } from "../scripts/lib/world/snapshot-gc.mjs";
 import {
   BY_CODE,
+  ROLE_NAME,
   SNAPSHOT_STORE_FOLDERS,
   SNAPSHOT_STORE_ROOT_FILES,
   snapshotStoreFolderUse,
@@ -139,6 +141,15 @@ async function collect(f, retention = WINDOW) {
   assert.equal(dry.status, "gc_dry_run");
   assert.equal(dry.code, applied.code);
   assert.deepEqual(issuesOf(dry), issuesOf(applied));
+  // Whatever was read or refused, the preview counts the files that are there.
+  const onDisk = ["world-model", "graph-projection"].flatMap((folder) => filesUnder(path.join(f.store, folder, "snapshots")));
+  if (!applied.deletedCount) {
+    assert.equal(dry.snapshotCount, onDisk.length);
+    assert.equal(
+      dry.storedBytes,
+      onDisk.reduce((sum, file) => sum + fs.statSync(file).size, 0),
+    );
+  } else assert.ok(dry.snapshotCount > onDisk.length);
   const whole = (rows) =>
     rows
       .map((row) => row.id)
@@ -623,7 +634,7 @@ test("a moved Project and an adopted copy are cleaned up like any other, and the
   assert.equal((await inspectWorldModel({ root: copied.root })).status, "current");
 });
 
-test("a Project imported from a bundle has no Session of its own: the cleanup deletes nothing there and says why", async (t) => {
+test("a Project imported from a bundle has no default Session: the cleanup deletes nothing there and says why", async (t) => {
   const f = project(t);
   const { sessionId } = createHeadSession({ root: f.root, purpose: "Synthetic local work" });
   const area = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "lode-gc-import-")));
@@ -641,6 +652,20 @@ test("a Project imported from a bundle has no Session of its own: the cleanup de
   assert.equal(applied.status, "gc_preserved");
   assert.equal(applied.code, "GC_DEFAULT_SESSION_MISSING");
   for (const { coverage } of [dry, applied]) assert.match(coverage.issues.find((issue) => issue.nextStep).nextStep, /After an import from a bundle that is so/);
+  // The command answers with this one code, and does not call the store empty.
+  const files = ["world-model", "graph-projection"].flatMap((folder) => filesUnder(path.join(imported.store, folder, "snapshots")));
+  assert.equal(files.length, 6);
+  const answer = await runCommand(["storage-gc", root]);
+  assert.equal(answer.code, "GC_DEFAULT_SESSION_MISSING");
+  assert.equal(answer.typedClosure.reasonCode, "GC_DEFAULT_SESSION_MISSING");
+  assert.equal(answer.snapshotCount, 6);
+  assert.equal(answer.retainedCount, 6);
+  assert.equal(answer.omittedSnapshots, 6);
+  const text = formatCliResult("storage-gc", answer);
+  const bytes = files.reduce((sum, file) => sum + fs.statSync(file).size, 0);
+  assert.ok(text.includes(`Snapshot storage: 6 snapshot files; ${bytes} stored bytes.`), text);
+  assert.match(text, /Observed without a retained reference: not known/);
+  assert.match(text, /no default Session \(sessions\/current\.json\)/);
   // What an import leaves is known all the same.
   const folders = new Set(filesUnder(imported.store).map((file) => path.relative(imported.store, path.dirname(file)).replaceAll("\\", "/")));
   assert.ok([...folders].some((item) => item.startsWith("project-location/portable")));
@@ -657,6 +682,67 @@ test("a snapshot id someone wrote into a goal keeps that snapshot, and an id of 
   assert.equal(applied.status, "gc_applied", JSON.stringify(issuesOf(applied)));
   assert.ok(applied.deletedCount > 0);
   assert.ok(stored(f).worlds.has(worldModelId));
+  fs.rmSync(path.join(f.store, "project-direction"), { recursive: true });
+  await collect(f);
+  assert.equal(stored(f).worlds.has(worldModelId), false, "only the goal kept it");
+});
+
+test("a role file of the Project's own does not stop the collection, and an id in it keeps its snapshot", async (t) => {
+  const f = project(t);
+  await f.advance(4);
+  const { worldModelId: current } = (await inspectWorldModel({ root: f.root })).snapshot;
+  const [named] = [...stored(f).worlds].filter((id) => id !== current);
+  await f.advance(3);
+  const role = path.join(f.store, "roles/tester.md");
+  const text = `Check every change against ${named}, never against world-model-${"0".repeat(24)}.\n`;
+  fs.writeFileSync(role, text);
+  const { applied } = await collect(f);
+  assert.equal(applied.status, "gc_applied", JSON.stringify(issuesOf(applied)));
+  assert.ok(applied.deletedCount > 0);
+  assert.ok(stored(f).worlds.has(named));
+  assert.equal(fs.readFileSync(role, "utf8"), text);
+  fs.writeFileSync(role, "Check every change.\n");
+  assert.equal((await collect(f)).applied.status, "gc_applied");
+  assert.equal(stored(f).worlds.has(named), false, "only the role file kept it");
+  // The longest name, and the shortest.
+  for (const name of ["a".repeat(64), "a"]) assert.equal(classifyGcStorePath(`roles/${name}.md`, { directory: false }), "loose-text");
+  // Anything else there is unknown, as before.
+  for (const [place, folder] of [
+    ["roles/tester.txt"],
+    ["roles/tester"],
+    ["roles/Tester One.md"],
+    ["roles/2nd.md"],
+    [`roles/${"a".repeat(65)}.md`],
+    ["roles/more", true],
+  ]) {
+    const file = path.join(f.store, place);
+    if (folder) fs.mkdirSync(file);
+    else fs.writeFileSync(file, "words\n");
+    const { applied: refused } = await collect(f);
+    assert.equal(refused.status, "gc_preserved", place);
+    assert.equal(refused.deletedCount, 0);
+    const issues = refused.coverage.issues.filter((issue) => issue.reasonCode !== "TYPED_BACKEND_OBSERVATION_REQUIRED");
+    assert.deepEqual(
+      issues.map((issue) => issue.path),
+      [`${f.storage.directory}/${place}`],
+    );
+    assert.match(issues[0].nextStep, /named <name>\.md/);
+    assert.doesNotMatch(issues[0].nextStep, /move it out/);
+    fs.rmSync(file, { recursive: true });
+  }
+});
+
+test("the name of a role file is the one the worker dispatch accepts", () => {
+  // The dispatch stands in a higher layer, so the form cannot be taken from there.
+  for (const [file, start] of [
+    ["worker/bounded-worker-dispatch.mjs", "function workerRole("],
+    ["runtime/runtime-invocation-lifecycle.mjs", '"Worker execution input"'],
+  ]) {
+    const code = fs.readFileSync(path.join(pluginRoot, "scripts/lib", file), "utf8");
+    const at = code.indexOf(start);
+    assert.ok(at > 0, file);
+    assert.ok(code.slice(at, at + 600).includes(`${ROLE_NAME}.test(`), `${file} accepts another form than ROLE_NAME in snapshot-store-folders.mjs`);
+  }
 });
 
 test("two Projects with the same work lose the same number of files, whether or not a goal was set", async (t) => {
@@ -920,6 +1006,8 @@ test("what a person reads about a stop says no more than the code tells", () => 
   assert.match(step("document-projection/work/.x.lock-owner.json.staging", "UNSUPPORTED_GC_STORAGE_DIRECTORY"), /left this here/);
   assert.match(step("", "SNAPSHOT_COLLECTION_INVALIDATED"), /was stopped, or it gave way/);
   for (const code of ["GC_PROJECT_ROOT_DRIFT", "GC_SESSION_POINTER_DRIFT"]) assert.match(step("project.json", code), /If the answer stays the same/);
+  // A source snapshot is no file a person could look for.
+  assert.match(step("graph-projection/current.json", "RETAINED_SNAPSHOT_REFERENCE_UNAVAILABLE", "source-snapshot-" + "0".repeat(24)), /no file of its own/);
   // The bytes a record keeps the hash of can be gone or changed.
   assert.match(step("onboarding/one.json", "HISTORICAL_BYTE_REFERENCE_UNAVAILABLE"), /gone or has changed/);
 });

@@ -215,6 +215,15 @@ export const SNAPSHOT_STORE_ROOT_FILES = Object.freeze({
   "project.json": "records",
 });
 
+// A role file of the Project's own: roles/<name>.md, with a name the worker
+// dispatch accepts (worker/bounded-worker-dispatch.mjs, a higher layer; a test
+// ties the two forms together).
+export const ROLE_NAME = /^[a-z][a-z0-9-]{0,63}$/;
+export const isRoleFile = (relative) => {
+  const name = /^roles\/([^/]+)\.md$/.exec(relative)?.[1];
+  return name !== undefined && ROLE_NAME.test(name);
+};
+
 const escaped = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const COMPILED = SNAPSHOT_STORE_FOLDERS.map(([folder, use]) => [
   new RegExp(
@@ -238,7 +247,9 @@ export function snapshotStoreFolderUse(relative) {
 }
 
 const lost = (missing) =>
-  `It names ${missing || "a snapshot or a record"}, which is not there. Restore the missing file from a backup, or keep everything as it is.`;
+  String(missing).startsWith("source-snapshot-")
+    ? `It names ${missing}. That one has no file of its own: it stands in the World and the graph snapshot made from it, and neither is there. Restore one of them from a backup, or keep everything as it is.`
+    : `It names ${missing || "a snapshot or a record"}, which is not there. Restore the missing file from a backup, or keep everything as it is.`;
 
 // What a code says by itself, wherever it stands.
 const UNREADABLE = "It could not be read. Close the programs that may hold it, check who may read it, and run the cleanup again.";
@@ -289,6 +300,8 @@ export function snapshotStoreIssueNextStep({ path: file, reasonCode, missing }) 
       : "A Lode program is writing, or one ended without finishing. Wait for it. If none is running, run the interrupted command again: it clears its own lock.";
   if (/(?:^|\/)\.[^/]+\.(?:tmp|part|staging)$/.test(inside) || (code === "UNSAFE_GC_STORAGE_ENTRY" && /\.json\.pending(?:--[a-f0-9-]{36})?$/.test(inside)))
     return "An interrupted write left this here. When no Lode program works in this Project, delete it.";
+  if (inside.startsWith("roles/") && code.startsWith("UNSUPPORTED_GC_"))
+    return "It stands with the role files, but it is none that Lode knows. A role file stands directly in roles and is named <name>.md: small letters, digits and hyphens, a letter first, 64 characters at most. If your workers use it, give it such a name.";
   if (Object.hasOwn(BY_CODE, code)) return BY_CODE[code];
   if (["UNSUPPORTED_GC_STORAGE_DIRECTORY", "UNSUPPORTED_GC_REFERENCE_ROOT", "UNSUPPORTED_GC_ROOT_SCHEMA", "UNSUPPORTED_GC_SOURCE_SCHEMA"].includes(code))
     return "This Lode version does not know it. If a program or a person put it there, move it out of this folder. If Lode wrote it, leave it: a newer version may know it, and removing it could lose work.";
