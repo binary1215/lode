@@ -54,9 +54,10 @@ const withHelperScript = (options, edit) => ({
 // code of its own: a time limit is no refusal.
 //
 // On Windows a helper slower than the real 5 seconds still fails tests that hold
-// no clock and need a stored prompt: "paired clear carries the existing masked
-// reference ..." in native-session-observations.test.mjs and "prompt, stop and
-// PreCompact observations from a lower-case cwd ..." in host-root-drive-case.test.mjs.
+// no clock and need a stored prompt: those of native-session-observations.test.mjs
+// that assert a capture, such as "paired clear carries the existing masked
+// reference ...", and "prompt, stop and PreCompact observations from a lower-case
+// cwd ..." in host-root-drive-case.test.mjs.
 //
 // wallClock holds every Date.now of the product, while new Date() still gives the
 // real time. So a stored time can be later than the held clock: a real /clear
@@ -64,37 +65,77 @@ const withHelperScript = (options, edit) => ({
 const POWERSHELL_TIME_LIMIT_MS = 60_000;
 // A product loop that waits for a lock until the held wall clock passes its limit
 // would never end. After this many reads the clock moves on and the test fails.
-const HELD_CLOCK_READS = 5_000;
-// The limit of the store. Here it is only for a note on slow helpers, no check.
+// The tests here read it 37 to 166 times; such a loop reads it about 60 times a second.
+const HELD_CLOCK_READS = 1_000;
+// The limit of the store for all helper starts of one operation.
 const STORE_LIMIT_MS = 5_000;
 const realClock = performance.now.bind(performance);
+const realWallClock = Date.now;
 let held = null;
-function holdClocks() {
-  const realWallClock = Date.now,
-    realSpawnSync = childProcess.spawnSync;
-  // A whole number: with a fraction, clock + 5000 - clock can be less than 5000.
-  const clocks = { clock: Math.floor(realClock()), wallClock: null, reads: 0, exits: [], slow: [], fixtures: 0 };
-  performance.now = () => clocks.clock;
-  Date.now = () => {
-    if (clocks.wallClock === null) return realWallClock();
-    if (++clocks.reads > HELD_CLOCK_READS) clocks.wallClock += 1000;
-    return clocks.wallClock;
-  };
+// Puts these in the place of the two clocks and of the helper start.
+function replaceClocks(clocks, { now, wallNow, startHelper }) {
+  const wallClock = Date.now,
+    spawnSync = childProcess.spawnSync;
+  performance.now = now;
+  Date.now = wallNow;
   childProcess.spawnSync = function (executable, args, options) {
-    if (!Array.isArray(helperStdin(options).requests)) return realSpawnSync.call(this, executable, args, options);
-    const started = realClock();
-    const result = realSpawnSync.call(this, executable, args, { ...options, timeout: POWERSHELL_TIME_LIMIT_MS });
-    const took = realClock() - started;
-    if (took > STORE_LIMIT_MS) clocks.slow.push(Math.round(took));
-    clocks.exits.push(result.error ? result.error.code : result.status);
-    return result;
+    const start = (changed = options) => spawnSync.call(this, executable, args, changed);
+    return Array.isArray(helperStdin(options).requests) ? startHelper(start, options) : start();
   };
   clocks.release = () => {
     delete performance.now;
-    Date.now = realWallClock;
-    childProcess.spawnSync = realSpawnSync;
+    Date.now = wallClock;
+    childProcess.spawnSync = spawnSync;
   };
   return clocks;
+}
+function holdClocks() {
+  // A whole number: with a fraction, clock + 5000 - clock can be less than 5000.
+  const clocks = { clock: Math.floor(realClock()), wallClock: null, reads: 0, exits: [], slow: [], fixtures: 0 };
+  return replaceClocks(clocks, {
+    now: () => clocks.clock,
+    wallNow() {
+      if (clocks.wallClock === null) return realWallClock();
+      if (++clocks.reads > HELD_CLOCK_READS) clocks.wallClock += 1000;
+      return clocks.wallClock;
+    },
+    startHelper(start, options) {
+      const started = realClock();
+      const result = start({ ...options, timeout: POWERSHELL_TIME_LIMIT_MS });
+      const took = realClock() - started;
+      if (took > STORE_LIMIT_MS) clocks.slow.push(Math.round(took));
+      clocks.exits.push(result.error ? result.error.code : result.status);
+      return result;
+    },
+  });
+}
+// Changes nothing and notes when the store itself reads a clock and how its
+// helpers end: the product does not say why it gave up. At its limit it has read
+// a clock at that time, or its helper was ended then.
+function watchStore() {
+  const clocks = { reads: 0, exits: [], slow: [], fixtures: 0, store: { first: null, last: null, ends: [] } };
+  const note = (at) => {
+    if (!/[\\/]user-prompt-reference\.mjs/.test(new Error().stack)) return;
+    clocks.store.first ??= at;
+    clocks.store.last = at;
+  };
+  return replaceClocks(clocks, {
+    now() {
+      const at = realClock();
+      note(at);
+      return at;
+    },
+    wallNow() {
+      note(realClock());
+      return realWallClock();
+    },
+    startHelper(start) {
+      const result = start();
+      clocks.store.ends.push(result.error ? result.error.code : result.status);
+      if (result.error?.code === "ETIMEDOUT") clocks.store.last = realClock();
+      return result;
+    },
+  });
 }
 const tree = (root) => (fs.existsSync(root) ? fs.readdirSync(root, { recursive: true }).sort() : []);
 
@@ -103,26 +144,26 @@ function fixture(t, { hold = true, wallClock = false } = {}) {
   const root = path.join(base, "project");
   fs.mkdirSync(root);
   initializeProject({ root, pluginRoot, runtimes: ["claude", "codex", "opencode"] });
-  if (!hold) {
-    t.after(() => fs.rmSync(base, { recursive: true, force: true }));
-    return { root, environment: { HEAD_AGENT_OPERATIONAL_STATE_ROOT: path.join(base, "operational") } };
-  }
-  const clocks = (held ??= holdClocks()),
+  const clocks = (held ??= hold ? holdClocks() : watchStore()),
     closing = [];
   clocks.fixtures++;
   if (wallClock) clocks.wallClock = Date.now();
   t.after(async () => {
-    for (const close of closing) await close();
-    // The whole suite runs in one process: take the test's own mocks back first
-    // and, with its last fixture, the clocks, so that nothing stays behind.
-    t.mock.reset();
-    if (--clocks.fixtures === 0) {
-      clocks.release();
-      held = null;
+    try {
+      for (const close of closing) await close();
+    } finally {
+      // The whole suite runs in one process: take the test's own mocks back first
+      // and, with its last fixture, the clocks, so that nothing stays behind.
+      t.mock.reset();
+      if (--clocks.fixtures === 0) {
+        clocks.release();
+        held = null;
+      }
+      fs.rmSync(base, { recursive: true, force: true });
     }
-    fs.rmSync(base, { recursive: true, force: true });
     if (clocks.fixtures) return;
-    // A note, not a check: with real clocks the store would have given up here.
+    // A note, not a check: with real clocks the store would have given up here. It
+    // sees each start alone, not several that only together pass the limit.
     if (clocks.slow.length) t.diagnostic(`Permission helpers that took longer than ${STORE_LIMIT_MS} ms: ${clocks.slow.join(", ")} ms`);
     assert(clocks.reads <= HELD_CLOCK_READS, "The product waits for a clock that this test holds still");
     assert(
@@ -602,45 +643,52 @@ test("command Hook delivery consumes only after a successful local stream callba
 // The one test here with nothing held: the real clocks, limits and helper. On a
 // PC too busy for the limit the store gives up, so both outcomes are right.
 test("with real clocks a prompt is stored and delivered, or the store gave up at its limit and left nothing half-written", async (t) => {
-  const { root, environment } = fixture(t, { hold: false }),
+  const { root, environment, clocks } = fixture(t, { hold: false }),
     sessionId = "real-clocks";
-  const operational = environment.HEAD_AGENT_OPERATIONAL_STATE_ROOT;
-  // The product gives no reason with "not captured". Its limit is one only if
-  // that much time has passed; a little less, for the timer of the child process.
-  const timed = async (step) => {
-    const started = performance.now();
-    const value = await step();
-    const took = performance.now() - started;
-    return { value, took, limitReached: took >= STORE_LIMIT_MS - 100 };
+  // Each step is one operation of the store. Its limit counts from its first look
+  // at the clock; a compact Hook also ends it 10 seconds after its own start. The
+  // store rounds down and a child's timer can be early: allow a few milliseconds.
+  const step = async (name, action, hookLimit = Infinity) => {
+    const store = (clocks.store = { first: null, last: null, ends: [] }),
+      started = realClock();
+    const value = await action();
+    const spent = store.last - store.first,
+      limitReached = spent >= STORE_LIMIT_MS - 10 || store.last - started >= hookLimit - 10;
+    t.diagnostic(
+      `${name}: ${Math.round(realClock() - started)} ms, the store ${Math.round(spent)} ms, its helpers ${JSON.stringify(store.ends)}${limitReached ? ", limit reached" : ""}`,
+    );
+    assert(
+      store.ends.every((end) => end === 0 || (end === "ETIMEDOUT" && limitReached)),
+      "A helper failed for another reason than the limit",
+    );
+    return { value, limitReached };
   };
   // No stage is left, no lock is held, and a reference is a whole one or absent.
+  // An empty lock folder is no lock: the product leaves it if Windows has it open.
   const stored = () => {
     const files = fs.existsSync(promptDirectory(environment)) ? fs.readdirSync(promptDirectory(environment)) : [];
     assert(files.length <= 1 && files.every((name) => /^[a-f0-9]{64}\.json$/.test(name)), files.join(", "));
-    const locks = path.join(operational, ".user-prompt-locks");
-    for (const name of fs.existsSync(locks) ? fs.readdirSync(locks) : [])
+    const locks = path.join(environment.HEAD_AGENT_OPERATIONAL_STATE_ROOT, ".user-prompt-locks");
+    for (const name of fs.existsSync(locks) ? fs.readdirSync(locks) : []) {
+      assert.match(name, /^[a-f0-9]{64}\.lock$/);
       assert.equal(
         withLocalMutation({ directory: path.join(locks, name) }, () => "free"),
         "free",
       );
+    }
     if (!files.length) return null;
     const state = JSON.parse(fs.readFileSync(promptFile(environment), "utf8"));
     assert.equal(state.kind, "UserPromptReference");
     return state.prompts.map(({ text }) => text);
   };
-  const notes = [];
   const caller = { root, runtime: "codex", nativeSessionId: sessionId, environment };
-  const direct = await timed(() => captureUserPrompt({ ...caller, text: "first real prompt", messageId: "t1" }));
+  const direct = await step("capture", () => captureUserPrompt({ ...caller, text: "first real prompt", messageId: "t1" }));
   const first = stored();
-  notes.push(`capture ${direct.value.captured} in ${Math.round(direct.took)} ms`);
-  if (direct.value.captured) assert.deepEqual(first, ["first real prompt"]);
-  else {
-    assert(direct.limitReached, "Gave up before the limit");
-    // The limit can also pass after the whole reference is in place.
-    if (first) assert.deepEqual(first, ["first real prompt"]);
-  }
+  if (!direct.value.captured) assert(direct.limitReached, "Gave up before the limit");
+  // The limit can also pass after the whole reference is in place.
+  if (direct.value.captured || first) assert.deepEqual(first, ["first real prompt"]);
 
-  const submitted = await timed(() =>
+  const submitted = await step("prompt Hook", () =>
     runSessionHostHook({
       runtime: "codex",
       environment,
@@ -650,27 +698,30 @@ test("with real clocks a prompt is stored and delivered, or the store gave up at
   );
   assert.deepEqual(submitted.value, {}, "The Hook answer stays the same");
   const second = stored();
-  notes.push(`prompt Hook ${Boolean(second?.includes("second real prompt"))} in ${Math.round(submitted.took)} ms`);
   if (second?.includes("second real prompt")) assert.deepEqual(second, [...(first || []), "second real prompt"]);
   else {
     assert(submitted.limitReached, "Gave up before the limit");
     assert.deepEqual(second, first);
   }
 
-  const compact = await timed(() => runSessionHostHook({ runtime: "codex", environment, event: start(root, "codex", "compact", sessionId) }));
+  const compact = await step(
+    "compact Hook",
+    () => runSessionHostHook({ runtime: "codex", environment, event: start(root, "codex", "compact", sessionId) }),
+    10_000,
+  );
   assert.equal(compact.value.hookSpecificOutput.hookEventName, "SessionStart");
-  const text = compact.value.hookSpecificOutput.additionalContext,
-    delivered = (second || []).filter((prompt) => text.includes(prompt));
-  const third = stored();
-  notes.push(`compact Hook ${delivered.length} of ${second?.length ?? 0} in ${Math.round(compact.took)} ms`);
+  const text = compact.value.hookSpecificOutput.additionalContext;
   assert(text.length > 0);
-  if (second) assert(delivered.length === 0 || delivered.length === second.length, "All of the reference or none");
+  const lines = text.split("\n").filter((line) => line.includes("hostDeliveredPrompt")),
+    delivered = excerpts(lines.join("\n")).map((row) => row.hostDeliveredPrompt);
+  assert.equal(delivered.length, lines.length, "Every delivered prompt is a whole line of the reference");
+  if (delivered.length) assert.deepEqual(delivered, second, "All of the stored reference, and nothing else");
+  const third = stored();
   // Delivered and consumed; else the limit passed and the reference is kept.
   if (third || (second && !delivered.length)) {
     assert(compact.limitReached, "Gave up before the limit");
     assert.deepEqual(third, second);
   }
-  t.diagnostic(notes.join("; "));
 });
 
 test("a Codex compact Hook gives the prompt reference ten seconds in all and keeps one it could not deliver", async (t) => {
