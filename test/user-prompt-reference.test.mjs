@@ -43,16 +43,47 @@ const withHelperScript = (options, edit) => ({
   ...options,
   input: options.input.slice(0, options.input.indexOf("\n") + 1) + edit(helperStdin(options).script),
 });
+
+// The store gives one operation 5 seconds for all its permission helper starts,
+// and a compact or clear Hook 10 seconds. On a busy PC the real PowerShell needs
+// longer, and the store then refuses as designed. So a fixture holds the clock of
+// the 5 seconds still and, where asked, the one of the 10 seconds; a test moves
+// them itself. The helper is the real one and only gets longer to answer. Every
+// helper must end with an exit code of its own: a time limit is no refusal.
+const HELPER_TIME_LIMIT_MS = 60_000;
+const realClock = performance.now.bind(performance),
+  realWallClock = Date.now,
+  realSpawnSync = childProcess.spawnSync;
+let held = null;
+// Set once and passing through outside a fixture: a mock that a test sets on top
+// is restored to these after the fixture's own cleanup has run.
+performance.now = () => (held ? held.clock : realClock());
+Date.now = () => held?.wallClock ?? realWallClock();
+childProcess.spawnSync = function (executable, args, options) {
+  if (!held || !Array.isArray(helperStdin(options).requests)) return realSpawnSync.call(this, executable, args, options);
+  const result = realSpawnSync.call(this, executable, args, { ...options, timeout: HELPER_TIME_LIMIT_MS });
+  held.exits.push(result.error ? result.error.code : result.status);
+  return result;
+};
 const tree = (root) => (fs.existsSync(root) ? fs.readdirSync(root, { recursive: true }).sort() : []);
 
-function fixture(t) {
+function fixture(t, { wallClock = false } = {}) {
   const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "lode-prompt-reference-")));
   const root = path.join(base, "project");
   fs.mkdirSync(root);
   initializeProject({ root, pluginRoot, runtimes: ["claude", "codex", "opencode"] });
-  t.after(() => fs.rmSync(base, { recursive: true, force: true }));
+  const clocks = (held ??= { clock: realClock(), wallClock: null, exits: [] });
+  if (wallClock) clocks.wallClock = realWallClock();
+  t.after(() => {
+    held = null;
+    fs.rmSync(base, { recursive: true, force: true });
+    assert(
+      clocks.exits.every((exit) => Number.isInteger(exit)),
+      "A permission helper ended without an exit code: " + JSON.stringify(clocks.exits),
+    );
+  });
   const environment = { HEAD_AGENT_OPERATIONAL_STATE_ROOT: path.join(base, "operational") };
-  return { base, root, environment };
+  return { base, root, environment, clocks };
 }
 
 const start = (root, runtime, source, sessionId) => ({
@@ -91,7 +122,7 @@ test("prompt reference is redacted, bounded, and omitted when it does not fit", 
 });
 
 test("Claude and Codex restore the frozen prompt after compact or clear and not on startup", async (t) => {
-  const { root, environment } = fixture(t);
+  const { root, environment } = fixture(t, { wallClock: true });
   const canon = () => tree(path.join(root, ".lode"));
   for (const runtime of ["claude", "codex"]) {
     const sessionId = runtime + "-session";
@@ -485,7 +516,7 @@ test("reference preparation respects exact output bounds and cannot consume a ch
 });
 
 test("command Hook delivery consumes only after a successful local stream callback, including backpressure", async (t) => {
-  const { root, environment } = fixture(t),
+  const { root, environment } = fixture(t, { wallClock: true }),
     sessionId = "stream-caller";
   const caller = { root, runtime: "codex", nativeSessionId: sessionId, environment };
   captureUserPrompt({ ...caller, text: "retry this stream reference" });
@@ -520,8 +551,41 @@ test("command Hook delivery consumes only after a successful local stream callba
   assert.equal(prepareUserPromptReference(caller), null);
 });
 
+test("a compact Hook gives the prompt reference ten seconds in all and keeps one it could not deliver", async (t) => {
+  const { root, environment, clocks } = fixture(t, { wallClock: true }),
+    sessionId = "ten-seconds";
+  const caller = { root, runtime: "codex", nativeSessionId: sessionId, environment };
+  assert.equal(captureUserPrompt({ ...caller, text: "deliver within ten seconds" }).captured, true);
+  assert.equal(freezeUserPromptReference(caller).frozen, true);
+  for (const [elapsed, delivered] of [
+    [10_000, false],
+    [9_999, true],
+  ]) {
+    // The time passes once, while the Hook has the reference open.
+    let passed = false;
+    const open = fs.openSync;
+    t.mock.method(fs, "openSync", function (file, ...args) {
+      const descriptor = open.call(this, file, ...args);
+      if (!passed && path.dirname(String(file)) === promptDirectory(environment) && String(file).endsWith(".json")) {
+        passed = true;
+        clocks.wallClock += elapsed;
+      }
+      return descriptor;
+    });
+    const output = await runSessionHostHook({ runtime: "codex", environment, event: start(root, "codex", "compact", sessionId) });
+    assert.equal(output.hookSpecificOutput.additionalContext.includes("deliver within ten seconds"), delivered, elapsed + " ms");
+    t.mock.restoreAll();
+    assert(passed);
+    assert(
+      clocks.exits.every((exit) => exit === 0),
+      "Every permission check itself succeeded",
+    );
+  }
+  assert.equal(prepareUserPromptReference(caller), null);
+});
+
 test("visible Stop context is bounded Host input with unverified adjacency and human origin, never approval", async (t) => {
-  const { root, environment } = fixture(t);
+  const { root, environment } = fixture(t, { wallClock: true });
   for (const runtime of ["codex", "claude"]) {
     const sessionId = runtime + "-visible";
     const observe = async (hook_event_name, fields) =>
@@ -594,7 +658,7 @@ $acl=$item.GetAccessControl();$rules=@($acl.GetAccessRules($true,$true,[Security
     shell: false,
     encoding: "utf8",
     input: JSON.stringify({ path: file, action }),
-    timeout: 5000,
+    timeout: HELPER_TIME_LIMIT_MS,
   });
   t.diagnostic(JSON.stringify({ event: "synthetic-acl-exited", pid: result.pid, parent: process.pid, status: result.status, ports: [] }));
   assert.equal(result.status, 0, result.stderr);
@@ -653,10 +717,10 @@ test(
       }
       return write.call(this, file, ...args);
     });
-    const started = performance.now();
+    const started = realClock();
     assert.equal(captureUserPrompt({ ...caller, text: "Synthetic private prompt only" }).captured, true);
     assert.equal(privateCalls, 2, "New capture needs one directory request and one new-stage request");
-    t.diagnostic(`Capture including independent stage ACL inspection: ${Math.round(performance.now() - started)}ms`);
+    t.diagnostic(`Capture including independent stage ACL inspection: ${Math.round(realClock() - started)}ms`);
     for (const file of [promptDirectory(environment), promptFile(environment)]) {
       const acl = windowsAclFixture(t, file, "inspect");
       assert.equal(acl.untrusted, 0);
@@ -665,11 +729,11 @@ test(
       assert.equal(acl.rules, 2);
       windowsAclFixture(t, file, "broaden");
     }
-    const freezeStarted = performance.now(),
+    const freezeStarted = realClock(),
       callsBeforeFreeze = privateCalls;
     assert.equal(freezeUserPromptReference(caller).frozen, true);
     assert.equal(privateCalls - callsBeforeFreeze, 1, "Existing directory, existing file and the new stage are one request batch");
-    t.diagnostic(`Freeze including independent stage ACL inspection: ${Math.round(performance.now() - freezeStarted)}ms`);
+    t.diagnostic(`Freeze including independent stage ACL inspection: ${Math.round(realClock() - freezeStarted)}ms`);
     for (const file of [promptDirectory(environment), promptFile(environment)]) assert.equal(windowsAclFixture(t, file, "inspect").untrusted, 0);
     assert.equal(windowsAclFixture(t, operational, "inspect").sddl, parentBefore.sddl, "General operational parent ACL must not change");
     assert(stageChecks >= 2);
@@ -677,7 +741,7 @@ test(
       fs.readdirSync(promptDirectory(environment)).filter((name) => name.endsWith(".tmp")),
       [],
     );
-    t.diagnostic(`Synthetic capture + freeze + independent ACL inspections: ${Math.round(performance.now() - started)}ms; not provider/Host latency.`);
+    t.diagnostic(`Synthetic capture + freeze + independent ACL inspections: ${Math.round(realClock() - started)}ms; not provider/Host latency.`);
   },
 );
 
@@ -709,7 +773,7 @@ test(
   "Windows ACL privacy: one public-operation deadline bounds remaining helpers and a failed batch cannot become capture success",
   { skip: process.platform !== "win32" && "other-os: Windows-only behaviour" },
   (t) => {
-    const { root, environment } = fixture(t),
+    const { root, environment, clocks } = fixture(t),
       caller = { root, runtime: "codex", nativeSessionId: "deadline", environment };
     assert.equal(captureUserPrompt({ ...caller, text: "Synthetic batch failure baseline" }).captured, true);
     const file = promptFile(environment),
@@ -717,8 +781,10 @@ test(
     let now = 0,
       calls = 0,
       phase = "partial-batch";
+    const limits = [];
     t.mock.method(childProcess, "spawnSync", function (executable, args, options) {
       calls++;
+      limits.push(options.timeout);
       assert(options.timeout > 0 && options.timeout <= 5000);
       if (phase === "partial-batch") {
         const requests = helperStdin(options).requests;
@@ -730,16 +796,26 @@ test(
       }
       const result = spawn.call(this, executable, args, options);
       if (phase === "deadline") now = 6000;
+      if (phase === "shared") now += 2000;
       return result;
     });
     assert.equal(captureUserPrompt({ ...caller, text: "A partly checked ACL batch is not success" }).captured, false);
     assert.equal(calls, 1, "Batch failure cannot be retried into a successful prompt write");
+    assert.deepEqual(limits, [5000], "The first helper has the whole budget and no more");
+    assert.equal(clocks.exits.at(-1), 1, "The helper itself refused the batch");
     phase = "deadline";
     calls = 0;
     t.mock.method(performance, "now", () => now);
     assert.equal(captureUserPrompt({ ...caller, text: "No success after an exhausted operation budget" }).captured, false);
     assert.equal(calls, 1, "No second helper may start after the shared deadline");
+    assert.equal(clocks.exits.at(-1), 0, "Only the elapsed budget refused the capture");
     assert.deepEqual(fs.readdirSync(promptDirectory(environment)), []);
+    fs.rmdirSync(promptDirectory(environment));
+    phase = "shared";
+    now = 0;
+    limits.length = 0;
+    assert.equal(captureUserPrompt({ ...caller, text: "Two helpers within one budget" }).captured, true);
+    assert.deepEqual(limits, [5000, 3000], "One operation has 5 seconds, and its second helper only what the first one left");
   },
 );
 
@@ -880,7 +956,7 @@ test("privacy regression: oversized legacy files are not injected and caller/age
 });
 
 test("Windows private creation supplies security at creation and never adopts an existing stage", windowsOnly, (t) => {
-  const { root, environment } = fixture(t),
+  const { root, environment, clocks } = fixture(t),
     caller = { root, runtime: "codex", nativeSessionId: "secure-create-collision", environment };
   const originalSpawn = childProcess.spawnSync,
     requests = [];
@@ -899,6 +975,7 @@ test("Windows private creation supplies security at creation and never adopts an
     return originalSpawn.call(this, executable, args, options);
   });
   assert.equal(captureUserPrompt({ ...caller, text: "Must not replace the colliding stage" }).captured, false);
+  assert.deepEqual(clocks.exits, [0, 1], "The helper created the directory and refused the stage");
   assert(requests.some((item) => item.kind === "directory" && item.create === true));
   assert(requests.some((item) => item.kind === "file" && item.create === true));
   assert.equal(fs.statSync(collision).ino, before.ino);
@@ -938,7 +1015,7 @@ test("Windows creation failures and receipts never delete an unproven stage repl
     "directory-collision",
   ])
     await t.test(fault, (sub) => {
-      const { root, environment } = fixture(sub),
+      const { root, environment, clocks } = fixture(sub),
         caller = { root, runtime: "codex", nativeSessionId: fault, environment };
       const originalSpawn = childProcess.spawnSync,
         originalOpen = fs.openSync,
@@ -977,7 +1054,7 @@ test("Windows creation failures and receipts never delete an unproven stage repl
         }
         const result = originalSpawn.call(this, executable, args, options);
         if (request?.kind === "file" && ["before-receipt", "partial-receipt", "after-receipt", "after-clear"].includes(fault))
-          helperFailed = result.status !== 0;
+          helperFailed = result.status === 1;
         if (request?.kind === "file" && fault === "before-first-stat" && result.status === 0) {
           backup = stage + ".original-backup";
           fs.renameSync(stage, backup);
@@ -1029,6 +1106,7 @@ test("Windows creation failures and receipts never delete an unproven stage repl
         assert.equal(fs.statSync(backup).size, 0);
       }
       if (["stage-content-change", "before-open-content"].includes(fault)) assert.equal(fs.readFileSync(stage, "utf8"), "Intervening synthetic content");
+      if (fault === "directory-collision") assert.deepEqual(clocks.exits, [1], "The helper refused the existing directory");
       if (fault === "directory-collision") assert.equal(windowsAclFixture(sub, promptDirectory(environment), "inspect").sddl, beforeDirectoryAcl);
     });
 });
@@ -1192,7 +1270,7 @@ test(
 );
 
 test("Windows: a cut-off permission script is refused before any of it runs", windowsOnly, async (t) => {
-  const { base, root, environment } = fixture(t);
+  const { base, root, environment, clocks } = fixture(t);
   const executable = path.join(process.env.SystemRoot || "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
   // Every offset of the first and last 40 characters, directly after each line
   // break, and a few points inside lines.
@@ -1249,6 +1327,7 @@ test("Windows: a cut-off permission script is refused before any of it runs", wi
   });
   assert.equal(captureUserPrompt({ ...caller, text: "must not be captured" }).captured, false);
   assert.equal(cutCalls, 1);
+  assert.deepEqual(clocks.exits, [3], "The command itself refused the script");
   assert.equal(fs.existsSync(promptDirectory(environment)), false);
   assert.equal(freezeUserPromptReference(caller).frozen, false);
   assert.equal(takeUserPromptReference({ ...caller, force: true }), "");
