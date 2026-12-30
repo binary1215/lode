@@ -97,7 +97,7 @@ The result names each thing that stopped it, with its path and what you can do a
 
 One cleanup reads at most 50,000 files and folders of the store, and at most 1 GiB in the files it checks. Above that it deletes nothing, and no option raises these numbers. Files that are not checked count towards the first number and not towards the second. They have no size limit: every dry run and every apply reads them to the end, so a log of many gigabytes in `runtime` makes each one slow.
 
-Lode never deletes the records of managed runs and workers in `runtime`, and they can reach the first number. A recorded run leaves one file for every event its program reported, 4,096 at most unless the run was given another limit (up to 16,384). Twelve runs with 4,096 events, or about 500 runs with 100 events, are enough. From then on the cleanup refuses in this Project.
+Lode never deletes the records of managed runs and workers in `runtime`, and they can reach the first number. A recorded run leaves one file for every event its program reported, 4,096 at most unless the run was given another limit (up to 16,384). Thirteen runs with 4,096 events, or about 500 runs with 100 events, are enough. From then on the cleanup refuses in this Project.
 
 A Project imported from a bundle has only the Session that came with it and no default Session (`sessions/current.json`). The cleanup does not run there yet: it answers `GC_DEFAULT_SESSION_MISSING` and deletes nothing.
 
