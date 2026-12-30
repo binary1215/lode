@@ -130,7 +130,7 @@ function checkHandedOut(shown, prefix) {
   const unescaped = shown.build && JSON.parse(`"${shown.build}"`);
   assert.equal(shown.next, `${prefix} init <project> --runtime <runtimes>`);
   assert.equal(shown.context, `${prefix} context-prepare <project> --task <exact-task>`);
-  assert.equal(unescaped, `${prefix} product-graph-build ${shellArgument(project)}`);
+  assert.equal(unescaped, `${prefix} product-graph-build "${project.replaceAll("\\", "/")}"`);
   assert(shown.refusal.includes(`${prefix} init <project>`), shown.refusal);
   assert(shown.doctor.includes(`Command: ${prefix} init <project> --runtime <runtimes>`), shown.doctor);
   // A person reads the short name, and where it is no command, one unbroken line says what to type.
@@ -164,7 +164,7 @@ test("a marketplace copy beside a script installation still hands out its own en
     env: withPath(binDirectory),
     windowsHide: true,
   });
-  assert.match(stdout, /^Command: node "/m);
+  assert(stdout.includes(`Command: ${nodePrefix(marketplace)} init <project> --runtime <runtimes>\n`), stdout);
 });
 
 test("the older HEAD package names its own entry file", () => {
@@ -201,6 +201,22 @@ test("whenever the check cannot tell, the answer is that there is no launcher", 
   fs.writeFileSync(beside, "");
   assert.equal(asked({ PATH: binDirectory }), false, "another file of that name lies beside the launcher");
   fs.rmSync(beside);
+  // The names alone are not enough: what the installer wrote there must still be a file that starts.
+  for (const name of ["lode-agent", "lode-agent.cmd"]) {
+    const [file, aside] = [path.join(binDirectory, name), path.join(base, "aside")];
+    fs.renameSync(file, aside);
+    assert.equal(asked({ PATH: binDirectory }), false, `${name} is missing`);
+    fs.mkdirSync(file);
+    assert.equal(asked({ PATH: binDirectory }), false, `${name} is a folder`);
+    fs.rmdirSync(file);
+    fs.renameSync(aside, file);
+  }
+  if (process.platform !== "win32") {
+    // Without an execute bit nobody may start it, root included.
+    fs.chmodSync(path.join(binDirectory, "lode-agent"), 0o644);
+    assert.equal(asked({ PATH: binDirectory }), false, "lode-agent may not be started");
+    fs.chmodSync(path.join(binDirectory, "lode-agent"), 0o755);
+  }
   const marker = path.join(binDirectory, "lode-agent-installation.json");
   const kept = fs.readFileSync(marker);
   fs.writeFileSync(marker, JSON.stringify({ ...JSON.parse(kept), installRoot: marketplace }));
@@ -250,6 +266,23 @@ test("a product graph answer that names lode-agent says once what to type instea
   assert.equal(Object.hasOwn(installed.result.structuredContent, "launcherNote"), false);
 });
 
+test("the product graph commands and the help say it in the text a person reads, once, and only where it is needed", () => {
+  const note = `Command: lode-agent does not start this copy of Lode here; type ${nodePrefix(marketplace)} in its place.`;
+  const commands = [["product-graph-build", project], ["product-graph-check", project], ["product-graph-query", project, "gaps"], ["help"], ["help-all"]];
+  for (const command of commands) {
+    const read = (pluginRoot, env) => {
+      const ran = lode(pluginRoot, env, ...command);
+      assert.equal(ran.status, 0, ran.stdout + ran.stderr);
+      assert(ran.stdout.includes("lode-agent "), ran.stdout);
+      return ran.stdout.match(/^Command: .*$/gm);
+    };
+    assert.deepEqual(read(marketplace, withPath()), [note], command[0]);
+    // Beside a script installation the name exists, and starts the other copy.
+    assert.deepEqual(read(marketplace, withPath(binDirectory)), [note], command[0]);
+    assert.equal(read(release, withPath(binDirectory)), null, command[0]);
+  }
+});
+
 test("a folder name reaches the program as it is and never runs as a command", () => {
   const windows = process.platform === "win32";
   const echo = path.join(base, "echo.mjs");
@@ -282,6 +315,12 @@ test("a folder name reaches the program as it is and never runs as a command", (
       : spawnSync("/bin/sh", ["-c", line], { encoding: "utf8" });
     assert.deepEqual(JSON.parse(ran.stdout), [name], `${line}\n${ran.stderr}`);
   }
+  // The spelling itself, for both kinds of system.
+  assert.equal(shellArgument("plain-1.0"), "plain-1.0");
+  assert.equal(shellArgument("two words"), '"two words"');
+  assert.equal(shellArgument("$(echo ran)"), "'$(echo ran)'");
+  assert.equal(shellArgument("a'b"), `"a'b"`);
+  if (!windows) assert.equal(shellArgument("a'$b"), `'a'\\''$b'`);
   // Nothing is right for these in every Windows shell, so the place is named.
   if (windows) for (const name of ["a'$(echo ran)", "$x & y", "“a” ‘b’"]) assert.equal(shellArgument(name, "<folder>"), "<folder>");
 });
@@ -294,7 +333,9 @@ test("an older release keeps its own entry after an upgrade and gets lode-agent 
     fs.writeFileSync(target, JSON.stringify({ ...JSON.parse(fs.readFileSync(target, "utf8")), version: `${version}+next` }));
   }
   // A server that already gave the short name keeps it: the name then starts the release selected since.
-  const env = withPath(binDirectory);
+  const before = path.join(base, "earlier on PATH");
+  fs.mkdirSync(before);
+  const env = withPath(before, binDirectory);
   const running = server(release, env);
   const shown = async () => (await running.call("lode_project_status", { project_root: empty })).result.structuredContent.nextAction.entrypoint.cli;
   assert.equal(await shown(), "lode-agent init <project> --runtime <runtimes>");
@@ -302,6 +343,10 @@ test("an older release keeps its own entry after an upgrade and gets lode-agent 
   try {
     assert.equal(await shown(), "lode-agent init <project> --runtime <runtimes>");
     assert(shell("lode-agent --version", env).stdout.includes(`${version}+next`));
+    // A limit, and stated as one: the answer is also kept when another program takes the name.
+    fs.writeFileSync(path.join(before, "lode-agent"), "");
+    assert.equal(await shown(), "lode-agent init <project> --runtime <runtimes>");
+    fs.rmSync(path.join(before, "lode-agent"));
   } finally {
     await running.close();
   }
