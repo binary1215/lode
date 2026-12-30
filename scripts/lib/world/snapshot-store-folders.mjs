@@ -28,7 +28,7 @@ const FORMS = Object.freeze({
   "<imported request>": "user-decision-[a-f0-9]{24}(?:-[0-9]+)?",
   "<project>": "(?:lode|head)-[a-f0-9]{20}",
   // What the document publication keeps for a Session or for the Project, and
-  // its own locks: a publication reads no snapshot, so it may go on meanwhile.
+  // its own locks: what a publication writes needs no snapshot, so it may go on meanwhile.
   "<publication records>":
     "(?:attempts|bindings|current|outcomes|paged-search|poll|prepared|progress|receipts|recovered|search|selections|terminal|tree|value-chunks|values|(?:configuration|selection)\\.lock|(?:selection-)?locks(?:/[^/]+\\.lock)?)",
   "<staging>": "writer\\.lock\\.[^/]+\\.staging",
@@ -242,21 +242,29 @@ const lost = (missing) =>
 
 // What a code says by itself, wherever it stands.
 const UNREADABLE = "It could not be read. Close the programs that may hold it, check who may read it, and run the cleanup again.";
-const BY_CODE = {
-  SNAPSHOT_COLLECTION_INVALIDATED: "Other Lode work started while the cleanup read. Run the cleanup again.",
+const DIFFERS =
+  "It is not what Lode reads for this Project or Session, or it changed meanwhile. Run the cleanup again. If the answer stays the same, this version cannot clean the Project.";
+export const BY_CODE = {
+  SNAPSHOT_COLLECTION_INVALIDATED: "The cleanup was stopped, or it gave way to other Lode work, before it had read everything. Run it again.",
   SNAPSHOT_GC_CANCELLED: "The cleanup was stopped before it had read everything. Run it again.",
   SNAPSHOT_GIT_CANCELLED: "The cleanup was stopped before it had read everything. Run it again.",
   SNAPSHOT_GIT_TIMEOUT: "Git did not answer in time. Run the cleanup again when the computer has less to do.",
   GC_FILESYSTEM_IDENTITY_UNAVAILABLE:
     "This drive gives its files no lasting identity, so the cleanup cannot tell a file from its replacement. It does not run here.",
-  GC_DEFAULT_SESSION_MISSING: "This Project has no Session of its own, as after an import from a bundle. This version cannot clean it.",
+  GC_DEFAULT_SESSION_MISSING:
+    "This Project has no default Session (sessions/current.json). After an import from a bundle that is so, and this version cannot clean the Project. Otherwise the file was lost: restore it from a backup.",
   STORAGE_VERSION_MISMATCH: "A newer Lode version wrote this Project. Run the cleanup with that version.",
-  UNSAFE_GC_STORAGE_ENTRY: "It is a link, or a file with a second name elsewhere. Replace it with a plain file or folder.",
+  UNSAFE_GC_STORAGE_ENTRY:
+    "It is a link, or a file that also has a second name. If a file named like it with .pending at the end is listed too, delete only that one when no Lode program works in this Project. Otherwise replace this one with a plain file or folder.",
   GC_INVENTORY_INCOMPLETE:
     "The store holds more than one cleanup reads: 50,000 files and folders, or 1 GiB in the files it checks. This version cannot clean it.",
   GC_REFERENCE_SUMMARY_LIMIT: "The files of the store name more snapshots and hashes than one cleanup can hold (64 MiB). This version cannot clean it.",
   OBSERVATION_STORE_LIMIT: "This file is larger than Lode reads for an observation (1 MiB, or 16 MiB for a source bundle).",
-  SNAPSHOT_STORAGE_LIMIT: "This file is larger than Lode reads (256 MiB compressed, 512 MiB unpacked).",
+  UNKNOWN_OBSERVATION_DESCRIPTOR:
+    "It names a descriptor in observations/descriptors that is missing or that Lode cannot use. Restore that descriptor from a backup, or keep everything as it is.",
+  SNAPSHOT_STORAGE_LIMIT: "This, or something in it, is larger than Lode reads. This version cannot clean the Project.",
+  GC_PROJECT_ROOT_DRIFT: DIFFERS,
+  GC_SESSION_POINTER_DRIFT: DIFFERS,
   HISTORICAL_BYTE_REFERENCE_UNAVAILABLE:
     "It records the exact bytes of a stored file, and that file is gone or has changed since. Restore that file from a backup, or keep everything as it is.",
   GC_INVENTORY_UNREADABLE: UNREADABLE,
@@ -279,8 +287,8 @@ export function snapshotStoreIssueNextStep({ path: file, reasonCode, missing }) 
     return inside.startsWith("refresh/")
       ? "A refresh is running, or one ended without finishing. Wait for it. If none is running, run world-refresh: it clears what a refresh on this computer left. If that answers REFRESH_WRITER_BUSY, world-refresh-status says whether the lock is from another computer; delete the folder only when no computer refreshes this Project."
       : "A Lode program is writing, or one ended without finishing. Wait for it. If none is running, run the interrupted command again: it clears its own lock.";
-  if (/(?:^|\/)\.[^/]+\.(?:tmp|part|staging)$/.test(inside))
-    return "An interrupted write left this file. When no Lode program works in this Project, delete it.";
+  if (/(?:^|\/)\.[^/]+\.(?:tmp|part|staging)$/.test(inside) || (code === "UNSAFE_GC_STORAGE_ENTRY" && /\.json\.pending(?:--[a-f0-9-]{36})?$/.test(inside)))
+    return "An interrupted write left this here. When no Lode program works in this Project, delete it.";
   if (Object.hasOwn(BY_CODE, code)) return BY_CODE[code];
   if (["UNSUPPORTED_GC_STORAGE_DIRECTORY", "UNSUPPORTED_GC_REFERENCE_ROOT", "UNSUPPORTED_GC_ROOT_SCHEMA", "UNSUPPORTED_GC_SOURCE_SCHEMA"].includes(code))
     return "This Lode version does not know it. If a program or a person put it there, move it out of this folder. If Lode wrote it, leave it: a newer version may know it, and removing it could lose work.";

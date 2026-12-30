@@ -38,6 +38,7 @@ import {
   namedRecordIds,
   resolveSnapshotRetentionPolicy,
   selectRetainedSnapshotIds,
+  snapshotHoldersIn,
   snapshotIdsIn,
   SNAPSHOT_RETENTION_RELATIVE,
 } from "./snapshot-retention-policy.mjs";
@@ -46,10 +47,13 @@ import { inspectStorageReaderCompatibility } from "./snapshot-storage-compatibil
 import { verifySnapshotRecordRoot } from "./snapshot-record-roots.mjs";
 import { SNAPSHOT_STORE_ROOT_FILES, snapshotStoreFolderUse } from "./snapshot-store-folders.mjs";
 
-const ids = (encoded) => [...new Set(encoded.match(/\b(?:world-model|graph-snapshot|source-snapshot)-[a-f0-9]{24}\b/g) || [])];
+const SNAPSHOT_IDS = /\b(?:world-model|graph-snapshot|source-snapshot)-[a-f0-9]{24}\b/g;
+const ids = (encoded) => [...new Set(encoded.match(SNAPSHOT_IDS) || [])];
 const target = /^(world-model|graph-projection)\/snapshots\/((?:world-model|graph-snapshot)-[a-f0-9]{24})\.json(?:\.gz)?$/;
 // Encoded reference-summary bound, not total V8 RSS or a Context budget.
 export const SNAPSHOT_GC_SUMMARY_BYTES = 64 * 1024 * 1024;
+// The files of the store one collection may read as a whole, together.
+const SNAPSHOT_GC_STORED_BYTES = 1024 ** 3;
 export const snapshotFileIdentity = (stat) => ({
   dev: String(stat.dev),
   ino: String(stat.ino),
@@ -86,11 +90,18 @@ export function verifyRoot(relative, document, owner) {
     if (!relative.endsWith(".json")) failure("INVALID_GC_OBSERVATION_ROOT");
     const getDescriptor = () => {
       if (!/^observation-type-[a-f0-9]{24}$/.test(document.descriptorId || "")) failure("UNKNOWN_OBSERVATION_DESCRIPTOR");
-      const file = safeSnapshotPath(root, path.join(root, storage.directory, "observations/descriptors", document.descriptorId + ".json")),
-        stat = fs.lstatSync(file);
-      if (!stat.isFile() || stat.isSymbolicLink() || stat.nlink !== 1 || stat.size > 1024 * 1024) failure("OBSERVATION_STORE_LIMIT");
-      const descriptor = JSON.parse(fs.readFileSync(file, "utf8"));
-      verifyObservationTypeDescriptor(descriptor, storage);
+      let descriptor;
+      try {
+        const file = safeSnapshotPath(root, path.join(root, storage.directory, "observations/descriptors", document.descriptorId + ".json")),
+          stat = fs.lstatSync(file);
+        if (!stat.isFile() || stat.isSymbolicLink() || stat.nlink !== 1 || stat.size > 1024 * 1024) failure("UNKNOWN_OBSERVATION_DESCRIPTOR");
+        descriptor = JSON.parse(fs.readFileSync(file, "utf8"));
+        verifyObservationTypeDescriptor(descriptor, storage);
+      } catch {
+        // The fault is the descriptor's, not this record's. A descriptor that is
+        // there is named by its own path as well, with what is wrong with it.
+        failure("UNKNOWN_OBSERVATION_DESCRIPTOR");
+      }
       if (descriptor.descriptorId !== document.descriptorId) failure("UNKNOWN_OBSERVATION_DESCRIPTOR");
       return descriptor;
     };
@@ -284,7 +295,7 @@ function readCollectedProject(root) {
   return inspected;
 }
 
-function newInventory({ root, storage, owner, maxSummaryBytes, checkContinue, bookkeeping }) {
+function newInventory({ root, storage, owner, maxSummaryBytes, maxStoredBytes, checkContinue, bookkeeping }) {
   const inventory = {
     bookkeeping,
     root,
@@ -292,6 +303,7 @@ function newInventory({ root, storage, owner, maxSummaryBytes, checkContinue, bo
     owner,
     base: path.join(root, storage.directory),
     maxSummaryBytes,
+    maxStoredBytes,
     checkContinue,
     entries: [],
     snapshots: [],
@@ -306,7 +318,8 @@ function newInventory({ root, storage, owner, maxSummaryBytes, checkContinue, bo
     // What this inventory could not read. An id that may stand there is never
     // called missing: "all" once the walk stopped early or could not look into
     // a snapshot folder, else the snapshots whose own file was not read.
-    unread: { all: false, ids: new Set(), paths: new Set() },
+    // "holders": the World (or graph) the records say an id belongs to.
+    unread: { all: false, ids: new Set(), paths: new Set(), holders: new Map() },
   };
   // missing: the snapshot, or the part of one, that the file at this path names
   // and the store does not have.
@@ -331,9 +344,16 @@ function newInventory({ root, storage, owner, maxSummaryBytes, checkContinue, bo
 }
 
 // Whether an id that no stored snapshot answers to may belong to a file that
-// was not read. A World's id is its file's name; a graph's or a source's id can
-// also stand only inside a World.
-const mayBeUnread = (unread, id) => unread.all || unread.ids.has(id) || (unread.ids.size > 0 && !id.startsWith("world-model-"));
+// was not read. A World's id is its file's name. A graph's id can also stand
+// only inside its World, and a source's only inside its World or its graph: then
+// the records say which one that is. Where none says it, it may be the unread one.
+function mayBeUnread(unread, id) {
+  if (unread.all || unread.ids.has(id)) return true;
+  if (!unread.ids.size || id.startsWith("world-model-")) return false;
+  const holders = unread.holders?.get(id);
+  if (holders) return [...holders].some((holder) => mayBeUnread(unread, holder));
+  return id.startsWith("source-snapshot-") || [...unread.ids].some((item) => item.startsWith("world-model-"));
+}
 
 // The code of a file whose bytes or content were refused. Errors of the
 // decoders have names of their own, which say nothing to a person.
@@ -341,8 +361,10 @@ const contentCode = (error) => (error.code && !String(error.code).startsWith("ER
 
 const READ_BYTES = 1024 * 1024;
 const LONGEST_ID = 64;
-// The snapshot ids in a file of any size, read a part at a time. An id that a
-// part cuts in two is found in the next one, which starts a little earlier.
+// The snapshot ids in a file of any size, read a part at a time: the same ids
+// as in the text as a whole. What stands beside an id decides whether it is one,
+// so an id at the very end of a part is left to the next part, which starts a
+// little earlier, and one at the very start of a part was seen in the one before.
 function looseIds(file) {
   const fd = fs.openSync(file, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0));
   const found = new Set();
@@ -356,9 +378,10 @@ function looseIds(file) {
       digest.update(part);
       bytes += read;
       const text = tail + part.toString("latin1");
-      for (const id of ids(text)) found.add(id);
+      for (const { index, 0: id } of text.matchAll(SNAPSHOT_IDS)) if ((index > 0 || bytes === text.length) && index + id.length < text.length) found.add(id);
       tail = text.slice(-LONGEST_ID);
     }
+    for (const { index, 0: id } of tail.matchAll(SNAPSHOT_IDS)) if (index + id.length === tail.length) found.add(id);
   } finally {
     fs.closeSync(fd);
   }
@@ -444,7 +467,7 @@ function* inventoryWalk(inventory, relative = "") {
   const kind = classifyGcStorePath(relative, { directory: false });
   // A file that is only searched for ids is read a part at a time and never
   // held, so its size does not count towards what one collection may read.
-  if (kind !== "loose-text" && (inventory.storedBytes += stat.size) > 1024 ** 3) failure("GC_INVENTORY_INCOMPLETE");
+  if (kind !== "loose-text" && (inventory.storedBytes += stat.size) > inventory.maxStoredBytes) failure("GC_INVENTORY_INCOMPLETE");
   if (kind === "ignore") return;
   if (kind === "user-kept") {
     inventory.productGraphKept.push({ path: storage.directory + "/" + relative, kind: "file" });
@@ -536,6 +559,7 @@ function* inventoryWalk(inventory, relative = "") {
     } else {
       const summary = referenceSummary(document, inventory);
       if (typeof document !== "string") {
+        snapshotHoldersIn(document, inventory.unread.holders);
         // A record names a snapshot in a field of its own. An id inside a longer
         // text (a document's words, a rationale) keeps that snapshot too, but
         // nobody promised that it is there.
@@ -619,7 +643,7 @@ export function selectRetainedClosure({
   issue,
   deferred = null,
   released = new Map(),
-  unread = { all: false, ids: new Set(), paths: new Set() },
+  unread = { all: false, ids: new Set(), paths: new Set(), holders: new Map() },
 }) {
   const byId = new Map(),
     byHash = new Map(),
@@ -751,7 +775,13 @@ export function selectRetainedClosure({
 // without opening the git snapshot store or the bundle store and without
 // writing. Rows that live in those stores are not seen here; an id or a pin
 // that may live there is left to the apply instead of being called missing.
-export function observeSnapshotRetentionClosure({ root, retention = null, gitStoreNamesSnapshot = () => false, deferredBackends = [] } = {}) {
+export function observeSnapshotRetentionClosure({
+  root,
+  retention = null,
+  gitStoreNamesSnapshot = () => false,
+  deferredBackends = [],
+  maxStoredBytes = SNAPSHOT_GC_STORED_BYTES,
+} = {}) {
   const inspected = readCollectedProject(root),
     storage = inspected.storage;
   root = inspected.project.projectRoot;
@@ -763,6 +793,7 @@ export function observeSnapshotRetentionClosure({ root, retention = null, gitSto
     storage,
     owner,
     maxSummaryBytes: SNAPSHOT_GC_SUMMARY_BYTES,
+    maxStoredBytes,
     checkContinue: () => {},
     bookkeeping: !retentionPolicy.preserveAllHistory || releases.records.length > 0 || releases.problems.length > 0,
   });
@@ -799,7 +830,12 @@ export function observeSnapshotRetentionClosure({ root, retention = null, gitSto
     released: releases.released,
     unread: inventory.unread,
     deferred: {
-      id: (id) => (/^(?:world-model|graph-snapshot)-[a-f0-9]{24}$/.test(id) ? gitStoreNamesSnapshot(id) : deferredBackends.length > 0),
+      id: (id) => {
+        if (!id.startsWith("source-snapshot-")) return gitStoreNamesSnapshot(id);
+        // A source's id stands only inside its World or its graph.
+        const holders = inventory.unread.holders.get(id);
+        return deferredBackends.length > 0 && (!holders || [...holders].some((holder) => gitStoreNamesSnapshot(holder)));
+      },
       path: (pinPath) => backendPrefixes.some((prefix) => String(pinPath).replaceAll("\\", "/").startsWith(prefix)),
     },
   });
@@ -837,6 +873,7 @@ export function observeSnapshotRetentionClosure({ root, retention = null, gitSto
 export async function buildSnapshotDeletionClosure({
   root,
   maxSummaryBytes = SNAPSHOT_GC_SUMMARY_BYTES,
+  maxStoredBytes = SNAPSHOT_GC_STORED_BYTES,
   shouldContinue = () => true,
   signal,
   onProcess,
@@ -865,6 +902,7 @@ export async function buildSnapshotDeletionClosure({
     storage,
     owner,
     maxSummaryBytes,
+    maxStoredBytes,
     checkContinue,
     bookkeeping: !retentionPolicy.preserveAllHistory || releases.records.length > 0 || releases.problems.length > 0,
   });
@@ -905,7 +943,7 @@ export async function buildSnapshotDeletionClosure({
       await new Promise((resolve) => setImmediate(resolve));
     }
     place = "";
-    if (inventory.storedBytes + mixed.storedBytes > 1024 ** 3 || inventory.scannedEntries + mixed.entryCount > 50000) failure("GC_INVENTORY_INCOMPLETE");
+    if (inventory.storedBytes + mixed.storedBytes > maxStoredBytes || inventory.scannedEntries + mixed.entryCount > 50000) failure("GC_INVENTORY_INCOMPLETE");
     const extraSummary = Buffer.byteLength(JSON.stringify({ objects: [...mixed.objects.values()], domains: [...mixed.domains.values()] }));
     inventory.summaryBytes += extraSummary;
     if (inventory.summaryBytes > maxSummaryBytes) failure("GC_REFERENCE_SUMMARY_LIMIT");

@@ -122,6 +122,33 @@ export function snapshotIdsIn(value, found = new Set()) {
   return found;
 }
 
+// Which World a record says a graph or a source snapshot belongs to, and which
+// graph a source snapshot: the ids that stand side by side in one entry of the
+// record (a refresh receipt's base and next, the current pointers).
+export function snapshotHoldersIn(document, holders = new Map()) {
+  const id = (value, kind) => (typeof value === "string" && SNAPSHOT_ID.test(value) && value.startsWith(kind) ? value : null);
+  const add = (held, holder) => {
+    if (held && holder) holders.set(held, (holders.get(held) || new Set()).add(holder));
+  };
+  const pending = [document];
+  while (pending.length) {
+    const value = pending.pop();
+    if (!value || typeof value !== "object") continue;
+    if (!Array.isArray(value)) {
+      const world = id(value.worldModelId, "world-model-"),
+        graph = id(value.graphSnapshotId, "graph-snapshot-"),
+        source = id(value.sourceSnapshotId, "source-snapshot-");
+      add(graph, world);
+      add(source, world);
+      add(source, graph);
+      // The World pointer names its graph one step further in.
+      add(id(value.sourceAdapters?.graphProjection?.graphSnapshotId, "graph-snapshot-"), world);
+    }
+    pending.push(...Object.values(value).filter((child) => child && typeof child === "object"));
+  }
+  return holders;
+}
+
 // The lineage ids of a stored snapshot: every id it lists under
 // parentSourceSnapshotIds, parentSnapshotIds, previousWorldModelId or
 // referencedSourceSnapshotId (and a refresh request's additionalParentSourceSnapshotIds). Decided per id, not per occurrence, on purpose: a

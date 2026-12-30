@@ -61,12 +61,13 @@ import { exportProjectBundle, importProjectBundle } from "../scripts/lib/storage
 import { activateArcadeDbGraphProjection, inspectArcadeDbGraphProjectionStatus } from "../scripts/lib/world/graphdb-projection-activation.mjs";
 import { applySnapshotGarbageCollection, inspectSnapshotGarbageCollection } from "../scripts/lib/world/snapshot-gc.mjs";
 import {
+  BY_CODE,
   SNAPSHOT_STORE_FOLDERS,
   SNAPSHOT_STORE_ROOT_FILES,
   snapshotStoreFolderUse,
   snapshotStoreIssueNextStep,
 } from "../scripts/lib/world/snapshot-store-folders.mjs";
-import { classifyGcStorePath } from "../scripts/lib/world/snapshot-deletion-closure.mjs";
+import { buildSnapshotDeletionClosure, classifyGcStorePath, observeSnapshotRetentionClosure } from "../scripts/lib/world/snapshot-deletion-closure.mjs";
 import { MockArcadeDbTransport } from "./helpers/mock-arcadedb-transport.mjs";
 
 const pluginRoot = path.resolve(import.meta.dirname, "..");
@@ -711,11 +712,13 @@ test("an id that stands in any file without a field for one keeps its snapshot",
   for (const row of forms) assert.equal(stored(f).worlds.has(row.world), false, "only the text kept it");
 });
 
-test("an id is found wherever it stands in a file larger than one read, and such a file is no limit", async (t) => {
+test("an id is found wherever it stands in a file larger than one read, and nowhere else", async (t) => {
   const f = project(t);
   await f.advance(4);
   const { worldModelId: current } = (await inspectWorldModel({ root: f.root })).snapshot;
-  const [named] = [...stored(f).worlds].filter((id) => id !== current);
+  const [named, glued] = [...stored(f).worlds].filter((id) => id !== current);
+  // The current World and the one before it stay in any case.
+  await f.advance(2);
   const file = path.join(f.store, "release-observations/releases/one.json");
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const part = 1024 * 1024;
@@ -728,9 +731,41 @@ test("an id is found wherever it stands in a file larger than one read, and such
     assert.equal(applied.status, "gc_applied", JSON.stringify(issuesOf(applied)));
     assert.ok(stored(f).worlds.has(named));
   }
+  // What stands beside an id decides whether it is one, also when the end of a
+  // part falls between the two.
+  const { roots } = await (async () => {
+    const bytes = Buffer.alloc(3 * part, " ");
+    bytes.write(glued + "a", part - glued.length);
+    bytes.write("x" + glued, 2 * part - 65);
+    bytes.write(named, 3 * part - named.length);
+    fs.writeFileSync(file, bytes);
+    return buildSnapshotDeletionClosure({ root: f.root });
+  })();
+  assert.deepEqual(roots.find((row) => row.relative === "release-observations/releases/one.json").references, [named]);
   fs.rmSync(file);
   await collect(f);
   assert.equal(stored(f).worlds.has(named), false);
+});
+
+test("only the files the cleanup checks count towards the bytes it may read", async (t) => {
+  const f = project(t);
+  await f.advance(3);
+  const maxStoredBytes = 4 * 1024 * 1024;
+  const answers = async () => [
+    observeSnapshotRetentionClosure({ root: f.root, maxStoredBytes }),
+    await buildSnapshotDeletionClosure({ root: f.root, maxStoredBytes }),
+  ];
+  const large = (place) => {
+    const file = path.join(f.store, place);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, Buffer.alloc(maxStoredBytes + 1, " "));
+    return file;
+  };
+  const searched = large("runtime/worker-waves/one.log");
+  for (const { issues } of await answers()) assert.deepEqual(issues, []);
+  fs.rmSync(searched);
+  large("change-sets/records/one.json");
+  for (const { issues } of await answers()) assert.deepEqual(issues, [{ path: f.storage.directory, reasonCode: "GC_INVENTORY_INCOMPLETE" }]);
 });
 
 // The files of one stored snapshot, by the folder and the id.
@@ -775,6 +810,50 @@ test("a damaged snapshot is named by its own path, and no snapshot that is there
   fs.writeFileSync(damaged, damagedBytes);
   fs.writeFileSync(lost, lostBytes);
   assert.equal((await collect(f)).applied.status, "gc_applied");
+});
+
+test("a graph that is gone is called so while another file is damaged, unless it may stand in that one", async (t) => {
+  // By refreshes, whose receipts say which graph is whose, and by builds alone,
+  // where only the current pointers do.
+  for (const publish of [refreshWorldModel, buildWorldModel]) {
+    const f = project(t);
+    for (let i = 1; i <= 4; i += 1) {
+      fs.writeFileSync(f.source, `def add(a, b):\n    return a + b + ${i}\n`);
+      await (i === 1 ? buildWorldModel : publish)({ root: f.root });
+    }
+    const { worldModelId: current } = (await inspectWorldModel({ root: f.root })).snapshot;
+    const rows = await worldRows(f);
+    const now = rows.find(({ world }) => world === current);
+    const fileOf = (id) => path.join(f.store, snapshotFile(f, id.startsWith("world") ? "world-model" : "graph-projection", id));
+    const missing = async (retention) => {
+      const { dry, applied } = await collect(f, retention);
+      assert.equal(applied.status, "gc_preserved");
+      assert.equal(applied.deletedCount, 0);
+      return [dry, applied].map(({ coverage }) => new Set(coverage.issues.map((issue) => issue.missing).filter(Boolean)));
+    };
+    const [lostWorld, lostGraph] = [fileOf(now.world), fileOf(now.graph)];
+    const [worldBytes, graphBytes] = [lostWorld, lostGraph].map((file) => fs.readFileSync(file));
+    // Whichever other World is damaged, both that are gone are named.
+    for (const { world } of rows.filter((row) => row !== now)) {
+      const damaged = fileOf(world);
+      const bytes = fs.readFileSync(damaged);
+      fs.writeFileSync(damaged, bytes.subarray(0, 200));
+      fs.rmSync(lostWorld);
+      fs.rmSync(lostGraph);
+      for (const retention of [WINDOW, null])
+        for (const named of await missing(retention)) assert.ok(named.has(now.world) && named.has(now.graph), `${publish.name}: ${[...named].join(" ")}`);
+      fs.writeFileSync(damaged, bytes);
+      fs.writeFileSync(lostWorld, worldBytes);
+      fs.writeFileSync(lostGraph, graphBytes);
+    }
+    // The damaged World holds this graph too: nobody can say that it is gone.
+    fs.writeFileSync(lostWorld, worldBytes.subarray(0, 200));
+    fs.rmSync(lostGraph);
+    for (const retention of [WINDOW, null]) for (const named of await missing(retention)) assert.deepEqual([...named], [], publish.name);
+    fs.writeFileSync(lostWorld, worldBytes);
+    fs.writeFileSync(lostGraph, graphBytes);
+    assert.equal((await collect(f)).applied.status, "gc_applied");
+  }
 });
 
 test("a damaged or missing part of a stored snapshot is named, and so is the snapshot made of it", async (t) => {
@@ -833,8 +912,44 @@ test("what a person reads about a stop says no more than the code tells", () => 
   assert.match(step("project-location/pending.json", "UNSUPPORTED_GC_REFERENCE_ROOT"), /has not finished/);
   assert.match(step("sessions/import-pending.json", "UNSUPPORTED_GC_REFERENCE_ROOT"), /into this Session has not finished/);
   assert.match(step("onboarding/pending.json", "UNSUPPORTED_GC_REFERENCE_ROOT"), /does not know it/);
+  // A size says nothing about which limit was meant, and a name nothing about what it is.
+  assert.doesNotMatch(step("snapshot-objects.git", "SNAPSHOT_STORAGE_LIMIT"), /MiB|This file/);
+  assert.match(step("document-projection/work/.x.lock-owner.json.staging", "UNSUPPORTED_GC_STORAGE_DIRECTORY"), /left this here/);
+  assert.match(step("", "SNAPSHOT_COLLECTION_INVALIDATED"), /was stopped, or it gave way/);
+  for (const code of ["GC_PROJECT_ROOT_DRIFT", "GC_SESSION_POINTER_DRIFT"]) assert.match(step("project.json", code), /If the answer stays the same/);
   // The bytes a record keeps the hash of can be gone or changed.
   assert.match(step("onboarding/one.json", "HISTORICAL_BYTE_REFERENCE_UNAVAILABLE"), /gone or has changed/);
+});
+
+// A text is true only for the places that raise its code. A new place changes
+// these numbers: read the text again with that place in mind, then count anew.
+test("each text was written for the places that raise its code", () => {
+  const world = path.join(pluginRoot, "scripts/lib/world");
+  const files = fs.readdirSync(world).filter((name) => /^(?:git-)?snapshot-.*\.mjs$/.test(name) && name !== "snapshot-store-folders.mjs");
+  const code = new Map(files.map((name) => [name.replace(/\.mjs$/, ""), fs.readFileSync(path.join(world, name), "utf8")]));
+  const raised = Object.keys(BY_CODE).map((name) => {
+    const places = [...code].map(([file, text]) => [file, text.split(`"${name}"`).length - 1]).filter(([, count]) => count);
+    return `${name}: ${places.map(([file, count]) => `${file} ${count}`).join(", ")}`;
+  });
+  assert.deepEqual(raised, [
+    "SNAPSHOT_COLLECTION_INVALIDATED: snapshot-backend-reclamation 1, snapshot-deletion-closure 1, snapshot-gc 2, snapshot-reference-lifetime 1",
+    "SNAPSHOT_GC_CANCELLED: snapshot-backend-reclamation 1, snapshot-gc 4",
+    "SNAPSHOT_GIT_CANCELLED: git-snapshot-store 3",
+    "SNAPSHOT_GIT_TIMEOUT: git-snapshot-store 4, snapshot-backend-reclamation 1, snapshot-deletion-closure 1",
+    "GC_FILESYSTEM_IDENTITY_UNAVAILABLE: snapshot-deletion-closure 2",
+    "GC_DEFAULT_SESSION_MISSING: snapshot-deletion-closure 1",
+    "STORAGE_VERSION_MISMATCH: snapshot-deletion-closure 2, snapshot-domain-bundles 1, snapshot-gc 3, snapshot-storage-compatibility 1",
+    "UNSAFE_GC_STORAGE_ENTRY: snapshot-backend-reclamation 2, snapshot-deletion-closure 2",
+    "GC_INVENTORY_INCOMPLETE: snapshot-backend-reclamation 1, snapshot-deletion-closure 3",
+    "GC_REFERENCE_SUMMARY_LIMIT: snapshot-deletion-closure 3",
+    "OBSERVATION_STORE_LIMIT: snapshot-deletion-closure 1",
+    "UNKNOWN_OBSERVATION_DESCRIPTOR: snapshot-deletion-closure 4",
+    "SNAPSHOT_STORAGE_LIMIT: git-snapshot-batch 1, snapshot-backend-reclamation 5, snapshot-deletion-closure 1, snapshot-domain-bundles 4, snapshot-storage-codec 7",
+    "GC_PROJECT_ROOT_DRIFT: snapshot-deletion-closure 1",
+    "GC_SESSION_POINTER_DRIFT: snapshot-deletion-closure 1",
+    "HISTORICAL_BYTE_REFERENCE_UNAVAILABLE: snapshot-deletion-closure 1",
+    "GC_INVENTORY_UNREADABLE: snapshot-deletion-closure 4, snapshot-gc 1",
+  ]);
 });
 
 const linked = (f, file) => {
@@ -851,12 +966,14 @@ const STOPS = [
   ["onboarding/other.json", "a record of no known form", /does not know it/],
   [`${session}/import-pending.json`, "an unfinished import into a Session", /Run the same project-import again/],
   [`${session}/imports/project-bundle-${"0".repeat(24)}/pending.json`, "an unfinished import into a Session", /Run the same project-import again/],
-  ["change-sets/.current.json.00000000-0000-0000-0000-000000000000.tmp", "what an interrupted write left", /interrupted write left this file/],
-  ["sessions/records/.one-00000000-0000-0000-0000-000000000000.part", "what an interrupted copy left", /interrupted write left this file/],
+  ["change-sets/.current.json.00000000-0000-0000-0000-000000000000.tmp", "what an interrupted write left", /interrupted write left this here/],
+  ["sessions/records/.one-00000000-0000-0000-0000-000000000000.part", "what an interrupted copy left", /interrupted write left this here/],
+  [`document-projection/work/${session.split("/").at(-1)}/.configuration.lock-owner.json.staging`, "what an interrupted lock left", /left this here/, "folder"],
   [".operations/project-import.lock", "the lock of a writer", /A Lode program is writing/, "folder"],
   ["refresh/writer.lock", "the lock of a refresh", /run world-refresh/, "folder"],
   [`runtime/execution-leases/execution-authorization-${"0".repeat(24)}/owner.lock`, "a lock of an older version", /older Lode version/, "folder"],
   ["user-decisions/linked.json", "a file with a second name elsewhere", /It is a link/, "link"],
+  ["runtime/worker-integrations/one.json.pending", "the second name an interrupted publication left", /interrupted write left this here/, "link"],
 ];
 test("whatever stops the collection is named by its place, with what a person can do, and nothing is deleted", async (t) => {
   const f = project(t);
@@ -885,6 +1002,24 @@ test("whatever stops the collection is named by its place, with what a person ca
     fs.rmSync(file, { recursive: true, force: true });
   }
   assert.deepEqual(stored(f), before);
+  // No reader accepts these; each is named by its own path.
+  const scope = path.join(f.store, "context/repository-source-scope.json");
+  for (const text of ["{}", '{"schemaVersion":1', "[]"]) {
+    fs.writeFileSync(scope, text);
+    const { applied } = await collect(f);
+    assert.equal(applied.deletedCount, 0);
+    assert.deepEqual(
+      applied.coverage.issues.map((issue) => issue.path),
+      [`${f.storage.directory}/context/repository-source-scope.json`],
+    );
+    assert.match(applied.coverage.issues[0].nextStep, /does not accept its content/);
+  }
+  fs.rmSync(scope);
+  // These two stop nothing: an empty lock is a released one, and a publication needs no snapshot.
+  fs.mkdirSync(path.join(f.store, "refresh/writer.lock"));
+  const publication = path.join(f.store, "document-projection/work", session.split("/").at(-1), "configuration.lock");
+  fs.mkdirSync(publication, { recursive: true });
+  fs.writeFileSync(path.join(publication, "owner-one.json"), "{}\n");
   assert.equal((await collect(f)).applied.status, "gc_applied", "with all of it gone the collection runs");
 });
 
@@ -987,9 +1122,13 @@ const OTHER_NAMES = new Set(
   ).split(" "),
 );
 
-// The folder names in the text of the code. A name put together only from
-// variables escapes this; its folder then stops the collection, as any unknown
-// folder does.
+// The folder names in the text of the code, as far as a search in the text goes.
+// It does NOT see a name put together from variables or taken from a map, a list
+// of path parts that runs over several lines (unless each part also stands in a
+// "a/b" elsewhere), names a helper builds outside the work and project document
+// modules, or the names of locks, staging and temporary files. So a pass is no
+// proof that every folder is in the table. A folder that escapes stops the
+// collection, as any unknown folder does: nothing is lost, but nothing is cleaned.
 function storagePathsInCode() {
   const lib = path.join(pluginRoot, "scripts/lib");
   const found = new Map();
