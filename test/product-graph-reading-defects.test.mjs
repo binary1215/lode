@@ -516,6 +516,10 @@ test("SQL tables read as the named limits say: columns that are missing, and nam
     ["CREATE TABLE a (x DECIMAL(5, b), y TEXT DEFAULT 'oops, z INT);\n", ["a(b x y z)"]],
     ["CREATE TABLE a (x INT, y TEXT DEFAULT 'oops) ENGINE=InnoDB;\nCREATE TABLE b (k INT) ENGINE=InnoDB;\n", ["b(k)"]],
     ["-- CREATE TABLE old (x INT, y INT);\nCREATE TABLE a (x INT);\n", ["a(x)", "old(x y)"]],
+    // Where the "#" is none, the string of the quote behind it runs on into b.
+    ["CREATE TABLE a (x INT, # 'old\n y INT) ENGINE=x;\nCREATE TABLE b (k TEXT DEFAULT 'p, q', l INT);\n", ["a(q x y)", "b(k l)"]],
+    // Larger than a build reads.
+    [`CREATE TABLE a (x INT);\n${"\n".repeat(1024 * 1024)}`, []],
     // Each mark is read each way by itself: m is a name only where the first
     // backslash means nothing and the second one escapes, which no dialect has.
     ["CREATE TABLE a (x TEXT DEFAULT 'a\\'b, n', y TEXT DEFAULT 'c\\'d, m', z INT);\n", ["a(m n x y z)"]],

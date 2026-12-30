@@ -304,10 +304,10 @@ The 코드 layer reuses Lode's regex-based source analysis (the same scan as the
   - The ways are followed for at most two million steps per file, and four more for each mark. Only a file with hundreds of brackets that are open in comments or strings takes more, for example one table with about 290 lines like `x INT, # (old, gone`. In the table where the steps run out and in all behind it, every name behind a comma is a column, names in a comment, a string or inner brackets too, up to the first `)` that ends a statement. The first column of a `PARTITIONED BY` can be missing there.
   - A string can hold a whole `CREATE TABLE`. Where one way to read the marks before it ends the table inside that string, the columns behind a comma in that `CREATE TABLE` are added to the table. Where a string runs on into a following table in one way, a name behind a comma there that no table has is added to this one.
   - Behind the table's closing bracket only the columns in a `PARTITIONED BY (…)` (Hive, Spark) are read, in the same way; a function there, like Spark's `days(ts)`, is no column. The columns that a `CREATE TABLE … SELECT` takes from its query are missing.
-  - A table can also miss a column it has: one with a comment between the comma and its name that dialects do not read alike (`x INT, /*!50100 y INT */` misses `y`; a `/*` inside a comment and a comment that a lone carriage return ends seldom hide one), and one with any comment there when a quote before it never closes.
+  - A table can also miss a column it has: one with a comment between the comma and its name that dialects do not read alike (`x INT, /*!50100 y INT */` misses `y`), and one with any comment there when a quote before it never closes.
   - When the table's bracket closes in no reading, as with a quote that never closes, its text is parted at every comma, up to the first `)` that ends a statement. Without such a `)` behind it the table is missing.
   - A `CREATE TABLE` in a comment or a string can be read as a table.
-  - A `.sql` file larger than 1 MiB is not read at all, and no list names it.
+  - A `.sql` file larger than 1 MiB is left out because of its size, so its tables are missing. The product graph does not say which file that is.
 - The node counts print numbers for 데이터, 외부 연결 and DB with what each covers. 계측 이벤트, navigate and C4 grouping are not extracted; the output says 뽑지 않음 for them instead of zero.
 
 ### Code no 기능 reaches
