@@ -380,22 +380,31 @@ test("an OpenCode session event in a folder without a Lode Project writes nothin
 });
 
 test("a list mark names its caller for a short time only, in its own Project, and cannot send", async (t) => {
+  // A fixed time, the start of a time window. Every call here needs it: a
+  // registration removes those that are more than a day older than its own time.
   const f = fixture(t),
-    at = Date.parse("2026-12-24T00:00:00.000Z");
+    at = Date.parse("2026-12-24T00:00:00.000Z"),
+    now = () => at;
   const session = { id: "ses_one", directory: f.root };
-  assert.ok(registerOpenCodePresence({ root: f.root, session, client: {}, environment: f.environment, now: () => at }));
-  f.register(who("codex", "receiver"));
-  const mark = openCodeListCallerMark({ root: f.root, session, environment: f.environment, now: () => at });
-  const self = (hostTicket, extra = {}) => listProjectConversations({ root: f.root, environment: f.environment, hostTicket, now: () => at, ...extra }).self;
+  assert.ok(registerOpenCodePresence({ root: f.root, session, client: {}, environment: f.environment, now }));
+  registerConversationPresence({
+    root: f.root,
+    identity: who("codex", "receiver"),
+    channel: { kind: "codex-next-prompt" },
+    environment: f.environment,
+    now,
+  });
+  const mark = openCodeListCallerMark({ root: f.root, session, environment: f.environment, now });
+  const self = (hostTicket, extra = {}) => listProjectConversations({ root: f.root, environment: f.environment, hostTicket, now, ...extra }).self;
   assert.equal(self(mark)?.address, "opencode:ses_one");
   assert.equal(self(mark, { now: () => at + 59_000 })?.address, "opencode:ses_one");
   assert.equal(self(mark, { now: () => at + 60_000 }), null);
   assert.equal(self((mark[0] === "0" ? "1" : "0") + mark.slice(1)), null);
   assert.equal(self("not a mark"), null);
   const other = fixture(t);
-  assert.ok(registerOpenCodePresence({ root: other.root, session: { id: "ses_one", directory: other.root }, client: {}, environment: other.environment }));
-  assert.equal(listProjectConversations({ root: other.root, environment: other.environment, hostTicket: mark, now: () => at }).self, null);
-  await assert.rejects(f.send({ caller: null, hostTicket: mark, now: () => at }), { code: "CONVERSATION_CALLER_UNAVAILABLE" });
+  assert.ok(registerOpenCodePresence({ root: other.root, session: { id: "ses_one", directory: other.root }, client: {}, environment: other.environment, now }));
+  assert.equal(listProjectConversations({ root: other.root, environment: other.environment, hostTicket: mark, now }).self, null);
+  await assert.rejects(f.send({ caller: null, hostTicket: mark, now }), { code: "CONVERSATION_CALLER_UNAVAILABLE" });
   // The Host names a Claude Code or Codex caller itself; a mark never replaces it.
   assert.equal(self(mark, { caller: who("claude", "asker") })?.address, "claude:asker");
 });
