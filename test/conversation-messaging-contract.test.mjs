@@ -33,6 +33,9 @@ import plugin from "../scripts/opencode-plugin.mjs";
 import { supervisorFixtureRoot } from "./helpers/native-fixtures.mjs";
 
 const pluginRoot = path.resolve(import.meta.dirname, "..");
+// The whole suite runs in one process, so a stand-in left in place changes every later test.
+const replaceable = () => [fs.watch, fs.openSync, fs.linkSync, setInterval, clearInterval, performance.now];
+const originals = replaceable();
 const who = (runtime, nativeSessionId) => ({ runtime, nativeSessionId, agentId: null, subagent: false, parentSessionId: null });
 const hash = (value) => crypto.createHash("sha256").update(value).digest("hex");
 function fixture(t) {
@@ -135,14 +138,17 @@ async function openCode(f, sessions) {
 }
 
 // Stand-ins for the plugin's folder watch and its timer; a test makes the events and the looks itself.
+// A test that wants another watch changes the implementation: a second t.mock.method for the
+// same function would leave the first stand-in in place for every later test of the process.
 function watchAndLook(t) {
   const watches = [],
     looks = [];
-  t.mock.method(fs, "watch", (folder, options, listener) => {
+  const open = (folder, options, listener) => {
     const watch = Object.assign(new EventEmitter(), { folder, listener, closed: 0, unref() {}, close: () => (watch.closed += 1) });
     watches.push(watch);
     return watch;
-  });
+  };
+  const { mock } = t.mock.method(fs, "watch", open);
   t.mock.method(globalThis, "setInterval", (run, delay) => {
     const look = { run, delay, ended: false, unreffed: false, unref: () => (look.unreffed = true) };
     looks.push(look);
@@ -151,7 +157,7 @@ function watchAndLook(t) {
   t.mock.method(globalThis, "clearInterval", (look) => {
     if (look) look.ended = true;
   });
-  return { watches, looks };
+  return { watches, looks, refuseWatch: (refuse) => mock.mockImplementation(refuse), allowWatch: () => mock.mockImplementation(open) };
 }
 
 test("a list asked from OpenCode writes nothing, in a new Project and with registered conversations", async (t) => {
@@ -345,10 +351,9 @@ test("the OpenCode inbox watch ends when its folder is gone or it reports an err
 
 test("the OpenCode plugin keeps looking while the inbox cannot be watched", async (t) => {
   const f = fixture(t);
-  const { watches, looks } = watchAndLook(t);
-  const watch = fs.watch;
+  const { watches, looks, refuseWatch, allowWatch } = watchAndLook(t);
   let refused = 0;
-  const refusal = t.mock.method(fs, "watch", () => {
+  refuseWatch(() => {
     refused += 1;
     throw Object.assign(new Error("synthetic"), { code: "ENOSPC" });
   });
@@ -360,7 +365,7 @@ test("the OpenCode plugin keeps looking while the inbox cannot be watched", asyn
   looks[0].run();
   assert.equal(refused, 2);
   assert.equal(looks[0].ended, false);
-  refusal.mock.mockImplementation(watch);
+  allowWatch();
   looks[0].run();
   assert.equal(watches.length, 1);
   assert.equal(looks[0].ended, true);
@@ -1177,4 +1182,9 @@ test("provider await never owns the recipient transition lock and an uncertain a
     prepareHookInjection({ runtime: "codex", environment: f.environment, event: { hook_event_name: "UserPromptSubmit", cwd: f.root, session_id: "receiver" } }),
     null,
   );
+});
+
+// Stays the last test of this file.
+test("this file leaves no stand-in behind", () => {
+  replaceable().forEach((now, index) => assert.equal(now, originals[index], originals[index].name));
 });
