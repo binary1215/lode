@@ -21,6 +21,12 @@ const samePath = (left, right) => {
 // A PATH entry that names one folder for every caller. An empty, relative or
 // quoted entry, or one without a drive, depends on who reads it.
 const fullPath = (folder) => path.isAbsolute(folder) && (process.platform !== "win32" || path.parse(folder).root.length > 1);
+// As the installer writes it: a file, and one that a POSIX shell may start.
+const startable = (file) => {
+  if (!fs.lstatSync(file).isFile()) return false;
+  if (process.platform !== "win32" && !file.endsWith(".cmd")) fs.accessSync(file, fs.constants.X_OK);
+  return true;
+};
 const filesIn = (folder) => {
   try {
     return fs.readdirSync(folder);
@@ -57,7 +63,9 @@ export function launcherStartsThisCopy({ pluginRoot = PLUGIN_ROOT, identity = AR
     for (const folder of (env.PATH ?? env.Path ?? "").split(path.delimiter)) {
       if (!fullPath(folder)) return false;
       const found = filesIn(folder).filter((name) => name.toLowerCase() === command || name.toLowerCase().startsWith(`${command}.`));
-      if (found.length) return samePath(folder, binDirectory) && found.every((name) => own.includes(name)) && own.every((name) => found.includes(name));
+      if (!found.length) continue;
+      if (!samePath(folder, binDirectory) || found.length !== own.length) return false;
+      return own.every((name) => found.includes(name) && startable(path.join(folder, name)));
     }
     return false;
   } catch {
@@ -85,9 +93,10 @@ export function shellArgument(value, placeholder = "<path>") {
 // Node with this copy's entry file, which runs in every installation. `node` is
 // the one on the caller's PATH.
 export const entryCommand = `node ${quoted(path.join(PLUGIN_ROOT, ...ARTIFACT_COMPOSITION.cliEntry.split("/")), `"<plugin-root>/${ARTIFACT_COMPOSITION.cliEntry}"`)}`;
-// Looked up once for this process. After an upgrade a process that still runs
-// keeps saying `lode-agent`, which then starts the release selected since; after
-// an uninstall it starts nothing.
+// Looked up once for this process, which keeps the answer while it runs. After an
+// upgrade the name starts the release selected since. After an uninstall, or when
+// another `lode-agent` comes first on PATH later, it starts that other one or
+// nothing.
 let launcher;
 const hasLauncher = () => (launcher ??= launcherStartsThisCopy());
 
