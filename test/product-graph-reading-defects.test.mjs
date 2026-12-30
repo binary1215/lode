@@ -427,6 +427,31 @@ test("a CREATE TABLE in a string of a table's columns is none, and takes no colu
     assert.deepEqual(tablesOf(build(t, { "t.sql": text })), expected, text);
 });
 
+test("a string that holds a next statement's CREATE TABLE is a value, whatever quote stands before it", (t) => {
+  const held = ") ENGINE=InnoDB; CREATE TABLE x (p INT, q INT)";
+  const read = (text) => {
+    const tables = tablesOf(build(t, { "t.sql": `${text}\n` }));
+    assert.deepEqual(tablesOf(build(t, { "a.js": `export const SQL = ${JSON.stringify(`${text}\n`)};\n` })), tables, `in code: ${text}`);
+    return tables;
+  };
+  // Every dialect that knows the marks before the string has it as one: no q.
+  for (const before of ["id INT,", "id INT, -- the user's id\n", "id INT /* the user's */,", "id TEXT DEFAULT 'it''s',"])
+    assert.deepEqual(read(`CREATE TABLE a (${before} s TEXT DEFAULT '${held}', note TEXT);`), ["a(id note s)"], before);
+  // In a way that reads the quote before it as a string's start, x is a table: its
+  // second column stays, as a name of a.
+  for (const before of ["id INT, # the user's id\n", "id INT, --the user's id\n", "[id's] INT,", "id TEXT DEFAULT 'it\\'s',", "id TEXT DEFAULT $$it's$$,"])
+    assert.deepEqual(read(`CREATE TABLE a (${before} s TEXT DEFAULT '${held}', note TEXT);`), ["a(id note q s)"], before);
+  for (const value of [`N'${held}'`, `'a'+'${held}'+'b'`, `'it''s ${held}'`, `'${held}'/* c */`, `$$${held}$$`, `$n$see ${held}$n$`, `q'[${held}]'`])
+    assert.match(read(`CREATE TABLE a (id INT, # the user's id\n s TEXT DEFAULT ${value}, note TEXT);`)[0], /^a\(.*\bnote\b/, value);
+  assert.deepEqual(read(`CREATE TABLE t ([a's id] INT, [b's id] TEXT DEFAULT '${held}', c INT);`), ["t(a b c q)"]);
+  // Two places of a template, in two tables, are no string.
+  const places = "CREATE TABLE a (x INT DEFAULT $n$, y INT);\nCREATE TABLE b (k INT DEFAULT $n$, l INT);";
+  assert.deepEqual(read(places), ["a(x y)", "b(k l)"]);
+  assert.deepEqual(read(places.replaceAll("$n$", () => "$$")), ["a(x y)", "b(k l)"]);
+  // A stray quote before a table with a string takes neither.
+  assert.deepEqual(read("CREATE TABLE a (x INT, y TEXT DEFAULT 'oops);\nCREATE TABLE b (k TEXT DEFAULT '', l INT);"), ["a(x y)", "b(k l)"]);
+});
+
 // Each is a limit that docs/product-graph.md names under a table's columns.
 test("SQL tables read as the named limits say: columns that are missing, and names that are none", (t) => {
   for (const [text, expected] of [
@@ -444,8 +469,39 @@ test("SQL tables read as the named limits say: columns that are missing, and nam
     ["CREATE TABLE a (x DECIMAL(5, b), y TEXT DEFAULT 'oops, z INT);\n", ["a(b x y z)"]],
     ["CREATE TABLE a (x INT, y TEXT DEFAULT 'oops) ENGINE=InnoDB;\nCREATE TABLE b (k INT) ENGINE=InnoDB;\n", ["b(k)"]],
     ["-- CREATE TABLE old (x INT, y INT);\nCREATE TABLE a (x INT);\n", ["a(x)", "old(x y)"]],
+    // Each mark is read each way by itself: m is a name only where the first
+    // backslash means nothing and the second one escapes, which no dialect has.
+    ["CREATE TABLE a (x TEXT DEFAULT 'a\\'b, n', y TEXT DEFAULT 'c\\'d, m', z INT);\n", ["a(m n x y z)"]],
   ])
     assert.deepEqual(tablesOf(build(t, { "t.sql": text })), expected, text);
+});
+
+test("past the steps for a file each name behind a comma is a column, as a named limit says; a file of 48 such comments is far from it", (t) => {
+  const read = (count) => {
+    const own = Array.from({ length: count }, (_, index) => `c${index}`);
+    const tables = tablesOf(
+      build(t, {
+        "t.sql": lines(
+          "CREATE TABLE a (",
+          ...own.map((name, index) => `  ${name} INT, # (old${index}, gone${index}`),
+          "  z INT",
+          ") ENGINE=InnoDB;",
+          "CREATE TABLE b (p INT CHECK (p IN (one, two)), q TEXT DEFAULT 'r, s', t INT -- u, v",
+          ");",
+          "CREATE TABLE c (x INT) PARTITIONED BY (dt STRING, hr INT);",
+        ),
+      }),
+    );
+    const columns = tables[0].slice(2, -1).split(" ");
+    assert.deepEqual(
+      [...own, "z"].filter((name) => !columns.includes(name)),
+      [],
+    );
+    return { gone: columns.filter((name) => name.startsWith("gone")).length, others: tables.slice(1) };
+  };
+  assert.deepEqual(read(48), { gone: 0, others: ["b(p q t)", "c(dt hr x)"] });
+  // The names in brackets, a string and a comment are read, dt is not.
+  assert.deepEqual(read(500), { gone: 500, others: ["b(p q s t two v)", "c(hr x)"] });
 });
 
 test("the columns in a PARTITIONED BY are the table's, and its other options and the next table give none", (t) => {
@@ -466,6 +522,16 @@ test("the columns in a PARTITIONED BY are the table's, and its other options and
     ["CREATE TABLE a (x INT) -- PARTITIONED BY (dt STRING, hr INT)\n;\n", ["a(x)"]],
     ["CREATE TABLE a (x INT) COMMENT 'PARTITIONED BY (dt STRING, hr INT)';\n", ["a(x)"]],
     ["CREATE TABLE a (x INT) PARTITIONED BY (dt STRING COMMENT 'was; CREATE TABLE y (z INT, w INT)', hr INT);\n", ["a(dt hr x)"]],
+    // Comments between the words and before the bracket.
+    ["CREATE TABLE a (x INT) PARTITIONED BY /* the keys */ (dt STRING, hr INT);\n", ["a(dt hr x)"]],
+    ["CREATE TABLE a (x INT) PARTITIONED /* by */ BY -- keys (one, two)\n(dt STRING, hr INT);\n", ["a(dt hr x)"]],
+    ["CREATE TABLE a (x INT) PARTITIONED BY # keys\n(dt STRING, hr INT);\n", ["a(dt hr x)"]],
+    // A commented-out table in it.
+    ["CREATE TABLE a (x INT) PARTITIONED BY (-- CREATE TABLE old (k INT, l INT\n dt STRING, hr INT);\n", ["a(dt hr x)"]],
+    // A statement that is not read, behind a table without a ";": its bracket is its own.
+    ["CREATE TABLE a (x INT)\nCREATE EXTERNAL TABLE b (k INT) PARTITIONED BY (day STRING, hour INT);\n", ["a(x)"]],
+    ["CREATE TABLE a (x INT)\nCREATE TABLE db.b (k INT) PARTITIONED BY (day STRING, hour INT);\n", ["a(x)"]],
+    ["CREATE TABLE a (x INT) -- was CREATE EXTERNAL TABLE a\nPARTITIONED BY (dt STRING, hr INT);\n", ["a(dt hr x)"]],
     // One that does not close ends with the statement; the next one's is its own.
     ["CREATE TABLE a (x INT) PARTITIONED BY (dt STRING, hr INT;\nCREATE TABLE b (k INT, l INT);\n", ["a(dt hr x)", "b(k l)"]],
     ["CREATE TABLE a (x INT);\nCREATE TABLE b (k INT) PARTITIONED BY (dt STRING, hr INT);\n", ["a(x)", "b(dt hr k)"]],
@@ -473,6 +539,9 @@ test("the columns in a PARTITIONED BY are the table's, and its other options and
     assert.deepEqual(tablesOf(build(t, { "t.sql": text })), expected, text);
     assert.deepEqual(tablesOf(build(t, { "a.js": `export const SQL = ${JSON.stringify(text)};\n` })), expected, `in code: ${text}`);
   }
+  // MySQL has a "--" with no blank behind it as code: old is a table there.
+  const old = "CREATE TABLE a (x INT) PARTITIONED BY (--CREATE TABLE old (k INT, l INT\n dt STRING, hr INT);\n";
+  assert.deepEqual(tablesOf(build(t, { "t.sql": old })), ["a(dt hr x)", "old(hr k l)"]);
 });
 
 test("a table keeps its columns with more than 200 commented-out tables in it", (t) => {
@@ -1331,6 +1400,10 @@ for (const [name, line, joined] of [
   ["comments behind brackets that never close (run, not compared: under 100 ms)", () => "-- CREATE TABLE t (x"],
   ["commented-out tables in open columns", () => "CREATE TABLE t (x -- CREATE TABLE q (y);"],
   ["bracket names that do not close, on one line (run, not compared: under 100 ms)", () => "CREATE TABLE t (x INT, [", " "],
+  [
+    "strings that hold a next statement's CREATE TABLE (run, not compared: under 100 ms)",
+    (index) => `CREATE TABLE a${index} (x INT, # it's\n s TEXT DEFAULT ') ENGINE=x; CREATE TABLE b (y INT, z INT)', w INT);`,
+  ],
   ["tables in comments, with nothing behind", () => "-- it's]); ]'\\ CREATE TABLE t ( )"],
   [
     "many PARTITIONED BY behind one table, read in eight ways",
@@ -1375,11 +1448,14 @@ for (const [name, commented] of [
   ["that do not close", (index) => `-- CREATE TABLE old${index} (q INT\n`],
   ["that end like a statement", (index) => `-- CREATE TABLE old${index} (q INT\n-- );\n`],
 ])
-  test(`a table with 200 commented-out tables ${name} takes less than three times as long to read as without them`, (t) => {
+  test(`a table with 200 commented-out tables ${name} takes less than three times as long to read as without them (compared from 100 ms on)`, (t) => {
     // Each of them was read on to the end of the table around it, a fixed factor
     // that no comparison of sizes shows. Compared at the first size that takes 100 ms
     // without them.
-    const run = readsAs(t, "t.sql");
+    const read = readsAs(t, "t.sql");
+    const run = (text) => {
+      for (let done = 0; done < 4; done += 1) read(text);
+    };
     const old = Array.from({ length: 200 }, (_, index) => commented(index)).join("");
     const textOf = (before, count, turn) => `CREATE TABLE t (\n${before}${"c INT,\n".repeat(count)}m TEXT DEFAULT 'a\\'', # b\nz INT);${"\n".repeat(turn)}`;
     let turn = 0;
@@ -1397,6 +1473,8 @@ for (const [name, commented] of [
     let count = 8000;
     while (least(count, "")[0] < 100 && textOf(old, count * 2, 0).length < 1000000) count *= 2;
     const [without, within] = least(count, "", old);
+    // Under 100 ms on the largest text nothing is compared.
+    if (without < 100) return t.diagnostic(`run, not compared: ${count} columns take ${without.toFixed(0)} ms without them`);
     assert.ok(within < 3 * without, `${count} columns: without them ${without.toFixed(0)} ms, with them ${within.toFixed(0)} ms`);
   });
 
