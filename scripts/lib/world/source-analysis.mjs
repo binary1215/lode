@@ -434,6 +434,9 @@ function typeEnd(masked, source, brackets, index, until) {
   // The last token at depth 0: an operator character, "=>", a word, or the
   // closer of a group skipped whole.
   let previous = ":";
+  // The "?" of conditional types that wait for their ":". Any other ":" is the next
+  // member's.
+  let conditions = 0;
   // Whether the type is complete before a token on a later line.
   const complete = () => newline && !"|&:<?=.".includes(previous) && previous !== "=>" && !TYPE_OPERATOR_WORDS.has(previous);
   for (; index < masked.length; index += 1) {
@@ -490,6 +493,8 @@ function typeEnd(masked, source, brackets, index, until) {
       index = end - 1;
     } else {
       if (complete() && !"|&?:.>".includes(character)) return -1;
+      if (character === "?") conditions += 1;
+      else if (character === ":" && (previous === "?" || (conditions -= 1) < 0)) return -1;
       newline = false;
       previous = character;
     }

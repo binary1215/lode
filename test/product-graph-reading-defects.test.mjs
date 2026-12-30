@@ -444,12 +444,61 @@ test("a string that holds a next statement's CREATE TABLE is a value, whatever q
   for (const value of [`N'${held}'`, `'a'+'${held}'+'b'`, `'it''s ${held}'`, `'${held}'/* c */`, `$$${held}$$`, `$n$see ${held}$n$`, `q'[${held}]'`])
     assert.match(read(`CREATE TABLE a (id INT, # the user's id\n s TEXT DEFAULT ${value}, note TEXT);`)[0], /^a\(.*\bnote\b/, value);
   assert.deepEqual(read(`CREATE TABLE t ([a's id] INT, [b's id] TEXT DEFAULT '${held}', c INT);`), ["t(a b c q)"]);
+  // Whatever stands beside it, without blanks too.
+  for (const column of [
+    `s TEXT DEFAULT '${held}'NOT NULL`,
+    `s TEXT DEFAULT '${held}'COLLATE x`,
+    `s TEXT DEFAULT '${held}'::text`,
+    `s TEXT DEFAULT '${held}'-- c\n`,
+    `s TEXT DEFAULT 'a'||'${held}'||'b'`,
+    `s TEXT DEFAULT E'${held}'`,
+    `s TEXT DEFAULT _utf8'${held}'`,
+    `s TEXT DEFAULT f('${held}',2)`,
+    `s TEXT DEFAULT {ts '${held}'}`,
+    `s TEXT[] DEFAULT ARRAY['x', '${held}']`,
+    `s TEXT[] DEFAULT ARRAY['x', $$it's ${held}$$]`,
+    `s TEXT CHECK (s<>'${held}')`,
+    `s TEXT CHECK ('${held}'<>s)`,
+    `s TEXT CHECK ('${held}'=s)`,
+    `s TEXT CHECK (s IN ('a','${held}'))`,
+  ]) {
+    const text = `CREATE TABLE a (id INT, ${column}, note TEXT);`;
+    assert.deepEqual(read(text), ["a(id note s)"], column);
+    // In a code string between single quotes each of its quotes has a backslash.
+    const code = `'${text.replaceAll("\n", "\\n").replaceAll("'", "\\'")}'`;
+    assert.deepEqual(tablesOf(build(t, { "a.js": `export const SQL = ${code};\n` })), ["a(id note s)"], code);
+  }
+  assert.deepEqual(tablesOf(build(t, { "a.js": `export const SQL = 'CREATE TABLE a (id INT, s TEXT DEFAULT \\'it\\\\\\'s ${held}\\', note TEXT);';\n` })), [
+    "a(id note q s)",
+  ]);
+  // Behind what no dialect knows there x is a table, and note stays a column.
+  assert.deepEqual(read(`CREATE TABLE a (id INT, s TEXT DEFAULT '${held}'SOME x, note TEXT);`), ["a(id note s)"]);
+  // One that ends like a statement does not end what is read of the table.
+  assert.deepEqual(
+    tablesOf(build(t, { "t.sql": "CREATE TABLE a (k INT COMMENT 'see: ); CREATE TABLE x (p INT', l TEXT COMMENT 'it\\'s old, m INT', n TEXT);\n" })),
+    ["a(k l m n)", "x(n p)"],
+  );
+  assert.deepEqual(read("CREATE TABLE a (k TEXT DEFAULT 'f(x);', l TEXT, # old, unused\n m TEXT) ENGINE=InnoDB;"), ["a(k l m unused)"]);
   // Two places of a template, in two tables, are no string.
   const places = "CREATE TABLE a (x INT DEFAULT $n$, y INT);\nCREATE TABLE b (k INT DEFAULT $n$, l INT);";
   assert.deepEqual(read(places), ["a(x y)", "b(k l)"]);
   assert.deepEqual(read(places.replaceAll("$n$", () => "$$")), ["a(x y)", "b(k l)"]);
   // A stray quote before a table with a string takes neither.
   assert.deepEqual(read("CREATE TABLE a (x INT, y TEXT DEFAULT 'oops);\nCREATE TABLE b (k TEXT DEFAULT '', l INT);"), ["a(x y)", "b(k l)"]);
+});
+
+test("a comment in a comment and a comment that a lone CR ends are read as each dialect does", (t) => {
+  const table = (name, first, second, end) => `CREATE TABLE ${name} (\n  ${first} INT, /* was /* int */ the users' old, unused */\n  ${second} INT\n)${end};\n`;
+  for (const [text, expected] of [
+    [`${table("orders", "id", "total", " TABLESPACE fast")}${table("items", "sku", "qty", " TABLESPACE fast")}`, ["items(qty sku)", "orders(id total)"]],
+    [`${table("orders", "id", "total", "")}${table("items", "sku", "qty", "")}`, ["items(qty sku)", "orders(id total)"]],
+    ["CREATE TABLE a (x INT, /* a /* b */ c */ y INT, z INT);\n", ["a(x y z)"]],
+    // One that is not closed twice is no comment in a comment.
+    ["CREATE TABLE a (x INT, /* a /* b */ y INT, /* c */ z INT);\n", ["a(x y z)"]],
+    ["CREATE TABLE a (x INT, -- one\r y INT,\n z INT);\n", ["a(x y z)"]],
+    ["CREATE TABLE a (x INT, -- it's\r y INT) ENGINE=x;\rCREATE TABLE b (k INT, -- it's\r l INT) ENGINE=x;\r", ["a(x y)", "b(k l)"]],
+  ])
+    assert.deepEqual(tablesOf(build(t, { "t.sql": text })), expected, text);
 });
 
 // Each is a limit that docs/product-graph.md names under a table's columns.
@@ -461,8 +510,6 @@ test("SQL tables read as the named limits say: columns that are missing, and nam
     ["CREATE TABLE a (x INT) SELECT y, z FROM b WHERE (y > 1);\n", ["a(x)"]],
     // A comment between the comma and y that dialects do not read alike.
     ["CREATE TABLE a (x INT, /*!50100 y INT */, z INT);\n", ["a(x z)"]],
-    ["CREATE TABLE a (x INT, /* a /* b */ c */ y INT, z INT);\n", ["a(c x z)"]],
-    ["CREATE TABLE a (x INT, -- one\r y INT,\n z INT);\n", ["a(x z)"]],
     // A quote that never closes: with a comment before y, and without a ")" that
     // ends a statement.
     ["CREATE TABLE a (x TEXT DEFAULT 'oops, -- one\n y INT, z INT);\n", ["a(x z)"]],
@@ -530,7 +577,19 @@ test("the columns in a PARTITIONED BY are the table's, and its other options and
     ["CREATE TABLE a (x INT) PARTITIONED BY (-- CREATE TABLE old (k INT, l INT\n dt STRING, hr INT);\n", ["a(dt hr x)"]],
     // A statement that is not read, behind a table without a ";": its bracket is its own.
     ["CREATE TABLE a (x INT)\nCREATE EXTERNAL TABLE b (k INT) PARTITIONED BY (day STRING, hour INT);\n", ["a(x)"]],
-    ["CREATE TABLE a (x INT)\nCREATE TABLE db.b (k INT) PARTITIONED BY (day STRING, hour INT);\n", ["a(x)"]],
+    ...[
+      "TABLE db.b",
+      "TEMPORARY TABLE b",
+      "OR REPLACE GLOBAL TEMPORARY TABLE b",
+      "/* c */ EXTERNAL TABLE b",
+      "VIEW b",
+      "MATERIALIZED VIEW b",
+      "TABLE b LIKE c",
+    ].map((made) => [`CREATE TABLE a (x INT)\nCREATE ${made} (k INT) PARTITIONED BY (day STRING, hour INT);\n`, ["a(x)"]]),
+    ["CREATE TABLE a (x INT)\nALTER TABLE b SET PARTITIONED BY (day STRING, hour INT);\n", ["a(x)"]],
+    ["CREATE TABLE a (x INT) ON [CREATE VIEW] PARTITIONED BY (dt STRING, hr INT);\n", ["a(dt hr x)"]],
+    ["CREATE TABLE a (x INT) PARTITIONED BY /* keys /* old */ still */ (dt STRING, hr INT);\n", ["a(dt hr x)"]],
+    ["CREATE TABLE a (x INT) PARTITIONED BY -- keys\r(dt STRING, hr INT);\r", ["a(dt hr x)"]],
     ["CREATE TABLE a (x INT) -- was CREATE EXTERNAL TABLE a\nPARTITIONED BY (dt STRING, hr INT);\n", ["a(dt hr x)"]],
     // One that does not close ends with the statement; the next one's is its own.
     ["CREATE TABLE a (x INT) PARTITIONED BY (dt STRING, hr INT;\nCREATE TABLE b (k INT, l INT);\n", ["a(dt hr x)", "b(k l)"]],
@@ -562,7 +621,7 @@ test("a column is what stands between the commas of the columns themselves", (t)
   // plain pattern reads stays too (not, never, ok, one).
   both(lines("CREATE TABLE a (", "  x INT, # no", "  y INT", ");"), ["a(x y)"]);
   both(lines("CREATE TABLE a (", "  x INT, # no, not", "  y INT", ");"), ["a(not x y)"]);
-  both(lines("CREATE TABLE a (", "  x INT, # was (y INT);", "  z INT # one, two", ");"), ["a(x z)"]);
+  both(lines("CREATE TABLE a (", "  x INT, # was (y INT);", "  z INT # one, two", ");"), ["a(two x z)"]);
   both(lines("CREATE TABLE a (", "  x INT, # don't, never", "  y INT, # it's, [ok", "  z INT", ");"), ["a(ok x y z)"]);
   both(lines("CREATE TABLE a (x INT# the user's, one", ", y INT);"), ["a(x y)"]);
   // Not at the end of a column's name, in a "#{", or where the columns would not close.
@@ -1394,6 +1453,18 @@ for (const [name, line] of [
     assertGrowsWithSize(t, name, line, 1000, (text) => analyzeSourceFile(text, "typescript", "a.tsx", { maxSymbols: 1000 }));
   });
 
+test("the time to read a class grows no faster than its fields whose types go on over the next one (run, not compared: under 100 ms)", (t) => {
+  // Each was read on to the end of the class.
+  for (const sign of [":", "?:"])
+    assertGrowsWithSize(
+      t,
+      `fields with "${sign}"`,
+      (index) => `${index ? "" : "class C {\n"}  f${index}${sign} Foo |`,
+      1000,
+      (text) => analyzeSourceFile(text, "typescript", "a.ts", { maxSymbols: 1000 }),
+    );
+});
+
 for (const [name, line, joined] of [
   ["tables with options (run, not compared: under 100 ms)", (index) => `CREATE TABLE t (x INT) COMMENT='u\\'s ${index}';`],
   ["a comment that never ends (run, not compared: under 100 ms)", () => "CREATE TABLE t (x INT) /* y"],
@@ -1403,6 +1474,10 @@ for (const [name, line, joined] of [
   [
     "strings that hold a next statement's CREATE TABLE (run, not compared: under 100 ms)",
     (index) => `CREATE TABLE a${index} (x INT, # it's\n s TEXT DEFAULT ') ENGINE=x; CREATE TABLE b (y INT, z INT)', w INT);`,
+  ],
+  [
+    "comments in comments, a lone CR at a line's end",
+    (index) => `CREATE TABLE a${index} (x INT, -- it's\r y TEXT /* a /* b */ c */, z TEXT DEFAULT 'it\\'s' # c\n) ENGINE=x;`,
   ],
   ["tables in comments, with nothing behind", () => "-- it's]); ]'\\ CREATE TABLE t ( )"],
   [
