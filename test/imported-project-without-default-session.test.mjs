@@ -119,16 +119,16 @@ test("a Project imported from a named Session: no new Session can be made (wrong
   assert.deepEqual(everything(root), before);
 });
 
-test("a Project imported from a named Session: a managed file with other line endings turns the failed resume into a result (wrong)", async (t) => {
+test("a Project imported from a named Session: with other line endings in a managed file, resume already answers with a result", async (t) => {
   const { named, take } = await source(t),
     { root } = take("imported", "named"),
     role = path.join(root, ".lode/roles/lode.md");
   fs.writeFileSync(role, fs.readFileSync(role, "utf8").replace(/\r?\n/g, "\r\n"));
   const before = everything(root);
   await check([
-    ["resume", () => cli("resume", root), `exit 0 ${ABSENT}`, "wrong"],
-    ["init", () => cli("init", root), `exit 0 ${ABSENT}`, "wrong"],
-    ["lode_project_initialize_or_resume", () => tool("lode_project_initialize_or_resume", root), `result ${ABSENT}`, "wrong"],
+    ["resume", () => cli("resume", root), `exit 0 ${ABSENT}`],
+    ["init", () => cli("init", root), `exit 0 ${ABSENT}`],
+    ["lode_project_initialize_or_resume", () => tool("lode_project_initialize_or_resume", root), `result ${ABSENT}`],
     ["conversation-enter", () => cli("conversation-enter", root), "exit 1 failed INVALID_CANON", "wrong"],
   ]);
   assert.deepEqual(everything(root), before, "The file is not repaired without a Session.");
