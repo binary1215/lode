@@ -75,6 +75,8 @@ Stable `key` values identify logical product entities across renames and descrip
 
 Keys use letters, digits, dot, underscore, colon, or hyphen. Keys must be unique within each entity kind. FeatureGroup parent relations must be acyclic. Feature references to groups, capabilities, requirements, constraints, and decisions must resolve. A Decision has `status: "active"` or `"superseded"`. A Policy has `status: "active"` or `"retired"`, applies only to explicitly named Feature or FeatureGroup keys, and may cite exact Requirement, Constraint, or Decision keys through optional `governedBy` references. Empty references are valid. Neither application nor semantic references are inferred from group membership.
 
+A complete schema-v2 model that replaces a stored one with Policies through a document-change review has to give the `policies` list. A model without it is refused; an empty list removes every Policy. See [Document change review and application](document-change-review.md).
+
 ## Policy proposal and review
 
 In conversation, Lode may use `lode_product` (`policy_propose`) to record one immutable create, revise, or retire candidate against the exact current Product Model. The proposal can cite bounded local source evidence and exact semantic references, but missing optional evidence or references are disclosed rather than made a gate. It does not change Canon or block ordinary work. Lode presents the meaning, exact applications, references, evidence state, and impact as one compact decision card; only after an unambiguous current user decision may it call `lode_product` (`policy_review`). `lode_product` (`policy_status`) is a read-only inspection surface.

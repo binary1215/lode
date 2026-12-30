@@ -22,7 +22,13 @@ import {
   prepareUserPromptReference,
   acknowledgeUserPromptReference,
 } from "./lib/session/user-prompt-reference.mjs";
-import { deliverQueuedOpenCode, prepareOpenCodeInjection, registerOpenCodePresence, writeOpenCodeCallerTicket } from "./lib/session/conversation-messaging.mjs";
+import {
+  deliverQueuedOpenCode,
+  openCodeListCallerMark,
+  prepareOpenCodeInjection,
+  registerOpenCodePresence,
+  writeOpenCodeCallerTicket,
+} from "./lib/session/conversation-messaging.mjs";
 
 // Dependency-free OpenCode V1 server entry, source-shaped against v1.19.0.
 // No client creation, daemon, auth/config edits or canonical HEAD mutation.
@@ -155,11 +161,26 @@ export default {
         watcher = null;
       }
     }
+    // The plugin runs inside the Host, so registering never waits for a lock.
+    const registerNow = (session) => registerOpenCodePresence({ root: lodeRoot(), session, client, environment, lockTimeoutMs: 0 });
     function registerIfMailbox(session) {
       const storage = resolveProjectStorage(lodeRoot());
-      if (!storage || !fs.existsSync(path.join(storage.projectRoot, storage.directory, "messaging"))) return;
-      registerOpenCodePresence({ root: lodeRoot(), session, client, environment });
+      if (!storage || !fs.existsSync(path.join(storage.projectRoot, storage.directory, "messaging"))) return false;
+      registerNow(session);
       watchInbox();
+      return true;
+    }
+    // A session event registers the conversation in the Host-private registry, as
+    // the Claude Code and Codex start Hooks do, also before the Project has a
+    // mailbox. Until then once a minute per conversation is enough: a list calls
+    // a registration recent for two, and each one is a synchronous file write.
+    const registeredAt = new Map();
+    function registerFromEvent(session) {
+      if (registerIfMailbox(session) || !resolveProjectStorage(lodeRoot())) return;
+      if (performance.now() - (registeredAt.get(session.id) ?? -Infinity) < 60_000 || !registerNow(session)) return;
+      registeredAt.delete(session.id);
+      registeredAt.set(session.id, performance.now());
+      while (registeredAt.size > 64) registeredAt.delete(registeredAt.keys().next().value);
     }
     const caller = (id) => ({ runtime: "opencode", nativeSessionId: id, agentId: null });
     function sessionScope(session, id) {
@@ -372,7 +393,7 @@ export default {
         return enqueue(async () => {
           const session = eventType === "session.deleted" ? null : await exactSession(id);
           if (eventType === "session.deleted" ? !sessionScope(deletedInfo, id) : !session) return;
-          if (session) registerIfMailbox(session);
+          if (session) registerFromEvent(session);
           // An idle session takes its own queued mail now. A session whose
           // transform is running is never prompted from inside that transform.
           if (eventType === "session.idle" && session && !activeSessionIds.has(id))
@@ -422,8 +443,14 @@ export default {
           const targetArgs = routed ? output?.args?.arguments : output?.args;
           if (["lode_conversation_list", "lode_conversation_send"].includes(inner) && object(targetArgs) && nativeId(input?.sessionID)) {
             const session = await exactSession(input.sessionID);
-            if (session) registerOpenCodePresence({ root: lodeRoot(), session, client, environment });
-            const ticket = session && writeOpenCodeCallerTicket({ root: lodeRoot(), session, args: targetArgs, environment });
+            // A list is a read: it registers nothing and stores no ticket.
+            const send = inner === "lode_conversation_send";
+            if (session && send) registerOpenCodePresence({ root: lodeRoot(), session, client, environment });
+            const ticket =
+              session &&
+              (send
+                ? writeOpenCodeCallerTicket({ root: lodeRoot(), session, args: targetArgs, environment })
+                : openCodeListCallerMark({ root: lodeRoot(), session, environment }));
             if (ticket) {
               const descriptor = Object.getOwnPropertyDescriptor(targetArgs, "host_ticket");
               if (!descriptor || descriptor.writable !== false) targetArgs.host_ticket = ticket;

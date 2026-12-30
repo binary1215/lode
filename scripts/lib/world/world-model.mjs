@@ -1528,13 +1528,14 @@ export function buildWorldModelStatusProjection(inspection, { sampleLimit = WORL
       serializedByteLength: snapshotSerializedByteLength(snapshot),
       worldModelId: snapshot.worldModelId,
       worldModelHash: snapshot.worldModelHash,
-      localInspectionCommand: runnableCommand("world-status <project>"),
       boundedDetailTools: ["lode_world_query", "lode_temporal_graph", "lode_git_history", "lode_runtime_state"].map((name) => publicHintCall(name)),
     },
   };
   const statusProjectionHash = digest(canonicalJson(payload));
   const projection = {
     ...payload,
+    // Not part of the hashed state: the command differs between installations.
+    fullSnapshot: { ...payload.fullSnapshot, localInspectionCommand: runnableCommand("world-status <project>") },
     statusProjectionId: `world-model-status-${statusProjectionHash.slice(0, 24)}`,
     statusProjectionHash,
   };

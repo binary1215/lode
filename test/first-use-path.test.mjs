@@ -16,7 +16,7 @@ import { REFUSAL_TEXT, failExplained, runtimeMismatchText } from "../scripts/lib
 import { inspectProjectCopyInput } from "../scripts/lib/storage/project-copy-adoption.mjs";
 import { decodeProductGraphText, verifyProductGraphCanonFile, PRODUCT_GRAPH_RULES_FILE } from "../scripts/lib/storage/product-graph-store.mjs";
 import { buildProductGraph } from "../scripts/lib/world/product-graph.mjs";
-import { runnableCommand } from "../scripts/lib/core/cli-launcher.mjs";
+import { printedCommand } from "./helpers/printed-command.mjs";
 
 const MANAGED = ".lode/generated/lode-instructions.md";
 
@@ -110,7 +110,7 @@ test("a folder that was never initialized, or does not exist, gets a sentence in
     const error = await refusal(() => runCommand(argv));
     assert.equal(error.code, "NOT_INITIALIZED", argv[0]);
     assert.ok(error.message.includes(empty));
-    assert.ok(error.message.includes(runnableCommand("init <project>")), error.message);
+    assert.ok(error.message.includes(printedCommand("init <project>")), error.message);
     assert.doesNotMatch(error.message, /ENOENT|\.head/);
   }
   const missing = path.join(base, "MISSING");
@@ -168,7 +168,7 @@ test("PROJECT_RUNTIME_MISMATCH has one wording: recorded set, requested set and 
     "runtimes claude",
     "named codex",
     "--runtime claude",
-    runnableCommand("resume <project> --add-runtime <host>"),
+    printedCommand("resume <project> --add-runtime <host>"),
     "no step that removes one",
   ])
     assert.ok(error.message.includes(fact), fact);

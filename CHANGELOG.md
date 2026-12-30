@@ -11,6 +11,96 @@ are made only for separately designated releases; missing intermediate tags are
 not backfilled. Marketplace publication does not prove local installation or
 Host/MCP reload.
 
+## 0.3.0-beta.149 — publication tracked separately
+
+- Changed: a document-change review never removes Policies without an explicit
+  list. A Product Model of schema version 2 without a `policies` list (the key
+  is missing or `null`) over a stored one with Policies is refused with
+  `DOCUMENT_CHANGE_POLICY_REMOVAL_NOT_EXPLICIT`; before, it removed every Policy
+  and answered "applied". The refusal gives the number of Policies, names the
+  first ten, says how to remove them on purpose, and nothing is written. A model
+  that gives the list is accepted as before; an empty list removes every Policy.
+  A stored model without Policies needs no list.
+- Changed: a review that was recorded with `apply: false`, by this version or an
+  earlier one, and that would leave no Policy is no longer applied by
+  `world-docs-apply`. The stored review does not show whether the list was left
+  out or emptied on purpose, so the command refuses it, writes nothing and
+  leaves the review waiting. To remove every Policy, hand in the same review
+  once more through `world-docs-review` with `"policies": []` and `apply` set to
+  `true`; that applies the waiting review. Everything else must match the
+  recorded review, which `world-docs-review-read` shows. The same step finishes
+  a review with an empty list whose application stopped before the model was
+  written, for example because the World was out of date. To keep Policies,
+  change one of the edited pages again, run `world-docs-capture` and review the
+  new candidate set with a model that lists them. A waiting review that still
+  lists a Policy is applied as before. See `docs/document-change-review.md`.
+- Fixed: `lode_conversation_list` called from OpenCode writes nothing. The tool
+  is read-only, but the plugin registered the asking conversation for it, made
+  `.lode/messaging/` and the Host-private key when they were missing, and left a
+  ticket file for every call. A list now carries a signed mark that is valid for
+  at most a minute and is stored nowhere; a send keeps its ticket. Restart
+  OpenCode after the update. While the earlier plugin is still loaded, a list
+  from the updated tools cannot tell which OpenCode conversation asks.
+- Changed: when the Host does not name the conversation that asks for the list,
+  `self` is `null` and `callerNotice` says that Lode cannot tell who asks; if
+  conversations are listed, it may be one of them. In OpenCode this happens
+  while the conversation is not registered and when the Host-private key is
+  missing or cannot be read. A Host-private key file that cannot be opened no
+  longer makes the list fail.
+- Changed: an OpenCode conversation is listed before anyone has sent a message.
+  The plugin registers it in the Host-private registry when OpenCode reports
+  that its session was created, changed status, became idle or had an error.
+  Until the Project has a mailbox this happens at most once a minute for each
+  conversation. None of it writes into the Project.
+- Fixed: the plain notice that `project-export` prints before it copies anything
+  now says what travels and what stays behind: the cited originals that are left
+  out, each with its reason code, the memory files that travel, and the requests
+  for your decision that travel, answered or not. With `--sources refs-only` it
+  gives only the number of references that travel. Before, the plain notice had
+  only its first two paragraphs, and only the `--json` form of the notice named
+  the rest. A list of originals or requests is cut after 20 entries and says how
+  many more there are; `--json` names them all.
+- Fixed: a memory item written into the file by hand that is longer than one
+  item may be was left out of the memory a conversation receives, without a
+  word. The memory text now says how many items of which file are not shown and
+  gives the limit, which counts the item's number, date and basis. A layer that
+  holds only such items is now named too.
+- Fixed: imports in Python, JavaScript and TypeScript files are now read in time
+  that grows with the length of the file, also where they hold very long runs of
+  blanks or blank lines, or, in JavaScript and TypeScript, many `import` words
+  on one line. Before, that time grew with the square of the length or faster:
+  on one PC, 65,000 blanks in a one-line import list took about 7 seconds, 4,000
+  blanks behind a JavaScript `import` about half a minute, and 32,000 blank
+  lines in a Python file about 5 seconds. What is read, its order and its line
+  numbers are unchanged, so no source-analysis or product-graph version moves.
+- Known and not repaired in this release: some unusual texts still take time
+  that grows with the square of their length, as before: Python with many `def`
+  or `class` lines that lack their colon, or many import lists whose brackets do
+  not close; JavaScript or TypeScript with one unbroken word of tens of
+  thousands of characters directly in a class or object body, or the word
+  `function` repeated thousands of times; a Markdown heading with tens of
+  thousands of blanks. On one PC, 64,000 characters of such text took from about
+  1 to 14 seconds. `world-refresh-watch` still ends at its first failed refresh,
+  and on Windows it can start a refresh again through the files its own refresh
+  wrote. On a Windows PC that is busy enough for the question about a process's
+  start time to take longer than 1.5 seconds, a message that was handed over can
+  be recorded as `unknown` and its sender can be told so, and a Stop, or the
+  first prompt in a Project, with four or more queued messages can hand over
+  none of them; they stay queued. On Windows, deleting the Project's mailbox
+  folder while OpenCode runs keeps most of a processor core busy for as long as
+  OpenCode runs (measured for four seconds; nothing in the code ends it). The
+  first message queued in a Project for an idle OpenCode conversation waits for
+  that conversation's next session event or request, although the list shows it
+  as reachable. A release that an earlier version stored with a copied VCS
+  evidence id is not noticed.
+- Not verified: the repairs above were run by hand on Windows only; Linux and
+  macOS are covered by the test run. No real OpenCode, Claude Code or Codex was
+  used. A review whose application is killed half way was not tried with a real
+  kill. On a Windows PC under the load named above, three tests of
+  `test/conversation-messaging.test.mjs` fail on this release and on
+  0.3.0-beta.148 alike, so the Windows result of that file is the one of the
+  test run, not a local one.
+
 ## 0.3.0-beta.148 — publication tracked separately
 
 - Fixed: a file with a class or an interface and a long string, template or

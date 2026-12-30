@@ -534,7 +534,9 @@ compacted: one heading line, the Project items, then the Session items. A resume
 or forked conversation already holds them and gets nothing again. A sub-agent gets
 none, and neither does a Project that was moved and not yet resumed.
 
-- **No memory, no output.** Without memory items the start output is exactly what
+- **No memory, no output.** A memory file that Lode cannot use is still named, with the
+  reason, and so is one whose items are all over the limit for one item, with their
+  number. In every other case without memory items, the start output is exactly what
   it was before memory existed.
 - **When no Session is selected.** A new Claude Code or Codex conversation has no
   selected Session yet. If the Project has exactly one Session, that Session's

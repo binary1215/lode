@@ -3,11 +3,14 @@ import test from "node:test";
 import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { fixture, pluginRoot, snapshot } from "./helpers/session-work-linkage-fixture.mjs";
 import { createLodeSession, withSessionRoute } from "../scripts/lib/session/session-routing.mjs";
 import { recordSessionWorkEvidence } from "../scripts/lib/session/session-work-context.mjs";
 import { exportProjectBundle, inspectProjectBundle, importProjectBundle } from "../scripts/lib/storage/project-portability.mjs";
+import { addMemory } from "../scripts/lib/session/bounded-memory.mjs";
+import { formatExportScope } from "../scripts/lib/session/cli-presentation.mjs";
+import { raiseUserDecisionRequest } from "../scripts/lib/session/user-decision-requests.mjs";
 import { runCommand } from "../scripts/lode.mjs";
 import { dispatch, operationCatalogTools as catalogTools } from "../scripts/mcp-server.mjs";
 const sha = (raw) => crypto.createHash("sha256").update(raw).digest("hex");
@@ -226,3 +229,72 @@ for (const mode of ["cli", "mcp"])
     assert.equal(value.exportScope.otherSessionBodiesIncluded, false);
     assert(fs.existsSync(path.join(destination, "manifest.json")));
   });
+
+test("the plain command line names before the copy what travels and what stays behind", (t) => {
+  const f = fixture(t),
+    digest = sha("never retained");
+  fs.mkdirSync(path.join(f.root, "src"), { recursive: true });
+  fs.writeFileSync(path.join(f.root, "src/lost.js"), "never retained");
+  f.save({ summary: "Cites a source", references: [{ path: "src/lost.js", digest, kind: "source" }] });
+  const { request } = f.route(() => raiseUserDecisionRequest({ root: f.root, input: { question: "QUESTION_TEXT_SENTINEL" } }));
+  f.route(() => addMemory({ root: f.root, text: "MEMORY_TEXT_SENTINEL", basis: "test", environment: {} }));
+  const run = (name, ...more) =>
+    spawnSync(
+      process.execPath,
+      [
+        path.join(pluginRoot, "scripts/lode.mjs"),
+        "project-export",
+        f.root,
+        "--destination",
+        path.join(f.base, name),
+        "--session",
+        f.session.sessionId,
+        ...more,
+      ],
+      { encoding: "utf8", windowsHide: true, env: { ...process.env, LODE_AGENT_MEMORY: "all", HEAD_AGENT_OPERATIONAL_STATE_ROOT: f.operational } },
+    );
+  const plain = run("plain");
+  assert.equal(plain.status, 0, plain.stderr + plain.stdout);
+  const lines = plain.stderr.trimEnd().split("\n");
+  assert(lines.includes(`Request: ${request.requestId}.`), plain.stderr);
+  assert.match(plain.stderr, /^Before export: these requests travel whole.*hold the user's later words\.$/m, "the notice is not cut short");
+  assert(lines.includes(`Memory that travels: .lode/sessions/by-id/${f.session.sessionId}/memory.md.`), plain.stderr);
+  assert(lines.includes("Cited originals that stay behind: 1 of 1."), plain.stderr);
+  assert.match(plain.stderr, /^- src\/lost\.js \([A-Z_]+\)$/m);
+  assert.doesNotMatch(plain.stderr, /SENTINEL/);
+  assert.equal(run("plain").status, 0, "the same export again finds its own bundle");
+  const occupied = path.join(f.base, "occupied");
+  fs.mkdirSync(occupied);
+  fs.writeFileSync(path.join(occupied, "mine.txt"), "mine");
+  assert.match(run("occupied").stderr, /Request: /, "the notice comes before the destination is looked at");
+  assert.deepEqual(fs.readdirSync(occupied), ["mine.txt"]);
+  assert.match(run("refs", "--sources", "refs-only").stderr, /^Cited originals: their contents stay behind, as asked\. References that travel: 1\.$/m);
+});
+test("the plain notice stays short with many originals or requests and says nothing about what is not there", (t) => {
+  const f = fixture(t);
+  let scope;
+  f.route(() =>
+    exportProjectBundle({ root: f.root, destination: path.join(f.base, "empty"), environment: {}, onExportScope: (notice) => void (scope = notice) }),
+  );
+  assert.equal(formatExportScope(scope), `${scope.message}\n${scope.sourceNotice}\n`);
+  const references = Array.from({ length: 25 }, (_, index) => ({
+    path: `src/${index}\u001b[2J.js`,
+    status: "retained-original-unavailable",
+    reasonCode: "GONE",
+  }));
+  assert.equal(
+    formatExportScope({ ...scope, retainedSourceOriginals: { ...scope.retainedSourceOriginals, mode: "refs-only" } }),
+    formatExportScope(scope),
+    "refs-only with no reference has nothing to add",
+  );
+  const requestIds = Array.from({ length: 23 }, (_, index) => `request-${index}`),
+    text = formatExportScope({
+      ...scope,
+      retainedSourceOriginals: { ...scope.retainedSourceOriginals, references },
+      userDecisionsIncluded: { notice: "NOTICE", requestIds },
+    });
+  assert(text.endsWith(`\nNOTICE\nRequests: ${requestIds.slice(0, 20).join(", ")} and 3 more; --json names them all.\n`), text);
+  assert.equal(text.match(/\(GONE\)/g).length, 20);
+  assert.match(text, /^- and 5 more; --json names them all\.$/m);
+  assert(!text.includes("\u001b"));
+});

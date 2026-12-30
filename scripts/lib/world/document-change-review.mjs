@@ -515,6 +515,7 @@ async function applyReviewLocked({
   documentProjectionAdapter = null,
   computeAdapter = null,
   writerLease,
+  givenProductModel = null,
 }) {
   const storage = inspected.storage;
   assertAuthorityMutable(inspected);
@@ -536,10 +537,11 @@ async function applyReviewLocked({
       return { status: "already-applied", currentProjection: "later-canon-preserved", applicationReceipt: existingApplication, reviewDecision: review };
   }
   if (!canonBefore && !canonApplied) fail("Product Canon has a later value; preserve it.", "DOCUMENT_CHANGE_PRODUCT_CANON_DRIFT");
-  // A waiting review may come from a Lode that did not check this. Once the model
-  // is written the loss has happened, and the interrupted application must finish.
+  // A waiting review may come from a Lode that did not check this, or may have been
+  // handed in without a Policy list. Once the model is written the loss has
+  // happened, and the interrupted application must finish.
   if (!canonApplied && review.promotionAuthority)
-    assertNothingLostByVersion(currentCanon.model, reviewed.resultingProductModelRevision.document, { waiting: true });
+    assertNoPolicyLostUnseen(currentCanon.model, reviewed.resultingProductModelRevision.document, { given: givenProductModel, waiting: true });
   // A durable reject leaves Canon unchanged. Canon equality cannot distinguish
   // not-started from partially published; the resume primitive checks every
   // file against the reviewed preimage and immutable target instead.
@@ -789,21 +791,33 @@ export async function applyDocumentChangeReview({
   );
 }
 
-// A Product Model of a lower schema version has no place for what only the stored
-// version holds. The approval names the new model alone, so what would go unseen
-// is refused; the stored version without it removes it on purpose.
-function assertNothingLostByVersion(stored, next, { waiting = false } = {}) {
-  if (next.schemaVersion >= stored.schemaVersion || !stored.policies?.length) return;
+// The approval names the new model alone, so Policies that would go unseen are
+// refused. A lower schema version has no place for them. In the stored version only
+// a list without them, an empty one too, removes them on purpose. Normalized, a
+// missing list reads as an empty one, so only the model as it was handed in
+// (`given`) can tell; a stored review cannot, and then the reviewer is asked again.
+function assertNoPolicyLostUnseen(stored, next, { given = null, waiting = false } = {}) {
+  const lower = next.schemaVersion < stored.schemaVersion;
+  if (!stored.policies?.length || (!lower && (next.policies?.length || given?.policies != null))) return;
   const keys = stored.policies.map((policy) => policy.key),
-    named = keys.slice(0, 10).join(", ") + (keys.length > 10 ? ` and ${keys.length - 10} more` : "");
+    named = keys.slice(0, 10).join(", ") + (keys.length > 10 ? ` and ${keys.length - 10} more` : ""),
+    loss = `would remove ${keys.length} stored ${keys.length === 1 ? "Policy" : "Policies"}: ${named}. Nothing was written.`,
+    again = "change one of the edited pages again, run world-docs-capture and review the new candidate set with";
+  if (lower)
+    fail(
+      `The resulting Product Model has schemaVersion ${next.schemaVersion}, which cannot hold Policies; accepting it ${loss} ` +
+        `${waiting ? `This earlier review stays unapplied. C${again.slice(1)}` : "Hand in"} a Product Model of schemaVersion ${stored.schemaVersion}: ` +
+        "with these policies to keep them, or without them to remove them on purpose.",
+      "DOCUMENT_CHANGE_PRODUCT_MODEL_VERSION_LOSS",
+    );
+  const cause = given ? `The resulting Product Model has no "policies" list; accepting it ${loss}` : `Applying this review ${loss}`,
+    unclear = given ? "" : ' Its record does not show whether the "policies" list was left out or emptied on purpose.';
   fail(
-    `The resulting Product Model has schemaVersion ${next.schemaVersion}, which cannot hold Policies; accepting it would remove ${keys.length} stored ${keys.length === 1 ? "Policy" : "Policies"}: ${named}. ` +
-      `Nothing was written. ${
-        waiting
-          ? "This earlier review stays unapplied. Change one of the edited pages again, run world-docs-capture and review the new candidate set with"
-          : "Hand in"
-      } a Product Model of schemaVersion ${stored.schemaVersion}: with these policies to keep them, or without them to remove them on purpose.`,
-    "DOCUMENT_CHANGE_PRODUCT_MODEL_VERSION_LOSS",
+    cause +
+      (waiting
+        ? ` This review stays unapplied.${unclear} To remove every Policy, hand in the same review again through world-docs-review with "policies": [] and "apply": true; everything else must match the recorded review, which world-docs-review-read shows. To keep any, ${again} a Product Model that lists them.`
+        : ' Hand in the Product Model with the list: with these policies to keep them, or without them to remove them on purpose ("policies": [] removes all).'),
+    "DOCUMENT_CHANGE_POLICY_REMOVAL_NOT_EXPLICIT",
   );
 }
 
@@ -874,6 +888,7 @@ export async function reviewDocumentChanges({
           ? await applyReviewLocked({
               inspected,
               reviewDecisionId: priorReview.reviewDecisionId,
+              givenProductModel: resultingProductModel,
               storeAdapter,
               graphProjectionAdapter,
               documentProjectionAdapter,
@@ -900,7 +915,7 @@ export async function reviewDocumentChanges({
             "DOCUMENT_CHANGE_CANON_CHANGE_REQUIRED",
           );
         }
-        assertNothingLostByVersion(currentCanon.model, nextModel);
+        assertNoPolicyLostUnseen(currentCanon.model, nextModel, { given: resultingProductModel });
       }
       const review = verifyDocumentChangeReviewDecision(
         buildReviewDecision(
@@ -947,6 +962,7 @@ export async function reviewDocumentChanges({
       return await applyReviewLocked({
         inspected,
         reviewDecisionId: review.reviewDecisionId,
+        givenProductModel: resultingProductModel,
         storeAdapter,
         graphProjectionAdapter,
         documentProjectionAdapter,

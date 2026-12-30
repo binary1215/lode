@@ -79,9 +79,12 @@ CLI는 엄격한 JSON 객체를 받습니다.
 - `reject`는 수락 후보와 결과 Product Model을 허용하지 않습니다;
 - 수락 disposition은 현재 Canon과 다른 완전한 Product Model을 요구합니다;
 - 저장된 모델에 Policy가 있으면, 그보다 낮은 `schemaVersion`의 Product Model은 거부합니다. 버전 1에는 Policy를 담을 수 없기 때문입니다(`DOCUMENT_CHANGE_PRODUCT_MODEL_VERSION_LOSS`). 거부할 때는 사라질 Policy의 개수와 처음 열 개의 이름을 알려 주고 아무것도 쓰지 않습니다. Policy를 일부러 지우려면 저장된 버전의 모델에서 그 Policy를 빼고 제출하세요. 잃을 Policy가 없으면 낮은 버전도 수락합니다;
+- 저장된 모델에 Policy가 있으면, `policies` 목록이 없는(키가 없거나 `null`인) 버전 2 Product Model도 똑같이 거부합니다(`DOCUMENT_CHANGE_POLICY_REMOVAL_NOT_EXPLICIT`). 남길 Policy는 넣고 지울 Policy는 뺀 목록을 제출하세요. 빈 목록은 Policy를 모두 지웁니다. 잃을 Policy가 없으면 목록이 없어도 수락합니다;
 - `apply`의 기본값은 `true`입니다. `false`는 나중에 명시적으로 적용해야 하는 검토를 기록합니다.
 
 예전 버전의 Lode가 기록해 둔, 아직 적용하지 않은 검토에는 이런 낮은 버전의 모델이 들어 있을 수 있습니다. 그런 검토를 적용하려 해도 똑같이 거부하고 아무것도 바꾸지 않으며, 그 검토는 적용되지 않은 채로 남습니다. 같은 페이지에서는 늘 같은 후보 집합이 나오므로, 편집한 페이지 가운데 하나를 다시 고치고 캡처한 다음 저장된 버전의 모델로 새 후보 집합을 검토하세요. 중단되기 전에 이미 모델을 쓴 적용은 그대로 끝까지 진행합니다.
+
+이번 버전의 한계: Policy를 모두 지우는 검토는 `apply: false`로 기록해 두었다가 한 번에 적용할 수 없습니다. 저장된 검토에는 `policies` 키가 있었는지가 남지 않아서, Lode는 목록을 빠뜨린 것인지 비운 것인지 구별할 수 없습니다. 그래서 `world-docs-apply`는 그런 검토를 거부하고, 아무것도 쓰지 않으며, 검토를 대기 상태로 둡니다. 정말 지우려면 같은 검토를 `"policies": []`와 함께 `apply`를 `true`로 하여 `world-docs-review`로 한 번 더 제출하세요. 그러면 대기 중인 그 검토가 적용되며 두 번째 검토는 기록되지 않습니다. 나머지 내용은 기록된 검토와 똑같아야 하며, 기록된 내용은 `world-docs-review-read`로 볼 수 있습니다. 다르면 `DOCUMENT_CHANGE_ALREADY_REVIEWED`로 거부합니다. 빈 목록과 `apply: true`로 제출했지만 모델을 쓰기 전에 적용이 멈춘 검토도 마찬가지입니다. 예를 들어 World가 최신이 아니어서 멈췄다면(`DOCUMENT_CHANGE_WORLD_MODEL_STALE`), World를 다시 만든 다음 같은 검토를 다시 제출하세요. 목록에 Policy가 하나라도 남아 있는 대기 중인 검토는 평소처럼 적용됩니다.
 
 전체 대상 모델을 요구하는 것은 의도적인 설계입니다. 이렇게 해야 임의의 Markdown 텍스트, 제목, 링크 또는 생성된 레이아웃이 암묵적인 Product Canon 패치가 되는 것을 막을 수 있습니다.
 
