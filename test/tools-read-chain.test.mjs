@@ -7,6 +7,7 @@ import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import { fixture, pluginRoot } from "./helpers/session-work-linkage-fixture.mjs";
+import { printedCommand } from "./helpers/printed-command.mjs";
 import {
   buildProductGraph,
   checkProductGraph,
@@ -1678,7 +1679,12 @@ test("R1: no product graph tool's structuredContent carries text that its struct
     const core = queryProductGraph({ root: f.root, ...args });
     assert.equal(structured.text, undefined, JSON.stringify(args));
     assert.equal(typeof core.text, "string");
-    assert.equal(response.result.content[0].text, formatMcpToolContent(QUERY, core), "the content text is unchanged");
+    // Only an answer that names the short command says, on one line, what to type here.
+    const { launcherNote } = structured;
+    const note = `Command: lode-agent does not start this copy of Lode here; type ${printedCommand("").trimEnd()} in its place.`;
+    assert.equal(launcherNote, JSON.stringify(core).includes("lode-agent ") ? note : undefined, JSON.stringify(args));
+    const shown = launcherNote ? { ...core, launcherNote } : core;
+    assert.equal(response.result.content[0].text, formatMcpToolContent(QUERY, shown), "the content text is otherwise unchanged");
     const rebuilt =
       [
         ...structured.header,

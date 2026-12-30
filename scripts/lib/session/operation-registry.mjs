@@ -15,7 +15,7 @@
 // listed here keep their original MCP/CLI dispatch branches.
 // test/dispatch-recordings.test.mjs pins the call each surface makes.
 import path from "node:path";
-import { runnableCommand } from "../core/cli-launcher.mjs";
+import { runnableCommand, withLauncherNote } from "../core/cli-launcher.mjs";
 import fs from "node:fs";
 import { resolveOperation } from "../core/lode-operation-contract.mjs";
 import { DEFAULT_CONTEXT_BUDGET } from "./context-budget.mjs";
@@ -6581,7 +6581,9 @@ export function registeredCommand(command) {
 // may also name its own impl when it calls a different export.
 export async function callRegistered(entry, surface, input, context = input) {
   try {
-    return await callRegisteredSide(entry, surface, input, context);
+    const value = await callRegisteredSide(entry, surface, input, context);
+    // Product graph texts are stored in the build's files with the short command name.
+    return entry.name.startsWith("lode_product_graph") ? withLauncherNote(value) : value;
   } catch (error) {
     throw await explainUnownedProjectRoot(error, surface === "cli" ? input?.root : input?.project_root, {
       storage: unownedRootMode(entry.name),

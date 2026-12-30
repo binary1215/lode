@@ -1,5 +1,5 @@
 import { resolveOperation } from "../core/lode-operation-contract.mjs";
-import { publicHintText } from "../lode-artifact-composition.mjs";
+import { cliCommand, publicHintText } from "../lode-artifact-composition.mjs";
 import { commandsForReading, runnableCommand } from "../core/cli-launcher.mjs";
 import { runtimeAdditionText } from "../core/refusal-text.mjs";
 import { organizeSelectedWorkBodies, SESSION_TODO_EXPANSION, workBodyTuples } from "./session-work-body-organization.mjs";
@@ -77,7 +77,7 @@ function integrationNotices(value) {
           layer.reasonCode === "STORAGE_VERSION_MISMATCH"
             ? ` Version mismatch, not corrupted storage. Recovery: upgrade Lode, or run ${runnableCommand("world-index <project>")} with a Lode that can read this layout.`
             : ""
-        } ${layer.message ? display(layer.message) + " " : ""}Core work continues; inspect only needed projection data with a compatible reader. Details: --json.`,
+        } ${layer.message ? display(layer.message.split(" Recovery: ")[0]) + " " : ""}Core work continues; inspect only needed projection data with a compatible reader. Details: --json.`,
       );
   }
   const opencode = value.opencodeConnection;
@@ -1192,10 +1192,9 @@ export function formatFeatureMappingStatus(value) {
   } else if (value?.status === "reviewed") {
     lines.push("Feature mappings have an explicit review.", "Next: use reviewed relationships as task evidence when relevant.");
   } else {
-    lines.push(
-      `Feature mapping: ${value?.status || "not started"}.`,
-      `Next: ${compactText(value?.nextAction || "inspect only when the task needs this mapping.")}`,
-    );
+    const next = commandsForReading(String(value?.nextAction || "inspect only when the task needs this mapping."));
+    lines.push(`Feature mapping: ${value?.status || "not started"}.`, `Next: ${compactText(next.text)}`);
+    if (next.note) lines.push(next.note);
   }
   lines.push("", "Product Canon is unchanged; technical IDs remain in the structured result.");
   return `${lines.join("\n")}\n`;
@@ -1621,8 +1620,8 @@ function formatGraphInventory(value) {
 // 제품 그래프: readable Korean text first, then the structured result.
 function formatProductGraph(value) {
   if (!value || typeof value.text !== "string") return null;
-  const { text, ...structured } = value;
-  return `${text}\n구조화된 결과:\n${JSON.stringify(structured)}\n`;
+  const { text, launcherNote: note, ...structured } = value;
+  return `${text}\n${note ? `${note}\n` : ""}구조화된 결과:\n${JSON.stringify(structured)}\n`;
 }
 
 // What an export is about to carry, shown before anything is written. The --json form holds the same whole.
@@ -1963,12 +1962,17 @@ export function formatCheckpoint(value) {
   ].join("\n")}\n`;
 }
 
+// The one line that says what to type for the short name, under a text that shows it.
+const withNoteLine = (text, note) => (note && text.includes(cliCommand("")) ? `${text.replace(/\n*$/u, "")}\n${note}\n` : text);
+
 export function formatCliResult(command, value, presentation = {}) {
-  if (["product-graph-build", "product-graph-check"].includes(command) && typeof value?.text === "string")
-    return command === "product-graph-build"
-      ? `${value.text}\n${value.baseline?.message ? `${value.baseline.message}\n` : ""}만든 파일: ${value.outputLocation}\n`
-      : value.text;
-  if (["product-graph-query", "product-graph-baseline"].includes(command) && typeof value?.text === "string") return value.text;
+  if (["product-graph-build", "product-graph-check", "product-graph-query", "product-graph-baseline"].includes(command) && typeof value?.text === "string")
+    return withNoteLine(
+      command === "product-graph-build"
+        ? `${value.text}\n${value.baseline?.message ? `${value.baseline.message}\n` : ""}만든 파일: ${value.outputLocation}\n`
+        : value.text,
+      value.launcherNote,
+    );
   if (command === "session-list") return formatSessionList(value);
   if (command === "tools-read-chain")
     return `${JSON.stringify(value)}
