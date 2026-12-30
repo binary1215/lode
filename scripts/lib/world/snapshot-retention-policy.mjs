@@ -195,6 +195,11 @@ export function isHistoryRoot(relative, protectedPaths = null) {
   const projection = normalized.includes("document-projection/post-refresh/")
     ? normalized.slice(normalized.lastIndexOf("document-projection/post-refresh/"))
     : normalized;
+  // Not here on purpose, so a window releases nothing they name: the watcher's
+  // deliveries (refresh/triggers/deliveries) and what each build leaves of a
+  // graph database (graph-projection/arcadedb/sync/receipts, topology/activations).
+  // docs/snapshot-storage.md names both as a limit. To let a window release them,
+  // add them here; an old delivery's reader must then say that its World was released.
   return (
     refresh === "refresh/current.json" ||
     refresh.startsWith("refresh/requests/") ||

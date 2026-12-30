@@ -80,6 +80,9 @@ export class SnapshotBackendReclamation {
     this.decodedBytes = 0;
     this.storedBytes = 0;
     this.entryCount = 0;
+    // The bundle file inventoryDomains() is at (relative to the store folder), so
+    // that what stops it can be named.
+    this.readingFile = null;
   }
   selectSupervisor() {
     return resolveVerifiedProcessSupervisor({ pluginRoot: path.resolve(import.meta.dirname, "../../..") });
@@ -391,14 +394,19 @@ export class SnapshotBackendReclamation {
     if (!fs.existsSync(directory)) return;
     const producer = { name: "lode-domain-bundle", version: "0.1.0" };
     for (const name of fs.readdirSync(directory).sort()) {
+      this.readingFile = "snapshot-bundles/" + name;
       const match = /^([a-f0-9]{64})\.json\.(gz|zst)$/.exec(name);
       if (!match) fail("UNSUPPORTED_GC_DOMAIN_ENTRY");
       const { row, bytes } = this.readFile(path.join(directory, name), true);
       if (bytes.length > SNAPSHOT_STORAGE_LIMITS.compressedBytes) fail("SNAPSHOT_STORAGE_LIMIT");
+      const decoder = match[2] === "gz" ? zlib.gunzipSync : zlib.zstdDecompressSync;
+      if (!decoder) fail("SNAPSHOT_BUNDLE_CODEC_UNAVAILABLE");
       let raw;
-      if (match[2] === "gz") raw = zlib.gunzipSync(bytes, { maxOutputLength: SNAPSHOT_STORAGE_LIMITS.decodedBytes });
-      else if (zlib.zstdDecompressSync) raw = zlib.zstdDecompressSync(bytes, { maxOutputLength: SNAPSHOT_STORAGE_LIMITS.decodedBytes });
-      else fail("SNAPSHOT_BUNDLE_CODEC_UNAVAILABLE");
+      try {
+        raw = decoder(bytes, { maxOutputLength: SNAPSHOT_STORAGE_LIMITS.decodedBytes });
+      } catch (error) {
+        fail(error.code === "ERR_BUFFER_TOO_LARGE" ? "SNAPSHOT_STORAGE_LIMIT" : "INVALID_SNAPSHOT_BUNDLE_ENCODING");
+      }
       this.decodedBytes += raw.length;
       if (sha(raw) !== match[1]) fail("SNAPSHOT_BUNDLE_DIGEST_MISMATCH");
       const doc = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(raw));
@@ -451,6 +459,7 @@ export class SnapshotBackendReclamation {
       this.check();
     }
     for (const row of this.domains.values()) {
+      this.readingFile = row.path.slice(this.storage.directory.length + 1);
       for (const ref of row.dependencies) this.verifyDomainRef(ref);
       for (const descriptor of row.chunkDescriptors || []) {
         const leaf = this.verifyDomainRef(descriptor.ref);
@@ -463,9 +472,13 @@ export class SnapshotBackendReclamation {
           fail("INVALID_SNAPSHOT_CODE_CHUNKS");
       }
     }
+    this.readingFile = null;
   }
   verifyDomainRef(ref) {
     const row = this.domains.get(ref?.address);
+    // The part that names it is whole; what is wrong is that this one is gone.
+    if (!row && ref?.address)
+      throw Object.assign(new Error("A part of a stored snapshot is missing."), { code: "SNAPSHOT_BUNDLE_MISSING", missing: ref.address });
     if (
       !row ||
       ref.kind !== "SnapshotDomainBundle" ||

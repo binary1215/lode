@@ -166,7 +166,8 @@ export function inspectSnapshotGarbageCollection({ root = ".", apply = false, re
   // which it does not open). So it names the files the apply would delete from
   // what it can see, and it stops at what the apply would stop at, with the
   // same path and code.
-  let observed;
+  let observed,
+    unopened = null;
   try {
     observed = observeSnapshotRetentionClosure({ root: projectRoot, retention, gitStoreNamesSnapshot, deferredBackends });
   } catch (error) {
@@ -181,6 +182,7 @@ export function inspectSnapshotGarbageCollection({ root = ".", apply = false, re
       entries: [],
       decodedBytes: 0,
     };
+    unopened = observed.issues[0].reasonCode;
   }
   const { snapshots, observedReasons: reasons, releasedReferences } = observed;
   issues.push(...observed.issues);
@@ -193,7 +195,8 @@ export function inspectSnapshotGarbageCollection({ root = ".", apply = false, re
   // reclaimable, and gives the status (applyStatus) and the code of the apply.
   const applyWouldRefuse = observed.issues.length > 0;
   const refusalCode = applyWouldRefuse
-    ? observed.issues.find((item) => ["STORAGE_VERSION_MISMATCH", "INVALID_READER_REQUIREMENTS"].includes(item.reasonCode))?.reasonCode ||
+    ? unopened ||
+      observed.issues.find((item) => ["STORAGE_VERSION_MISMATCH", "INVALID_READER_REQUIREMENTS"].includes(item.reasonCode))?.reasonCode ||
       "SNAPSHOT_GC_REFERENCE_COVERAGE_INCOMPLETE"
     : null;
   const candidatePaths = new Set(applyWouldRefuse ? [] : snapshots.filter((row) => !observed.retained.has(row.path)).map((row) => row.path));
@@ -562,6 +565,9 @@ export async function applySnapshotGarbageCollection({
     return result;
   } catch (error) {
     result.code = error.code || "SNAPSHOT_GC_FAILED";
+    // Nothing was read, so the answer names the whole store, as the preview does.
+    if (!closure)
+      result.coverage = { referenceValidity: "incomplete-preserved", issues: [{ path: owner.storage.directory, reasonCode: result.code }].map(withNextStep) };
     if (error.nativeProcessCleanup) result.nativeProcessCleanup = error.nativeProcessCleanup;
     if (error.snapshotStagingCleanup) result.cleanup = { status: "owner-preserved", ...error.snapshotStagingCleanup };
     result.status = result.applyPerformed ? "gc_partial" : "gc_preserved";

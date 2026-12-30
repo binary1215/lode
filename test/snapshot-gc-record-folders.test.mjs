@@ -9,10 +9,13 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
+import zlib from "node:zlib";
 import { initializeProject, inspectProject } from "../scripts/lib/session/lode-core.mjs";
 import { readOnboardingCandidateSet, reviewOnboarding, startOnboarding } from "../scripts/lib/session/onboarding.mjs";
 import { initializeOrResumeProject } from "../scripts/lib/session/project-bootstrap.mjs";
 import { updateProjectDirection } from "../scripts/lib/session/project-direction.mjs";
+import { createHeadSession, withSessionRoute } from "../scripts/lib/session/session-routing.mjs";
+import { recordSessionWorkEvidence } from "../scripts/lib/session/session-work-context.mjs";
 import { raiseUserDecisionRequest } from "../scripts/lib/session/user-decision-requests.mjs";
 import { addMemory } from "../scripts/lib/session/bounded-memory.mjs";
 import { prepareCompaction } from "../scripts/lib/session/compaction-recovery.mjs";
@@ -45,11 +48,24 @@ import {
 import { inspectFeatureMapping, readFeatureMappingCandidateSet, reviewFeatureMapping, startFeatureMapping } from "../scripts/lib/world/feature-mapping.mjs";
 import { proposeProductPolicy, reviewProductPolicy } from "../scripts/lib/world/product-policy.mjs";
 import { initializeArcadeDbDatabase } from "../scripts/lib/world/arcadedb-database-lifecycle.mjs";
-import { configureWorkDocuments } from "../scripts/lib/world/work-document-publication.mjs";
-import { prepareProjectDocuments } from "../scripts/lib/world/project-document-publication.mjs";
+import { configureWorkDocuments, prepareWorkDocuments, publishWorkDocuments } from "../scripts/lib/world/work-document-publication.mjs";
+import { prepareProjectDocuments, publishProjectDocuments } from "../scripts/lib/world/project-document-publication.mjs";
+import {
+  applyHistoricalArtifactBoundary,
+  captureHistoricalBoundaryApplicationBasis,
+  createVerifiedHistoricalInventoryCapability,
+} from "../scripts/lib/world/historical-artifact-boundary.mjs";
+import { readHistoricalBoundaryApplication } from "../scripts/lib/world/historical-artifact-boundary-store.mjs";
+import { recordProductSignal } from "../scripts/lib/world/product-operating-loop.mjs";
+import { exportProjectBundle, importProjectBundle } from "../scripts/lib/storage/project-portability.mjs";
 import { activateArcadeDbGraphProjection, inspectArcadeDbGraphProjectionStatus } from "../scripts/lib/world/graphdb-projection-activation.mjs";
 import { applySnapshotGarbageCollection, inspectSnapshotGarbageCollection } from "../scripts/lib/world/snapshot-gc.mjs";
-import { SNAPSHOT_STORE_FOLDERS, SNAPSHOT_STORE_ROOT_FILES, snapshotStoreFolderUse } from "../scripts/lib/world/snapshot-store-folders.mjs";
+import {
+  SNAPSHOT_STORE_FOLDERS,
+  SNAPSHOT_STORE_ROOT_FILES,
+  snapshotStoreFolderUse,
+  snapshotStoreIssueNextStep,
+} from "../scripts/lib/world/snapshot-store-folders.mjs";
 import { classifyGcStorePath } from "../scripts/lib/world/snapshot-deletion-closure.mjs";
 import { MockArcadeDbTransport } from "./helpers/mock-arcadedb-transport.mjs";
 
@@ -61,19 +77,22 @@ function project(t) {
   const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "lode-gc-folders-")));
   t.after(() => fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
   initializeProject({ root, pluginRoot, runtimes: ["codex"] });
+  return worldsIn(root);
+}
+function worldsIn(root) {
   const storage = inspectProject(root).storage;
-  const source = path.join(root, "example.py");
   let generation = 0;
   // Publishes `count` new Worlds, one source change each.
   const advance = async (count) => {
     for (let i = 0; i < count; i += 1) {
       generation += 1;
-      fs.writeFileSync(source, `def add(a, b):\n    return a + b + ${generation}\n`);
+      fs.writeFileSync(f.source, `def add(a, b):\n    return a + b + ${generation}\n`);
       if (generation === 1) await buildWorldModel({ root });
       else await refreshWorldModel({ root });
     }
   };
-  return { root, storage, source, advance, store: path.join(root, storage.directory) };
+  const f = { root, storage, source: path.join(root, "example.py"), store: path.join(root, storage.directory), advance };
+  return f;
 }
 
 const snapshotIds = (f, folder) => new Set(fs.readdirSync(path.join(f.store, folder, "snapshots")).map((name) => name.replace(/\.json(?:\.gz)?$/, "")));
@@ -380,6 +399,59 @@ test("refresh/triggers keeps both Worlds of every delivery, and each delivery st
   }));
 
 // Folders whose records have no field for a snapshot.
+// Written once by the migration of an old Project. It lists the files it took
+// over by path and bytes, and a World can be one of them.
+test("onboarding/historical-boundaries keeps the World whose file it lists", (t) =>
+  keptBy(t, {
+    folder: "onboarding/historical-boundaries",
+    carried: true,
+    write: async (f) => {
+      const started = await startOnboarding({ root: f.root, mode: "new", brief });
+      await reviewOnboarding({ root: f.root, candidateSetId: started.candidateSet.candidateSetId, disposition: "accept-all", rationale: "Adopt." });
+      const basis = captureHistoricalBoundaryApplicationBasis({ root: f.root });
+      const { candidateSetId, latestReviewDecisionId, productModelId } = basis.onboardingState;
+      const { worldModelId: current } = (await inspectWorldModel({ root: f.root })).snapshot;
+      const [world] = fs.readdirSync(path.join(f.store, "world-model/snapshots")).filter((name) => !name.startsWith(current));
+      const entries = [
+        ["historical-candidate-set", `onboarding/candidate-sets/${candidateSetId}.json`, candidateSetId],
+        ["historical-review", `onboarding/review-decisions/${latestReviewDecisionId}.json`, latestReviewDecisionId],
+        ["historical-product-revision", `onboarding/product-model-revisions/${productModelId}.json`, productModelId],
+        ["legacy-world-embedding-reference", `world-model/snapshots/${world}`, world.replace(/\.json(?:\.gz)?$/, "")],
+      ].map(([role, file, artifactId]) => {
+        const bytes = fs.readFileSync(path.join(f.store, file));
+        const { protocol, kind, schemaVersion } = JSON.parse(file.endsWith(".gz") ? zlib.gunzipSync(bytes) : bytes);
+        return {
+          path: `${f.storage.directory}/${file}`,
+          role,
+          artifactId,
+          protocolFamily: protocol?.name || kind,
+          protocolVersion: protocol?.version || String(schemaVersion),
+          byteLength: bytes.length,
+          sha256: sha(bytes),
+          interpretationMode: role === "historical-product-revision" ? "current-typed-with-historical-provenance" : "opaque-historical",
+        };
+      });
+      const verifiedInventory = createVerifiedHistoricalInventoryCapability({
+        root: f.root,
+        projectId: basis.projectId,
+        storage: f.storage,
+        entries: entries.sort((a, b) => a.path.localeCompare(b.path, "en")),
+        validation: {
+          status: "complete-ready-verified",
+          instructionAuthority: false,
+          promotionAuthority: false,
+          supportedCandidateVersions: ["0.3.0"],
+          historicalReadyCandidateSetId: candidateSetId,
+          historicalReadyReviewDecisionId: latestReviewDecisionId,
+          historicalResultingProductModelId: productModelId,
+        },
+      });
+      const applied = applyHistoricalArtifactBoundary({ root: f.root, verifiedInventory, hostMode: "explicit-one-shot" });
+      assert.equal(applied.status, "applied");
+      return () => readHistoricalBoundaryApplication({ root: f.root, projectId: basis.projectId, verifyBytes: true, storage: f.storage });
+    },
+  }));
+
 const git = (root, ...args) => {
   const run = spawnSync("git", ["-C", root, "-c", "user.name=Lode Test", "-c", "user.email=lode@example.invalid", ...args], {
     encoding: "utf8",
@@ -388,6 +460,21 @@ const git = (root, ...args) => {
   assert.equal(run.status, 0, run.stderr);
   return run.stdout.trim();
 };
+// A Session with one piece of recorded work, and a vault its pages may go to.
+function documentedWork(f, projectDocuments) {
+  const vaultRoot = path.join(f.root, "vault");
+  fs.mkdirSync(vaultRoot);
+  const { sessionId } = createHeadSession({ root: f.root, purpose: "Synthetic local work" });
+  const { evidence } = withSessionRoute(f.root, sessionId, () =>
+    recordSessionWorkEvidence({
+      root: f.root,
+      input: { summary: "Clarified the wording.", todos: [{ todoId: "todo-one", task: "Clarify the wording", status: "completed", origin: "user-directed" }] },
+    }),
+  );
+  const target = { id: "vault", kind: "obsidian", vaultRoot, todoIds: ["todo-one"], automatic: false, ...(projectDocuments ? { projectDocuments } : {}) };
+  configureWorkDocuments({ root: f.root, sessionId, targets: [target] });
+  return { sessionId, evidenceId: evidence.evidenceId };
+}
 const NAMES_NONE = {
   "project-direction": (f) => updateProjectDirection({ root: f.root, input: { goal: "Synthetic local work" } }),
   "user-decisions": (f) => raiseUserDecisionRequest({ root: f.root, input: { question: "Which file format?", options: [{ name: "JSON" }, { name: "Text" }] } }),
@@ -403,13 +490,31 @@ const NAMES_NONE = {
       openReviewIds: [],
     }),
   "memory.md": (f) => addMemory({ root: f.root, scope: "project", text: "The tests use synthetic files.", basis: "the user said so" }),
-  // Work documents for a vault and the Project's own pages, before anything is published.
-  "document-projection/work": (f) => {
-    const vaultRoot = path.join(f.root, "vault");
-    fs.mkdirSync(vaultRoot);
-    configureWorkDocuments({ root: f.root, targets: [{ id: "vault", kind: "obsidian", vaultRoot, todoIds: [], automatic: false }] });
+  // Which folders of the repository Lode reads, chosen by the user.
+  "context/repository-source-scope.json": async (f) => {
+    fs.mkdirSync(path.join(f.root, "src"));
+    fs.writeFileSync(path.join(f.root, "src/one.py"), "ONE = 1\n");
+    await startOnboarding({ root: f.root, mode: "new", brief, sourceScope: { includeRoots: ["src"], excludeRoots: ["vault"] } });
+    // The Worlds that follow are made from this file.
+    f.source = path.join(f.root, "src/one.py");
   },
-  "document-projection/project": (f) => prepareProjectDocuments({ root: f.root, projectTitle: "Message service" }),
+  // Work documents and the Project's own pages, up to pages that stand in a vault.
+  "document-projection/work": async (f) => {
+    const { sessionId, evidenceId } = documentedWork(f, false);
+    const { projectionId } = await prepareWorkDocuments({ root: f.root, sessionId, todoId: "todo-one", evidenceIds: [evidenceId], title: "Wording" });
+    const published = await publishWorkDocuments({ root: f.root, sessionId, projectionId, targetIds: ["vault"] });
+    assert.equal(published.status, "published", JSON.stringify(published));
+  },
+  "document-projection/project": async (f) => {
+    const { sessionId } = documentedWork(f, true);
+    const { projectionId } = await prepareProjectDocuments({ root: f.root, sessionId, projectTitle: "Message service" });
+    let published;
+    for (let i = 0; i < 40 && published?.status !== "published"; i += 1)
+      published = await publishProjectDocuments({ root: f.root, sessionId, projectionId, targetIds: ["vault"] });
+    assert.equal(published.status, "published", JSON.stringify(published));
+    assert.ok(filesUnder(path.join(f.store, "document-projection/project")).some((file) => /[\\/]bindings[\\/]/.test(file)));
+  },
+  "product-operations": (f) => recordProductSignal({ root: f.root, statement: "Messages arrive late.", source: "user" }),
   "product-policy": async (f) => {
     const started = await startOnboarding({ root: f.root, mode: "new", brief });
     await reviewOnboarding({ root: f.root, candidateSetId: started.candidateSet.candidateSetId, disposition: "accept-all", rationale: "Adopt." });
@@ -514,6 +619,30 @@ test("a moved Project and an adopted copy are cleaned up like any other, and the
   assert.equal((await inspectWorldModel({ root: copied.root })).status, "current");
 });
 
+test("a Project imported from a bundle has no Session of its own: the cleanup deletes nothing there and says why", async (t) => {
+  const f = project(t);
+  const { sessionId } = createHeadSession({ root: f.root, purpose: "Synthetic local work" });
+  const area = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "lode-gc-import-")));
+  t.after(() => fs.rmSync(area, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
+  const bundle = withSessionRoute(f.root, sessionId, () => {
+    recordSessionWorkEvidence({ root: f.root, input: { summary: "Clarified the wording." } });
+    return exportProjectBundle({ root: f.root, destination: path.join(area, "bundle") });
+  });
+  const root = path.join(area, "project");
+  fs.mkdirSync(root);
+  assert.equal(importProjectBundle({ bundleRoot: bundle.bundleRoot, expectedBundleId: bundle.bundleId, root, pluginRoot }).status, "imported");
+  const imported = withSessionRoute(root, sessionId, () => worldsIn(root));
+  await withSessionRoute(root, sessionId, () => imported.advance(3));
+  const { dry, applied } = await collect(imported);
+  assert.equal(applied.status, "gc_preserved");
+  assert.equal(applied.code, "GC_DEFAULT_SESSION_MISSING");
+  for (const { coverage } of [dry, applied]) assert.match(coverage.issues.find((issue) => issue.nextStep).nextStep, /after an import from a bundle/);
+  // What an import leaves is known all the same.
+  const folders = new Set(filesUnder(imported.store).map((file) => path.relative(imported.store, path.dirname(file)).replaceAll("\\", "/")));
+  assert.ok([...folders].some((item) => item.startsWith("project-location/portable")));
+  for (const folder of folders) if (folder) assert.ok(snapshotStoreFolderUse(folder), folder);
+});
+
 test("a snapshot id someone wrote into a goal keeps that snapshot, and an id of a snapshot that is not stored is no issue", async (t) => {
   const f = project(t);
   await f.advance(2);
@@ -580,6 +709,132 @@ test("an id that stands in any file without a field for one keeps its snapshot",
   for (const place of places) fs.rmSync(path.join(f.store, place));
   assert.equal((await collect(f)).applied.status, "gc_applied");
   for (const row of forms) assert.equal(stored(f).worlds.has(row.world), false, "only the text kept it");
+});
+
+test("an id is found wherever it stands in a file larger than one read, and such a file is no limit", async (t) => {
+  const f = project(t);
+  await f.advance(4);
+  const { worldModelId: current } = (await inspectWorldModel({ root: f.root })).snapshot;
+  const [named] = [...stored(f).worlds].filter((id) => id !== current);
+  const file = path.join(f.store, "release-observations/releases/one.json");
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const part = 1024 * 1024;
+  // Cut in two by the end of the first part, and by the end of the second one.
+  for (const at of [part - 10, 2 * part - 30]) {
+    const bytes = Buffer.alloc(3 * part, " ");
+    bytes.write(named, at);
+    fs.writeFileSync(file, bytes);
+    const { applied } = await collect(f);
+    assert.equal(applied.status, "gc_applied", JSON.stringify(issuesOf(applied)));
+    assert.ok(stored(f).worlds.has(named));
+  }
+  fs.rmSync(file);
+  await collect(f);
+  assert.equal(stored(f).worlds.has(named), false);
+});
+
+// The files of one stored snapshot, by the folder and the id.
+const snapshotFile = (f, folder, id) => {
+  const name = fs.readdirSync(path.join(f.store, folder, "snapshots")).find((item) => item.startsWith(id));
+  return `${folder}/snapshots/${name}`;
+};
+test("a damaged snapshot is named by its own path, and no snapshot that is there is called missing", async (t) => {
+  const f = project(t);
+  await f.advance(4);
+  const { worldModelId: current } = (await inspectWorldModel({ root: f.root })).snapshot;
+  const row = (await worldRows(f)).find(({ world }) => world !== current);
+  for (const file of [snapshotFile(f, "world-model", row.world), snapshotFile(f, "graph-projection", row.graph)]) {
+    const target = path.join(f.store, file);
+    const bytes = fs.readFileSync(target);
+    fs.writeFileSync(target, bytes.subarray(0, 200));
+    for (const retention of [WINDOW, null]) {
+      const { dry, applied } = await collect(f, retention);
+      assert.equal(applied.status, "gc_preserved");
+      assert.equal(applied.deletedCount, 0);
+      for (const { coverage } of [dry, applied]) {
+        const [issue, ...others] = coverage.issues.filter((item) => item.reasonCode !== "TYPED_BACKEND_OBSERVATION_REQUIRED");
+        assert.deepEqual(others, [], "nothing else is wrong");
+        assert.equal(issue.path, `${f.storage.directory}/${file}`);
+        assert.equal(issue.reasonCode, "INVALID_SNAPSHOT_ENCODING");
+        assert.equal(issue.missing, undefined);
+        assert.match(issue.nextStep, /restore this one file from a backup/);
+      }
+    }
+    fs.writeFileSync(target, bytes);
+  }
+  // A World that is really gone is called so, by the records that name it, also
+  // while another file is damaged.
+  const damaged = path.join(f.store, snapshotFile(f, "world-model", row.world));
+  const lost = path.join(f.store, snapshotFile(f, "world-model", current));
+  const [damagedBytes, lostBytes] = [damaged, lost].map((file) => fs.readFileSync(file));
+  fs.writeFileSync(damaged, damagedBytes.subarray(0, 200));
+  fs.rmSync(lost);
+  const { applied } = await collect(f);
+  const missing = new Set(applied.coverage.issues.map((issue) => issue.missing).filter(Boolean));
+  assert.deepEqual([...missing], [current]);
+  fs.writeFileSync(damaged, damagedBytes);
+  fs.writeFileSync(lost, lostBytes);
+  assert.equal((await collect(f)).applied.status, "gc_applied");
+});
+
+test("a damaged or missing part of a stored snapshot is named, and so is the snapshot made of it", async (t) => {
+  const f = project(t);
+  await f.advance(3);
+  const [part] = filesUnder(path.join(f.store, "snapshot-bundles"));
+  const place = `${f.storage.directory}/snapshot-bundles/${path.basename(part)}`;
+  const bytes = fs.readFileSync(part);
+  for (const damage of [() => fs.writeFileSync(part, bytes.subarray(0, 40)), () => fs.rmSync(part)]) {
+    damage();
+    const there = fs.existsSync(part);
+    const dry = inspectSnapshotGarbageCollection({ root: f.root, retention: WINDOW });
+    const applied = await applySnapshotGarbageCollection({ root: f.root, retention: WINDOW });
+    assert.equal(dry.applyStatus, "gc_preserved");
+    assert.equal(applied.status, "gc_preserved");
+    assert.equal(applied.deletedCount, 0);
+    for (const answer of [dry, applied]) {
+      const issues = answer.coverage.issues.filter((item) => item.reasonCode !== "TYPED_BACKEND_OBSERVATION_REQUIRED" && item.path !== place);
+      assert.ok(issues.length);
+      for (const issue of issues) {
+        // The snapshots made of it and, in the apply, the part that names this one.
+        assert.match(issue.path, /\/(?:snapshots\/(?:world-model|graph-snapshot)-[a-f0-9]{24}|snapshot-bundles\/[a-f0-9]{64})\.json/);
+        assert.match(issue.nextStep, /^A part of this stored snapshot is missing or damaged/);
+        if (!there) assert.equal(issue.missing, place);
+      }
+    }
+    // The preview does not open the store of the parts; the apply names the part too.
+    assert.equal(
+      applied.coverage.issues.some((issue) => issue.path === place),
+      there,
+      JSON.stringify(issuesOf(applied)),
+    );
+    fs.writeFileSync(part, bytes);
+  }
+  assert.equal((await collect(f)).applied.status, "gc_applied");
+});
+
+test("what a person reads about a stop says no more than the code tells", () => {
+  const step = (file, reasonCode, missing) => snapshotStoreIssueNextStep({ path: ".lode" + (file && "/" + file), reasonCode, missing });
+  // Nothing here is damaged, so nobody is told to restore anything.
+  for (const code of [
+    "SNAPSHOT_COLLECTION_INVALIDATED",
+    "SNAPSHOT_GIT_TIMEOUT",
+    "GC_FILESYSTEM_IDENTITY_UNAVAILABLE",
+    "GC_PROJECT_UNAVAILABLE",
+    "UNSUPPORTED_GC_PACKED_REFS",
+    "SOMETHING_NEW",
+  ])
+    for (const file of ["", "snapshot-objects.git"]) assert.doesNotMatch(step(file, code), /backup|damaged|cut short|not what Lode wrote/, code);
+  assert.match(step("", "SOMETHING_NEW"), /could not check this \(SOMETHING_NEW\)/);
+  // Each limit has its own number.
+  assert.match(step("", "GC_INVENTORY_INCOMPLETE"), /50,000/);
+  for (const code of ["OBSERVATION_STORE_LIMIT", "SNAPSHOT_STORAGE_LIMIT", "GC_REFERENCE_SUMMARY_LIMIT"])
+    assert.doesNotMatch(step("a/one.json", code), /50,000|1 GiB/);
+  // An unfinished import is one of three files; another pending.json is not.
+  assert.match(step("project-location/pending.json", "UNSUPPORTED_GC_REFERENCE_ROOT"), /has not finished/);
+  assert.match(step("sessions/import-pending.json", "UNSUPPORTED_GC_REFERENCE_ROOT"), /into this Session has not finished/);
+  assert.match(step("onboarding/pending.json", "UNSUPPORTED_GC_REFERENCE_ROOT"), /does not know it/);
+  // The bytes a record keeps the hash of can be gone or changed.
+  assert.match(step("onboarding/one.json", "HISTORICAL_BYTE_REFERENCE_UNAVAILABLE"), /gone or has changed/);
 });
 
 const linked = (f, file) => {
@@ -751,7 +1006,9 @@ function storagePathsInCode() {
       add([...match[1].matchAll(/"([^"]+)"/g)].map((part) => part[1]).join("/"), file);
     // operationalStore(owner, ["a", id]) below document-projection, and what is written there
     for (const match of code.matchAll(/operationalStore\([^[\]]*\["([a-z-]+)"/g)) add("document-projection/" + match[1], file);
-    for (const match of code.matchAll(/\bstore\.write\(\s*\["([a-z-]+)",/g)) add("document-projection/work/<session>/" + match[1], file);
+    // also where the name is put together elsewhere: ["name", id + ".json"]
+    if (/(?:^|[\\/])(?:work|project)-document-[a-z-]+\.mjs$/.test(file))
+      for (const match of code.matchAll(/\[\s*"([a-z-]+)",[^\n]*?\.json["`]\s*\]/g)) add("document-projection/work/<session>/" + match[1], file);
     // "a/b" anywhere else
     for (const match of code.matchAll(/["'`]\/?([a-z.][a-z0-9.-]*(?:\/[a-z0-9.-]+)+)\/?(?=["'`$])/g)) add(match[1], file);
   }
@@ -773,6 +1030,7 @@ test("every storage folder the code names is in the folder table, so a new one i
     [],
     "A module names a folder storage GC does not know. Decide in snapshot-store-folders.mjs whether its records name a snapshot.",
   );
+  assert.ok(paths.has("document-projection/work/<session>/bindings"), "a name a helper puts together is seen");
   // The scan sees each of these folders: without its row the check above fails.
   for (const folder of [
     "change-sets",
@@ -795,6 +1053,27 @@ test("every storage folder the code names is in the folder table, so a new one i
     const without = new Set([...known].filter((name) => name !== folder && !name.startsWith(folder + "/")));
     assert.ok(undecided(paths, without).length, folder);
   }
+});
+
+test("every file the code names in a folder of records has a reader", async (t) => {
+  const f = project(t);
+  await f.advance(1);
+  const files = [...storagePathsInCode().keys()].filter(
+    (name) => /\/[^/]+\.[a-z0-9]+$/.test(name) && !snapshotStoreFolderUse(name) && snapshotStoreFolderUse(path.posix.dirname(name)) === "records",
+  );
+  for (const name of ["context/repository-source-scope.json", "onboarding/current.json", "refresh/current.json"]) assert.ok(files.includes(name), name);
+  // With a content no reader accepts: a file without a reader is told apart.
+  const put = files.filter((name) => !fs.existsSync(path.join(f.store, name)));
+  for (const name of put) {
+    fs.mkdirSync(path.dirname(path.join(f.store, name)), { recursive: true });
+    fs.writeFileSync(path.join(f.store, name), "{}\n");
+  }
+  const { issues } = inspectSnapshotGarbageCollection({ root: f.root }).coverage;
+  assert.deepEqual(
+    issues.filter((issue) => /^UNSUPPORTED_/.test(issue.reasonCode)).map((issue) => `${issue.path} ${issue.reasonCode}`),
+    [],
+    "A module names a record storage GC has no reader for. Add its reader to snapshot-record-roots.mjs.",
+  );
 });
 
 test("every file the code names directly in the storage folder is in the list of root files", () => {

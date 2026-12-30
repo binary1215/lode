@@ -86,12 +86,16 @@ dry run은 apply가 할 답을 그대로 합니다. 아무것도 바꾸지 않�
 
 Lode가 저장소에 쓰는 모든 폴더와 저장소 바로 아래의 모든 파일은 `scripts/lib/world/snapshot-store-folders.mjs`에 적혀 있고, 정리가 그 폴더를 어떻게 다룰지 이 목록이 정합니다.
 
-- **스냅샷을 가리킬 수 있는 기록**은 그 종류의 reader로 검증하고, 기록이 가리키는 스냅샷을 모두 남깁니다. Session 기록과 checkpoint, 작업 근거, Run과 실행 계보, Capsule, product graph 문서, change set, 관찰 기록, refresh 기록과 trigger delivery, conformance의 finding과 resolution, 문서 변경의 후보·검토·적용, Markdown 보기 자신의 기록, feature mapping, 온보딩 후보, 그래프 데이터베이스의 활성화·동기화 기록이 여기에 듭니다.
-- **스냅샷을 적는 필드가 없는 파일**은 검증하지 않으며 정리를 멈추지 않습니다. 프로젝트 방향, 올린 결정 요청, 메모리, product policy, 제품 신호부터 결과까지의 기록, release 관찰, 압축, 가져오기, 옮기거나 복사한 Project의 이력, 관리 실행과 worker, 작업 문서 게시, 생성된 Markdown 페이지가 여기에 듭니다. 이런 파일의 글 안에 World, 그래프 스냅샷, 소스 스냅샷의 id(`world-model-`, `graph-snapshot-`, `source-snapshot-` 뒤에 16진수 24자리)가 있으면 그 스냅샷은 그래도 남깁니다. 앞에 그 이름이 없는 해시와 base64로 저장한 내용은 알아보지 못합니다.
-- **기록을 쓰는 쪽의 잠금**은 누가 쥐고 있는 동안 정리를 멈춥니다.
+- **스냅샷을 가리킬 수 있는 기록**은 그 종류의 reader로 검증하고, 기록이 가리키는 스냅샷을 모두 남깁니다. Lode가 읽을 저장소 폴더의 선택, Session 기록과 checkpoint, 작업 근거, Run과 실행 계보, Capsule, product graph 문서, change set, 관찰 기록, refresh 기록과 trigger delivery, conformance의 finding과 resolution, 문서 변경의 후보·검토·적용, Markdown 보기 자신의 기록, feature mapping, 온보딩 후보, 옮겨 온 예전 Project의 파일을 묶은 경계, 그래프 데이터베이스의 활성화·동기화 기록이 여기에 듭니다.
+- **스냅샷을 적는 필드가 없는 파일**은 검증하지 않으며, 그 내용 때문에 정리가 멈추지 않습니다. 프로젝트 방향, 올린 결정 요청, 메모리, product policy, 제품 신호부터 결과까지의 기록, release 관찰, 온보딩의 결정·복구용 사본·연속성 receipt, 그래프 데이터베이스의 수명 기록, 압축, 가져오기, 옮기거나 복사한 Project의 이력, 관리 실행과 worker, 작업 문서 게시, 생성된 Markdown 페이지가 여기에 듭니다. 이런 파일의 글 안에 World, 그래프 스냅샷, 소스 스냅샷의 id(`world-model-`, `graph-snapshot-`, `source-snapshot-` 뒤에 16진수 24자리)가 있으면 그 스냅샷은 그래도 남깁니다. base64로 저장하거나 압축한 내용 안의 id, 파일 이름에 있는 id, 바로 옆에 글자·숫자·밑줄이 붙은 id는 알아보지 못합니다. 앞에 그 이름이 없는 해시도 알아보지 못합니다.
+- **기록을 쓰는 쪽의 잠금**은 남아 있는 동안 정리를 멈춥니다. 잠금을 남긴 프로그램이 이미 끝났어도 마찬가지입니다.
 - **목록에 없는 폴더나 파일**은 정리를 멈춥니다. reader가 받아들이지 않는 기록, 없는 스냅샷을 가리키는 기록, 끝나지 않은 가져오기·옮기기·복사, 중단된 쓰기가 남긴 파일, 링크도 마찬가지입니다. 그때는 아무것도 지우지 않습니다.
 
-결과에는 정리를 멈춘 것마다 경로와 할 수 있는 일을 적습니다(`coverage.issues`의 `nextStep` 필드).
+결과에는 정리를 멈춘 것마다 경로와 할 수 있는 일을 적습니다(`coverage.issues`의 `nextStep` 필드). 읽지 못한 파일은 그 파일의 경로로 적고 나머지를 계속 읽으므로, 한 번의 답에서 다른 문제도 볼 수 있습니다.
+
+한 번의 정리는 저장소의 파일과 폴더를 50,000개까지, 검증하는 파일은 합쳐 1 GiB까지 읽습니다. 그보다 많으면 아무것도 지우지 않으며, 이 수를 늘리는 옵션은 없습니다. 검증하지 않는 파일은 첫 번째 수에만 들어가고 두 번째 수에는 들어가지 않습니다. Lode는 `runtime`에 있는 관리 worker의 기록을 지우지 않고, worker 하나가 그곳에 파일을 많게는 20개쯤 남깁니다. 그래서 worker 2,500개쯤이면 그 기록만으로 첫 번째 수에 이릅니다.
+
+묶음에서 가져온 Project에는 함께 온 Session만 있고 자신의 Session이 없습니다. 그런 Project에서는 아직 정리가 되지 않습니다. `GC_DEFAULT_SESSION_MISSING`으로 답하고 아무것도 지우지 않습니다.
 
 다음 기록은 생각보다 더 많이 남깁니다.
 

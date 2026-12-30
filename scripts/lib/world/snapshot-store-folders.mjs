@@ -30,7 +30,7 @@ const FORMS = Object.freeze({
   // What the document publication keeps for a Session or for the Project, and
   // its own locks: a publication reads no snapshot, so it may go on meanwhile.
   "<publication records>":
-    "(?:attempts|current|outcomes|paged-search|poll|prepared|progress|receipts|recovered|search|selections|terminal|tree|value-chunks|values|(?:configuration|selection)\\.lock|(?:selection-)?locks(?:/[^/]+\\.lock)?)",
+    "(?:attempts|bindings|current|outcomes|paged-search|poll|prepared|progress|receipts|recovered|search|selections|terminal|tree|value-chunks|values|(?:configuration|selection)\\.lock|(?:selection-)?locks(?:/[^/]+\\.lock)?)",
   "<staging>": "writer\\.lock\\.[^/]+\\.staging",
   // Pages people read and may sort into folders of their own.
   "<page folders>": "[^/]+(?:/[^/]+)*",
@@ -239,31 +239,66 @@ export function snapshotStoreFolderUse(relative) {
 
 const lost = (missing) =>
   `It names ${missing || "a snapshot or a record"}, which is not there. Restore the missing file from a backup, or keep everything as it is.`;
-const CHANGED = "Its content is not what Lode wrote, so what it names cannot be trusted. Restore it from a backup.";
 
-// What a person can do about one thing that stopped the collection.
+// What a code says by itself, wherever it stands.
+const UNREADABLE = "It could not be read. Close the programs that may hold it, check who may read it, and run the cleanup again.";
+const BY_CODE = {
+  SNAPSHOT_COLLECTION_INVALIDATED: "Other Lode work started while the cleanup read. Run the cleanup again.",
+  SNAPSHOT_GC_CANCELLED: "The cleanup was stopped before it had read everything. Run it again.",
+  SNAPSHOT_GIT_CANCELLED: "The cleanup was stopped before it had read everything. Run it again.",
+  SNAPSHOT_GIT_TIMEOUT: "Git did not answer in time. Run the cleanup again when the computer has less to do.",
+  GC_FILESYSTEM_IDENTITY_UNAVAILABLE:
+    "This drive gives its files no lasting identity, so the cleanup cannot tell a file from its replacement. It does not run here.",
+  GC_DEFAULT_SESSION_MISSING: "This Project has no Session of its own, as after an import from a bundle. This version cannot clean it.",
+  STORAGE_VERSION_MISMATCH: "A newer Lode version wrote this Project. Run the cleanup with that version.",
+  UNSAFE_GC_STORAGE_ENTRY: "It is a link, or a file with a second name elsewhere. Replace it with a plain file or folder.",
+  GC_INVENTORY_INCOMPLETE:
+    "The store holds more than one cleanup reads: 50,000 files and folders, or 1 GiB in the files it checks. This version cannot clean it.",
+  GC_REFERENCE_SUMMARY_LIMIT: "The files of the store name more snapshots and hashes than one cleanup can hold (64 MiB). This version cannot clean it.",
+  OBSERVATION_STORE_LIMIT: "This file is larger than Lode reads for an observation (1 MiB, or 16 MiB for a source bundle).",
+  SNAPSHOT_STORAGE_LIMIT: "This file is larger than Lode reads (256 MiB compressed, 512 MiB unpacked).",
+  HISTORICAL_BYTE_REFERENCE_UNAVAILABLE:
+    "It records the exact bytes of a stored file, and that file is gone or has changed since. Restore that file from a backup, or keep everything as it is.",
+  GC_INVENTORY_UNREADABLE: UNREADABLE,
+};
+
+// What a person can do about one thing that stopped the collection. `path`
+// starts with the storage folder.
 export function snapshotStoreIssueNextStep({ path: file, reasonCode, missing }) {
   const name = String(file || "").replaceAll("\\", "/");
-  if (reasonCode === "TYPED_BACKEND_OBSERVATION_REQUIRED") return null;
-  if (/\/project-location\/pending\.json$/.test(name))
+  const code = String(reasonCode || "");
+  const inside = name.includes("/") ? name.slice(name.indexOf("/") + 1) : "";
+  if (code === "TYPED_BACKEND_OBSERVATION_REQUIRED") return null;
+  if (inside === "project-location/pending.json")
     return "A move, a copy or an import of this Project has not finished. Run that command again (resume or project-import), then the cleanup.";
-  if (/\/(?:import-)?pending\.json$/.test(name)) return "An import into this Session has not finished. Run the same project-import again, then the cleanup.";
-  if (/\/execution-leases\/[^/]+\/owner\.lock$/.test(name))
-    return "A run of an older Lode version left this lock. When that run has ended, delete this folder.";
-  if (reasonCode === "ACTIVE_OR_UNKNOWN_WRITER")
-    return /\/refresh\//.test(name)
-      ? "A refresh is running, or one ended without finishing. Wait for it. If none is running, run world-refresh: it clears what was left."
+  if (/^sessions\/(?:by-id\/[^/]+\/)?(?:import-pending|imports\/[^/]+\/pending)\.json$/.test(inside))
+    return "An import into this Session has not finished. Run the same project-import again, then the cleanup.";
+  if (/^runtime\/execution-leases\/[^/]+\/owner\.lock$/.test(inside))
+    return "A run of an older Lode version left this lock. The owner.json in it names the process (pid) and when it started. If that process no longer runs on the computer it was started on, delete this folder.";
+  if (code === "ACTIVE_OR_UNKNOWN_WRITER")
+    return inside.startsWith("refresh/")
+      ? "A refresh is running, or one ended without finishing. Wait for it. If none is running, run world-refresh: it clears what a refresh on this computer left. If that answers REFRESH_WRITER_BUSY, world-refresh-status says whether the lock is from another computer; delete the folder only when no computer refreshes this Project."
       : "A Lode program is writing, or one ended without finishing. Wait for it. If none is running, run the interrupted command again: it clears its own lock.";
-  if (/\/\.[^/]+\.(?:tmp|part|staging)$/.test(name)) return "An interrupted write left this file. When no Lode program works in this Project, delete it.";
-  if (["UNSUPPORTED_GC_STORAGE_DIRECTORY", "UNSUPPORTED_GC_REFERENCE_ROOT", "UNSUPPORTED_GC_ROOT_SCHEMA", "UNSUPPORTED_GC_SOURCE_SCHEMA"].includes(reasonCode))
-    return "This Lode version does not know it. If a newer version wrote it, run the cleanup with that version. If you put it there, move it out of this folder.";
-  if (reasonCode === "STORAGE_VERSION_MISMATCH") return "A newer Lode version wrote this Project. Run the cleanup with that version.";
-  if (reasonCode === "UNSAFE_GC_STORAGE_ENTRY") return "It is a link, or a file with a second name elsewhere. Replace it with a plain file or folder.";
-  if (/(?:_LIMIT|INVENTORY_INCOMPLETE|ENTRY_TOO_LARGE)$/.test(reasonCode))
-    return "The storage folder is larger than the cleanup can read (50,000 files, 1 GiB in all). This version cannot clean it.";
-  if (reasonCode === "GC_INVENTORY_DRIFT") return "It changed while it was read. Run the cleanup again.";
-  if (/^E[A-Z]+$/.test(reasonCode) || reasonCode === "GC_INVENTORY_UNREADABLE")
-    return "It could not be read. Close the programs that may hold it, check who may read it, and run the cleanup again.";
-  if (/(?:REFERENCE_UNAVAILABLE|HASH_UNAVAILABLE|_MISSING)$/.test(reasonCode)) return lost(missing);
-  return CHANGED;
+  if (/(?:^|\/)\.[^/]+\.(?:tmp|part|staging)$/.test(inside))
+    return "An interrupted write left this file. When no Lode program works in this Project, delete it.";
+  if (Object.hasOwn(BY_CODE, code)) return BY_CODE[code];
+  if (["UNSUPPORTED_GC_STORAGE_DIRECTORY", "UNSUPPORTED_GC_REFERENCE_ROOT", "UNSUPPORTED_GC_ROOT_SCHEMA", "UNSUPPORTED_GC_SOURCE_SCHEMA"].includes(code))
+    return "This Lode version does not know it. If a program or a person put it there, move it out of this folder. If Lode wrote it, leave it: a newer version may know it, and removing it could lose work.";
+  if (/^E[A-Z]+$/.test(code)) return UNREADABLE;
+  if (/_DRIFT$/.test(code)) return "It changed while it was read. Run the cleanup again.";
+  // A stored snapshot is one file and the parts it shares with others.
+  if (/BUNDLE|COMPOSITION|CODE_CHUNKS/.test(code) && !/_LIMIT$|CODEC_UNAVAILABLE$/.test(code))
+    return !missing && inside.startsWith("snapshot-bundles/")
+      ? "Lode does not accept this part of a stored snapshot. Restore this one file from a backup, or keep everything as it is."
+      : `A part of this stored snapshot is missing or damaged${missing ? ": " + missing : ", in snapshot-bundles"}. Restore that part from a backup, or keep everything as it is.`;
+  if (/(?:REFERENCE_UNAVAILABLE|HASH_UNAVAILABLE)$/.test(code) || (missing && /_MISSING$/.test(code))) return lost(missing);
+  // Only for a file: a code about the whole store says nothing about one file's content.
+  if (
+    /\.[a-z0-9]+$/i.test(inside) &&
+    !inside.startsWith("snapshot-objects.git") &&
+    /^(?:INVALID_|GC_ORIGINAL_VERIFICATION_FAILED$)|_(?:MISMATCH|TAMPER|INTEGRITY|INVALID)$/.test(code)
+  )
+    return "Lode does not accept its content, so what it names cannot be trusted. If this file was cut short or edited, restore this one file from a backup.";
+  // Nothing more is known here than the code.
+  return `The cleanup could not check this (${code}), so it deleted nothing.`;
 }

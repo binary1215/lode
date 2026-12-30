@@ -15,6 +15,7 @@ import {
 } from "./graph-projection-adapter.mjs";
 import { historicalEntryForPath, readHistoricalBoundaryApplication } from "./historical-artifact-boundary-store.mjs";
 import { verifyRefreshTriggerBatch, verifyRefreshTriggerDelivery } from "./refresh-trigger.mjs";
+import { verifyRepositorySourceScope } from "./repository-source-scope.mjs";
 import { safeSnapshotPath } from "./snapshot-storage-codec.mjs";
 
 const RECORD_ID = "[a-z][a-z-]*-[a-f0-9]{24}";
@@ -53,9 +54,11 @@ function historicalApplication(owner) {
 const WORLD = /^world-model-[a-f0-9]{24}$/;
 const DIGEST = /^[a-f0-9]{64}$/;
 
-// [file, check(document, owner, name)]. The families whose records name World
-// and graph snapshots and that storage GC did not read before.
+// [file, check(document, owner)]. The records of the folders storage GC did not
+// read before.
 const FAMILIES = [
+  // Which folders of the repository Lode reads. It names no snapshot.
+  [/^context\/repository-source-scope\.json$/, (document, { storage }) => verifyRepositorySourceScope(document, { storage })],
   [record("document-changes/candidate-sets"), (document, { storage }) => verifyDocumentChangeCandidateSet(document, storage)],
   [record("document-changes/review-decisions"), (document, { projectId, storage }) => verifyDocumentChangeReviewDecision(document, null, projectId, storage)],
   [

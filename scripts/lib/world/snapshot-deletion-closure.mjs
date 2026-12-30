@@ -27,7 +27,7 @@ import { withSessionRoute } from "../session/session-routing.mjs";
 import { readSessionWorkEvidenceOwner } from "../session/session-work-context.mjs";
 import { sessionWorkPath, readSessionWorkEvidenceOriginalFile } from "../session/session-work-evidence-original.mjs";
 import { verifyRetainedRunOriginal } from "../runtime/run-lineage.mjs";
-import { sha256Hex as hash } from "../core/digest.mjs";
+import { createHasher, sha256Hex as hash } from "../core/digest.mjs";
 import { classifyProductGraphPath, verifyProductGraphCanonFile, PRODUCT_GRAPH_DIRECTORY } from "../storage/product-graph-store.mjs";
 import { failCode as failure } from "../core/errors.mjs";
 import {
@@ -269,6 +269,21 @@ export function classifyGcStorePath(relative, { directory }) {
   return "unsupported";
 }
 
+// The Project and its default Session, which owns the records that stand
+// directly in sessions/.
+function readCollectedProject(root) {
+  let inspected;
+  try {
+    inspected = inspectProject(root, { sessionScope: "default" });
+  } catch (error) {
+    // A Project imported from a bundle has only the Session that came with it.
+    if (error.headSessionRecordPath && !fs.existsSync(error.headSessionRecordPath)) failure("GC_DEFAULT_SESSION_MISSING");
+    throw error;
+  }
+  if (!inspected.storage?.projectFile || !inspected.project || !inspected.state) failure("GC_PROJECT_UNAVAILABLE");
+  return inspected;
+}
+
 function newInventory({ root, storage, owner, maxSummaryBytes, checkContinue, bookkeeping }) {
   const inventory = {
     bookkeeping,
@@ -288,13 +303,66 @@ function newInventory({ root, storage, owner, maxSummaryBytes, checkContinue, bo
     summaryBytes: 0,
     scannedEntries: 0,
     omittedIssues: 0,
+    // What this inventory could not read. An id that may stand there is never
+    // called missing: "all" once the walk stopped early or could not look into
+    // a snapshot folder, else the snapshots whose own file was not read.
+    unread: { all: false, ids: new Set(), paths: new Set() },
   };
-  // missing: the snapshot the record at this path names and the store does not have.
+  // missing: the snapshot, or the part of one, that the file at this path names
+  // and the store does not have.
   inventory.issue = (relative, reasonCode, missing = null) => {
     if (inventory.issues.length < 200) inventory.issues.push({ path: relative, reasonCode, ...(missing ? { missing } : {}) });
     else inventory.omittedIssues += 1;
   };
+  // One file or folder that could not be read: named, and the walk goes on.
+  inventory.unreadable = (relative, reasonCode, missing = null) => {
+    inventory.issue(storage.directory + "/" + relative, reasonCode, missing);
+    inventory.unread.paths.add(storage.directory + "/" + relative);
+    const id = target.exec(relative)?.[2];
+    if (id) inventory.unread.ids.add(id);
+    else if (/^(?:world-model|graph-projection)(?:\/snapshots)?$/.test(relative)) inventory.unread.all = true;
+  };
+  // What ends the whole inventory. `place` is a folder of the store, or none.
+  inventory.stopped = (error, place = "") => {
+    inventory.issue(storage.directory + (place && "/" + place), error.code || "GC_INVENTORY_UNREADABLE", error.missing);
+    inventory.unread.all = true;
+  };
   return inventory;
+}
+
+// Whether an id that no stored snapshot answers to may belong to a file that
+// was not read. A World's id is its file's name; a graph's or a source's id can
+// also stand only inside a World.
+const mayBeUnread = (unread, id) => unread.all || unread.ids.has(id) || (unread.ids.size > 0 && !id.startsWith("world-model-"));
+
+// The code of a file whose bytes or content were refused. Errors of the
+// decoders have names of their own, which say nothing to a person.
+const contentCode = (error) => (error.code && !String(error.code).startsWith("ERR_") ? error.code : "GC_ORIGINAL_VERIFICATION_FAILED");
+
+const READ_BYTES = 1024 * 1024;
+const LONGEST_ID = 64;
+// The snapshot ids in a file of any size, read a part at a time. An id that a
+// part cuts in two is found in the next one, which starts a little earlier.
+function looseIds(file) {
+  const fd = fs.openSync(file, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0));
+  const found = new Set();
+  const digest = createHasher("sha256");
+  const buffer = Buffer.alloc(READ_BYTES);
+  let bytes = 0,
+    tail = "";
+  try {
+    for (let read; (read = fs.readSync(fd, buffer, 0, buffer.length, null));) {
+      const part = buffer.subarray(0, read);
+      digest.update(part);
+      bytes += read;
+      const text = tail + part.toString("latin1");
+      for (const id of ids(text)) found.add(id);
+      tail = text.slice(-LONGEST_ID);
+    }
+  } finally {
+    fs.closeSync(fd);
+  }
+  return { bytes, sha256: digest.digest("hex"), ids: [...found] };
 }
 
 // One walk over the store, shared by the apply (which yields to the event loop
@@ -310,8 +378,8 @@ function* inventoryWalk(inventory, relative = "") {
     stat = fs.lstatSync(file);
   } catch (error) {
     // A link inside the store is named; the store folder itself must be real.
-    if (!relative || error.code !== "UNSAFE_SNAPSHOT_PATH") throw error;
-    issue(storage.directory + "/" + relative, "UNSAFE_GC_STORAGE_ENTRY");
+    if (!relative) throw error;
+    inventory.unreadable(relative, error.code === "UNSAFE_SNAPSHOT_PATH" ? "UNSAFE_GC_STORAGE_ENTRY" : error.code || "GC_INVENTORY_UNREADABLE");
     return;
   }
   // Release records (and a staging leftover of one) are checked by their own
@@ -321,7 +389,7 @@ function* inventoryWalk(inventory, relative = "") {
     return;
   }
   if (stat.isSymbolicLink() || (!stat.isDirectory() && (!stat.isFile() || stat.nlink !== 1))) {
-    issue(storage.directory + "/" + relative, "UNSAFE_GC_STORAGE_ENTRY");
+    inventory.unreadable(relative, "UNSAFE_GC_STORAGE_ENTRY");
     return;
   }
   if (stat.isDirectory()) {
@@ -329,7 +397,13 @@ function* inventoryWalk(inventory, relative = "") {
     if (kind === "skip" || kind === "backend") return;
     if (kind === "lock") {
       // Named by what is in it, so that a person sees which writer it is.
-      const held = fs.readdirSync(file).sort();
+      let held;
+      try {
+        held = fs.readdirSync(file).sort();
+      } catch (error) {
+        inventory.unreadable(relative, error.code || "GC_INVENTORY_UNREADABLE");
+        return;
+      }
       if (relative === ".operations") for (const name of held) issue(storage.directory + "/" + relative + "/" + name, "ACTIVE_OR_UNKNOWN_WRITER");
       else if (held.length) issue(storage.directory + "/" + relative, "ACTIVE_OR_UNKNOWN_WRITER");
       return;
@@ -345,75 +419,92 @@ function* inventoryWalk(inventory, relative = "") {
       issue(storage.directory + "/" + relative, "UNSUPPORTED_GC_STORAGE_DIRECTORY");
       return;
     }
-    for (const name of fs.readdirSync(file).sort()) yield* inventoryWalk(inventory, relative ? relative + "/" + name : name);
+    let names;
+    try {
+      names = fs.readdirSync(file).sort();
+    } catch (error) {
+      if (!relative) throw error;
+      inventory.unreadable(relative, error.code || "GC_INVENTORY_UNREADABLE");
+      return;
+    }
+    for (const name of names) yield* inventoryWalk(inventory, relative ? relative + "/" + name : name);
     return;
   }
   if (
     (relative.startsWith("observations/source-bundles/") && stat.size > 16 * 1024 * 1024) ||
     (/^observations\/(?:descriptors|records|derived|receipts)\//.test(relative) && stat.size > 1024 * 1024)
-  )
-    failure("OBSERVATION_STORE_LIMIT");
-  if ((inventory.storedBytes += stat.size) > 1024 ** 3) failure("GC_INVENTORY_INCOMPLETE");
+  ) {
+    inventory.unreadable(relative, "OBSERVATION_STORE_LIMIT");
+    return;
+  }
   // Caches, generated product graph output and release records are not roots.
   // Product graph Canon files are read as verified text roots, so a snapshot id
   // written in a document still retains that snapshot. A name Lode does not
   // recognise there is the user's own: kept, not read, not a root, not an issue.
   const kind = classifyGcStorePath(relative, { directory: false });
+  // A file that is only searched for ids is read a part at a time and never
+  // held, so its size does not count towards what one collection may read.
+  if (kind !== "loose-text" && (inventory.storedBytes += stat.size) > 1024 ** 3) failure("GC_INVENTORY_INCOMPLETE");
   if (kind === "ignore") return;
   if (kind === "user-kept") {
     inventory.productGraphKept.push({ path: storage.directory + "/" + relative, kind: "file" });
     return;
   }
-  const productGraphPath = kind === "canon" ? relative.slice(PRODUCT_GRAPH_DIRECTORY.length + 1).normalize("NFC") : null;
-  const productGraphTarget = kind === "canon" ? { canon: true } : null;
-  const exact = fs.lstatSync(file, { bigint: true }),
-    before = snapshotFileIdentity(exact),
-    match = target.exec(relative);
-  if (match && (exact.ino < 1n || exact.dev < 0n)) failure("GC_FILESYSTEM_IDENTITY_UNAVAILABLE");
-  if (!file.endsWith(".json.gz") && stat.size > 512 * 1024 * 1024) failure("SNAPSHOT_STORAGE_LIMIT");
-  let accounted = 0;
-  const read = match
-    ? readSnapshotFile(file, {
-        decodedBytes: 512 * 1024 * 1024,
-        onDecodedBytes: (length) => {
-          accounted = length;
-        },
-      })
-    : { bytes: fs.readFileSync(file) };
-  inventory.decodedBytes += accounted || read.bytes.length;
-  if (!sameSnapshotFileIdentity(before, snapshotFileIdentity(fs.lstatSync(file, { bigint: true })))) failure("GC_INVENTORY_DRIFT");
-  let document = read.document;
-  if (!match) {
-    if (productGraphTarget?.canon) {
-      try {
-        verifyProductGraphCanonFile(productGraphPath, read.bytes, { projectId: owner.projectId });
-      } catch (error) {
-        issue(storage.directory + "/" + relative, error.code || "GC_ORIGINAL_VERIFICATION_FAILED");
-        return;
+  if (kind === "unsupported") {
+    issue(storage.directory + "/" + relative, "UNSUPPORTED_GC_REFERENCE_ROOT");
+    return;
+  }
+  const match = target.exec(relative);
+  let before,
+    bytes,
+    sha256,
+    document,
+    found = null;
+  try {
+    const exact = fs.lstatSync(file, { bigint: true });
+    before = snapshotFileIdentity(exact);
+    // Not this file's fault: no file here can be told from its replacement.
+    if (match && (exact.ino < 1n || exact.dev < 0n))
+      throw Object.assign(new Error("File identity is unavailable."), { code: "GC_FILESYSTEM_IDENTITY_UNAVAILABLE" });
+    if (kind === "loose-text") {
+      const searched = looseIds(file);
+      ({ bytes, sha256 } = searched);
+      found = searched.ids;
+    } else {
+      if (!file.endsWith(".json.gz") && stat.size > 512 * 1024 * 1024) failure("SNAPSHOT_STORAGE_LIMIT");
+      let accounted = 0;
+      const read = match
+        ? readSnapshotFile(file, {
+            decodedBytes: 512 * 1024 * 1024,
+            onDecodedBytes: (length) => {
+              accounted = length;
+            },
+          })
+        : { bytes: fs.readFileSync(file) };
+      inventory.decodedBytes += accounted || read.bytes.length;
+      bytes = read.bytes.length;
+      sha256 = hash(read.bytes);
+      document = read.document;
+      if (!match) {
+        if (kind === "canon")
+          verifyProductGraphCanonFile(relative.slice(PRODUCT_GRAPH_DIRECTORY.length + 1).normalize("NFC"), read.bytes, { projectId: owner.projectId });
+        const text = new TextDecoder("utf-8", { fatal: true }).decode(read.bytes);
+        document = kind === "json-root" ? JSON.parse(text) : text;
       }
-      document = new TextDecoder("utf-8", { fatal: true }).decode(read.bytes);
-    } else if (kind === "json-root") {
-      try {
-        document = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(read.bytes));
-      } catch {
-        // Named by its path, and the walk goes on: the other records still count.
-        issue(storage.directory + "/" + relative, "GC_ORIGINAL_VERIFICATION_FAILED");
-        return;
-      }
-    } else if (kind === "text-root") document = new TextDecoder("utf-8", { fatal: true }).decode(read.bytes);
-    // Any bytes at all: only the ids are looked for, and they are plain ASCII.
-    else if (kind === "loose-text") document = read.bytes.toString("latin1");
-    else {
-      issue(storage.directory + "/" + relative, "UNSUPPORTED_GC_REFERENCE_ROOT");
-      return;
     }
+    if (!sameSnapshotFileIdentity(before, snapshotFileIdentity(fs.lstatSync(file, { bigint: true })))) failure("GC_INVENTORY_DRIFT");
+  } catch (error) {
+    if (error.code === "GC_FILESYSTEM_IDENTITY_UNAVAILABLE") throw error;
+    // Named by its path, and the walk goes on: the other files still count.
+    inventory.unreadable(relative, contentCode(error));
+    return;
   }
   const entry = {
     file,
     path: storage.directory + "/" + relative,
     relative,
-    bytes: read.bytes.length,
-    sha256: hash(read.bytes),
+    bytes,
+    sha256,
     identity: before,
     ...(inventory.bookkeeping && match ? { mtimeMs: stat.mtimeMs } : {}),
   };
@@ -439,13 +530,12 @@ function* inventoryWalk(inventory, relative = "") {
         worldModelHash: original.worldModelHash || null,
         graphSnapshotHash: original.graphSnapshotHash || graph?.graphSnapshotHash || null,
       };
+    } else if (found) {
+      // Only ids: a digest there is not the digest of a snapshot, and there can be many.
+      retainedRow = { ...entry, ...referenceSummary(null, inventory), references: found, looseReferences: found };
     } else {
       const summary = referenceSummary(document, inventory);
-      if (kind === "loose-text") {
-        // A digest there is not the digest of a snapshot, and there can be many.
-        summary.digestReferences = [];
-        summary.looseReferences = summary.references;
-      } else if (typeof document !== "string") {
+      if (typeof document !== "string") {
         // A record names a snapshot in a field of its own. An id inside a longer
         // text (a document's words, a rationale) keeps that snapshot too, but
         // nobody promised that it is there.
@@ -457,7 +547,11 @@ function* inventoryWalk(inventory, relative = "") {
       retainedRow = { ...entry, ...summary };
     }
   } catch (error) {
-    issue(entry.path, error.code || "GC_ORIGINAL_VERIFICATION_FAILED");
+    // A stored snapshot was read whole here, so what is not there is a part of it.
+    if (match && error.code === "ENOENT") {
+      const part = error.path ? path.relative(root, error.path).replaceAll("\\", "/") : null;
+      inventory.unreadable(relative, "SNAPSHOT_BUNDLE_MISSING", part);
+    } else inventory.unreadable(relative, contentCode(error));
   }
   const nextSummaryBytes = inventory.summaryBytes + Buffer.byteLength(JSON.stringify(retainedRow || entry));
   if (nextSummaryBytes > inventory.maxSummaryBytes) failure("GC_REFERENCE_SUMMARY_LIMIT");
@@ -471,7 +565,19 @@ function* inventoryWalk(inventory, relative = "") {
   yield;
 }
 
-function checkObservationLineage(owner) {
+// Records and receipts name each other, so one that could not be read would be
+// reported here a second time, as missing from the other side.
+function checkObservationLineage({ owner, storage, issues, issue, unread }) {
+  const folder = storage.directory + "/observations";
+  if (unread.all || issues.some((item) => item.path === folder || item.path.startsWith(folder + "/"))) return;
+  try {
+    verifyObservationLineage(owner);
+  } catch (error) {
+    issue(folder, error.code || "GC_ORIGINAL_VERIFICATION_FAILED");
+  }
+}
+
+function verifyObservationLineage(owner) {
   for (const [id, record] of owner.observationIds || [])
     if (JSON.stringify(record) !== JSON.stringify(owner.observationReceipts?.get(id))) failure("OBSERVATION_RECEIPT_MISSING");
   for (const [id, record] of owner.observationReceipts || [])
@@ -513,6 +619,7 @@ export function selectRetainedClosure({
   issue,
   deferred = null,
   released = new Map(),
+  unread = { all: false, ids: new Set(), paths: new Set() },
 }) {
   const byId = new Map(),
     byHash = new Map(),
@@ -559,7 +666,7 @@ export function selectRetainedClosure({
     // record was written) does not count: that snapshot is present.
     const listed = released.get(id);
     const release = listed && !byId.has(listed.snapshotId) ? listed : null;
-    if (!release && deferred?.id(id)) return;
+    if (!release && (deferred?.id(id) || mayBeUnread(unread, id))) return;
     const rootPath = summary.relative || summary.path;
     const verdict = judgeMissingReference({
       release,
@@ -621,7 +728,7 @@ export function selectRetainedClosure({
       if (!/\/(?:(?:world-model|graph-projection)\/snapshots\/|snapshot-bundles\/|snapshot-objects\.git\/|observations\/source-bundles\/)/i.test(pin.path))
         continue;
       const row = byPath.get(physicalPathKey(pin.path));
-      if (!row && deferred?.path(pin.path)) continue;
+      if (!row && (deferred?.path(pin.path) || unread.all || unread.paths.has(pin.path))) continue;
       if (!row || (pin.byteLength !== null && row.bytes !== pin.byteLength) || row.sha256 !== pin.sha256)
         issue(summary.path, "HISTORICAL_BYTE_REFERENCE_UNAVAILABLE");
       if (row) {
@@ -645,9 +752,8 @@ export function selectRetainedClosure({
 // writing. Rows that live in those stores are not seen here; an id or a pin
 // that may live there is left to the apply instead of being called missing.
 export function observeSnapshotRetentionClosure({ root, retention = null, gitStoreNamesSnapshot = () => false, deferredBackends = [] } = {}) {
-  const inspected = inspectProject(root, { sessionScope: "default" }),
+  const inspected = readCollectedProject(root),
     storage = inspected.storage;
-  if (!storage?.projectFile || !inspected.project || !inspected.state) failure("GC_PROJECT_UNAVAILABLE");
   root = inspected.project.projectRoot;
   const owner = { root, projectId: inspected.project.projectId, storage, inspected };
   const releases = readRetentionReleases({ root, storage, projectId: owner.projectId });
@@ -662,9 +768,9 @@ export function observeSnapshotRetentionClosure({ root, retention = null, gitSto
   });
   try {
     for (const step of inventoryWalk(inventory)) void step;
-    checkObservationLineage(owner);
+    checkObservationLineage(inventory);
   } catch (error) {
-    inventory.issue(storage.directory, error.code || "GC_INVENTORY_UNREADABLE");
+    inventory.stopped(error);
   }
   for (const problem of releases.problems) inventory.issue(problem.path, problem.reasonCode);
   // The apply refuses a store whose pointers need a newer reader; so does the
@@ -691,6 +797,7 @@ export function observeSnapshotRetentionClosure({ root, retention = null, gitSto
     files: inventory.entries,
     issue: inventory.issue,
     released: releases.released,
+    unread: inventory.unread,
     deferred: {
       id: (id) => (/^(?:world-model|graph-snapshot)-[a-f0-9]{24}$/.test(id) ? gitStoreNamesSnapshot(id) : deferredBackends.length > 0),
       path: (pinPath) => backendPrefixes.some((prefix) => String(pinPath).replaceAll("\\", "/").startsWith(prefix)),
@@ -738,9 +845,8 @@ export async function buildSnapshotDeletionClosure({
   retention = null,
 } = {}) {
   if (!Number.isSafeInteger(maxSummaryBytes) || maxSummaryBytes < 1 || maxSummaryBytes > SNAPSHOT_GC_SUMMARY_BYTES) failure("INVALID_GC_SUMMARY_BOUND");
-  const inspected = inspectProject(root, { sessionScope: "default" }),
+  const inspected = readCollectedProject(root),
     storage = inspected.storage;
-  if (!storage?.projectFile || !inspected.project || !inspected.state) failure("GC_PROJECT_UNAVAILABLE");
   root = inspected.project.projectRoot;
   const owner = { root, projectId: inspected.project.projectId, storage, inspected };
   const mixed = new SnapshotBackendReclamation({ root, storage, signal, onProcess, deadline, shouldContinue, collectionAttempt });
@@ -763,15 +869,19 @@ export async function buildSnapshotDeletionClosure({
     bookkeeping: !retentionPolicy.preserveAllHistory || releases.records.length > 0 || releases.problems.length > 0,
   });
   const { entries, snapshots, roots, issue } = inventory;
+  // Which store is being read, so that what stops the inventory is named there.
+  let place = "";
   try {
-    await mixed.inventoryDomains();
     // Yield between files so a same-process ordinary operation can cancel this scan.
     for (const step of inventoryWalk(inventory)) {
       void step;
       await new Promise((resolve) => setImmediate(resolve));
       checkContinue();
     }
-    checkObservationLineage(owner);
+    checkObservationLineage(inventory);
+    place = "snapshot-bundles";
+    await mixed.inventoryDomains();
+    place = "snapshot-objects.git";
     for await (const row of mixed.inventoryGit()) {
       checkContinue();
       const document = row.document;
@@ -794,12 +904,14 @@ export async function buildSnapshotDeletionClosure({
       snapshots.push(retainedRow);
       await new Promise((resolve) => setImmediate(resolve));
     }
+    place = "";
     if (inventory.storedBytes + mixed.storedBytes > 1024 ** 3 || inventory.scannedEntries + mixed.entryCount > 50000) failure("GC_INVENTORY_INCOMPLETE");
     const extraSummary = Buffer.byteLength(JSON.stringify({ objects: [...mixed.objects.values()], domains: [...mixed.domains.values()] }));
     inventory.summaryBytes += extraSummary;
     if (inventory.summaryBytes > maxSummaryBytes) failure("GC_REFERENCE_SUMMARY_LIMIT");
   } catch (error) {
-    issue(storage.directory, error.code || "GC_INVENTORY_UNREADABLE");
+    const whole = interrupted || signal?.aborted || /^(?:GC_INVENTORY_INCOMPLETE|GC_REFERENCE_SUMMARY_LIMIT)$/.test(error.code || "");
+    inventory.stopped(error, whole ? "" : mixed.readingFile || place);
   }
   for (const problem of releases.problems) issue(problem.path, problem.reasonCode);
   const decision = selectRetainedSnapshotIds({ snapshots, roots, policy: retentionPolicy });
@@ -812,6 +924,7 @@ export async function buildSnapshotDeletionClosure({
     domains: mixed.domains,
     issue,
     released: releases.released,
+    unread: inventory.unread,
   });
   try {
     for (const oid of [...pinnedOids])
@@ -825,7 +938,7 @@ export async function buildSnapshotDeletionClosure({
         }
       }
   } catch (error) {
-    issue(storage.directory, error.code || "INVALID_GC_GIT_PIN");
+    issue(storage.directory + "/snapshot-objects.git", error.code || "INVALID_GC_GIT_PIN");
   }
   const { issues } = inventory;
   const candidates = issues.length ? [] : snapshots.filter((row) => !retained.has(row.path));
