@@ -134,9 +134,9 @@ Host/MCP reload.
   activation are described from the code and were not run as two processes. On a
   busy Windows PC, `test/user-prompt-reference.test.mjs` fails under load on
   this release's messaging change and on 0.3.0-beta.149 alike, and
-  `test/snapshot-gc.test.mjs` failed on its git time budget in both local runs
-  of the database repair, so the Windows result of those two files is the test
-  run's, not a local one.
+  `test/snapshot-gc.test.mjs` failed on its git time budget in local runs of the
+  database repair and of 0.3.0-beta.149 alike, so the Windows result of those
+  two files is the test run's, not a local one.
 
 ## 0.3.0-beta.149 — publication tracked separately
 
