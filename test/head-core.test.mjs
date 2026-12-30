@@ -3098,7 +3098,7 @@ test("a graph activation waits for its own pointer swap, and a lost swap is a co
   assert.notEqual(transport.readPointer(projectId), null);
 });
 
-// A Project with an activated database, its World built once after the activation.
+// A Project with an activated database. No World was built since the activation.
 async function activatedArcadeDbProject(t) {
   const root = temporaryProject();
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
@@ -3195,11 +3195,12 @@ test("a World build moves the database pointer to a graph that is stored there a
   });
 });
 
-test("a World build without a new graph leaves a database pointer that asks for another Lode", async (t) => {
+test("a World build replaces a database pointer that asks for another Lode only with a new graph", async (t) => {
   const project = await activatedArcadeDbProject(t);
   project.write(2);
   assert.equal(await project.build(), "indexed");
   const good = project.record();
+  let newValue = 3;
   for (const [name, change] of [
     ["later minimum reader", { minimumReader: "9.9.9" }],
     ["minimum reader that is no version", { minimumReader: "soon" }],
@@ -3215,11 +3216,15 @@ test("a World build without a new graph leaves a database pointer that asks for 
     project.write(1);
     assert.equal(await project.build(), "ARCADEDB_INCREMENTAL_SYNC_REQUIRED", name);
     assert.equal(project.record(), foreign, `${name}: the record is untouched`);
+    // A build with a new graph replaces the record.
+    project.write(newValue++);
+    assert.equal(await project.build(), "indexed", name);
+    assert.equal(project.record(), graphProjectionCanonicalJson(JSON.parse(project.pointerFiles()[0])), `${name}: this Lode's own pointer is written`);
     project.write(2);
   }
 });
 
-test("a World build leaves a database pointer that is stored with other spacing", async (t) => {
+test("a World build does not replace a database pointer that is stored with other spacing", async (t) => {
   const project = await activatedArcadeDbProject(t);
   project.write(2);
   assert.equal(await project.build(), "indexed");
@@ -3230,6 +3235,7 @@ test("a World build leaves a database pointer that is stored with other spacing"
     project.write(value);
     assert.equal(await project.build(), "ARCADEDB_INCREMENTAL_SYNC_POINTER_CONFLICT", value === 1 ? "a stored graph" : "a new graph");
     assert.equal(project.record(), spaced, "the record is untouched");
+    assert.notEqual(JSON.parse(project.pointerFiles()[0]).graphSnapshotId, JSON.parse(spaced).graphSnapshotId, "the local pointer has moved");
   }
 });
 
@@ -3238,11 +3244,25 @@ test("a World build refuses a damaged database pointer before it moves a local o
   project.write(2);
   assert.equal(await project.build(), "indexed");
   const good = project.record(),
+    held = JSON.parse(good).graphSnapshotId,
     before = project.pointerFiles();
   for (const [name, damaged, code] of [
     ["digest", graphProjectionCanonicalJson({ ...JSON.parse(good), pointerHash: "0".repeat(64) }), "GRAPH_PROJECTION_POINTER_DIGEST_MISMATCH"],
     ["protocol", resealedGraphPointer(good, ({ protocol }) => ({ protocol: { ...protocol, version: "0.2.0" } })), "INVALID_GRAPH_PROJECTION_POINTER"],
     ["JSON", "{", "ARCADEDB_INVALID_RESPONSE"],
+    [
+      "protocol, and a declaration that asks for another Lode",
+      resealedGraphPointer(good, ({ protocol, readerRequirements }) => ({
+        protocol: { ...protocol, version: "0.2.0" },
+        readerRequirements: { ...readerRequirements, minimumReader: "9.9.9" },
+      })),
+      "INVALID_GRAPH_PROJECTION_POINTER",
+    ],
+    [
+      "graph that the database does not hold",
+      resealedGraphPointer(good.replaceAll(held, `${held.slice(0, -8)}00000000`), () => ({})),
+      "ARCADEDB_INCREMENTAL_SYNC_BASE_MISSING",
+    ],
   ]) {
     project.setRecord(damaged);
     assert.equal(await project.build(), code, name);
