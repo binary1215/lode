@@ -218,6 +218,18 @@ test("a refusal without a default Session lists at most 16 Sessions and chooses 
   assert.doesNotMatch(error.message, /^and this/m);
   assert.ok(error.answerFields.availableSessions.every((session) => session.purpose.length <= 300));
 
+  // Programs get the Sessions and no command: `commandLine` stays in the process.
+  const { status, code, error: text, ...fields } = JSON.parse(lode("world-index", root, "--json").stdout);
+  assert.deepEqual([status, code, fields], ["failed", "DEFAULT_SESSION_ABSENT", { availableSessions: error.answerFields.availableSessions }]);
+  assert.equal(text, error.message);
+  const answer = await dispatch({
+    jsonrpc: "2.0",
+    id: 1,
+    method: "tools/call",
+    params: { name: "lode_conversation_enter", arguments: { project_root: root } },
+  });
+  assert.deepEqual(answer.error, { code: -32000, message: text, data: { reasonCode: code, ...fields } });
+
   // One that cannot be opened is not offered.
   const broken = createLodeSession({ root }).sessionId;
   fs.writeFileSync(path.join(root, ".lode/sessions/by-id", broken, "current.json"), "{");
