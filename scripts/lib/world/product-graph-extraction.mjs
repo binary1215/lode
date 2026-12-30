@@ -3253,6 +3253,8 @@ const SQL_TYPED_COLUMN = new RegExp(`,${SQL_TYPED}|\\b(?:PRIMARY\\s+KEY|NOT\\s+N
 // The end of some statement's bracket: without one behind it, "CREATE TABLE a
 // (see above) fails" is prose.
 const SQL_TABLE_END = /\)\s*(?:;|$|WITHOUT\b|STRICT\b)/gi;
+// The bracket behind a table's own one that holds columns too (Hive, Spark).
+const SQL_PARTITIONED = /\bPARTITIONED\s+BY\s*\(/gi;
 // A statement that starts behind another one's end.
 const SQL_NEXT_CREATE = /;\s*CREATE\s+TABLE\b/i;
 
@@ -3662,34 +3664,42 @@ function sqlReader(text, starts, statements, dollars, marks, nextPlace, kept, { 
 // - A "/*" in a comment is one more to close or is not; a lone CR ends a line or
 //   does not; a "[" starts a name or a list.
 // nameIn(from, to) is given each span of code at the level of the columns, up to the
-// index to; the reading goes on to the end of the options, or with isInside only up
-// to there. A CREATE TABLE (matches) before ownTo belongs to this table, unless
+// index to, and nameIn(from, to, true) each at that of a PARTITIONED BY's bracket in
+// the options. heads holds where such brackets start, and is given each place behind a
+// comment there that a name can follow. The reading goes on to the end of the options,
+// or with isInside only up to there. A CREATE TABLE (matches) before ownTo belongs to this table, unless
 // isEnded has it: where a dialect ends this table before it, its columns are this
 // one's too. Another one ends the reading where it is in no string or comment.
 // budget.steps are the steps that are left for the file. Gives { close, taken }: the
 // first ")" that closes the columns, or -1, and up to where every dialect has the
 // CREATE TABLEs in a string or comment of this table; or null, out of steps.
-function walkColumns(text, { open, to, ownTo, isInside, matches, isEnded, nameIn }, marks, dollars, nextPlace, budget) {
+function walkColumns(text, { open, to, ownTo, isInside, matches, isEnded, nameIn, heads }, marks, dollars, nextPlace, budget) {
   const BEHIND = -1;
-  // From where on the names before a mark are known.
+  // At the columns of a PARTITIONED BY; each bracket in it is one less.
+  const PARTITION = -2;
+  // From where on the names before a mark are known; before ~mark, those of a
+  // PARTITIONED BY.
   const named = new Map();
   const lastOwn = matches[firstFrom(matches, ownTo, (match) => match.index) - 1].index;
   // The first ")" that closes the columns; the end of the last string or comment
   // in the options; the first place where the next table can start.
   let [close, reached, limit] = [Infinity, 0, Infinity];
   // The states at each mark that is still to read: the depth, or BEHIND the
-  // columns, the count of open square brackets, and what $$ is (0 while not known,
-  // 1 a string, 2 nothing). order holds those marks, the next one last.
+  // columns or in a PARTITION behind them, the count of open square brackets, and
+  // what $$ is (0 while not known, 1 a string, 2 nothing). order holds those marks, the next one last.
   const waiting = new Map();
   const order = [];
   const goOn = (from, near, depth, square, dollar) => {
     const mark = placeFrom(marks, from, near);
     const at = marks[mark] ?? text.length;
-    if (depth === 1 && !square && from <= to && from < (named.get(mark) ?? Infinity)) {
-      nameIn(from, Math.min(at, to, (named.get(mark) ?? Infinity) - 1));
-      named.set(mark, from);
+    const isPartition = depth === PARTITION;
+    const key = isPartition ? ~mark : mark;
+    const last = isPartition && !isInside ? text.length : to;
+    if ((depth === 1 || isPartition) && !square && from <= last && from < (named.get(key) ?? Infinity)) {
+      nameIn(from, Math.min(at, last, (named.get(key) ?? Infinity) - 1), isPartition);
+      named.set(key, from);
     }
-    if (mark >= marks.length || (at >= limit && (depth === BEHIND || at >= to)) || (at >= to && isInside)) return;
+    if (mark >= marks.length || (at >= limit && (depth < 0 || at >= to)) || (at >= to && isInside)) return;
     if (!waiting.has(mark)) {
       waiting.set(mark, []);
       let place = order.length;
@@ -3751,7 +3761,14 @@ function walkColumns(text, { open, to, ownTo, isInside, matches, isEnded, nameIn
       if (end <= at + 129 && !/[\w\])[]/.test(text[at - 1]) && /['"`()#$/-]/.test(text.slice(at, end)) && SQL_BRACKETS.test(text)) ways.push(end + 1);
       if (end >= to) ways.push(at + 1);
     } else ways.push(at + 1);
-    return ways;
+    // The last way first: two can lead to one mark, and a name can stand first behind each.
+    return ways.sort((left, right) => right - left);
+  };
+  // Whether what stands at index in a PARTITIONED BY is the first behind its bracket
+  // or a comma.
+  const isHead = (index) => {
+    while (!heads.has(index) && /\s/.test(text[index - 1])) index -= 1;
+    return heads.has(index) || text[index - 1] === ",";
   };
   goOn(open + 1, 0, 1, 0, 0);
   while (order.length) {
@@ -3761,25 +3778,29 @@ function walkColumns(text, { open, to, ownTo, isInside, matches, isEnded, nameIn
     const states = waiting.get(mark);
     waiting.delete(mark);
     named.delete(mark);
+    named.delete(~mark);
     if ((budget.steps -= states.length) < 0) return null;
     const tag = character === "$" && !/[\w$]/.test(text[at - 1] ?? "") ? dollars.at(at) : "";
     const tagEnd = tag ? dollars.next(tag, at + tag.length) : -1;
     const tagged = tagEnd >= 0 && isWhole(at, tagEnd + tag.length - 1) ? tagEnd + tag.length : 0;
     const ways = "()]Cc".includes(character) ? [] : waysFrom(at);
+    if ("-#/".includes(character) && states.some(([depth]) => depth === PARTITION) && isHead(at))
+      for (const from of ways) if (/[\n\r/]/.test(text[from - 1] ?? "")) heads.add(from);
     for (const [depth, square, dollar] of states) {
       const step = (from, state = depth, squares = square, dollarIs = dollar) => goOn(from, mark + 1, state, squares, dollarIs);
       if (character === "C" || character === "c") {
         if (at < ownTo && !isEnded(at)) step(at + 1, Math.max(depth, 0));
-        else if (at < ownTo && depth === BEHIND) step(at + 1);
+        else if (at < ownTo && depth < 0) step(at + 1);
         else if (at >= ownTo) limit = Math.min(limit, at);
-      } else if (character === "(") step(at + 1, depth === BEHIND ? BEHIND : depth + 1);
+      } else if (character === "(") step(at + 1, depth >= 0 ? depth + 1 : depth < BEHIND ? depth - 1 : heads.has(at + 1) ? PARTITION : depth);
+      else if (character === ")" && depth < 0) step(at + 1, Math.min(BEHIND, depth + 1), depth < PARTITION ? square : 0);
       else if (character === ")") {
         if (depth === 1) close = Math.min(close, at);
         step(at + 1, depth > 1 ? depth - 1 : BEHIND, depth > 1 ? square : 0);
       } else if (character === "]") step(at + 1, depth, Math.max(0, square - 1));
-      else if (character === ";" && depth === BEHIND && at > lastOwn) limit = Math.min(limit, at);
+      else if (character === ";" && depth < 0 && at > lastOwn) limit = Math.min(limit, at);
       else {
-        if (depth === BEHIND && !"[;".includes(character)) reached = Math.max(reached, tagged, ...ways.map((from) => Math.min(from, text.length)));
+        if (depth < 0 && !"[;".includes(character)) reached = Math.max(reached, tagged, ...ways.map((from) => Math.min(from, text.length)));
         if (tagged && !(tag === "$$" && dollar === 2)) step(tagged, depth, square, tag === "$$" ? 1 : dollar);
         for (const from of ways) if (!(tag === "$$" && dollar === 1 && tagged)) step(from, depth, square, tag === "$$" && tagged ? 2 : dollar);
         if (character === "[" && nextPlace("]", at) < to) step(at + 1, depth, depth === BEHIND ? 0 : square + 1);
@@ -3790,6 +3811,8 @@ function walkColumns(text, { open, to, ownTo, isInside, matches, isEnded, nameIn
 }
 // A name as the plain pattern reads it, from behind a comma on.
 const SQL_NAME_BEHIND = /(\s*)["`[]?[A-Za-z_]/y;
+// What stands in a PARTITIONED BY and is no column: "days(ts)" (Spark).
+const SQL_FUNCTION = /\s*\w+\s*\(/y;
 
 // Every CREATE TABLE with its columns: { table, columns, index }, columns the
 // texts between their commas. They end at the bracket that closes them, so a
@@ -3798,7 +3821,8 @@ const SQL_NAME_BEHIND = /(\s*)["`[]?[A-Za-z_]/y;
 // places of a template, so the text is read each way, and the reading wins whose
 // options are sound and known, then sound; of two alike, the one that fits the
 // whole text better. A name right behind a comma that stands where a column can in
-// another dialect (walkColumns) is a column too.
+// another dialect (walkColumns) is a column too, and so is one in a PARTITIONED BY
+// among the options, its first name too.
 // When no reading is sound, those are the columns; when no dialect closes them
 // either (a quote none understands), they run on to the first ")" that ends a
 // statement, unless that is the next table's, and are parted at every comma. A CREATE TABLE inside a table's own columns, or in a string or
@@ -3828,6 +3852,7 @@ function createdTables(source, { statements = false } = {}) {
   const tableEnds = Array.from(text.matchAll(SQL_TABLE_END), (match) => match.index);
   const lastEnd = tableEnds.at(-1) ?? -1;
   const dollars = dollarMarks(text);
+  const heads = new Set(Array.from(text.matchAll(SQL_PARTITIONED), (match) => match.index + match[0].length));
   const readings = [{}];
   if (text.includes("\\")) readings.push({ escapes: true });
   if (text.includes("#")) readings.push(...readings.map((reading) => ({ ...reading, hash: true })));
@@ -3879,11 +3904,14 @@ function createdTables(source, { statements = false } = {}) {
   const namesOf = [];
   // Adds the names that stand in the text from start to end to names, a Map from
   // the place of each to the place behind the comma before it.
-  const addNames = (names, open, start, end) => {
+  const addNames = (names, open, start, end, isPartition) => {
     let from = start;
-    while (from > open + 1 && /\s/.test(text[from - 1])) from -= 1;
-    if (from > open + 1 && text[from - 1] !== ",") from = nextPlace(",", start) + 1;
+    const isFirst = () => from <= open + 1 || (isPartition && heads.has(from));
+    while (!isFirst() && /\s/.test(text[from - 1])) from -= 1;
+    if (!isFirst() && text[from - 1] !== ",") from = nextPlace(",", start) + 1;
     for (; from <= end; from = nextPlace(",", from) + 1) {
+      SQL_FUNCTION.lastIndex = from;
+      if (isPartition && SQL_FUNCTION.test(text)) continue;
       SQL_NAME_BEHIND.lastIndex = from;
       const blanks = SQL_NAME_BEHIND.exec(text)?.[1].length ?? -1;
       if (blanks >= 0 && from + blanks >= start && from + blanks <= end) names.set(from + blanks, from);
@@ -3918,9 +3946,10 @@ function createdTables(source, { statements = false } = {}) {
     const to = tableEnds[firstFrom(tableEnds, open, (place) => place)] ?? text.length;
     const isInside = match.index < taken;
     const names = new Map();
-    const nameIn = (start, end) => addNames(names, open, start, end);
+    const nameIn = (start, end, isPartition) => addNames(names, open, start, end, isPartition);
     const isEnded = (index) => ended.has(index);
-    const walk = (ownTo, last = to) => walkColumns(text, { open, to: last, ownTo, isInside, matches, isEnded, nameIn }, marks, dollars, nextPlace, budget);
+    const walk = (ownTo, last = to) =>
+      walkColumns(text, { open, to: last, ownTo, isInside, matches, isEnded, nameIn, heads }, marks, dollars, nextPlace, budget);
     // Without a sound reading a mix of them can end the columns.
     const mixed = best?.sound ? null : walk(Math.max(taken, open), isInside ? to : text.length);
     let close = best?.close ?? -1;

@@ -432,8 +432,7 @@ test("SQL tables read as the named limits say: columns that are missing, and nam
   for (const [text, expected] of [
     // In MySQL the comment runs to the end of the line.
     ["CREATE TABLE a (x INT, # old, unused\n y INT) ENGINE=InnoDB;\n", ["a(unused x y)"]],
-    // Behind the closing bracket: dt and hr, y and z are missing.
-    ["CREATE TABLE a (x INT, name STRING) PARTITIONED BY (dt STRING, hr INT);\n", ["a(name x)"]],
+    // What the query gives: y and z are missing.
     ["CREATE TABLE a (x INT) SELECT y, z FROM b WHERE (y > 1);\n", ["a(x)"]],
     // A comment between the comma and y that dialects do not read alike.
     ["CREATE TABLE a (x INT, /*!50100 y INT */, z INT);\n", ["a(x z)"]],
@@ -447,6 +446,33 @@ test("SQL tables read as the named limits say: columns that are missing, and nam
     ["-- CREATE TABLE old (x INT, y INT);\nCREATE TABLE a (x INT);\n", ["a(x)", "old(x y)"]],
   ])
     assert.deepEqual(tablesOf(build(t, { "t.sql": text })), expected, text);
+});
+
+test("the columns in a PARTITIONED BY are the table's, and its other options and the next table give none", (t) => {
+  for (const [text, expected] of [
+    ["CREATE TABLE a (x INT, name STRING) PARTITIONED BY (dt STRING, hr INT);\n", ["a(dt hr name x)"]],
+    [
+      "CREATE TABLE a (x INT) COMMENT 'one, two' PARTITIONED BY (dt STRING COMMENT 'day, utc', p DECIMAL(5, 2)) CLUSTERED BY (x, other) INTO 4 BUCKETS STORED AS ORC;\nCREATE TABLE b (k INT, l INT);\n",
+      ["a(dt p x)", "b(k l)"],
+    ],
+    // Behind a comment, also one that dialects do not read alike, and with a
+    // bracket's end in a comment of the columns.
+    ["CREATE TABLE a (x INT, -- old (q INT);\n y INT) PARTITIONED BY ( -- the day, utc\n dt STRING, /* the hour */ hr INT\n);\n", ["a(dt hr x y)"]],
+    ["CREATE TABLE a (x INT) PARTITIONED BY (dt STRING, /* a /* b */ c */ hr INT);\n", ["a(c dt hr x)"]],
+    ["CREATE TABLE a (x INT) PARTITIONED BY (# old, unused\n dt STRING);\n", ["a(dt unused x)"]],
+    // Functions are none, and a column that is only named is there already.
+    ["CREATE TABLE a (x INT, ts DATE) USING iceberg PARTITIONED BY (bucket(16, x), days(ts), ts);\n", ["a(ts x)"]],
+    // In a comment or a string there is none.
+    ["CREATE TABLE a (x INT) -- PARTITIONED BY (dt STRING, hr INT)\n;\n", ["a(x)"]],
+    ["CREATE TABLE a (x INT) COMMENT 'PARTITIONED BY (dt STRING, hr INT)';\n", ["a(x)"]],
+    ["CREATE TABLE a (x INT) PARTITIONED BY (dt STRING COMMENT 'was; CREATE TABLE y (z INT, w INT)', hr INT);\n", ["a(dt hr x)"]],
+    // One that does not close ends with the statement; the next one's is its own.
+    ["CREATE TABLE a (x INT) PARTITIONED BY (dt STRING, hr INT;\nCREATE TABLE b (k INT, l INT);\n", ["a(dt hr x)", "b(k l)"]],
+    ["CREATE TABLE a (x INT);\nCREATE TABLE b (k INT) PARTITIONED BY (dt STRING, hr INT);\n", ["a(x)", "b(dt hr k)"]],
+  ]) {
+    assert.deepEqual(tablesOf(build(t, { "t.sql": text })), expected, text);
+    assert.deepEqual(tablesOf(build(t, { "a.js": `export const SQL = ${JSON.stringify(text)};\n` })), expected, `in code: ${text}`);
+  }
 });
 
 test("a table keeps its columns with more than 200 commented-out tables in it", (t) => {
@@ -1306,6 +1332,10 @@ for (const [name, line, joined] of [
   ["commented-out tables in open columns", () => "CREATE TABLE t (x -- CREATE TABLE q (y);"],
   ["bracket names that do not close, on one line (run, not compared: under 100 ms)", () => "CREATE TABLE t (x INT, [", " "],
   ["tables in comments, with nothing behind", () => "-- it's]); ]'\\ CREATE TABLE t ( )"],
+  [
+    "many PARTITIONED BY behind one table, read in eight ways",
+    (index) => `${index ? "" : "CREATE TABLE t (x INT) PARTITIONED BY ("}# ) PARTITIONED BY (d '\\', $q$, --3 '`,
+  ],
   [
     "signs that can be operators, on one line (run, not compared: under 100 ms)",
     (index) => `${index ? "" : "CREATE TABLE t ("}x INT DEFAULT 5 # 3, y INT DEFAULT $n$ # (1),`,
