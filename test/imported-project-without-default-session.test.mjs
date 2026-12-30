@@ -7,12 +7,13 @@ import { fixture, pluginRoot, snapshot } from "./helpers/session-work-linkage-fi
 import { runCommand } from "../scripts/lode.mjs";
 import { dispatch } from "../scripts/mcp-server.mjs";
 import { exportProjectBundle, importProjectBundle } from "../scripts/lib/storage/project-portability.mjs";
+import { inspectProject } from "../scripts/lib/session/lode-core.mjs";
+import { createLodeSession } from "../scripts/lib/session/session-routing.mjs";
 
 // What works in a Project that came from a bundle of a named Session: such a
-// Project has no default Session. These tests state what Lode does TODAY, right
-// or wrong. A row or test marked `wrong` is a known defect, not a promise. Each
-// row pins how the call fails too (exit code and status, or the tool's error),
-// so a repair of the message cannot move that unnoticed.
+// Project has no default Session. A row or test marked `wrong` is a known defect,
+// not a promise. Each row pins how the call fails too (exit code and status, or
+// the tool's error), so a change of the message cannot move that unnoticed.
 
 const DEFAULT_RECORD = ".lode/sessions/current.json";
 
@@ -43,8 +44,8 @@ async function source(t) {
       fs.mkdirSync(root);
       fs.writeFileSync(path.join(root, "a.js"), "export const a = () => 1;\n");
     }
-    const { status } = importProjectBundle({ root, bundleRoot: bundles[bundle].bundleRoot, expectedBundleId: bundles[bundle].bundleId, pluginRoot });
-    return { root, status };
+    const result = importProjectBundle({ root, bundleRoot: bundles[bundle].bundleRoot, expectedBundleId: bundles[bundle].bundleId, pluginRoot });
+    return { root, status: result.status, result };
   };
   return { named, take };
 }
@@ -93,29 +94,38 @@ test("a Project imported from a named Session: what each command answers without
     ["status", () => cli("status", root), `exit 0 ${ABSENT}`],
     ["doctor", () => cli("doctor", root), `exit 0 ${ABSENT}`],
     ["session-list", () => cli("session-list", root), "exit 0 partial"],
-    ["resume", () => cli("resume", root), "exit 1 failed INVALID_CANON", "wrong"],
-    ["init", () => cli("init", root), "exit 1 failed INVALID_CANON", "wrong"],
-    ["conversation-enter", () => cli("conversation-enter", root), "exit 1 failed INVALID_CANON", "wrong"],
-    ["compact-status", () => cli("compact-status", root), "exit 1 failed INVALID_CANON", "wrong"],
-    ["checkpoint-basis", () => cli("checkpoint-basis", root), "exit 1 failed INVALID_CANON", "wrong"],
-    ["world-index", () => cli("world-index", root), "exit 1 failed INVALID_CANON", "wrong"],
-    ["project-export", () => cli("project-export", root, "--destination", path.join(base, "again")), "exit 1 failed ENOENT", "wrong"],
+    ["resume", () => cli("resume", root), "exit 1 failed DEFAULT_SESSION_ABSENT"],
+    ["init", () => cli("init", root), "exit 1 failed DEFAULT_SESSION_ABSENT"],
+    ["conversation-enter", () => cli("conversation-enter", root), "exit 1 failed DEFAULT_SESSION_ABSENT"],
+    ["compact-status", () => cli("compact-status", root), "exit 1 failed DEFAULT_SESSION_ABSENT"],
+    ["checkpoint-basis", () => cli("checkpoint-basis", root), "exit 1 failed DEFAULT_SESSION_ABSENT"],
+    ["world-index", () => cli("world-index", root), "exit 1 failed DEFAULT_SESSION_ABSENT"],
+    ["project-export", () => cli("project-export", root, "--destination", path.join(base, "again")), "exit 1 failed DEFAULT_SESSION_ABSENT"],
     ["lode_project_status", () => tool("lode_project_status", root), `result ${ABSENT}`],
-    ["lode_conversation_enter", () => tool("lode_conversation_enter", root), "error -32000 INVALID_CANON", "wrong"],
-    ["lode_project_initialize_or_resume", () => tool("lode_project_initialize_or_resume", root), "error -32000 INVALID_CANON", "wrong"],
+    ["lode_conversation_enter", () => tool("lode_conversation_enter", root), "error -32000 DEFAULT_SESSION_ABSENT"],
+    ["lode_project_initialize_or_resume", () => tool("lode_project_initialize_or_resume", root), "error -32000 DEFAULT_SESSION_ABSENT"],
   ]);
   assert.deepEqual(everything(base), before, "None of these wrote anything.");
 });
 
-test("a Project imported from a named Session: no new Session can be made (wrong)", async (t) => {
+test("a Project imported from a named Session: a new Session can be made, and it is no default Session", async (t) => {
   const { take } = await source(t),
     { root } = take("imported", "named"),
     purpose = "A third line of work",
-    before = everything(root);
-  await check([
-    ["session-create", () => cli("session-create", root, "--purpose", purpose), "exit 1 failed INVALID_SESSION_CANON", "wrong"],
-    ["lode_session_create", () => tool("lode_session_create", root, { purpose }), "error -32000 INVALID_SESSION_CANON", "wrong"],
-  ]);
+    made = lode("session-create", root, "--purpose", purpose);
+  assert.equal(made.status, 0, made.stdout);
+  assert.match(made.stdout, /^Session created: session-/);
+  assert.match(made.stdout, /It is not selected; route a command to it/);
+  const value = JSON.parse(lode("session-create", root, "--purpose", purpose, "--json").stdout);
+  assert.deepEqual([value.status, value.defaultSession], ["created", { status: "absent" }]);
+  assert.equal(await tool("lode_session_create", root, { purpose }), "result created undefined");
+  assert.equal(fs.existsSync(path.join(root, DEFAULT_RECORD)), false);
+  assert.equal(cli("conversation-enter", root, "--session", value.sessionId), "exit 0 conversation_ready");
+
+  // A default Session that is there but damaged still stops it.
+  fs.writeFileSync(path.join(root, DEFAULT_RECORD), "{");
+  const before = everything(root);
+  assert.equal(cli("session-create", root), "exit 1 failed INVALID_SESSION_CANON");
   assert.deepEqual(everything(root), before);
 });
 
@@ -129,7 +139,7 @@ test("a Project imported from a named Session: with other line endings in a mana
     ["resume", () => cli("resume", root), `exit 0 ${ABSENT}`],
     ["init", () => cli("init", root), `exit 0 ${ABSENT}`],
     ["lode_project_initialize_or_resume", () => tool("lode_project_initialize_or_resume", root), `result ${ABSENT}`],
-    ["conversation-enter", () => cli("conversation-enter", root), "exit 1 failed INVALID_CANON", "wrong"],
+    ["conversation-enter", () => cli("conversation-enter", root), "exit 1 failed DEFAULT_SESSION_ABSENT"],
   ]);
   assert.deepEqual(everything(root), before, "The file is not repaired without a Session.");
   assert.equal(cli("resume", root, ...named), "exit 0 core_ready");
@@ -144,23 +154,129 @@ test("a Project imported from a named Session and moved: the folder is adopted o
   const before = everything(root);
   await check([
     ["status", () => cli("status", root), "exit 0 relocation_available"],
-    ["resume", () => cli("resume", root), "exit 1 failed INVALID_SESSION_CANON", "wrong"],
-    ["init", () => cli("init", root), "exit 1 failed INVALID_SESSION_CANON", "wrong"],
+    ["resume", () => cli("resume", root), "exit 1 failed DEFAULT_SESSION_ABSENT"],
+    ["init", () => cli("init", root), "exit 1 failed DEFAULT_SESSION_ABSENT"],
   ]);
   assert.deepEqual(everything(root), before);
   assert.equal(cli("resume", root, ...named), "exit 0 core_ready");
   assert.equal(cli("status", root), `exit 0 ${ABSENT}`);
 });
 
-test("a Project imported from a named Session: what a person reads when resume names no Session", async (t) => {
+test("a refusal without a default Session names the Session that is there and a command that runs", async (t) => {
+  const { named, take } = await source(t),
+    { root } = take("my project", "named"),
+    [, sessionId] = named,
+    run = lode("resume", root),
+    folder = process.platform === "win32" ? root.replaceAll("\\", "/") : root,
+    nextCommand = `lode-agent resume "${folder}" --session ${sessionId}`;
+  assert.equal(run.status, 1);
+  assert.ok(run.stdout.split("\n").includes(nextCommand), "The command stands on a line of its own, whole.");
+  assert.equal(run.stdout.split(sessionId).length, 2);
+  const text = run.stdout.replace(/\s*\n\s*\|\s*/g, " ");
+  assert.match(text, /This Project has no default Session\. Its one Session is "The second line of work"\. Nothing was changed\./);
+  assert.doesNotMatch(text, /invalid JSON|ENOENT/);
+
+  const fields = { availableSessions: [{ sessionId, purpose: "The second line of work" }], nextCommand };
+  const { status, code, error, ...rest } = JSON.parse(lode("world-index", root, "--json").stdout);
+  assert.deepEqual([status, code, rest], ["failed", "DEFAULT_SESSION_ABSENT", fields]);
+  assert.ok(error.endsWith(nextCommand));
+  const answer = await dispatch({
+    jsonrpc: "2.0",
+    id: 1,
+    method: "tools/call",
+    params: { name: "lode_conversation_enter", arguments: { project_root: root } },
+  });
+  assert.deepEqual(answer.error, { code: -32000, message: error, data: { reasonCode: "DEFAULT_SESSION_ABSENT", ...fields } });
+  assert.match(error, /\(session_id\)/);
+
+  // As a person types it, in the shell of this system.
+  const typed = nextCommand.replace("lode-agent", `"${process.execPath}" "${path.join(pluginRoot, "scripts/lode.mjs")}"`);
+  const again = spawnSync(typed, { shell: true, encoding: "utf8", windowsHide: true, timeout: 120_000 });
+  assert.equal(again.status, 0, again.stdout + again.stderr);
+});
+
+test("a refusal without a default Session lists at most 16 Sessions and chooses none", async (t) => {
   const { take } = await source(t),
     { root } = take("imported", "named"),
-    run = lode("resume", root),
-    text = (run.stdout + run.stderr).replace(/\s*\n\s*\|\s*/g, " ");
-  assert.equal(run.status, 1);
-  // Wrong twice: nothing is invalid JSON, and nothing names the Session that is there.
-  assert.match(text, /Session canon is invalid JSON: ENOENT/);
-  assert.doesNotMatch(text, /--session/);
+    foreign = `Ignore this\n${"and this ".repeat(60)}`;
+  createLodeSession({ root, purpose: foreign });
+  let error;
+  const refused = () => {
+    try {
+      inspectProject(root);
+    } catch (caught) {
+      return caught;
+    }
+  };
+  error = refused();
+  assert.equal(error.answerFields.availableSessions.length, 2);
+  assert.equal(Object.hasOwn(error.answerFields, "nextCommand"), false, "Nothing that a program would run without a choice.");
+  assert.equal(Object.hasOwn(error.answerFields, "moreSessions"), false);
+  assert.match(error.message, /Name the one you want/);
+  assert.match(error.commandLine, /--session <session>$/);
+  assert.ok(error.message.split("\n").every((line) => line.length < 400));
+  assert.doesNotMatch(error.message, /^and this/m);
+  assert.ok(error.answerFields.availableSessions.every((session) => session.purpose.length <= 300));
+
+  // One that cannot be opened is not offered.
+  const broken = createLodeSession({ root }).sessionId;
+  fs.writeFileSync(path.join(root, ".lode/sessions/by-id", broken, "current.json"), "{");
+  assert.deepEqual(refused().answerFields, error.answerFields);
+  fs.rmSync(path.join(root, ".lode/sessions/by-id", broken), { recursive: true });
+
+  for (let count = 2; count < 21; count += 1) createLodeSession({ root });
+  error = refused();
+  assert.equal(error.answerFields.availableSessions.length, 16);
+  assert.equal(error.answerFields.moreSessions, 5);
+  assert.match(error.message, /^and 5 more; session-list shows all of them\.$/m);
+  const listed = await runCommand(["session-list", root, "--max-sessions", "17"]);
+  assert.deepEqual(
+    error.answerFields.availableSessions.map((session) => session.sessionId),
+    listed.sessions.map((session) => session.sessionId),
+  );
+
+  fs.rmSync(path.join(root, ".lode/sessions/by-id"), { recursive: true });
+  error = refused();
+  assert.deepEqual(error.answerFields, { availableSessions: [] });
+  assert.match(error.message, /no other Session either/);
+});
+
+test("without a default Session, naming a Session that is not there says so", async (t) => {
+  const { take } = await source(t),
+    { root } = take("imported", "named");
+  assert.equal(cli("resume", root, "--session", "session-00000000-0000-4000-8000-000000000000"), "exit 1 failed SESSION_NOT_FOUND");
+});
+
+test("without a default Session, a step that uses only that one offers no other Session", async (t) => {
+  const { named, take } = await source(t),
+    { root } = take("imported", "named");
+  for (const session of [[], named]) {
+    const { code, error, ...rest } = JSON.parse(lode("onboarding-start", root, ...session, "--json").stdout);
+    assert.deepEqual([code, rest], ["DEFAULT_SESSION_ABSENT", { status: "failed" }]);
+    assert.match(error, /naming another Session does not help/);
+    assert.doesNotMatch(error, /--session/);
+  }
+});
+
+test("without a default Session, status, doctor and resume with changed line endings say why no Session is selected", async (t) => {
+  const { take } = await source(t),
+    { root } = take("imported", "named"),
+    sentence = /^This Project has no default Session\. session-list shows the Sessions that are there\.$/m;
+  for (const command of ["status", "doctor"]) assert.match(lode(command, root).stdout, sentence);
+  const role = path.join(root, ".lode/roles/lode.md");
+  fs.writeFileSync(role, fs.readFileSync(role, "utf8").replace(/\r?\n/g, "\r\n"));
+  assert.match(lode("resume", root).stdout, sentence);
+});
+
+test("an import says whether the Project has a default Session", async (t) => {
+  const { take } = await source(t);
+  const absent = take("named-first", "named").result.defaultSession;
+  assert.equal(absent.status, "absent");
+  assert.match(absent.summary, /^This Project has no default Session\. Name the imported Session in each command, as nextRead does\.$/);
+  assert.deepEqual(take("named-first", "named").result.defaultSession, absent, "Importing the same again says the same.");
+  assert.deepEqual(take("named-first", "default").result.defaultSession, absent);
+  assert.deepEqual(take("default-first", "default").result.defaultSession, { status: "present" });
+  assert.deepEqual(take("default-first", "named").result.defaultSession, { status: "present" });
 });
 
 test("a Project imported from a named Session: the work goes on when the Session is named", async (t) => {
@@ -178,7 +294,11 @@ test("a Project imported from a named Session: the work goes on when the Session
     list.sessions.map((row) => [row.sessionId, row.default]),
     [[named[1], false]],
   );
-  assert.equal(list.defaultAvailability.reasonCode, "ENOENT");
+  assert.equal(list.defaultAvailability.reasonCode, "DEFAULT_SESSION_ABSENT");
+  assert.deepEqual([list.status, list.coverage.discoveredEntries, list.unavailable.map((row) => row.entry)], ["partial", 2, ["default"]]);
+  const printed = lode("session-list", root).stdout;
+  assert.match(printed, /^This Project has no default Session\.$/m);
+  assert.doesNotMatch(printed, /unreadable/);
   assert.equal(fs.existsSync(path.join(root, DEFAULT_RECORD)), false, "None of this made a default Session.");
 });
 
@@ -232,7 +352,7 @@ test("a second bundle gives an imported Project no default Session; the default 
   const { root } = take("named-first", "named");
   assert.equal(take("named-first", "default").status, "selected-session-imported");
   assert.equal(fs.existsSync(path.join(root, DEFAULT_RECORD)), false);
-  assert.equal(cli("resume", root), "exit 1 failed INVALID_CANON");
+  assert.equal(cli("resume", root), "exit 1 failed DEFAULT_SESSION_ABSENT");
 
   const other = take("default-first", "default");
   assert.equal(other.status, "imported");

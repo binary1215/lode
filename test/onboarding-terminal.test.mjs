@@ -5,6 +5,7 @@ import test from "node:test";
 import { spawnSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
 import { formatCliResult, formatCliError, formatProjectStatus } from "../scripts/lib/session/cli-presentation.mjs";
+import { defaultSessionAbsentText } from "../scripts/lib/core/refusal-text.mjs";
 import { formatTerminalGraph, inertTerminalText, terminalBlock } from "../scripts/lib/world/terminal-graph.mjs";
 import { initializeOrResumeProject } from "../scripts/lib/session/project-bootstrap.mjs";
 import { queryProjectGraph } from "../scripts/lib/world/project-graph.mjs";
@@ -140,11 +141,17 @@ test("all graph labels, originals, reasons, diffs and errors are inert and canno
     canonChanges: [],
     gaps: [{ reasonCode: attack }],
   };
+  // A refusal that lists Sessions: their purposes can come from an imported bundle.
+  const sessions = [{ sessionId: "session-00000000-0000-4000-8000-000000000000", purpose: attack }];
+  const { message, commandLine } = defaultSessionAbsentText({ root: "/work", sessions, more: 0 });
+  const foreignPurpose = { message, commandLine, code: "DEFAULT_SESSION_ABSENT" };
   const before = JSON.stringify(value);
   for (const output of [
     formatCliResult("graph-query", value),
     formatCliResult("graph-query", value, { columns: 24, diagnostics: true }),
     formatCliError({ message: attack, code: attack }),
+    formatCliError({ message: `${attack}\n${attack}`, code: attack, commandLine: attack }),
+    formatCliError(foreignPurpose),
   ]) {
     noControls(output);
     assert(!/^STATUS: SUCCESS$/mu.test(output));

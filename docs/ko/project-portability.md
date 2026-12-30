@@ -76,6 +76,33 @@ raw API를 사용할 수 있습니다. 반환되는 `exportScope`는 저장되�
 확인된 미완료 게시만 이어가며, 제3의 상태는 충돌로 보존합니다. 완료했거나 결과가
 불확실한 효과를 다시 실행하지 않습니다.
 
+### 기본 Session이 없는 Project
+
+기본 Session은 명령에 Session을 적지 않았을 때 Lode가 쓰는 Session입니다. 번들에는
+Session이 하나만 담기고, 빈 폴더로 가져와도 그 Session의 자리는 그대로입니다. 기본
+Session은 기본 Session으로 들어오고, 다른 Session은 그렇지 않습니다. 그래서 다른
+Session의 번들을 가져오면 그 Project에는 기본 Session이 없습니다. 가져오기 결과의
+`defaultSession` 필드가 이를 알려 줍니다.
+
+고장 난 것은 아니며 가져온 작업은 모두 있습니다. 명령마다 Session을 적으면 됩니다.
+예를 들면 다음과 같습니다.
+
+```sh
+lode-agent resume <project> --session <session-id>
+```
+
+도구를 호출할 때의 인자는 `session_id`입니다. 어떤 Session이 있는지는 `session-list`가
+보여 줍니다. Session이 필요한 명령에 Session을 적지 않으면 `DEFAULT_SESSION_ABSENT`로
+멈추고, 있는 Session과 이어갈 수 있는 명령을 보여 줍니다. Lode가 대신 고르지는 않습니다.
+
+- 메모리 항목을 더할 때도 Session을 적으세요. 적지 않으면 항목이 어느 Session에도 속하지
+  않는 파일에 저장되고, 가져온 Session에서는 보이지 않습니다.
+- `session-create`는 새 Session을 만들지만 기본 Session으로 만들지는 않습니다.
+- Product 온보딩은 기본 Session만 쓰므로, Session을 적어도 여기서는 시작할 수 없습니다.
+
+새 폴더에도 기본 Session이 있게 하려면 기본 Session도 내보내서 그 번들을 먼저 가져온 뒤
+다른 번들을 가져오세요. 나중에 가져오면 기본 Session이 되지 않습니다.
+
 ### 번들에 담기는 메모리
 
 번들에는 Project의 [메모리](session-work-context.md)와 선택한 Session의 메모리가

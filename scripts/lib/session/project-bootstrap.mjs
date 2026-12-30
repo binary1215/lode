@@ -29,13 +29,7 @@ import {
   inspectProjectByteRepairForResume,
   repairProjectBytesForResume,
 } from "../storage/project-relocation.mjs";
-import {
-  withSessionCallContext,
-  validateRelocationSessionSelection,
-  sessionSelectionUnresolved,
-  defaultSessionStatePath,
-  sessionStatePath,
-} from "./session-routing.mjs";
+import { withSessionCallContext, validateRelocationSessionSelection, sessionSelectionUnresolved } from "./session-routing.mjs";
 import { coreEntryGuidance } from "./lode-entry-guidance.mjs";
 import { safeSnapshotPath } from "../world/snapshot-storage-codec.mjs";
 import { fail } from "../core/errors.mjs";
@@ -908,18 +902,7 @@ export function inspectProjectLocationExperience({ root = ".", sessionId } = {})
 }
 
 function missingDefaultSessionProjection(root, error) {
-  if (!["INVALID_CANON", "INVALID_SESSION_CANON", "ENOENT"].includes(error.code)) return null;
-  const storage = resolveProjectStorage(root);
-  if (!storage) return null;
-  const file = defaultSessionStatePath(root, storage);
-  if (error.headSessionRecordPath !== file && error.path !== file) return null;
-  if (sessionStatePath(root, storage) !== file) return null;
-  try {
-    fs.lstatSync(file);
-    return null;
-  } catch (observed) {
-    if (observed.code !== "ENOENT") throw error;
-  }
+  if (error.code !== "DEFAULT_SESSION_ABSENT") return null;
   return sessionSelectionUnresolved(root, { reasonCode: "DEFAULT_SESSION_ABSENT" });
 }
 

@@ -12,6 +12,7 @@ import { noteProjectGraphChange } from "../world/discovery-index.mjs";
 import { safeSessionPath, defaultSessionStatePath } from "./session-paths.mjs";
 import { sha256Hex } from "../core/digest.mjs";
 import { legacyReasonCodeFields } from "../core/errors.mjs";
+import { NO_DEFAULT_SESSION, REFUSAL_TEXT, defaultSessionAbsentText, oneLine } from "../core/refusal-text.mjs";
 export { safeSessionPath, defaultSessionStatePath } from "./session-paths.mjs";
 import { readProjectDirectionView } from "./project-direction-view.mjs";
 import { verifyImportedDefaultSession } from "./session-import-proof.mjs";
@@ -129,6 +130,70 @@ function readWithBytes(file) {
 
 const read = (file) => readWithBytes(file).document;
 
+// Whether the Project has its default Session's record. A Project imported from a
+// bundle of another Session has none; a damaged record counts as there.
+export function hasDefaultSession(root, storage) {
+  try {
+    fs.lstatSync(defaultSessionStatePath(root, storage));
+    return true;
+  } catch (error) {
+    if (error.code === "ENOENT") return false;
+    throw error;
+  }
+}
+
+// The Sessions that --session would open here, for a refusal: at most 16, in the
+// order of session-list, looking at no more than 64 records. `more` counts the
+// rest without a judgement on them.
+function openableSessions(base, storage) {
+  const sessions = [];
+  let looked = 0,
+    ids = [];
+  try {
+    const directory = formatForVerifiedOwner(storage).directory,
+      project = read(safeSessionPath(base, directory, "project.json"));
+    ids = fs
+      .readdirSync(safeSessionPath(base, directory, "sessions", "by-id"))
+      .filter(validId)
+      .sort();
+    for (; looked < Math.min(ids.length, 64) && sessions.length < 16; looked += 1)
+      try {
+        const { stateFile } = resolveSessionRoute(base, ids[looked], { storage, project });
+        sessions.push({ sessionId: ids[looked], purpose: oneLine(read(stateFile).purpose, 300) });
+      } catch {
+        // Not one to offer; session-list names it and says why.
+      }
+  } catch {
+    // The refusal itself does not depend on this list.
+  }
+  return { sessions, more: sessions.length ? ids.length - looked : ids.length };
+}
+
+// Refuses when the default Session is needed and its record is not there. With
+// `onlyDefault` the caller uses the default Session whatever the call names, so
+// naming another one is no way on and none is offered.
+export function requireDefaultSession(root, storage, { onlyDefault = false } = {}) {
+  // Without a Project here, its reader says so.
+  if (!storage || hasDefaultSession(root, storage)) return;
+  const base = canonicalRoot(root),
+    file = defaultSessionStatePath(base, storage);
+  if (onlyDefault)
+    fail(
+      `${NO_DEFAULT_SESSION} This step works with the default Session only, so naming another Session does not help. Nothing was changed.`,
+      "DEFAULT_SESSION_ABSENT",
+      file,
+    );
+  const { message, ...answer } = defaultSessionAbsentText({ root: base, ...openableSessions(base, storage) });
+  throw Object.assign(new Error(message), { code: "DEFAULT_SESSION_ABSENT", headSessionRecordPath: file, ...answer });
+}
+
+// The record of the Session this call routes to, for a caller that reads it.
+export function requiredSessionStatePath(root, storage) {
+  const file = sessionStatePath(root, storage);
+  if (file === defaultSessionStatePath(root, storage)) requireDefaultSession(root, storage);
+  return file;
+}
+
 export function assertRunSession(root, run, state) {
   // Historical Runs predate the explicit owner field; their original default
   // Session can still read/finish them, but a new Session cannot adopt them.
@@ -162,6 +227,7 @@ function selectedId(root) {
 // route, else the Project default. Read-only; used only to key in-memory Host
 // values per Session (4-D), never to select or write a Session.
 export function routedSessionId(root) {
+  refuseWithoutSession(root);
   const selected = selectedId(root);
   if (selected) return selected;
   const base = canonicalRoot(root);
@@ -216,8 +282,10 @@ export function createSessionCallContext() {
       if (expectedRevision != null && before.revision !== expectedRevision) fail("Host Session binding changed.", "SESSION_BINDING_CONFLICT");
       let selected = sessionId;
       if (sessionId == null || sessionId === "") {
-        const file = defaultSessionStatePath(base, resolveProjectStorage(base)),
-          state = read(file);
+        const storage = resolveProjectStorage(base),
+          file = defaultSessionStatePath(base, storage);
+        requireDefaultSession(base, storage);
+        const state = read(file);
         if (!state || !validId(state.sessionId)) fail("Default Session has an invalid canonical identity.", "INVALID_SESSION_CANON", file);
         selected = state.sessionId;
       }
@@ -319,6 +387,7 @@ export function sessionSelectionUnresolved(root, { includeProjectFacts = false, 
 }
 
 export function sessionStatePath(root, storage) {
+  refuseWithoutSession(root);
   const route = selectedRoute(root);
   storage ??= route?.storage;
   const defaultFile = defaultSessionStatePath(root, storage);
@@ -379,7 +448,7 @@ function resolveSessionRoute(base, sessionId, preflightOwner = null) {
       if (error.code !== "INVALID_SESSION_CANON") throw error;
     }
     if (defaultState?.sessionId === sessionId) fail("Default and named Session identities collide.", "SESSION_IDENTITY_MISMATCH", defaultFile);
-  } else defaultState = read(defaultFile);
+  } else if (hasDefaultSession(base, storage)) defaultState = read(defaultFile);
   const file = named ? namedFile : defaultState?.sessionId === sessionId ? defaultFile : namedFile;
   const pendingImport = safeSessionPath(base, path.relative(base, path.join(path.dirname(file), "import-pending.json")));
   if (fs.existsSync(pendingImport))
@@ -406,8 +475,9 @@ export function validateRelocationSessionSelection({ root, storage, project }, {
   if (sessionId === undefined && binding?.status === "lost") fail("Selected logical Session was lost.", "SESSION_SELECTION_LOST");
   const selected = sessionId === undefined ? (binding?.sessionId ?? selectedId(root)) : sessionId;
   if (selected == null || selected === "") {
-    const file = defaultSessionStatePath(root, storage),
-      state = read(file);
+    const file = defaultSessionStatePath(root, storage);
+    requireDefaultSession(root, storage);
+    const state = read(file);
     if (state?.schemaVersion !== 1 || !validId(state.sessionId) || (state.projectId && state.projectId !== project.projectId))
       fail("Default Session identity differs.", "INVALID_SESSION_CANON", file);
     return { sessionId: state.sessionId, stateFile: file };
@@ -426,6 +496,21 @@ export function withSessionRoute(root, sessionId, operation, selectedBy = null) 
   return routes.run(active, operation);
 }
 
+// Runs an operation that reads the Project and no Session: inspectProject answers
+// with state null, and whatever asks for "the" Session of the call is refused. A
+// route to a named Session opened inside works as always. It holds for everything
+// called inside, so only the storage cleanup opens it, for reading alone; a
+// command without a Session says so instead (requireDefaultSession).
+export function withProjectAlone(root, operation) {
+  const active = new Map(routes.getStore() || []);
+  active.set(canonicalRoot(root), { projectAlone: true });
+  return routes.run(active, operation);
+}
+export const routesProjectAlone = (root) => selectedRoute(root)?.projectAlone === true;
+function refuseWithoutSession(root) {
+  if (routesProjectAlone(root)) fail("No Session is selected here: this reads the Project alone.", "SESSION_NOT_SELECTED");
+}
+
 export function createLodeSession({ root = ".", sessionId = `session-${crypto.randomUUID()}`, purpose = "" } = {}) {
   if (!validId(sessionId))
     fail(
@@ -439,16 +524,18 @@ export function createLodeSession({ root = ".", sessionId = `session-${crypto.ra
   return withProjectMutation({ root: base, scope: "head-session-create" }, () => {
     const project = read(safeSessionPath(base, directory, "project.json"));
     if (project.projectRoot !== base) fail("Project root identity differs.", "PROJECT_IDENTITY_MISMATCH");
-    const defaultState = read(defaultSessionStatePath(base, storage));
+    // A Project can be without a default Session; this makes none.
+    const defaultState = hasDefaultSession(base, storage) ? read(defaultSessionStatePath(base, storage)) : null;
+    const withoutDefault = defaultState ? {} : { defaultSession: { status: "absent" } };
     const file =
-      defaultState.sessionId === sessionId
+      defaultState?.sessionId === sessionId
         ? defaultSessionStatePath(base, storage)
         : safeSessionPath(base, directory, "sessions", "by-id", sessionId, "current.json");
     if (fs.existsSync(file)) {
       const state = read(file);
       if (state.sessionId !== sessionId || (state.projectId && state.projectId !== project.projectId) || (purpose && state.purpose !== purpose))
         fail("Session create retry differs from its existing identity or purpose.", "SESSION_CREATE_CONFLICT");
-      return { status: "existing", projectId: project.projectId, sessionId, state };
+      return { status: "existing", projectId: project.projectId, sessionId, state, ...withoutDefault };
     }
     const state = {
       schemaVersion: 1,
@@ -470,7 +557,7 @@ export function createLodeSession({ root = ".", sessionId = `session-${crypto.ra
     safeSessionPath(base, path.relative(base, file));
     atomicCreateArtifact(file, `${JSON.stringify(state, null, 2)}\n`);
     noteProjectGraphChange(base);
-    return { status: "created", projectId: project.projectId, sessionId, state };
+    return { status: "created", projectId: project.projectId, sessionId, state, ...withoutDefault };
   });
 }
 
@@ -503,6 +590,7 @@ export function listLodeSessions({ root = ".", maxSessions = 16, afterSessionId 
     if (key !== "default" && !validId(key)) fail("Unexpected entry in logical Sessions.", "INVALID_SESSION_ID");
     const file =
       key === "default" ? defaultSessionStatePath(base, storage) : safeSessionPath(base, managementDirectory, "sessions", "by-id", key, "current.json");
+    if (key === "default" && !hasDefaultSession(base, storage)) fail(REFUSAL_TEXT.DEFAULT_SESSION_ABSENT, "DEFAULT_SESSION_ABSENT");
     const fd = fs.openSync(file, "r");
     let bytes;
     try {

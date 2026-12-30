@@ -7,7 +7,7 @@ import { resolveProjectStorage, assertProjectStorageUnchanged, formatForVerified
 import { sameFolder } from "../storage/project-root-spelling.mjs";
 import { ARTIFACT_COMPOSITION } from "../lode-artifact-composition.mjs";
 import { portableMcpDocument } from "../distribution/portable-client-command.mjs";
-import { sessionStatePath, defaultSessionStatePath } from "./session-routing.mjs";
+import { sessionStatePath, defaultSessionStatePath, requireDefaultSession, routesProjectAlone } from "./session-routing.mjs";
 import { atomicWriteArtifact, atomicCreateArtifact } from "../core/fs-atomic.mjs";
 import { coreEntryGuidance } from "./lode-entry-guidance.mjs";
 import { pluginMcpServesProject } from "../distribution/plugin-mcp-composition.mjs";
@@ -701,11 +701,13 @@ function inspectProjectOwner(root, sessionScope) {
   const storage = resolveProjectStorage(canonicalRoot);
   if (!storage) return { status: "not_initialized", projectRoot: canonicalRoot };
   const projectFile = storage.projectFile;
-  const stateFile = sessionScope === "default" ? defaultSessionStatePath(canonicalRoot, storage) : sessionStatePath(canonicalRoot, storage);
   const project = readJson(projectFile, "Project canon");
   if (project.schemaVersion !== SCHEMA_VERSION || project.projectRoot !== canonicalRoot) {
     fail("Project canon does not match this canonical root.", "PROJECT_IDENTITY_MISMATCH");
   }
+  if (sessionScope === "selected" && routesProjectAlone(canonicalRoot)) return { canonicalRoot, storage, project, state: null };
+  const stateFile = sessionScope === "default" ? defaultSessionStatePath(canonicalRoot, storage) : sessionStatePath(canonicalRoot, storage);
+  if (stateFile === defaultSessionStatePath(canonicalRoot, storage)) requireDefaultSession(canonicalRoot, storage, { onlyDefault: sessionScope === "default" });
   let state;
   try {
     const original = readJsonOriginal(stateFile, "Session canon");

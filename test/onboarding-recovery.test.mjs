@@ -591,40 +591,44 @@ test("entry still validates ReviewDecision and Product Canon originals rather th
   }
 });
 
-test("entry keeps explicitly selected P2 when the separate default Product owner is damaged", async () => {
-  const { root, layout, canonPath, statePath, reviewDirectory, request } = await fixture();
-  try {
-    await reviewOnboarding(request);
-    const selected = createHeadSession({ root, purpose: "Inspect selected synthetic Session, not default" });
-    const checkpoint = withSessionRoute(
-      root,
-      selected.sessionId,
-      () =>
-        createRecoveryCheckpoint({
-          root,
-          purpose: selected.state.purpose,
-          approvedDecisions: [],
-          currentPosition: "Selected original checkpoint",
-          nextExpectedResult: "Explain only; never deploy",
-        }).checkpoint,
-    );
-    const latest = updateProjectDirection({ root, input: { goal: "Independent local explanation", cancelledActions: ["deploy"] } }).direction;
-    fs.writeFileSync(path.join(root, layout.directory, "sessions/current.json"), "{broken-default-session");
-    const before = treeReadSnapshot(root);
-    const entry = await withSessionRoute(root, selected.sessionId, async () => await enterConversationRecovery({ root }));
-    assert.equal(entry.projectStatus.project.sessionId, selected.sessionId);
-    assert.equal(entry.projectStatus.state.sessionId, selected.sessionId);
-    assert.equal(entry.restore.checkpoint.checkpointDigest, checkpoint.checkpointDigest);
-    assert.equal(entry.projectStatus.currentProjectDirection.directionId, latest.directionId);
-    assert.deepEqual(entry.projectStatus.currentProjectDirection.input.cancelledActions, ["deploy"]);
-    assert.equal(entry.projectStatus.readiness.product.state, "integrity_attention");
-    assert.equal(entry.projectStatus.nextAction.id, "work_directly");
-    assert.equal(entry.ordinaryWorkBlocked, false);
-    assert.equal(entry.recoveryDependentWorkBlocked, false);
-    assert.equal(entry.persisted, false);
-    assert.deepEqual(treeReadSnapshot(root), before);
-  } finally {
-    fs.rmSync(root, { recursive: true, force: true });
+test("entry keeps explicitly selected P2 when the separate default Product owner is damaged or missing", async () => {
+  for (const state of ["damaged", "missing"]) {
+    const { root, layout, canonPath, statePath, reviewDirectory, request } = await fixture();
+    try {
+      await reviewOnboarding(request);
+      const selected = createHeadSession({ root, purpose: "Inspect selected synthetic Session, not default" });
+      const checkpoint = withSessionRoute(
+        root,
+        selected.sessionId,
+        () =>
+          createRecoveryCheckpoint({
+            root,
+            purpose: selected.state.purpose,
+            approvedDecisions: [],
+            currentPosition: "Selected original checkpoint",
+            nextExpectedResult: "Explain only; never deploy",
+          }).checkpoint,
+      );
+      const latest = updateProjectDirection({ root, input: { goal: "Independent local explanation", cancelledActions: ["deploy"] } }).direction;
+      const defaultRecord = path.join(root, layout.directory, "sessions/current.json");
+      if (state === "damaged") fs.writeFileSync(defaultRecord, "{broken-default-session");
+      else fs.unlinkSync(defaultRecord);
+      const before = treeReadSnapshot(root);
+      const entry = await withSessionRoute(root, selected.sessionId, async () => await enterConversationRecovery({ root }));
+      assert.equal(entry.projectStatus.project.sessionId, selected.sessionId);
+      assert.equal(entry.projectStatus.state.sessionId, selected.sessionId);
+      assert.equal(entry.restore.checkpoint.checkpointDigest, checkpoint.checkpointDigest);
+      assert.equal(entry.projectStatus.currentProjectDirection.directionId, latest.directionId);
+      assert.deepEqual(entry.projectStatus.currentProjectDirection.input.cancelledActions, ["deploy"]);
+      assert.equal(entry.projectStatus.readiness.product.state, "integrity_attention");
+      assert.equal(entry.projectStatus.nextAction.id, "work_directly");
+      assert.equal(entry.ordinaryWorkBlocked, false);
+      assert.equal(entry.recoveryDependentWorkBlocked, false);
+      assert.equal(entry.persisted, false);
+      assert.deepEqual(treeReadSnapshot(root), before);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
   }
 });
 

@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { ARTIFACT_COMPOSITION } from "./lib/lode-artifact-composition.mjs";
-import { legacyReasonCodeFields } from "./lib/core/errors.mjs";
+import { legacyReasonCodeFields, refusalFields } from "./lib/core/errors.mjs";
 import { callRegistered, explainUnownedProjectRoot, unownedRootModeForCommand, registeredCommand } from "./lib/session/operation-registry.mjs";
 import { removedCommandError } from "./lib/core/removed-names.mjs";
 import { nearName } from "./lib/core/mcp-argument-validation.mjs";
@@ -614,7 +614,7 @@ export function runCliMain(directArgs = process.argv.slice(2)) {
     .catch((error) => {
       const code = error.code || "CLI_ERROR";
       // legacyReasonCode: the historical HEAD_* spelling, for one version (see LEGACY_REASON_CODES).
-      const failure = { status: "failed", code, ...legacyReasonCodeFields(code), error: error.message };
+      const failure = { status: "failed", code, ...legacyReasonCodeFields(code), error: error.message, ...refusalFields(error) };
       process.stdout.write(jsonOutput ? `${JSON.stringify(failure, null, 2)}\n` : formatCliError(error));
       process.exitCode = 1;
     })

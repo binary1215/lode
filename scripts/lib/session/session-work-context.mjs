@@ -5,7 +5,7 @@ import path from "node:path";
 import { atomicCreateArtifact } from "../core/fs-atomic.mjs";
 import { artifactAuthorityBoundary } from "../core/authority-plane-contract.mjs";
 import { withProjectMutation } from "../storage/project-mutation-lock.mjs";
-import { safeSessionPath, sessionStatePath, withSessionRoute, listLodeSessions } from "./session-routing.mjs";
+import { safeSessionPath, sessionStatePath, requiredSessionStatePath, withSessionRoute, listLodeSessions } from "./session-routing.mjs";
 import { readProjectDirectionView } from "./project-direction-view.mjs";
 
 // Selected HEAD-authored P3 evidence, not a transcript, direction store, or
@@ -52,7 +52,7 @@ function identity(root, storage) {
   // No owned storage at all: say so, instead of a raw ENOENT on a legacy path.
   if (!storage) fail("Lode Agent Core is not initialized.", "NOT_INITIALIZED");
   const projectBytes = fs.readFileSync(safeSessionPath(base, formatForVerifiedOwner(storage).directory, "project.json"));
-  const stateBytes = fs.readFileSync(sessionStatePath(base, storage));
+  const stateBytes = fs.readFileSync(requiredSessionStatePath(base, storage));
   return {
     ...verifySessionWorkEvidenceOwner({ root: base, projectBytes, stateBytes, storage }),
     statePath: path.relative(base, sessionStatePath(base, storage)).replaceAll("\\", "/"),

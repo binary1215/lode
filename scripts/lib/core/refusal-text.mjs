@@ -3,6 +3,7 @@
 // what to do next. Only the modules on the init, resume, status and
 // conversation-entry paths use this table (first-use bundle, beta.137).
 import { fail } from "./errors.mjs";
+import { ARTIFACT_COMPOSITION } from "../lode-artifact-composition.mjs";
 
 const RUNTIMES = ["claude", "codex", "opencode"];
 
@@ -42,7 +43,63 @@ export function runtimeAdditionText({ runtime, status, runtimes }) {
     : `${hostNames([runtime])} was already on this Project's Host list; no Host was added.`;
 }
 
+// One bounded line of a text that may come from an imported bundle.
+export function oneLine(value, limit) {
+  const text = String(value ?? "")
+    .replace(/\s+/gu, " ")
+    .trim();
+  return text.length <= limit ? text : `${text.slice(0, limit - 1).replace(/\p{Cs}$/u, "")}…`;
+}
+
+// A folder as one argument of a printed command, for Git Bash and PowerShell on
+// Windows and for a POSIX shell elsewhere; null for a name that no quoting makes
+// right there. Forward slashes also work in Windows shells.
+function folderArgument(folder) {
+  const windows = process.platform === "win32",
+    text = windows ? folder.replaceAll("\\", "/") : folder;
+  if (/\p{Cc}/u.test(text)) return null;
+  if (/^[\w@%+=:,./-]+$/u.test(text)) return text;
+  if (!/["“”„$`\\!]/u.test(text)) return `"${text}"`;
+  if (!windows) return `'${text.replaceAll("'", "'\\''")}'`;
+  return /['‘’‚‛]/u.test(text) ? null : `'${text}'`;
+}
+
+export const NO_DEFAULT_SESSION = "This Project has no default Session.";
+
+// What a call that names no Session is told when the Project has no default
+// Session: the Sessions that are there and how to go on. It never chooses one.
+// `commandLine` is the command at the end of the message, for a reader that
+// shows it on a line of its own. `answerFields` are for programs: a command
+// stands there only when it runs as it is.
+export function defaultSessionAbsentText({ root, sessions, more }) {
+  const folder = folderArgument(root),
+    resume = (session) => `${ARTIFACT_COMPOSITION.identity}-agent resume ${folder ?? "<project>"} --session ${session}`,
+    answerFields = { availableSessions: sessions, ...(more ? { moreSessions: more } : {}) };
+  const purpose = (session) => (session.purpose ? ` ${JSON.stringify(oneLine(session.purpose, 120))}` : " (no purpose)");
+  if (!sessions.length)
+    return {
+      message:
+        `${NO_DEFAULT_SESSION} Nothing was changed. ` +
+        (more
+          ? `None of the Sessions looked at can be opened; session-list says why.`
+          : "It has no other Session either. Restore sessions/current.json from a copy of this Project, or make a new Session with session-create."),
+      answerFields,
+    };
+  const only = sessions.length === 1 && !more ? sessions[0] : null,
+    commandLine = resume(only ? only.sessionId : "<session>");
+  return {
+    message: only
+      ? `${NO_DEFAULT_SESSION} Its one Session is${purpose(only)}. Nothing was changed. To go on with it, name it in any command (--session) or tool call (session_id), or start with:\n${commandLine}`
+      : `${NO_DEFAULT_SESSION} It has these Sessions:\n${sessions.map((session) => `- ${session.sessionId}${purpose(session)}\n`).join("")}` +
+        (more ? `and ${more} more; session-list shows all of them.\n` : "") +
+        `Nothing was changed. Name the one you want to go on with, in any command (--session) or tool call (session_id), or start with:\n${commandLine}`,
+    commandLine,
+    answerFields: only && folder ? { ...answerFields, nextCommand: commandLine } : answerFields,
+  };
+}
+
 export const REFUSAL_TEXT = Object.freeze({
+  DEFAULT_SESSION_ABSENT: `${NO_DEFAULT_SESSION} Name the Session to use; session-list shows the Sessions that are there.`,
   UNSUPPORTED_RUNTIME: `The requested runtimes must be a list of runtime names (${RUNTIMES.join(", ")}).`,
   PROJECT_COPY_IMMUTABLE_CONFLICT:
     "A location record Lode would create for this copied Project already exists with different content. Nothing was overwritten; inspect the copy's project-location records before resuming again.",

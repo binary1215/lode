@@ -8,13 +8,13 @@ import path from "node:path";
 import { buildCurrentInstallationProjections, inspectProject } from "../session/lode-core.mjs";
 import { resolveProjectStorage, projectBundleWasImported } from "./project-storage-format.mjs";
 import { withLocalMutation, withProjectMutation } from "./project-mutation-lock.mjs";
-import { withSessionRoute } from "../session/session-routing.mjs";
+import { withSessionRoute, hasDefaultSession } from "../session/session-routing.mjs";
 import { PORTABLE_PROJECT_LOCATION_KIND } from "./project-portable-proof.mjs";
 import { readGraphProject } from "../world/discovery-index.mjs";
 import { verifyImportedDefaultSession } from "../session/session-import-proof.mjs";
 import { verifySessionWorkEvidenceOriginal } from "../session/session-work-evidence-original.mjs";
 import { assertProjectStorageUnchanged } from "./project-storage-format.mjs";
-import { sessionStatePath } from "../session/session-routing.mjs";
+import { requiredSessionStatePath } from "../session/session-routing.mjs";
 import { inspectCopiedProjectCanon, verifySelectedProjectOriginals, verifyProjectMetadataOriginal } from "./project-copy-canon.mjs";
 import { copyOriginal, copiedProjectFile, inspectCopiedProjectFile, verifyCopiedProjectFile, readCopiedProjectExcerpt } from "./project-copy-evidence.mjs";
 import { readProjectDirection } from "../session/project-direction.mjs";
@@ -23,6 +23,7 @@ import { atomicCreateArtifact } from "../core/fs-atomic.mjs";
 import { readBoundedSnapshotDescriptor, SNAPSHOT_STORAGE_LIMITS } from "../world/snapshot-storage-codec.mjs";
 import { sha256Hex as sha } from "../core/digest.mjs";
 import { failCode as fail } from "../core/errors.mjs";
+import { NO_DEFAULT_SESSION } from "../core/refusal-text.mjs";
 import { summarizeProductGraphTransfer } from "./product-graph-store.mjs";
 import { collectPortableMemory, placePortableMemory, verifyPortableMemory } from "./portable-memory.mjs";
 import {
@@ -103,7 +104,7 @@ function exportProjectBundleUncoordinated({
   const storage = inspected.storage,
     sourceRoot = storage.projectRoot,
     directory = storage.directory,
-    stateFile = sessionStatePath(sourceRoot, storage);
+    stateFile = requiredSessionStatePath(sourceRoot, storage);
   verifyProjectLocation(sourceRoot, directory, inspected.project);
   const stateRelative = path.relative(sourceRoot, stateFile).replaceAll("\\", "/");
   const stateOriginal = boundedJson(sourceRoot, stateRelative),
@@ -623,6 +624,12 @@ function portableImportPlan({ inspected, root, pluginRoot, createdAt }) {
   };
 }
 
+// After an import, whether a call can leave the Session out.
+function defaultSessionPresence(root) {
+  if (hasDefaultSession(root, resolveProjectStorage(root))) return { status: "present" };
+  return { status: "absent", summary: `${NO_DEFAULT_SESSION} Name the imported Session in each command, as nextRead does.` };
+}
+
 // The import result also says what it did with the product graph family: a
 // bundle carries only recognised family files (export left the others out).
 export function importProjectBundle(options = {}) {
@@ -739,6 +746,7 @@ function importProjectBundleOriginals({ bundleRoot, root, pluginRoot, expectedBu
               exactDiff: "not-yet-queried",
             },
             defaultSessionChanged: false,
+            defaultSession: defaultSessionPresence(targetRoot),
             restoresExecutionPermission: false,
             nativeBindingTransferred: false,
           };
@@ -842,6 +850,7 @@ function importProjectBundleOriginals({ bundleRoot, root, pluginRoot, expectedBu
               exactDiff: "not-yet-queried",
             },
             defaultSessionChanged: false,
+            defaultSession: defaultSessionPresence(targetRoot),
             restoresExecutionPermission: false,
             nativeBindingTransferred: false,
             rootSettings: "preserved-unowned-not-imported",
@@ -1224,6 +1233,7 @@ function importSelectedSessionIntoExisting({ inspected, targetRoot, storage, sig
       currentTargetCommon: "preserved-not-replaced",
       sourceCommon: "historical-only",
       defaultSessionChanged: false,
+      defaultSession: defaultSessionPresence(targetRoot),
       restoresExecutionPermission: false,
       nativeBindingTransferred: false,
     };

@@ -82,6 +82,36 @@ permission settings are preserved. Resume uses the returned exact Session route.
 Equal files are reused, missing owned publication steps may converge, and third
 states remain conflicts. Import does not replay completed or uncertain effects.
 
+### A Project without a default Session
+
+The default Session is the one Lode uses when a command names none. A bundle
+carries one Session, and an import into an empty folder keeps what it was: the
+default Session arrives as the default one, any other Session does not. So after
+the bundle of another Session is imported, the Project has no default Session.
+The import says so in its field `defaultSession`.
+
+Nothing is broken then, and all imported work is there. Name the Session in each
+command, for example:
+
+```sh
+lode-agent resume <project> --session <session-id>
+```
+
+In a tool call the argument is `session_id`. `session-list` shows the Sessions.
+A command that needs a Session and names none stops with `DEFAULT_SESSION_ABSENT`,
+lists the Sessions and shows a command to go on with. Lode never chooses one for
+you.
+
+- Name the Session when you add a memory item too. Without it, the item is kept
+  in a file that belongs to no Session, and the imported Session does not show it.
+- `session-create` makes a new Session, but not a default one.
+- Product onboarding uses the default Session only, so it cannot be started here,
+  even when a Session is named.
+
+To have a default Session in the new folder, export the default Session as well
+and import its bundle first, then the other one. Importing it second does not
+make it the default.
+
 ### Memory in a bundle
 
 A bundle carries the Project's [memory](session-work-context.md) and the

@@ -20,7 +20,7 @@ import {
   userDecisionLink,
 } from "../storage/user-decision-record.mjs";
 import { noteProjectGraphChange } from "../world/discovery-index.mjs";
-import { routedSessionSelection, sessionStatePath, withSessionRoute } from "./session-routing.mjs";
+import { requiredSessionStatePath, routedSessionSelection, withSessionRoute } from "./session-routing.mjs";
 import { readSessionWorkEvidenceOwner } from "./session-work-context.mjs";
 import { verifySessionWorkEvidenceOwner } from "./session-work-evidence-original.mjs";
 import { sessionTodoReader } from "./session-work-todo.mjs";
@@ -42,7 +42,7 @@ function selectedSession({ storage, root }) {
     root,
     storage,
     projectBytes: fs.readFileSync(storage.projectFile),
-    stateBytes: fs.readFileSync(sessionStatePath(root, storage)),
+    stateBytes: fs.readFileSync(requiredSessionStatePath(root, storage)),
   });
   return { sessionId, sessionRoute: routedSessionSelection(root) };
 }

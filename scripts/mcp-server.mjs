@@ -3,7 +3,7 @@ import { jsonLine, readJsonLines } from "./lib/core/json-lines.mjs";
 import { resolveOperation } from "./lib/core/lode-operation-contract.mjs";
 import { callRegistered, registeredOperation, registryCatalog, WORLD_MODEL_STATUS_MCP_MAX_BYTES } from "./lib/session/operation-registry.mjs";
 import { assertDeclaredArguments, assertProjectRootArgument } from "./lib/core/mcp-argument-validation.mjs";
-import { legacyReasonCodeFields } from "./lib/core/errors.mjs";
+import { legacyReasonCodeFields, refusalFields } from "./lib/core/errors.mjs";
 import { ARTIFACT_COMPOSITION, publicToolName } from "./lib/lode-artifact-composition.mjs";
 import { DISCOVERY_PREFIX_PAIRS, legacyOperationName } from "../compat/head/public-names.mjs";
 import {
@@ -287,16 +287,18 @@ async function subagentStateWriteRejection(name, args, caller, environment) {
 const success = (id, result) => ({ jsonrpc: "2.0", id, result });
 // Library errors carry a stable reason code (error.code). Keep it on the wire in
 // error.data.reasonCode so agents can branch on the documented code, not the text.
-const failure = (id, message, reasonCode) => ({
+const failure = (id, message, reasonCode, fields = {}) => ({
   jsonrpc: "2.0",
   id,
   error: {
     code: -32000,
     message,
     // legacyReasonCode: the historical HEAD_* spelling, for one version (see LEGACY_REASON_CODES).
-    ...(typeof reasonCode === "string" && reasonCode ? { data: { reasonCode, ...legacyReasonCodeFields(reasonCode) } } : {}),
+    ...(typeof reasonCode === "string" && reasonCode ? { data: { reasonCode, ...legacyReasonCodeFields(reasonCode), ...fields } } : {}),
   },
 });
+// A caught error with what it carries for the caller.
+const errorFailure = (id, error) => failure(id, error.message, error?.code, refusalFields(error));
 export { WORLD_MODEL_STATUS_MCP_MAX_BYTES };
 
 async function unresolvedSessionResponse(id, name, root, reasonCode) {
@@ -311,7 +313,7 @@ async function unresolvedSessionResponse(id, name, root, reasonCode) {
     // Normal dispatch still uses each tool's own human/JSON presentation.
     return success(id, { content: [{ type: "text", text: JSON.stringify(value) }], structuredContent: value });
   } catch (error) {
-    return failure(id, error.message, error?.code);
+    return errorFailure(id, error);
   }
 }
 
@@ -406,7 +408,7 @@ async function dispatchSpelledRequest(request, options) {
       const projectLocationProjection = inspectProjectLocationExperience({ root: args.project_root, sessionId: hasSelection ? args.session_id : undefined });
       if (projectLocationProjection) return await dispatchRouted(request, { ...options, projectLocationProjection });
     } catch (error) {
-      return failure(request.id ?? null, error.message, error?.code);
+      return errorFailure(request.id ?? null, error);
     }
   }
   // Explicit resume validates/adopts the local Project location before an
@@ -455,7 +457,7 @@ async function dispatchSpelledRequest(request, options) {
         };
       return response;
     } catch (error) {
-      return failure(request.id ?? null, error.message, error?.code);
+      return errorFailure(request.id ?? null, error);
     }
   }
   // Discovery's existing session_id is an exact preview target, never a request
@@ -507,7 +509,7 @@ async function dispatchSpelledRequest(request, options) {
       if (error.code === "SESSION_SELECTION_LOST") {
         return await unresolvedSessionResponse(request.id ?? null, requestedName, args.project_root, error.code);
       }
-      return failure(request.id ?? null, error.message, error?.code);
+      return errorFailure(request.id ?? null, error);
     }
   }
   return await dispatchRouted(request, options);
@@ -596,7 +598,7 @@ async function dispatchReadChain(request, options) {
     // The content text is the answer itself, never a second copy in prose.
     return success(id, { content: [{ type: "text", text: JSON.stringify(value) }], structuredContent: value });
   } catch (error) {
-    return failure(id, error.message, error?.code);
+    return errorFailure(id, error);
   }
 }
 
@@ -937,7 +939,7 @@ async function dispatchRouted(
     }
     return response;
   } catch (error) {
-    return failure(id, error.message, error?.code);
+    return errorFailure(id, error);
   }
 }
 

@@ -572,3 +572,20 @@ test("concurrent real local writers converge identical evidence and retain diffe
     null,
   );
 });
+
+test("a Host selection of a named Session is kept when the default Session is damaged or missing", async (t) => {
+  for (const state of ["damaged", "missing"]) {
+    const f = fixture(t),
+      session = createHeadSession({ root: f.root, purpose: "Named work" }),
+      defaultRecord = path.join(f.root, ".lode/sessions/current.json");
+    if (state === "damaged") fs.writeFileSync(defaultRecord, "{");
+    else fs.unlinkSync(defaultRecord);
+    const host = f.host("without-default");
+    const selected = host.select({ root: f.root, sessionId: session.sessionId, expectedRevision: 0 });
+    assert.equal(selected.status, "host_selection_retained", state);
+    assert.equal(selected.sessionId, session.sessionId);
+    assert.throws(() => f.host("asks-for-default").select({ root: f.root, sessionId: "", expectedRevision: 0 }), {
+      code: state === "damaged" ? "INVALID_SESSION_CANON" : "DEFAULT_SESSION_ABSENT",
+    });
+  }
+});

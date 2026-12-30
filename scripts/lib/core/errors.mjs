@@ -164,6 +164,16 @@ export function legacyReasonCodeFields(code) {
   return legacy ? { legacyReasonCode: legacy } : {};
 }
 
+// The fields a refusal carries for the caller beside its code and text, as the
+// module that refuses set them on `error.answerFields`. Spread into a failed
+// `--json` answer and into a tool error's data; {} for every other error.
+const REFUSAL_FIELDS = ["availableSessions", "moreSessions", "nextCommand"];
+export function refusalFields(error) {
+  const fields = error?.answerFields;
+  if (!fields || typeof fields !== "object") return {};
+  return Object.fromEntries(REFUSAL_FIELDS.filter((name) => Object.hasOwn(fields, name)).map((name) => [name, fields[name]]));
+}
+
 // Reason codes that appear as a `code`/`reasonCode` field value or as a string
 // argument of a fail*/…Error call in the shipped JavaScript, sorted. Codes that only
 // pass through another helper (readJson(file, "CODE"), rejectCode(…), a ternary or
@@ -2372,6 +2382,7 @@ export const REASON_CODES = Object.freeze([
   "SESSION_LIST_CURSOR_CHANGED",
   "SESSION_LIST_ITEM_TOO_LARGE",
   "SESSION_NOT_FOUND",
+  "SESSION_NOT_SELECTED",
   "SESSION_PATH_ESCAPE",
   "SESSION_READ_UNAVAILABLE",
   "SESSION_RECOVERY_ERROR",

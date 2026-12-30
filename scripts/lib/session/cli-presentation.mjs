@@ -1,6 +1,6 @@
 import { resolveOperation } from "../core/lode-operation-contract.mjs";
 import { publicHintText } from "../lode-artifact-composition.mjs";
-import { runtimeAdditionText } from "../core/refusal-text.mjs";
+import { NO_DEFAULT_SESSION, runtimeAdditionText } from "../core/refusal-text.mjs";
 import { organizeSelectedWorkBodies, workBodyTuples } from "./session-work-body-organization.mjs";
 import { isDeepStrictEqual } from "node:util";
 import { formatTerminalGraph, inertTerminalText, terminalBlock } from "../world/terminal-graph.mjs";
@@ -144,6 +144,7 @@ export function formatHelp(value) {
 
 function formatUnavailableSession(value, { doctor = false } = {}) {
   const lines = ["Lode Session selection is unavailable; independent work can continue.", "Selected Session, Run and recovery: unavailable (not inspected)."];
+  if (value.reasonCode === "DEFAULT_SESSION_ABSENT") lines.push(`${NO_DEFAULT_SESSION} session-list shows the Sessions that are there.`);
   if (value.runtimeAddition) lines.push(runtimeAdditionText(value.runtimeAddition));
   if (value.project) lines.push(`Project identity: ${compactText(value.project.projectId, 160)} (verified; readiness not assessed)`);
   const direction = value.currentProjectDirection;
@@ -1514,7 +1515,13 @@ function formatSessionList(value) {
   // The page itself in one line; unreadable entries are named, never dropped.
   if (originalObject(value.coverage) || Array.isArray(value.unavailable) || Object.hasOwn(value, "nextAfterSessionId")) {
     const coverage = originalObject(value.coverage) ? value.coverage : {};
-    const unavailable = Array.isArray(value.unavailable) ? value.unavailable : [];
+    // A default Session that is not there is no entry that cannot be read.
+    const withoutDefault = value.defaultAvailability?.reasonCode === "DEFAULT_SESSION_ABSENT";
+    if (withoutDefault) {
+      text += `${NO_DEFAULT_SESSION}\n`;
+      handled.add("defaultAvailability");
+    }
+    const unavailable = (Array.isArray(value.unavailable) ? value.unavailable : []).filter((item) => !withoutDefault || item?.entry !== "default");
     const page = [
       Number.isSafeInteger(coverage.returnedEntries) && Number.isSafeInteger(coverage.discoveredEntries)
         ? `${coverage.returnedEntries} of ${coverage.discoveredEntries} stored Session entries returned`
@@ -1886,9 +1893,14 @@ export function formatMcpToolContent(name, value) {
 }
 
 export function formatCliError(error) {
+  // A command to type at the end of the message stands on a line of its own,
+  // so that no margin or line break gets into it.
+  const message = error?.message || "Unknown error",
+    command = typeof error?.commandLine === "string" && message.endsWith(`\n${error.commandLine}`) ? error.commandLine : null;
   return (
     "Lode could not complete that step.\n" +
-    terminalBlock("Reason", error?.message || "Unknown error") +
+    terminalBlock("Reason", command ? message.slice(0, -command.length - 1) : message) +
+    (command ? `${inertTerminalText(command).replaceAll("\n", "\\n")}\n` : "") +
     terminalBlock("Code", error?.code || "CLI_ERROR") +
     "Failure is not proof of state change or approval. Details: --json\n"
   );
@@ -1941,7 +1953,7 @@ export function formatSessionCreate(value) {
   const purpose = value.state?.purpose ? ` "${compactText(value.state.purpose, 200)}"` : "";
   return `${[
     `Session ${value.status === "created" ? "created" : (value.status ?? "returned")}: ${value.sessionId}${purpose} in Project ${value.projectId ?? "unknown"}.`,
-    "It is not selected and the default Session is unchanged; route a command to it with --session " + value.sessionId + " (MCP session_id).",
+    `It is not selected${value.defaultSession?.status === "absent" ? "" : " and the default Session is unchanged"}; route a command to it with --session ${value.sessionId} (MCP session_id).`,
     "Full record: --json",
   ].join("\n")}\n`;
 }
