@@ -130,12 +130,14 @@ test("a Project imported from a named Session: the cleanup deletes nothing, with
   const { named, take } = await source(t),
     { root } = take("imported", "named"),
     worlds = path.join(root, ".lode/world-model/snapshots");
-  // Two indexes leave a World nothing names; a cleanup would delete it.
-  await runCommand(["world-index", root, ...named]);
-  fs.writeFileSync(path.join(root, "a.js"), "export const a = () => 2;\nexport const b = 1;\n");
-  await runCommand(["world-index", root, ...named]);
+  // The cleanup keeps the current World and the one before it. The third index
+  // leaves one that nothing names, so a cleanup that works has files to delete.
+  for (const body of ["1", "2", "3"]) {
+    fs.writeFileSync(path.join(root, "a.js"), `export const a = () => ${body};\nexport const b${body} = 1;\n`);
+    await runCommand(["world-index", root, ...named]);
+  }
   const before = fs.readdirSync(worlds).sort();
-  assert.equal(before.length, 2);
+  assert.equal(before.length, 3);
   for (const session of [[], named]) {
     const result = await runCommand(["storage-gc", root, "--apply", ...session]);
     // The reason code is the cleanup's own and stands in its tests.
