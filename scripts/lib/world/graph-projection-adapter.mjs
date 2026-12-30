@@ -1,4 +1,4 @@
-import { snapshotReaderRequirements } from "./snapshot-storage-compatibility.mjs";
+import { graphPointerReaderMet, snapshotReaderRequirements } from "./snapshot-storage-compatibility.mjs";
 import { verifyLooseSnapshotAddress } from "./snapshot-backend-reclamation.mjs";
 import { withSnapshotReferences, withSnapshotReferencesAsync } from "./snapshot-reference-lifetime.mjs";
 import { SHARED_DOMAIN_LAYOUT, CHUNKED_CODE_LAYOUT, createSnapshotComposition, hydrateSnapshotEntry } from "./snapshot-domain-bundles.mjs";
@@ -2680,6 +2680,26 @@ export class ActivatedArcadeDbGraphProjectionAdapter {
     return entry;
   }
 
+  // The graph is stored in the database, but the pointer record there may be
+  // another one than this build is about to publish: it names another graph
+  // (sources went back to an earlier content) or carries another declaration (an
+  // activation, an upgrade of Lode). Such a record moves only after the same
+  // verified synchronization as for a new graph. A record that asks for another
+  // Lode, or whose declaration is damaged, is left to the publication, which
+  // refuses to replace it.
+  async synchronizeStoredGraph(pointer, graph) {
+    if (this.fallbackUsed || !this.remote.incrementalSyncRequired) return;
+    const entry = await this.readPointer();
+    if (entry) {
+      verifyGraphProjectionPointer(entry.document, null, this.storage);
+      if (graphProjectionCanonicalJson(entry.document) === graphProjectionCanonicalJson(pointer) || !graphPointerReaderMet(entry.document)) return;
+    }
+    await this.writeSnapshot(graph.graphSnapshotId, clone(graph));
+    // The synchronization reads the record again and replaces the one it read.
+    if (graphProjectionCanonicalJson(this.remote.pendingPointerBase) !== graphProjectionCanonicalJson(entry?.document ?? null))
+      fail("ArcadeDB graph pointer changed during incremental sync.", "ARCADEDB_INCREMENTAL_SYNC_POINTER_CONFLICT");
+  }
+
   async publishRemotePointer(document) {
     const localEntry = await this.local.readPointer();
     if (!localEntry || graphProjectionCanonicalJson(localEntry.document) !== graphProjectionCanonicalJson(document)) {
@@ -3685,6 +3705,8 @@ export async function prepareGraphProjection({ projectRoot, storage = null, grap
     if (graphProjectionCanonicalJson(localSnapshotEntry.document) !== graphProjectionCanonicalJson(graph))
       fail("Local publication mirror differs from prepared graph.", "GRAPH_PROJECTION_SNAPSHOT_CONFLICT");
   }
+  const pointer = pointerFor(graph, storage, snapshotReaderRequirements(localSnapshotEntry));
+  if (existing && selected instanceof ActivatedArcadeDbGraphProjectionAdapter) await selected.synchronizeStoredGraph(pointer, graph);
   return {
     selected,
     publicationAdapter,
@@ -3694,7 +3716,7 @@ export async function prepareGraphProjection({ projectRoot, storage = null, grap
     snapshotEntry,
     localSnapshotEntry,
     existing: Boolean(existing),
-    pointer: pointerFor(graph, storage, snapshotReaderRequirements(localSnapshotEntry)),
+    pointer,
   };
 }
 
