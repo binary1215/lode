@@ -53,7 +53,8 @@ export function oneLine(value, limit) {
 
 // A folder as one argument of a printed command, for Git Bash and PowerShell on
 // Windows and for a POSIX shell elsewhere; null for a name that no quoting makes
-// right there. Forward slashes also work in Windows shells.
+// right there. Forward slashes also work in Windows shells. cmd.exe knows no
+// single quotes and would split such a name at `&`.
 function folderArgument(folder) {
   const windows = process.platform === "win32",
     text = windows ? folder.replaceAll("\\", "/") : folder;
@@ -61,7 +62,7 @@ function folderArgument(folder) {
   if (/^[\w@%+=:,./-]+$/u.test(text)) return text;
   if (!/["“”„$`\\!]/u.test(text)) return `"${text}"`;
   if (!windows) return `'${text.replaceAll("'", "'\\''")}'`;
-  return /['‘’‚‛]/u.test(text) ? null : `'${text}'`;
+  return /['‘’‚‛&]/u.test(text) ? null : `'${text}'`;
 }
 
 export const NO_DEFAULT_SESSION = "This Project has no default Session.";

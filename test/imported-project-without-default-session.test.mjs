@@ -7,6 +7,7 @@ import { fixture, pluginRoot, snapshot } from "./helpers/session-work-linkage-fi
 import { runCommand } from "../scripts/lode.mjs";
 import { dispatch } from "../scripts/mcp-server.mjs";
 import { exportProjectBundle, importProjectBundle } from "../scripts/lib/storage/project-portability.mjs";
+import { defaultSessionAbsentText } from "../scripts/lib/core/refusal-text.mjs";
 import { inspectProject } from "../scripts/lib/session/lode-core.mjs";
 import { createLodeSession } from "../scripts/lib/session/session-routing.mjs";
 
@@ -129,6 +130,36 @@ test("a Project imported from a named Session: a new Session can be made, and it
   assert.deepEqual(everything(root), before);
 });
 
+test("a Project with a default Session: session-create answers as it always did, byte for byte", async (t) => {
+  const { root } = fixture(t),
+    { projectId } = inspectProject(root).project,
+    purpose = "Another line of work",
+    answer = (status, sessionId) => {
+      const state = JSON.parse(fs.readFileSync(path.join(root, ".lode/sessions/by-id", sessionId, "current.json"), "utf8"));
+      return { status, projectId, sessionId, state };
+    };
+  const json = lode("session-create", root, "--purpose", purpose, "--json");
+  assert.equal(json.stdout, `${JSON.stringify(answer("created", JSON.parse(json.stdout).sessionId), null, 2)}\n`);
+
+  const text = lode("session-create", root, "--purpose", purpose).stdout,
+    [made] = text.match(/session-[a-f0-9-]{36}/);
+  assert.equal(
+    text,
+    `Session created: ${made} "${purpose}" in Project ${projectId}.\n` +
+      `It is not selected and the default Session is unchanged; route a command to it with --session ${made} (MCP session_id).\n` +
+      "Full record: --json\n",
+  );
+
+  const call = async (args) => {
+    const params = { name: "lode_session_create", arguments: { project_root: root, purpose, ...args } };
+    return (await dispatch({ jsonrpc: "2.0", id: 1, method: "tools/call", params })).result.structuredContent;
+  };
+  const first = await call(),
+    { sessionId } = first;
+  assert.equal(JSON.stringify(first), JSON.stringify(answer("created", sessionId)));
+  assert.equal(JSON.stringify(createLodeSession({ root, purpose, sessionId })), JSON.stringify(answer("existing", sessionId)));
+});
+
 test("a Project imported from a named Session: with other line endings in a managed file, resume already answers with a result", async (t) => {
   const { named, take } = await source(t),
     { root } = take("imported", "named"),
@@ -193,6 +224,21 @@ test("a refusal without a default Session names the Session that is there and a 
   const typed = nextCommand.replace("lode-agent", `"${process.execPath}" "${path.join(pluginRoot, "scripts/lode.mjs")}"`);
   const again = spawnSync(typed, { shell: true, encoding: "utf8", windowsHide: true, timeout: 120_000 });
   assert.equal(again.status, 0, again.stdout + again.stderr);
+});
+
+test("a folder name that no quoting makes right on Windows gives no command to run", () => {
+  const windows = process.platform === "win32",
+    sessionId = "session-00000000-0000-4000-8000-000000000000";
+  for (const [name, quoted] of [
+    ["my project", '"my project"'],
+    ["a&b", '"a&b"'],
+    ["a$b", "'a$b'"],
+    ["a$b&c", windows ? null : "'a$b&c'"],
+  ]) {
+    const { commandLine, answerFields } = defaultSessionAbsentText({ root: name, sessions: [{ sessionId, purpose: "" }], more: 0 });
+    assert.equal(commandLine, `lode-agent resume ${quoted ?? "<project>"} --session ${sessionId}`);
+    assert.equal(answerFields.nextCommand, quoted ? commandLine : undefined);
+  }
 });
 
 test("a refusal without a default Session lists at most 16 Sessions and chooses none", async (t) => {
