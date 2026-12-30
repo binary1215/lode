@@ -584,6 +584,15 @@ test("a Host selection of a named Session is kept when the default Session is da
     const selected = host.select({ root: f.root, sessionId: session.sessionId, expectedRevision: 0 });
     assert.equal(selected.status, "host_selection_retained", state);
     assert.equal(selected.sessionId, session.sessionId);
+    // The two steps of a tool call, which looks for the earlier choice in between.
+    const other = f.host("two-steps"),
+      prepared = other.prepareSelection({ root: f.root, sessionId: session.sessionId });
+    assert.equal(prepared.prepared, true, `${state}: ${prepared.reasonCode}`);
+    assert.equal(other.settleSelection({ ticket: prepared.ticket, outcome: "succeeded" }).status, "host_selection_retained");
+    // What failed before any effect has no earlier choice to go back to.
+    const third = f.host("no-earlier-choice"),
+      failed = third.prepareSelection({ root: f.root, sessionId: session.sessionId });
+    assert.equal(third.settleSelection({ ticket: failed.ticket, outcome: "not-started" }).reasonCode, "PRIOR_SELECTION_UNCERTAIN");
     assert.throws(() => f.host("asks-for-default").select({ root: f.root, sessionId: "", expectedRevision: 0 }), {
       code: state === "damaged" ? "INVALID_SESSION_CANON" : "DEFAULT_SESSION_ABSENT",
     });
