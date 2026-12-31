@@ -19,6 +19,7 @@ import { canonicalJson } from "../scripts/lib/core/canonical-json.mjs";
 import { withRefreshWriterLease } from "../scripts/lib/world/refresh-writer-lease.mjs";
 import { buildRepositoryScanInput, scanRepositoryReference, sourceTreeSignature } from "../scripts/lib/world/repository-scan.mjs";
 import { buildWorldModel, inspectWorldModel } from "../scripts/lib/world/world-model.mjs";
+import { assertOwnFsWatch } from "./helpers/own-fs-watch.mjs";
 
 const pluginRoot = path.resolve(import.meta.dirname, "..");
 
@@ -34,12 +35,13 @@ function projectWithSource(t) {
 
 const storedFiles = (root) => fs.readdirSync(path.join(root, ".lode"), { recursive: true }).length;
 
-async function until(what, condition, step = () => {}) {
+// `tell` says what was seen until then, for a wait that runs out of time.
+async function until(what, condition, step = () => {}, tell = () => "") {
   for (const end = Date.now() + 30_000; Date.now() < end; await new Promise((resolve) => setTimeout(resolve, 100))) {
     if (await condition()) return;
     step();
   }
-  assert.fail(`Not reached in time: ${what}`);
+  assert.fail(`Not reached in time: ${what}\n${tell()}`);
 }
 
 // Holds the writer lock, once the watcher under test is not itself holding it.
@@ -59,9 +61,9 @@ async function whileWriterIsBusy(lease, action) {
   });
 }
 
-async function inTime(what, promise) {
+async function inTime(what, promise, tell = () => "") {
   let timer;
-  const late = new Promise((_, reject) => (timer = setTimeout(() => reject(new Error(`Not reached in time: ${what}`)), 60_000)));
+  const late = new Promise((_, reject) => (timer = setTimeout(() => reject(new Error(`Not reached in time: ${what}\n${tell()}`)), 60_000)));
   return Promise.race([promise, late]).finally(() => clearTimeout(timer));
 }
 
@@ -82,6 +84,7 @@ function reportedWatcher(create) {
 
 // Runs the watcher the command runs, with its stop signal, its fs.watch handle and its queue in the test's hands.
 function startWatcher(t, root, options = {}) {
+  assertOwnFsWatch();
   const notices = [],
     before = new Set(process.listeners("SIGINT")),
     watch = fs.watch,
@@ -109,7 +112,8 @@ function startWatcher(t, root, options = {}) {
     if (!ended) stop();
     await running.catch(() => {});
   });
-  return { notices, running, stop, handle, queue: () => queue, ended: () => ended, kinds: () => notices.map((notice) => notice.kind) };
+  const tell = () => JSON.stringify({ ended, notices, queue: queue?.status() ?? null });
+  return { notices, running, stop, handle, tell, queue: () => queue, ended: () => ended, kinds: () => notices.map((notice) => notice.kind) };
 }
 
 test("the watcher goes on after a busy writer and after a refresh that failed", async (t) => {
@@ -120,7 +124,7 @@ test("the watcher goes on after a busy writer and after a refresh that failed", 
   const watcher = startWatcher(t, root);
 
   // There is no World to refresh yet.
-  await until("a failed refresh", () => watcher.kinds().includes("refresh-failed"), edit);
+  await until("a failed refresh", () => watcher.kinds().includes("refresh-failed"), edit, watcher.tell);
   assert.deepEqual(watcher.kinds().slice(0, 2), ["no-world", "refresh-failed"]);
   assert.equal(watcher.notices[1].code, "WORLD_MODEL_NOT_BUILT");
   await until("a World", async () =>
@@ -177,6 +181,7 @@ test("one edit does not start refresh after refresh, whatever the Project holds 
       `${name}: the refresh of an edit`,
       () => attempts() > 0,
       () => fs.writeFileSync(path.join(root, file), `export const watched = ${(edits += 1)};\n`),
+      watcher.tell,
     );
     let seen = -1,
       since = 0,
@@ -376,6 +381,36 @@ test("the watcher ends when the file watcher itself breaks", async (t) => {
   assert.deepEqual(watcher.notices, [{ kind: "no-world" }, { kind: "watcher-ended", code: "EPERM", message: "no more events" }]);
 });
 
+test("a file that vanishes while node looks at the folders is a change, not the end", async (t) => {
+  const { root } = projectWithSource(t);
+  await buildWorldModel({ root, persist: true });
+  // Node reports this on Linux only. The event is given by hand, so that every system runs what follows it.
+  const watcher = startWatcher(t, root);
+  const gone = (file, code = "ENOENT") => Object.assign(new Error(`${code}: ${file}`), { code, path: file });
+  watcher.handle.emit("error", gone(path.join(root, ".lode", "refresh", "writer.lock")));
+  watcher.handle.emit("error", gone(path.join(root, "src", "watched.mjs"), "ENOTDIR"));
+  assert.ok(watcher.queue().timer, "a look at the sources is due");
+  assert.deepEqual(watcher.kinds(), []);
+  let edits = 1;
+  await until(
+    "the refresh of an edit after it",
+    () => watcher.queue().totalDeliveredBatches > 0,
+    () => fs.writeFileSync(path.join(root, "src", "watched.mjs"), `export const watched = ${(edits += 1)};\n`),
+    watcher.tell,
+  );
+  assert.equal(watcher.ended(), false);
+  // The watched folder itself, a place beside it, and what is wrong with a file that is there, still end it.
+  for (const error of [gone(root), gone(`${root}-beside`), gone(path.join(root, "src"), "ENOSPC"), gone(undefined)]) {
+    const other = startWatcher(t, root);
+    other.handle.emit("error", error);
+    const summary = await inTime("the end", other.running, other.tell);
+    assert.deepEqual(
+      summary.errors.map(({ code }) => code),
+      [error.code],
+    );
+  }
+});
+
 test("the watcher ends once when the Project folder is gone", async (t) => {
   // Windows names the removed folder itself, over and over; elsewhere the files in it are named.
   for (const reported of ["the folder", "a file in it", "both"]) {
@@ -424,7 +459,7 @@ test("the watcher ends at the next change under a moved Project folder, and leav
     fs.renameSync(root, moved);
     if (replaced) fs.renameSync(other, root);
     fs.writeFileSync(path.join(moved, "src", "watched.mjs"), "export const watched = 22;\n");
-    const summary = await inTime("the end", watcher.running);
+    const summary = await inTime("the end", watcher.running, watcher.tell);
     assert.deepEqual(
       summary.errors.map((error) => error.code),
       ["REFRESH_WATCHED_FOLDER_GONE"],
@@ -461,11 +496,19 @@ test("the command says in one line each what goes wrong, and its answer and exit
   let edits = 1;
   const edit = () => fs.writeFileSync(path.join(root, "src", "watched.mjs"), `export const watched = ${(edits += 1)};\n`);
 
-  await until("a failed refresh", () => stderr.includes("World refresh failed"), edit);
+  // A command that ended says nothing more: the wait stops there, with what it said.
+  const tell = () => `The command ${child.exitCode === null ? "is still running" : `ended with ${child.exitCode}`}. It said:\n${stderr}${stdout}`;
+  const says = (text) => () => {
+    if (stderr.includes(text)) return true;
+    assert.equal(child.exitCode, null, tell());
+    return false;
+  };
+
+  await until("a failed refresh", says("World refresh failed"), edit, tell);
   await whileWriterIsBusy({ projectRoot: root, projectId, storage }, async () => {
-    await until("a busy writer", () => stderr.includes("World refresh waits"), edit);
+    await until("a busy writer", says("World refresh waits"), edit, tell);
     child.stdin.write("stop\n");
-    assert.equal(await inTime("the end", closed), 1, stderr);
+    assert.equal(await inTime("the end", closed, tell), 1, stderr);
   });
   const [start, ...lines] = stderr.trimEnd().split("\n");
   assert.match(start, /^This Project has no World yet \(WORLD_MODEL_NOT_BUILT\)\. Build it once with the command world-index\./);

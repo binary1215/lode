@@ -13,6 +13,7 @@ import { Worker } from "node:worker_threads";
 import test from "node:test";
 import { initializeProject, convergeProjectInstallation, inspectProject, inspectRuntimeAdapters } from "../scripts/lib/head-core.mjs";
 import { seedLegacyProject } from "./helpers/legacy-project-fixture.mjs";
+import { assertOwnFsWatch } from "./helpers/own-fs-watch.mjs";
 import { coreEntryGuidance } from "../scripts/lib/session/lode-entry-guidance.mjs";
 import { ARTIFACT_COMPOSITION, publicToolName } from "../scripts/lib/lode-artifact-composition.mjs";
 import { formatForVerifiedOwner } from "../scripts/lib/storage/project-storage-format.mjs";
@@ -2224,6 +2225,7 @@ test("coalesces bounded filesystem and CI triggers into serialized authority-fre
 });
 
 test("watches filesystem changes through the bounded debounced refresh adapter", async (t) => {
+  assertOwnFsWatch();
   const root = temporaryProject();
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   fs.mkdirSync(path.join(root, "src"), { recursive: true });
@@ -2342,6 +2344,7 @@ test("watches filesystem changes through the bounded debounced refresh adapter",
 });
 
 test("filesystem watcher probe uses the selected storage directory and reports when it is not armed", async (t) => {
+  assertOwnFsWatch();
   const legacyRoot = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "lode-head-watch-")));
   t.after(() => fs.rmSync(legacyRoot, { recursive: true, force: true }));
   seedLegacyProject(legacyRoot, pluginRoot);

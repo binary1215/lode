@@ -917,6 +917,13 @@ export class DebouncedRefreshTriggerQueue {
   }
 }
 
+// Whether an error only says that something inside the folder is no longer there.
+function isGoneBelow(folder, error) {
+  if (!["ENOENT", "ENOTDIR"].includes(error?.code) || typeof error.path !== "string") return false;
+  const inside = path.relative(folder, path.resolve(folder, error.path));
+  return inside !== "" && inside !== ".." && !inside.startsWith(`..${path.sep}`) && !path.isAbsolute(inside);
+}
+
 export function createFileSystemRefreshWatcher({
   root = ".",
   debounceMs = DEFAULT_REFRESH_DEBOUNCE_MS,
@@ -1056,9 +1063,9 @@ export function createFileSystemRefreshWatcher({
     const spelling = path.basename(fs.realpathSync.native(path.join(queue.root, storageDirectory)));
     return top === spelling ? storageDirectory + name.slice(top.length) : name;
   };
-  let watcher;
+  let watcher, watchedFolder;
   try {
-    const watchedFolder = fs.realpathSync.native(queue.root);
+    watchedFolder = fs.realpathSync.native(queue.root);
     watcher = fs.watch(watchedFolder, { recursive: true, encoding: "utf8" }, (eventType, filename) => {
       if (ended || queue.closed) return;
       if (armSignal(filename)) {
@@ -1081,7 +1088,13 @@ export function createFileSystemRefreshWatcher({
   } catch (error) {
     fail(`Filesystem refresh watcher could not start: ${error.message}`, "REFRESH_WATCHER_START_FAILED");
   }
-  watcher.on("error", reportEnd);
+  watcher.on("error", (error) => {
+    if (ended || queue.closed) return;
+    // On Linux node walks the folders itself and reports a file that another process removed
+    // meanwhile as an error. It goes on watching: that is a change, not the end.
+    if (isGoneBelow(watchedFolder, error) && folderIsThere()) queue.enqueue(PROJECT_SIGNAL);
+    else reportEnd(error);
+  });
   writeArm();
   if (!armSettled) {
     armTimer = setInterval(writeArm, armIntervalMs);
