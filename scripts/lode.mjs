@@ -607,6 +607,8 @@ export function runCliMain(directArgs = process.argv.slice(2)) {
     )
     .then((result) => {
       if (directCommand === "storage-gc" && result?.requestedApply && result.status !== "gc_applied") process.exitCode = 1;
+      // The watcher goes on after a refresh that failed; its caller learns of the failure here.
+      if (directCommand === "world-refresh-watch" && result?.errorCount) process.exitCode = 1;
       process.stdout.write(
         jsonOutput ? `${JSON.stringify(result, null, 2)}\n` : formatCliResult(directCommand, result, { diagnostics: directArgs.includes("--diagnostics") }),
       );

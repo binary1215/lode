@@ -21,6 +21,9 @@ import {
 // after a resume (presence), and in OpenCode at watcher start and on idle.
 
 const pluginRoot = path.resolve(import.meta.dirname, "..");
+// The whole suite runs in one process, so a stand-in left in place changes every later test.
+const replaceable = () => [fs.watch, fs.realpathSync, fs.renameSync, fs.unlinkSync, Date.now];
+const originals = replaceable();
 const caller = (runtime, nativeSessionId) => ({ runtime, nativeSessionId, agentId: null, subagent: false });
 
 function isolated(t) {
@@ -491,7 +494,7 @@ const settle = async (check, rounds = 25) => {
 
 // File events are switched off so only the watcher-start scan and the idle
 // event can deliver; a real inbox event would otherwise race these checks.
-const quietWatch = (t) => t.mock.method(fs, "watch", () => ({ unref() {}, close() {} }));
+const quietWatch = (t) => t.mock.method(fs, "watch", () => ({ on() {}, unref() {}, close() {} }));
 
 test("OpenCode: mail queued before the watcher exists is delivered by the scan when the watcher starts", async (t) => {
   const { root, environment } = isolated(t);
@@ -978,4 +981,9 @@ test("K4: when the slot still cannot be taken after an earlier-pass failure, the
   assert.equal(result.reasonCode, "LOCAL_MUTATION_CLEANUP_FAILED");
   assert.equal(result.persisted, true);
   assert.equal(result.earlier.cleanup.code, "EBUSY");
+});
+
+// Stays the last test of this file.
+test("this file leaves no stand-in behind", () => {
+  replaceable().forEach((now, index) => assert.equal(now, originals[index], originals[index].name));
 });

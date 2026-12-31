@@ -38,7 +38,7 @@ import {
 } from "./session-routing.mjs";
 import { coreEntryGuidance } from "./lode-entry-guidance.mjs";
 import { safeSnapshotPath } from "../world/snapshot-storage-codec.mjs";
-import { fail } from "../core/errors.mjs";
+import { fail, listedFields } from "../core/errors.mjs";
 import { hostNotRecordedText } from "../core/refusal-text.mjs";
 import { sameFolder } from "../storage/project-root-spelling.mjs";
 import { captureEntryBasis } from "./entry-basis-capture.mjs";
@@ -58,7 +58,7 @@ function validateOnboardingInput(value) {
     fail("Onboarding input must be an object.", "PROJECT_BOOTSTRAP_INPUT_INVALID");
   }
   const unexpected = Object.keys(source).filter((field) => !ALLOWED_ONBOARDING_FIELDS.has(field));
-  if (unexpected.length) fail(`Onboarding input contains unsupported fields: ${unexpected.sort().join(", ")}`, "PROJECT_BOOTSTRAP_INPUT_INVALID");
+  if (unexpected.length) fail(`Onboarding input contains unsupported fields: ${listedFields(unexpected.sort())}`, "PROJECT_BOOTSTRAP_INPUT_INVALID");
   if (source.sourceScope != null) buildRepositorySourceScope(source.sourceScope);
   return source;
 }

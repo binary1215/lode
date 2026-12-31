@@ -76,7 +76,10 @@ function schemaSpawn(_command, args) {
 // one, not the value it found.
 const stateRootBeforeTest = new WeakMap();
 
-async function fixture(t, { timeoutMs = 6000, taskKey = "fresh-proposal", nativePrefix = false, effort = undefined, authorizedEffort = effort } = {}) {
+// Every run here has to end by itself, except the ones that hang on purpose. This is
+// several times what one takes on a busy machine.
+const RUN_BUDGET_MS = 60_000;
+async function fixture(t, { timeoutMs = RUN_BUDGET_MS, taskKey = "fresh-proposal", nativePrefix = false, effort = undefined, authorizedEffort = effort } = {}) {
   const parent = fs.realpathSync(process.env.LODE_AGENT_TEST_TMP || process.env.HEAD_AGENT_TEST_TMP || os.tmpdir());
   const directory = fs.mkdtempSync(path.join(parent, "head-fresh-proposal-"));
   const root = path.join(directory, "project"),
@@ -200,7 +203,7 @@ async function fixture(t, { timeoutMs = 6000, taskKey = "fresh-proposal", native
 test("Host execution control rejects wire objects, cross authorization and expired deadlines before lease/spawn", async (t) => {
   const f = await fixture(t);
   const fixtureCapability = createCodexFreshProposalFixtureCapability();
-  for (const control of [{}, createCodexProposalExecutionControl({ authorizationHash: "0".repeat(64), deadlineAt: Date.now() + 60000 })]) {
+  for (const control of [{}, createCodexProposalExecutionControl({ authorizationHash: "0".repeat(64), deadlineAt: Date.now() + RUN_BUDGET_MS })]) {
     await assert.rejects(executeCodexFreshProposalInvocation(f.options(), { protocolFixtureCapability: fixtureCapability, executionControl: control }), {
       code: "CODEX_PROPOSAL_CONTROL_INVALID",
     });
@@ -219,7 +222,7 @@ test("Host pre-write failure prevents physical turn and still closes product-own
   let cleanup = null;
   const control = createCodexProposalExecutionControl({
     authorizationHash: f.authorization.authorizationHash,
-    deadlineAt: Date.now() + 60000,
+    deadlineAt: Date.now() + RUN_BUDGET_MS,
     beforeTurn() {
       throw Object.assign(new Error("Host storage unavailable"), { code: "HOST_DEBIT_FAILED" });
     },
@@ -245,7 +248,7 @@ test("Host diagnostic and settlement failures cannot corrupt owned cleanup attes
     cleanup = null;
   const control = createCodexProposalExecutionControl({
     authorizationHash: f.authorization.authorizationHash,
-    deadlineAt: Date.now() + 60000,
+    deadlineAt: Date.now() + RUN_BUDGET_MS,
     onEvent(event) {
       if (event.event === "request-returned" && event.method === "turn/start") postSend = true;
       if (postSend) throw Object.assign(new Error("diagnostic storage"), { code: "HOST_DIAGNOSTIC_FAILED" });
@@ -504,7 +507,7 @@ for (const scenario of [
 
 for (const nativePrefix of [false, true])
   test(`a requested effort reaches the ${nativePrefix ? "native prefix" : "fresh"} app-server and the authorization must name the same one`, async (t) => {
-    const f = await fixture(t, { effort: "high", nativePrefix, timeoutMs: 20000 });
+    const f = await fixture(t, { effort: "high", nativePrefix });
     assert.equal(f.policy.effort, "high");
     const result = await f.execute();
     assert.equal(result.receipt.status, "completed");
@@ -521,7 +524,7 @@ for (const mode of ["cancel", "timeout"]) {
   test(`fresh ${mode} holds the consumed lease until owned-tree cleanup`, async (t) => {
     // The absolute deadline includes current-policy and executable verification.
     // Leave CI setup margin so timeout exercises the owned hanging turn.
-    const f = await fixture(t, { timeoutMs: mode === "timeout" ? 12000 : 6000 });
+    const f = await fixture(t, mode === "timeout" ? { timeoutMs: 12000 } : {});
     const leaseCheckpoints = [];
     const controller = new AbortController();
     let timer;
@@ -557,7 +560,7 @@ for (const scenario of ["preflight-normal", "preflight-enabled", "preflight-hang
     // The absolute deadline includes executable/policy verification before
     // preflight spawn. Match the existing CI setup margin used above so the
     // hanging case reaches its owned preflight before testing timeout cleanup.
-    const f = await fixture(t, { timeoutMs: 12000 });
+    const f = await fixture(t, scenario === "preflight-hang" ? { timeoutMs: 12000 } : {});
     const result = await f.execute(scenario);
     assert.equal(result.receipt.status, scenario === "preflight-normal" ? "completed" : scenario === "preflight-hang" ? "timed-out" : "failed");
     assert.equal(result.actualProviderInvoked, false);

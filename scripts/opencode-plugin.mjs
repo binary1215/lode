@@ -92,6 +92,8 @@ async function bounded(call) {
     clearTimeout(timer);
   }
 }
+const INBOX_LOOK_MS = 5000;
+
 export default {
   id: "head-agent-native-observations",
   async server({ client, project, directory }, { environment = process.env } = {}) {
@@ -141,33 +143,102 @@ export default {
     }
     let contextSupported = true,
       deliveries = new WeakMap(),
-      watcher = null;
+      watcher = null,
+      watched = null,
+      inboxLook = null;
     const activeSessionIds = new Set();
     const store = createNativeObservationStore({ environment });
+    // The folder itself, not only its name: a new folder may have the same name.
+    // Never throws: it runs in a file event, inside the Host.
+    function folderId(folder) {
+      try {
+        const { ino, birthtimeNs } = fs.statSync(folder, { bigint: true });
+        return ino + "-" + birthtimeNs;
+      } catch {
+        return null;
+      }
+    }
+    function closeWatch(ended) {
+      try {
+        ended?.close();
+      } catch {
+        /* Closing the inbox watch is optional. */
+      }
+      if (watcher === ended) watcher = null;
+    }
+    // Whether the open watch is on the folder that is the inbox now. Moved away,
+    // the old folder may report nothing, so a registration asks this too.
+    const watchHolds = () => folderId(watched.inbox) === watched.id;
     function watchInbox() {
+      if (watcher && !watchHolds()) closeWatch(watcher);
       if (watcher || disposed) return;
       try {
         const storage = resolveProjectStorage(lodeRoot());
         if (!storage) return;
         const inbox = path.join(storage.projectRoot, storage.directory, "messaging", "inbox");
-        if (!fs.existsSync(inbox)) return;
-        watcher = fs.watch(inbox, { recursive: true }, () => {
+        const id = folderId(inbox);
+        if (id === null) return;
+        const opened = fs.watch(inbox, { recursive: true }, () => {
+          if (watcher !== opened) return;
+          // On Windows a watch whose folder was deleted reports events without
+          // end and no error.
+          if (!watchHolds()) {
+            closeWatch(opened);
+            lookForInbox();
+            return;
+          }
           deliverQueuedOpenCode({ root: lodeRoot(), client, directory, environment, skipSessionIds: [...activeSessionIds] }).catch(() => {});
         });
-        watcher.unref?.();
+        watcher = opened;
+        watched = { inbox, id };
+        opened.on("error", () => {
+          closeWatch(opened);
+          lookForInbox();
+        });
+        opened.unref?.();
         // Mail queued before this watcher existed raises no file event: scan once.
         deliverQueuedOpenCode({ root: lodeRoot(), client, directory, environment, skipSessionIds: [...activeSessionIds] }).catch(() => {});
       } catch {
-        watcher = null;
+        closeWatch(watcher);
       }
     }
+    function endInboxLook() {
+      clearInterval(inboxLook);
+      inboxLook = null;
+    }
+    // The first message creates the inbox, and an idle conversation has no event
+    // that would find it. So once a conversation is registered one timer looks
+    // for the folder until it is watched, also when a first attempt to watch it
+    // fails. It creates nothing, and a look is one or two file checks.
+    function lookForInbox() {
+      if (inboxLook || watcher || disposed) return;
+      try {
+        const storage = resolveProjectStorage(lodeRoot());
+        if (!storage) return;
+        const store = path.join(storage.projectRoot, storage.directory),
+          inbox = path.join(store, "messaging", "inbox");
+        inboxLook = setInterval(() => {
+          if (!fs.existsSync(store)) return endInboxLook();
+          if (!watcher && fs.existsSync(inbox)) watchInbox();
+          if (watcher) endInboxLook();
+        }, INBOX_LOOK_MS);
+        inboxLook.unref?.();
+      } catch {
+        /* The next registration tries again. */
+      }
+    }
+    function register(session, options = {}) {
+      const registered = registerOpenCodePresence({ root: lodeRoot(), session, client, environment, ...options });
+      watchInbox();
+      if (registered) lookForInbox();
+      return registered;
+    }
     // The plugin runs inside the Host, so registering never waits for a lock.
-    const registerNow = (session) => registerOpenCodePresence({ root: lodeRoot(), session, client, environment, lockTimeoutMs: 0 });
+    const registerNow = (session) => register(session, { lockTimeoutMs: 0 });
     function registerIfMailbox(session) {
       const storage = resolveProjectStorage(lodeRoot());
       if (!storage || !fs.existsSync(path.join(storage.projectRoot, storage.directory, "messaging"))) return false;
       registerNow(session);
-      watchInbox();
       return true;
     }
     // A session event registers the conversation in the Host-private registry, as
@@ -445,7 +516,7 @@ export default {
             const session = await exactSession(input.sessionID);
             // A list is a read: it registers nothing and stores no ticket.
             const send = inner === "lode_conversation_send";
-            if (session && send) registerOpenCodePresence({ root: lodeRoot(), session, client, environment });
+            if (session && send) register(session);
             const ticket =
               session &&
               (send
@@ -551,11 +622,8 @@ export default {
       },
       async dispose() {
         disposed = true;
-        try {
-          watcher?.close();
-        } catch {
-          /* Closing the inbox watch is optional. */
-        }
+        endInboxLook();
+        closeWatch(watcher);
         aliases.clear();
         serverPrefixes = [];
         userMessages.clear();

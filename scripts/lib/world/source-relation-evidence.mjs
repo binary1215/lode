@@ -1,7 +1,7 @@
 import { formatForVerifiedOwner, familyFormatForOriginal } from "../storage/project-storage-format.mjs";
 import { sha256Hex as digest } from "../core/digest.mjs";
 import { canonicalJson, canonicalValue as canonical } from "../core/canonical-json.mjs";
-import { failWith } from "../core/errors.mjs";
+import { failWith, listedFields } from "../core/errors.mjs";
 
 export const SOURCE_RELATION_EVIDENCE_VERSION = "1.0.0";
 
@@ -13,7 +13,7 @@ const fail = failWith("SOURCE_RELATION_EVIDENCE_ERROR");
 function assertFields(value, allowed, label) {
   if (!value || typeof value !== "object" || Array.isArray(value)) fail(`${label} must be an object.`, "INVALID_SOURCE_RELATION_EVIDENCE");
   const unexpected = Object.keys(value).filter((key) => !allowed.includes(key));
-  if (unexpected.length) fail(`${label} contains unsupported fields: ${unexpected.sort().join(", ")}.`, "INVALID_SOURCE_RELATION_EVIDENCE");
+  if (unexpected.length) fail(`${label} contains unsupported fields: ${listedFields(unexpected.sort())}.`, "INVALID_SOURCE_RELATION_EVIDENCE");
 }
 
 function validatePath(value, label) {

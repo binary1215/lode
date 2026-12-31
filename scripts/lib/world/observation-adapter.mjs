@@ -9,7 +9,7 @@ import {
   verifyObservationTypeDescriptor,
 } from "./observation-contract.mjs";
 import { assertObservationProjectReady, recordCollectedObservation } from "./observation-store.mjs";
-import { failWith } from "../core/errors.mjs";
+import { failWith, listedFields } from "../core/errors.mjs";
 
 const fail = failWith("OBSERVATION_ADAPTER_ERROR");
 const JSON_EVENT_FILE_ADAPTER_KEY = "head.json-event-file-observation";
@@ -21,7 +21,7 @@ const SOURCE_AVAILABILITY_STATES = new Set(["unknown", "ready", "auth-missing", 
 function exactFields(value, allowed, label) {
   if (!value || typeof value !== "object" || Array.isArray(value)) fail(`${label} must be an object.`, "INVALID_OBSERVATION_SOURCE_EVENT");
   const unexpected = Object.keys(value).filter((key) => !allowed.includes(key));
-  if (unexpected.length) fail(`${label} contains unsupported fields: ${unexpected.sort().join(", ")}`, "INVALID_OBSERVATION_SOURCE_EVENT");
+  if (unexpected.length) fail(`${label} contains unsupported fields: ${listedFields(unexpected.sort())}`, "INVALID_OBSERVATION_SOURCE_EVENT");
 }
 
 function requiredText(value, label, maxBytes = 8192) {
@@ -47,7 +47,7 @@ function normalizeSourceAvailability(value = {}) {
     fail("Observation source availability must be an object.", "INVALID_OBSERVATION_SOURCE_AVAILABILITY");
   const unexpected = Object.keys(value).filter((key) => !["state", "observedAt", "retryAfter", "reasonCode"].includes(key));
   if (unexpected.length)
-    fail(`Observation source availability contains unsupported fields: ${unexpected.sort().join(", ")}`, "INVALID_OBSERVATION_SOURCE_AVAILABILITY");
+    fail(`Observation source availability contains unsupported fields: ${listedFields(unexpected.sort())}`, "INVALID_OBSERVATION_SOURCE_AVAILABILITY");
   const state = String(value.state || "unknown").trim();
   if (!SOURCE_AVAILABILITY_STATES.has(state)) fail("Observation source availability state is invalid.", "INVALID_OBSERVATION_SOURCE_AVAILABILITY");
   const observedAt = optionalTimestamp(value.observedAt, "Observation source availability observedAt");

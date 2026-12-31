@@ -483,6 +483,32 @@ test("a record copied under another name is not cited by the project graph and i
     assert.ok(text.includes("Take a copy out"));
   }
 
+  // A file that holds no record at all ends the build with its path, alone or beside others.
+  for (const [folder, idField] of [
+    ["records", "changeSetId"],
+    ["impact-candidate-sets", "candidateSetId"],
+    ["impact-review-decisions", "reviewDecisionId"],
+    ["vcs-evidence", "vcsEvidenceId"],
+  ])
+    for (const [content, said] of [
+      ["{}", `holds no ${idField}, so`],
+      ["null", `holds no ${idField}, so`],
+      [`{"${idField}":7}`, `holds no ${idField}, so`],
+      ["", "is invalid JSON"],
+      ["{", "is invalid JSON"],
+    ]) {
+      const directory = `${f.layout.directory}/change-sets/${folder}`;
+      const file = path.join(f.root, directory, "damaged\u202e.json");
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, content);
+      await assert.rejects(buildWorldModel({ root: f.root, persist: true }), ({ code, message }) => {
+        assert.equal(code, "INVALID_CHANGE_SET_ARTIFACT", content);
+        assert.ok(message.includes(`${directory}/damaged?.json ${said}`), message);
+        return true;
+      });
+      fs.rmSync(file);
+    }
+
   // A renamed file is the only one that holds its record: named as well, and not cited.
   for (const copy of copies) fs.rmSync(path.join(f.root, copy.path));
   const [, , decision] = records;
@@ -498,4 +524,12 @@ test("a record copied under another name is not cited by the project graph and i
   assert.deepEqual((await buildWorldModel({ root: f.root, persist: true })).sourceDiagnostics.changeSetRecords, {
     misnamed: [{ path: renamed, recordId: decision.id }],
   });
+
+  // A file that is no record at all is named, not stumbled over.
+  const notes = `${decision.folder}/notes.json`;
+  fs.writeFileSync(path.join(f.root, notes), "{}\n");
+  await assert.rejects(
+    buildWorldModel({ root: f.root, persist: true }),
+    (error) => error.code === "INVALID_CHANGE_SET_ARTIFACT" && error.message.includes(notes),
+  );
 });

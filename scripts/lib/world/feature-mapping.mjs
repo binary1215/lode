@@ -17,7 +17,7 @@ import {
 import { buildWorldModel, inspectWorldModel } from "./world-model.mjs";
 import { refreshWorldModel } from "./incremental-refresh.mjs";
 import { withProjectMutationAsync } from "../storage/project-mutation-lock.mjs";
-import { failWith } from "../core/errors.mjs";
+import { failWith, listedFields } from "../core/errors.mjs";
 import { atomicWriteText as atomicWrite } from "../core/fs-atomic.mjs";
 import { escapesRoot } from "../core/path-safety.mjs";
 
@@ -40,7 +40,7 @@ function assertRecordFields(value, allowedFields, label) {
   if (!value || typeof value !== "object" || Array.isArray(value)) fail(`${label} must be an object.`, "INVALID_FEATURE_MAPPING_PROPOSAL");
   const allowed = new Set(allowedFields);
   const unexpected = Object.keys(value).filter((field) => !allowed.has(field));
-  if (unexpected.length) fail(`${label} contains unsupported fields: ${unexpected.sort().join(", ")}`, "INVALID_FEATURE_MAPPING_PROPOSAL");
+  if (unexpected.length) fail(`${label} contains unsupported fields: ${listedFields(unexpected.sort())}`, "INVALID_FEATURE_MAPPING_PROPOSAL");
 }
 
 function readyProject(root, action = "feature mapping") {

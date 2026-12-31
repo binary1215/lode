@@ -3,8 +3,8 @@ import path from "node:path";
 import { atomicWriteText } from "../core/fs-atomic.mjs";
 import { sha256Hex } from "../core/digest.mjs";
 
-// Rebuildable caches: deleting either only makes the next refresh take the full
-// path. They are not snapshot roots and are ignored by GC. (refresh/ also holds
+// Rebuildable caches. Without the first the next scan reads every file again; without
+// the second the next refresh takes the full path. They are not snapshot roots and are ignored by GC. (refresh/ also holds
 // retention release records, which are not caches; see snapshot-retention-releases.mjs.)
 export const FILE_STAT_CACHE_RELATIVE = "refresh/file-stat-cache.json";
 export const INPUT_GENERATION_RELATIVE = "refresh/input-generation.json";
@@ -100,6 +100,11 @@ export function timestampSettled(identity, nowMs = Date.now()) {
   }
   if (modified % 1_000_000_000n !== 0n) return true;
   return BigInt(Math.trunc(nowMs)) * 1_000_000n - modified >= COARSE_TICK_NS;
+}
+
+// A file dated beyond the running tick is never settled above, however long one waits.
+export function timestampInFuture(identity, nowMs = Date.now()) {
+  return BigInt(identity.mtimeNs) - BigInt(Math.trunc(nowMs)) * 1_000_000n > COARSE_TICK_NS;
 }
 
 // `before` is the stat taken before the bytes were read. The stat taken after

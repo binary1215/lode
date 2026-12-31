@@ -47,9 +47,13 @@ The exact input shape is:
 
 `changeSetId` and `vcsEvidenceId` are optional but must be supplied together. When present, Core verifies that the exact `VcsEvidence` belongs to the exact `ChangeSet` and contains the deployed commit before projecting `DEPLOYS`.
 
-Lode checks the event, its commit and its ChangeSet link before it writes anything. An event refused there, for example one that names a ChangeSet that does not exist, leaves no record and no new World; correct it and send the same event again. The new World is built after the records are stored. If that build fails, the call fails but the records stay.
+Lode checks the event, its commit and its ChangeSet link before it writes anything. An event refused there, for example one that names a ChangeSet that does not exist, leaves no record and no new World; correct it and send the same event again. The new World is built after the records are stored. If that build fails, the call fails but the records stay; send the same event again, and Lode builds the World without adding a second record.
+
+Each of the three record folders holds at most 1,024 files, 1 MiB each and 32 MiB together. An event whose records would not fit is refused with `RELEASE_OBSERVATION_LIMIT` before anything is written, and the refusal names the folder and the limit. Lode has no step that removes old release records.
 
 Earlier versions of Lode stored the deployment result before they checked the link. A corrected event then still fails with `DIVERGENT_DEPLOYMENT_RESULT_REPLAY`, and the refusal names the file that holds the earlier result. Lode does not remove it, because it cannot tell whether that event was wrong or its ChangeSet file is missing from this copy of the Project. If the new event corrects the old one, remove the named file and send the event again.
+
+Earlier versions also stored releases whose `vcsEvidenceId` does not name evidence of that ChangeSet with the deployed commit. The World still builds and shows `DEPLOYS` for such a release, so do not rely on that link: a World build (`world-index`, or a `world-refresh` that rebuilds) names each such file with the two ids it holds. Lode changes no stored release.
 
 ## Graph projection
 

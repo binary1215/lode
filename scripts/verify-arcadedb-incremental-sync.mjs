@@ -270,6 +270,19 @@ assert.equal(
 );
 
 const initialManifest = buildArcadeDbIncrementalSyncManifest({ targetGraph: baseGraph });
+{
+  // Removed option: refused before the remote store is touched, not ignored.
+  const remote = new MemorySyncTransport();
+  assert.throws(() => executeArcadeDbIncrementalSync({ transport: remote, manifest: initialManifest, targetGraph: baseGraph, maxRetries: 3 }), {
+    code: "ARCADEDB_INCREMENTAL_SYNC_ERROR",
+    message: "ArcadeDB incremental sync takes no option maxRetries. The option maxRetries was removed; it never had an effect.",
+  });
+  assert.throws(() => executeArcadeDbIncrementalSync({ transport: remote, manifest: initialManifest, targetGraph: baseGraph, retries: 3 }), {
+    code: "ARCADEDB_INCREMENTAL_SYNC_ERROR",
+    message: "ArcadeDB incremental sync takes no option retries.",
+  });
+  assert.equal(remote.topologies.size, 0);
+}
 // Public call retry after a lost checkpoint must not reapply exact effects or
 // overwrite a later value. Also model a competing writer after the pre-read.
 for (const fault of ["exact", "foreign", "partial", "race"]) {

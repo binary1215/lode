@@ -232,7 +232,6 @@ export const REASON_CODES = Object.freeze([
   "ARCADEDB_INCREMENTAL_SYNC_RECEIPT_POINTER_MISMATCH",
   "ARCADEDB_INCREMENTAL_SYNC_REMOTE_DOCUMENT_INVALID",
   "ARCADEDB_INCREMENTAL_SYNC_REQUIRED",
-  "ARCADEDB_INCREMENTAL_SYNC_RETRY_INVALID",
   "ARCADEDB_INCREMENTAL_SYNC_TARGET_MISMATCH",
   "ARCADEDB_INCREMENTAL_SYNC_TOPOLOGY_MISSING",
   "ARCADEDB_INVALID_RESPONSE",
@@ -2177,6 +2176,7 @@ export const REASON_CODES = Object.freeze([
   "REFRESH_TRIGGER_POINTER_WRITE_MISMATCH",
   "REFRESH_TRIGGER_PROJECT_MISMATCH",
   "REFRESH_TRIGGER_QUEUE_CLOSED",
+  "REFRESH_WATCHED_FOLDER_GONE",
   "REFRESH_WATCHER_ERROR",
   "REFRESH_WATCHER_START_FAILED",
   "REFRESH_WRITER_BUSY",
@@ -2791,3 +2791,14 @@ export const REASON_CODES = Object.freeze([
   "WORLD_REFRESH_PROCESS_ENDED",
   "WORLD_REFRESH_PROCESS_UNAVAILABLE",
 ]);
+
+// Text from outside as one plain line: control, format and line characters become "?".
+export const plainLine = (text) => String(text).replace(/[\p{C}\p{Zl}\p{Zp}]/gu, "?");
+
+// Field names a caller made up, as a refusal may repeat them: at most ten, each
+// one bounded line. A list of texts, such as Object.keys gives.
+export const listedFields = (names) =>
+  names
+    .slice(0, 10)
+    .map((name) => plainLine(String(name).length > 64 ? `${String(name).slice(0, 63)}…` : name))
+    .join(", ") + (names.length > 10 ? ` and ${names.length - 10} more` : "");

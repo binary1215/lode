@@ -314,6 +314,19 @@ function channelLive(record, environment, now, platform) {
   return { reachable: false, delivery: "unreachable", evidence: "presence-stale" };
 }
 
+// OpenCode's watcher needs an inbox folder. Before the Project's first message
+// there is none; the plugin looks for it every 5 seconds, so that message is
+// neither picked up at once nor left until the next prompt.
+function listedLive(project, live) {
+  if (live.delivery !== "async") return live;
+  try {
+    if (project.io.existsSync(path.join(project.messaging, "inbox"))) return live;
+  } catch {
+    return live; /* An unreadable mailbox does not fail the list. */
+  }
+  return { ...live, delivery: "within-seconds", evidence: "opencode-inbox-look" };
+}
+
 // The logical Session a listed conversation has selected, from the stored Host
 // binding under the key its own start and tool calls use. No lock, no write. A
 // Session is named only when that conversation could open it now; a pending or
@@ -1141,6 +1154,12 @@ function renderInjection(messages, remaining) {
   return blocks.join("\n\n");
 }
 
+// Tokens of the claims this process holds, from the published claim until its
+// record is archived or back in the inbox. A token is random and is held only
+// by the process that wrote it, so this process knows its own claim also when
+// no process start time can be read (on Windows that query can run out of time).
+const heldClaims = new Set();
+
 function claimStamp(message, now = Date.now) {
   const start = processStartId(process.pid);
   return {
@@ -1168,17 +1187,20 @@ function claimAge(project, file, message, now = Date.now) {
   return ageFromDelta(delta);
 }
 
-// verified: start id matches, so age alone must not steal the claim.
+// verified: this process holds the claim, or the start id matches, so age alone
+// must not steal the claim.
 // reused: the pid belongs to a different process.
 // unverified: the pid is alive but this OS cannot prove it is the same start.
 // dead: the pid is gone, or it is pid 1.
 function claimDisposition(message) {
   const pid = message?.claim?.pid;
   if (!Number.isSafeInteger(pid) || pid <= 1 || !processExists(pid)) return "dead";
+  if (pid === process.pid && heldClaims.has(message.claim.token)) return "verified";
   const recorded = typeof message.claim?.start === "string" && message.claim.start ? message.claim.start : null;
+  if (!recorded) return "unverified"; // Nothing to compare with, so the start time is not asked.
   const current = processStartId(pid);
-  if (recorded && current) return recorded === current ? "verified" : "reused";
-  return "unverified";
+  if (!current) return "unverified";
+  return recorded === current ? "verified" : "reused";
 }
 
 function ownsClaim(current, message) {
@@ -1195,14 +1217,17 @@ function ownsClaim(current, message) {
 // Invariants: inbox has no live claim; inflight .json is held by claim.token;
 // .owned is that file renamed aside during markHanded; archive has handedToHost.
 // keep leaves the file. archive moves it. expire deletes it and notifies.
-// release returns it to the inbox through releaseClaim.
+// release returns it to the inbox through releaseClaim. unknown archives an
+// attempted hand-over whose owner is gone; no attempted one is ever released.
 function disposeClaim(project, message, file, now) {
   if (!message?.id) return "drop";
   if (message.handedToHost === true) return "archive";
   const disposition = claimDisposition(message);
   if (disposition === "verified") return "keep";
-  if (message.externalAttempt) return "unknown";
+  // The owner may still be delivering: a process with its pid runs, and only the
+  // start time that would prove it is missing. That is no reason to end the claim.
   if (disposition === "unverified" && claimAge(project, file, message, now) < CONVERSATION_LIMITS.unverifiedClaimMaxMs) return "keep";
+  if (message.externalAttempt) return "unknown";
   if (disposition === "unverified") return "expire";
   if (claimAge(project, file, message, now) < CONVERSATION_LIMITS.claimLeaseMs) return "keep";
   return "release";
@@ -1321,8 +1346,9 @@ function takeInboxFile(project, source, destination, now = Date.now, address = n
   } catch (error) {
     if (error.code?.startsWith("CONVERSATION_PATH") || error.code === "PROJECT_IDENTITY_MISMATCH") throw error;
     // A failed claim publication is not evidence that this caller owns it.
-    return ownsClaim(readJson(project, destination), owned) ? owned : null;
+    if (!ownsClaim(readJson(project, destination), owned)) return null;
   }
+  heldClaims.add(owned.claim.token);
   return owned;
 }
 
@@ -1425,6 +1451,7 @@ function markHandedLocked(project, message, state, evidence, receipt = null) {
     writeJson(project, holding, next);
     fs.mkdirSync(path.dirname(archive), { recursive: true });
     renamePath(holding, archive);
+    heldClaims.delete(message.claim.token);
     return next;
   } catch {
     try {
@@ -1452,6 +1479,7 @@ function releaseClaimLocked(project, message) {
     writeJson(project, inflight, released);
     fs.mkdirSync(path.dirname(inbox), { recursive: true });
     renamePath(inflight, inbox);
+    heldClaims.delete(message.claim.token);
     return true;
   } catch {
     return false; /* Already archived or released; never claim queue success. */
@@ -1480,6 +1508,7 @@ function preserveUnknownLocked(project, message, evidence, state = "unknown") {
   const next = { ...current, state, evidence, replayAllowed: false };
   writeJson(project, file, next);
   archiveClaimFile(project, next, file);
+  heldClaims.delete(message.claim.token);
   return next;
 }
 
@@ -1896,7 +1925,7 @@ export function listProjectConversations({
   const records = listPresence(project, environment, diagnostics);
   const self = identityFromCaller(caller) || markedListCaller({ project, hostTicket, records, environment, now });
   const rows = records
-    .map((record) => ({ record, live: channelLive(record, environment, now, platform) }))
+    .map((record) => ({ record, live: listedLive(project, channelLive(record, environment, now, platform)) }))
     .filter((item) => item.live.delivery !== "unreachable" && item.record.address !== self?.address)
     .sort((a, b) => a.record.address.localeCompare(b.record.address));
   const listed = rows.slice(0, CONVERSATION_LIMITS.maxList);
@@ -1944,7 +1973,7 @@ export function listProjectConversations({
       opencode: {
         delivery: "queue",
         limitation:
-          "OpenCode delivers through its project queue: the prompt watcher, a scan when the watcher starts, and the recipient's idle event, on Linux, macOS, and Windows.",
+          "OpenCode delivers through its project queue: the prompt watcher, a scan when the watcher starts, and the recipient's idle event, on Linux, macOS, and Windows. Before the Project's first message there is no inbox to watch; the plugin looks for it every 5 seconds.",
       },
     },
   };
